@@ -395,7 +395,7 @@ function ProgramBuilderCard({
     ? `${record.config.frequency} days/week • ${getProgramSplitLabel(
         record.config.frequency,
       )}`
-    : "10 weeks, built from your goals.";
+    : "Multi-month program, built from your goals.";
 
   return (
     <View style={styles.card}>

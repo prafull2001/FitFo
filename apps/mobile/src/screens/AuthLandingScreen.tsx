@@ -1157,7 +1157,7 @@ export function AuthLandingScreen({
           compact
           index={7}
           next={next}
-          title="10 weeks. Scheduled."
+          title="Multi-month programs. Scheduled."
           subtitle="Build a program from your goals. Fitfo drops every session on your calendar and nudges you when it's time."
           width={width}
         >
@@ -1787,10 +1787,10 @@ function Field({
 }
 
 /**
- * Onboarding-only preview combining the 10-week custom program builder with
+ * Onboarding-only preview combining the multi-month custom program builder with
  * the calendar scheduling feature. Mirrors `ProgramBuilderCard` +
  * `CustomProgramBuilderModal`'s output: a generated split (e.g. PPL × 2), a
- * 10-week progress bar, and this week dropped onto the calendar with the
+ * program progress bar, and this week dropped onto the calendar with the
  * next session highlighted.
  */
 function ProgramScheduleCard() {
@@ -1819,10 +1819,10 @@ function ProgramScheduleCard() {
       <View style={styles.programHeader}>
         <View style={styles.programEyebrowRow}>
           <Ionicons color={colors.accent} name="sparkles" size={13} />
-          <Text style={styles.programEyebrow}>10-week program</Text>
+          <Text style={styles.programEyebrow}>Multi-month program</Text>
         </View>
         <View style={styles.programWeekBadge}>
-          <Text style={styles.programWeekBadgeText}>Week 3 of 10</Text>
+          <Text style={styles.programWeekBadgeText}>Month 2</Text>
         </View>
       </View>
 

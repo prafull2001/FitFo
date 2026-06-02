@@ -820,7 +820,7 @@ export function AddWorkoutModal({
                       <Ionicons color={theme.colors.primary} name="sparkles" size={18} />
                     </View>
                     <View style={styles.programButtonCopy}>
-                      <Text style={styles.programButtonEyebrow}>10-week program</Text>
+                      <Text style={styles.programButtonEyebrow}>Multi-month program</Text>
                       <Text style={styles.programButtonTitle}>
                         Build custom program
                       </Text>

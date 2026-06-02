@@ -66,7 +66,7 @@ export const CUSTOM_PROGRAM_FREQUENCIES: readonly CustomProgramFrequency[] = [
   7,
 ] as const;
 
-export const CUSTOM_PROGRAM_BADGE_LABEL = "10-Week Program";
+export const CUSTOM_PROGRAM_BADGE_LABEL = "Multi-Month Program";
 export const CUSTOM_PROGRAM_TOTAL_WEEKS = 10;
 
 export const CUSTOM_PROGRAM_WEEKDAY_LABELS: Record<
@@ -538,12 +538,12 @@ function buildWorkoutPlan(
 
 function describeWorkout(template: WorkoutTemplate, config: CustomProgramConfig) {
   if (template.cardioOnly) {
-    return "Dedicated steady-state cardio day for your 10-week custom program.";
+    return "Dedicated steady-state cardio day for your multi-month custom program.";
   }
   if (config.goals.includes("lose_fat")) {
     return "Hypertrophy session with a 20-minute fat-loss cardio finisher.";
   }
-  return "Hypertrophy session from your 10-week custom program.";
+  return "Hypertrophy session from your multi-month custom program.";
 }
 
 export function getProgramCurrentWeek(

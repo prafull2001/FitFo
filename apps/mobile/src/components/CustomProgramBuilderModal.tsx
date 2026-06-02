@@ -596,9 +596,9 @@ export function CustomProgramBuilderModal({
             <Text style={styles.title}>{stepTitle(step)}</Text>
             <Text style={styles.subtitle}>
               {step === "complete"
-                ? "Your next 10 weeks are already on the calendar."
+                ? "Your multi-month program is already on the calendar."
                 : step === "review"
-                ? "This creates 10 weeks of calendar workouts."
+                ? "This creates a multi-month calendar program."
                 : "Build Muscle is the launch program. More goals are on the way."}
             </Text>
           </View>
@@ -639,7 +639,7 @@ export function CustomProgramBuilderModal({
                 : step === "review"
                   ? generationMode === "update"
                     ? "Update program"
-                    : "Build 10-week program"
+                    : "Build multi-month program"
                   : "Continue"}
               </Text>
             </Pressable>
@@ -681,7 +681,7 @@ function ProgramReadySummary({
   const updateLabel =
     generationMode === "update" && result?.startWeek
       ? `Your program has been updated from Week ${result.startWeek}.`
-      : "Fitfo built your 10-week plan.";
+      : "Fitfo built your multi-month plan.";
   const scheduleLabel =
     generationMode === "update"
       ? "every remaining session is scheduled for you."
@@ -706,7 +706,7 @@ function ProgramReadySummary({
         <ReadyStat
           label="Calendar"
           styles={styles}
-          value={dateRange || "10 weeks"}
+          value={dateRange || "Multi-month"}
         />
       </View>
 

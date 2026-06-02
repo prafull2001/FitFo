@@ -2998,7 +2998,7 @@ export default function App() {
         });
       });
 
-      // Avoid trying to queue every notification for a 10-week block at once.
+      // Avoid trying to queue every notification for a multi-month block at once.
       // The calendar is the source of truth; local reminders are seeded for
       // the nearest sessions so we do not exhaust the platform notification cap.
       for (const row of createdRows.slice(0, 10)) {

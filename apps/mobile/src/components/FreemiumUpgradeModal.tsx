@@ -83,7 +83,7 @@ export function ProUpgradeModal({
             <Text style={styles.title}>{message}</Text>
             <Text style={styles.subtitle}>
               Upgrade for unlimited imports, unlimited AI Coach, Recovery Map,
-              and goal-based 10-week programs.
+              and goal-based multi-month programs.
             </Text>
             <FreemiumComparisonTable themeMode={themeMode} />
             <Text style={styles.priceLine}>$5.99/mo or $39.99/yr after 7 days free</Text>
