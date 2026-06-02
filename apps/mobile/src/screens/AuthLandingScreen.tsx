@@ -64,7 +64,7 @@ const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
 const MIN_ONBOARDING_AGE = 1;
 const MAX_ONBOARDING_AGE = 100;
 const SUGGESTED_BIRTH_AGE = 22;
-const WORKOUT_VIDEO = require("../../assets/my-workout.mp4");
+const WORKOUT_VIDEO = require("../../assets/newonb.mp4");
 const NUNO_VIDEO = require("../../assets/nuno.mov");
 const NICOLETTE_VIDEO = require("../../assets/nicolette.mp4");
 const FITFO_APP_ICON = require("../../assets/vector-no-bg.png");
@@ -214,7 +214,7 @@ export function AuthLandingScreen({
   const workoutVideoPlayer = useVideoPlayer(WORKOUT_VIDEO, (player) => {
     player.loop = true;
     player.muted = true;
-    player.playbackRate = 1.5;
+    player.playbackRate = 1.3;
     player.play();
   });
   const nunoVideoPlayer = useVideoPlayer(NUNO_VIDEO, (player) => {
