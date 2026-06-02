@@ -240,9 +240,14 @@ const EXERCISE_KEYWORDS: Array<{
   {
     muscles: ["biceps", "forearms"],
     patterns: [
-      /\bcurl(?:s)?\b/,
-      /\bhammer\s*curl\b/,
-      /\bpreacher\s*curl\b/,
+      /\bhammer\s*curl(?:s)?\b/,
+      /\bpreacher\s*curl(?:s)?\b/,
+      /\bconcentration\s*curl(?:s)?\b/,
+      /\bincline\s*curl(?:s)?\b/,
+      /\bspider\s*curl(?:s)?\b/,
+      /\breverse\s*curl(?:s)?\b/,
+      /\b(?:barbell|bb|dumbbell|db|cable|ez[-\s]?bar)\s*curl(?:s)?\b/,
+      /\bbicep(?:s)?\s*curl(?:s)?\b/,
       /\bbicep(?:s)?\b/,
     ],
   },
@@ -250,7 +255,7 @@ const EXERCISE_KEYWORDS: Array<{
   {
     muscles: ["forearms"],
     patterns: [
-      /\bwrist\s*curl\b/,
+      /\bwrist\s*curl(?:s)?\b/,
       /\bfarmer'?s?\s*(?:walk|carry)\b/,
       /\bforearm\b/,
     ],
@@ -278,9 +283,9 @@ const EXERCISE_KEYWORDS: Array<{
   {
     muscles: ["hamstrings"],
     patterns: [
-      /\bleg\s*curl\b/,
-      /\bham(?:string)?\s*curl\b/,
-      /\bnordic\s*curl\b/,
+      /\bleg\s*curl(?:s)?\b/,
+      /\bham(?:string)?\s*curl(?:s)?\b/,
+      /\bnordic\s*curl(?:s)?\b/,
       /\bhamstring(?:s)?\b/,
     ],
   },
@@ -344,6 +349,15 @@ export function inferRecoveryMusclesFromExerciseName(
   return RECOVERY_MUSCLES.filter((muscle) => matched.has(muscle));
 }
 
+function addRecoveryHitsFromExerciseName(
+  hits: Set<RecoveryMuscle>,
+  name: string | null | undefined,
+) {
+  for (const muscle of inferRecoveryMusclesFromExerciseName(name)) {
+    hits.add(muscle);
+  }
+}
+
 /** Aggregate recovery muscles hit across a finished workout's exercises. */
 export function inferRecoveryMusclesFromWorkout(
   exercises: ActiveExercisePreview[] | null | undefined,
@@ -351,8 +365,14 @@ export function inferRecoveryMusclesFromWorkout(
 ): RecoveryMuscle[] {
   const hits = new Set<RecoveryMuscle>();
   for (const exercise of exercises || []) {
-    for (const muscle of inferRecoveryMusclesFromExerciseName(exercise?.name)) {
-      hits.add(muscle);
+    addRecoveryHitsFromExerciseName(hits, exercise?.name);
+  }
+  if (hits.size > 0) {
+    return RECOVERY_MUSCLES.filter((muscle) => hits.has(muscle));
+  }
+  for (const block of workoutPlan?.blocks || []) {
+    for (const exercise of block?.exercises || []) {
+      addRecoveryHitsFromExerciseName(hits, exercise?.name);
     }
   }
   if (hits.size > 0) {

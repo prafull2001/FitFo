@@ -131,6 +131,83 @@ class WorkoutParserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(user_message["evidence"]["on_screen_text"], "Goblet squat 3x10")
         self.assertEqual(capture["url"], workout_parser.OPENAI_CHAT_URL)
 
+    async def test_parse_corrects_mismatched_title_from_exercise_consensus(self) -> None:
+        response = _FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "Back Builder",
+                                    "workout_type": "strength",
+                                    "muscle_groups": ["back"],
+                                    "equipment": [],
+                                    "blocks": [
+                                        {
+                                            "name": None,
+                                            "exercises": [
+                                                {
+                                                    "name": "Seated Hamstring Curl",
+                                                    "sets": 3,
+                                                    "reps": None,
+                                                    "duration_sec": None,
+                                                    "rest_sec": 90,
+                                                    "notes": None,
+                                                },
+                                                {
+                                                    "name": "Leg Extension",
+                                                    "sets": 3,
+                                                    "reps": None,
+                                                    "duration_sec": None,
+                                                    "rest_sec": 90,
+                                                    "notes": None,
+                                                },
+                                                {
+                                                    "name": "Hip Adduction",
+                                                    "sets": 3,
+                                                    "reps": None,
+                                                    "duration_sec": None,
+                                                    "rest_sec": 90,
+                                                    "notes": None,
+                                                },
+                                                {
+                                                    "name": "Split Squats",
+                                                    "sets": 1,
+                                                    "reps": None,
+                                                    "duration_sec": None,
+                                                    "rest_sec": 90,
+                                                    "notes": None,
+                                                },
+                                            ],
+                                        }
+                                    ],
+                                    "notes": None,
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+        )
+
+        with patch(
+            "app.services.workout_parser.httpx.AsyncClient",
+            return_value=_FakeAsyncClient(response),
+        ):
+            plan = await workout_parser.parse_transcript_to_workout(
+                "",
+                on_screen_text=(
+                    "Seated Hamstring Curl, Leg Extension, Hip Adduction, "
+                    "Split Squats"
+                ),
+                caption="Back Builder",
+            )
+
+        self.assertEqual(plan["title"], "Leg Day")
+        self.assertEqual(plan["muscle_groups"], ["legs"])
+        self.assertEqual(len(plan["blocks"][0]["exercises"]), 4)
+
     async def test_parse_filters_exercises_not_supported_by_evidence(self) -> None:
         response = _FakeResponse(
             {

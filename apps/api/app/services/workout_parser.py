@@ -79,6 +79,11 @@ not clearly indicate a category.
 or focus (e.g. "Glutes and abs day", "Leg day", "Push workout"), use that \
 as **title** — not the first exercise in the list. Use an exercise name as \
 **title** only when no source names the overall workout.
+- After extracting exercises, sanity-check the title and muscle_groups against \
+the exercise list. If the title/caption implies one focus but the extracted \
+exercises overwhelmingly train another, trust the extracted exercises. Example: \
+"Back Builder" title with seated hamstring curl, leg extension, hip adduction, \
+and split squats should become "Leg Day" with muscle_groups ["legs"].
 - muscle_groups MUST be a subset of the exact strings \
 ["chest", "back", "shoulders", "arms", "legs"]. Include every group that is \
 meaningfully trained by the extracted exercises (a push day would be \
@@ -118,6 +123,235 @@ def _exercise_name_supported(name: object, evidence_text: str) -> bool:
     if f" {normalized_name} " in padded_evidence:
         return True
     return normalized_name.replace(" ", "") in normalized_evidence.replace(" ", "")
+
+
+_ALLOWED_MUSCLE_GROUPS = ("chest", "back", "shoulders", "arms", "legs")
+_GROUP_FOCUS_TITLE = {
+    "chest": "Chest Day",
+    "back": "Back Builder",
+    "shoulders": "Shoulder Day",
+    "arms": "Arm Day",
+    "legs": "Leg Day",
+}
+_GENERIC_TITLE_VALUES = {
+    "workout",
+    "routine",
+    "session",
+    "training",
+    "training session",
+    "imported workout",
+    "tiktok workout",
+    "instagram workout",
+}
+
+_EXERCISE_GROUP_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "chest": (
+        re.compile(r"\bbench\s*press\b"),
+        re.compile(r"\bchest\s*press\b"),
+        re.compile(r"\bpec(?:toral)?\s*(?:fly|flye|deck)?\b"),
+        re.compile(r"\b(?:cable|dumbbell|db|incline|decline|flat)?\s*fly(?:e|es)?\b"),
+        re.compile(r"\bpush[-\s]?up\b"),
+        re.compile(r"\bpushup\b"),
+        re.compile(r"\bdip(?:s)?\b"),
+        re.compile(r"\bchest\b"),
+    ),
+    "back": (
+        re.compile(r"\brow(?:s|ing)?\b"),
+        re.compile(r"\bpull[-\s]?up\b"),
+        re.compile(r"\bpullup\b"),
+        re.compile(r"\bchin[-\s]?up\b"),
+        re.compile(r"\blat\s*(?:pull[-\s]?down|pulldown)?\b"),
+        re.compile(r"\bdeadlift\b"),
+        re.compile(r"\brdl\b"),
+        re.compile(r"\bromanian\s*deadlift\b"),
+        re.compile(r"\bshrug\b"),
+        re.compile(r"\bpullover\b"),
+        re.compile(r"\bback\s*extension\b"),
+        re.compile(r"\bsuperman\b"),
+    ),
+    "shoulders": (
+        re.compile(r"\boverhead\s*press\b"),
+        re.compile(r"\b(?:military|shoulder|ohp|strict|push)\s*press\b"),
+        re.compile(r"\blateral\s*raises?\b"),
+        re.compile(r"\bside\s*raises?\b"),
+        re.compile(r"\bfront\s*raises?\b"),
+        re.compile(r"\brear\s*delt\b"),
+        re.compile(r"\bupright\s*row\b"),
+        re.compile(r"\barnold\s*press\b"),
+        re.compile(r"\bdelt(?:oid)?\b"),
+        re.compile(r"\bshoulder\b"),
+    ),
+    "arms": (
+        re.compile(r"\bbicep(?:s)?\b"),
+        re.compile(r"\btricep(?:s)?\b"),
+        re.compile(r"\bhammer\s*curl\b"),
+        re.compile(r"\bpreacher\s*curl\b"),
+        re.compile(r"\bconcentration\s*curl\b"),
+        re.compile(r"\bskull\s*crusher\b"),
+        re.compile(r"\btricep\s*extension\b"),
+        re.compile(r"\bpush[-\s]?down\b"),
+        re.compile(r"\bkickback(?:s)?\b"),
+        re.compile(r"\bclose[-\s]?grip\s*(?:bench|press)\b"),
+    ),
+    "legs": (
+        re.compile(r"\bsquat(?:s)?\b"),
+        re.compile(r"\blunge(?:s)?\b"),
+        re.compile(r"\bleg\s*press\b"),
+        re.compile(r"\bleg\s*extensions?\b"),
+        re.compile(r"\bleg\s*curl\b"),
+        re.compile(r"\bham(?:string)?\s*curl\b"),
+        re.compile(r"\bhip\s*(?:adduction|abduction)\b"),
+        re.compile(r"\badductor(?:s)?\b"),
+        re.compile(r"\babductor(?:s)?\b"),
+        re.compile(r"\bhip\s*thrust\b"),
+        re.compile(r"\bglute\s*bridge\b"),
+        re.compile(r"\bcalf\s*raises?\b"),
+        re.compile(r"\bstep[-\s]?up\b"),
+        re.compile(r"\bbulgarian\s*split\s*squat\b"),
+        re.compile(r"\bsplit\s*squat\b"),
+        re.compile(r"\bgoblet\s*squat\b"),
+        re.compile(r"\bwall\s*sit\b"),
+        re.compile(r"\bquad(?:ricep)?s?\b"),
+        re.compile(r"\bglute(?:s)?\b"),
+        re.compile(r"\bhamstring(?:s)?\b"),
+    ),
+}
+
+_TITLE_GROUP_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "chest": (
+        re.compile(r"\bchest\b"),
+        re.compile(r"\bbench\b"),
+        re.compile(r"\bpush\s*day\b"),
+        re.compile(r"\bpush\s*workout\b"),
+    ),
+    "back": (
+        re.compile(r"\bback\b"),
+        re.compile(r"\bpull\s*day\b"),
+        re.compile(r"\bpull\s*workout\b"),
+        re.compile(r"\bback\s*builder\b"),
+    ),
+    "shoulders": (
+        re.compile(r"\bshoulders?\b"),
+        re.compile(r"\bdelt(?:oid)?s?\b"),
+    ),
+    "arms": (
+        re.compile(r"\barms?\b"),
+        re.compile(r"\bbiceps?\b"),
+        re.compile(r"\btriceps?\b"),
+    ),
+    "legs": (
+        re.compile(r"\bleg\s*day\b"),
+        re.compile(r"\blegs?\b"),
+        re.compile(r"\blower\s*body\b"),
+        re.compile(r"\bglutes?\b"),
+        re.compile(r"\bquads?\b"),
+        re.compile(r"\bhamstrings?\b"),
+        re.compile(r"\bsquat\b"),
+    ),
+}
+
+
+def _iter_exercise_names(plan: dict[str, Any]) -> list[str]:
+    names: list[str] = []
+    blocks = plan.get("blocks")
+    if not isinstance(blocks, list):
+        return names
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        exercises = block.get("exercises")
+        if not isinstance(exercises, list):
+            continue
+        for exercise in exercises:
+            if isinstance(exercise, dict) and isinstance(exercise.get("name"), str):
+                name = exercise["name"].strip()
+                if name:
+                    names.append(name)
+    return names
+
+
+def _infer_groups_from_exercise_name(name: str) -> set[str]:
+    text = name.lower()
+    groups: set[str] = set()
+    for group, patterns in _EXERCISE_GROUP_PATTERNS.items():
+        if any(pattern.search(text) for pattern in patterns):
+            groups.add(group)
+    return groups
+
+
+def _dominant_group_from_exercises(plan: dict[str, Any]) -> str | None:
+    names = _iter_exercise_names(plan)
+    if len(names) < 2:
+        return None
+
+    counts = {group: 0 for group in _ALLOWED_MUSCLE_GROUPS}
+    matched_exercise_count = 0
+    for name in names:
+        groups = _infer_groups_from_exercise_name(name)
+        if not groups:
+            continue
+        matched_exercise_count += 1
+        for group in groups:
+            counts[group] += 1
+
+    if matched_exercise_count < 2:
+        return None
+
+    ranked = sorted(counts.items(), key=lambda item: item[1], reverse=True)
+    top_group, top_count = ranked[0]
+    second_count = ranked[1][1] if len(ranked) > 1 else 0
+    if (
+        top_count >= 2
+        and top_count / matched_exercise_count >= 0.6
+        and top_count > second_count
+    ):
+        return top_group
+    return None
+
+
+def _normalize_title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+
+
+def _title_is_generic(title: str) -> bool:
+    return _normalize_title_key(title) in _GENERIC_TITLE_VALUES
+
+
+def _infer_groups_from_title(title: str) -> set[str]:
+    text = title.lower()
+    groups: set[str] = set()
+    for group, patterns in _TITLE_GROUP_PATTERNS.items():
+        if any(pattern.search(text) for pattern in patterns):
+            groups.add(group)
+    return groups
+
+
+def reconcile_plan_focus_from_exercises(plan: dict[str, Any]) -> dict[str, Any]:
+    """
+    LLMs sometimes over-trust noisy social captions for the title. When the
+    extracted exercise list strongly points at one muscle group, let that
+    evidence correct mismatched titles/muscle_groups.
+    """
+    dominant_group = _dominant_group_from_exercises(plan)
+    if not dominant_group:
+        return plan
+
+    updated = dict(plan)
+    current_groups = updated.get("muscle_groups")
+    if current_groups != [dominant_group]:
+        updated["muscle_groups"] = [dominant_group]
+
+    raw_title = updated.get("title")
+    title = raw_title.strip() if isinstance(raw_title, str) else ""
+    title_groups = _infer_groups_from_title(title) if title else set()
+    if (
+        not title
+        or _title_is_generic(title)
+        or (title_groups and dominant_group not in title_groups)
+    ):
+        updated["title"] = _GROUP_FOCUS_TITLE[dominant_group]
+
+    return updated
 
 
 def _openai_api_key() -> str:
@@ -386,7 +620,7 @@ async def parse_transcript_to_workout(
     if not plan["blocks"] and not plan.get("reason"):
         plan["reason"] = "No exercise names detected in caption, transcript, or on-screen text."
 
-    return plan
+    return reconcile_plan_focus_from_exercises(plan)
 
 
 def build_workout_from_visual_blocks(confirmed_blocks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -410,11 +644,11 @@ def build_workout_from_visual_blocks(confirmed_blocks: list[dict[str, Any]]) -> 
             "notes": "Detected visually — confirm sets and reps before training",
         })
 
-    return {
+    return reconcile_plan_focus_from_exercises({
         "title": None,
         "workout_type": "strength",
         "muscle_groups": [],
         "equipment": [],
         "blocks": [{"name": None, "exercises": exercises}],
         "notes": "Created from visual analysis. Review and edit before use.",
-    }
+    })

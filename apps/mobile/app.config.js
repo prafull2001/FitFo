@@ -19,7 +19,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "28",
+      buildNumber: "33",
       icon: "./assets/vector-no-bg.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],

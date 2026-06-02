@@ -373,17 +373,6 @@ export function PaywallScreen({
       style={styles.root}
     >
       <View style={styles.headerBlock}>
-        {onStartFree ? (
-          <Pressable
-            accessibilityLabel="Continue with Fitfo Free"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={onStartFree}
-            style={styles.closeButton}
-          >
-            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
-          </Pressable>
-        ) : null}
         <View style={styles.heroIcon}>
           <Image
             accessibilityIgnoresInvertColors
@@ -641,6 +630,23 @@ export function PaywallScreen({
         <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
       ) : null}
 
+      {onStartFree ? (
+        <Pressable
+          accessibilityLabel="Use Fitfo Free"
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={onStartFree}
+          style={({ pressed }) => [
+            styles.freeButton,
+            busy ? styles.freeButtonDisabled : null,
+            pressed ? styles.freeButtonPressed : null,
+          ]}
+        >
+          <Text style={styles.freeButtonText}>Use Fitfo Free</Text>
+          <Ionicons color={theme.colors.textPrimary} name="arrow-forward" size={17} />
+        </Pressable>
+      ) : null}
+
       <View style={styles.footerRow}>
         <Pressable
           accessibilityRole="link"
@@ -716,18 +722,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 8,
       paddingTop: 8,
-    },
-    closeButton: {
-      position: "absolute",
-      right: 0,
-      top: 0,
-      width: 38,
-      height: 38,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 19,
-      backgroundColor: theme.colors.surfaceMuted,
-      zIndex: 2,
     },
     heroIcon: {
       width: 72,
@@ -1032,6 +1026,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       lineHeight: 16,
       textAlign: "center",
+    },
+    freeButton: {
+      minHeight: 52,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: 8,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    freeButtonDisabled: {
+      opacity: 0.55,
+    },
+    freeButtonPressed: {
+      opacity: 0.86,
+    },
+    freeButtonText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
     },
     footerRow: {
       flexDirection: "row",

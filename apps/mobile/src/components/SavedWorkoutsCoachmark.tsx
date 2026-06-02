@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../theme";
@@ -15,6 +23,7 @@ type LayerBounds = CoachmarkRect;
  * underlying buttons and lists. Dim regions block interaction outside the hole.
  */
 export function SavedWorkoutsCoachmark({
+  blockOutside = true,
   body,
   onTargetPress,
   placement = "auto",
@@ -23,6 +32,7 @@ export function SavedWorkoutsCoachmark({
   title,
   visible,
 }: {
+  blockOutside?: boolean;
   body: string;
   onTargetPress?: () => void;
   placement?: CoachmarkPlacement;
@@ -157,42 +167,33 @@ export function SavedWorkoutsCoachmark({
   }
 
   const block = () => {};
+  const dimStyle = blockOutside ? styles.dim : styles.dimPassthrough;
+  const renderDim = (style: StyleProp<ViewStyle>) =>
+    blockOutside ? (
+      <Pressable onPress={block} style={[dimStyle, style]} />
+    ) : (
+      <View pointerEvents="none" style={[dimStyle, style]} />
+    );
   const dimQuads =
     hole != null ? (
       <>
-        <Pressable
-          onPress={block}
-          style={[styles.dim, { top: 0, left: 0, right: 0, height: hole.y }]}
-        />
-        <Pressable
-          onPress={block}
-          style={[
-            styles.dim,
-            { top: hole.y, left: 0, width: hole.x, height: hole.height },
-          ]}
-        />
-        <Pressable
-          onPress={block}
-          style={[
-            styles.dim,
-            {
-              top: hole.y,
-              left: hole.x + hole.width,
-              right: 0,
-              height: hole.height,
-            },
-          ]}
-        />
-        <Pressable
-          onPress={block}
-          style={[
-            styles.dim,
-            { top: hole.y + hole.height, left: 0, right: 0, bottom: 0 },
-          ]}
-        />
+        {renderDim({ top: 0, left: 0, right: 0, height: hole.y })}
+        {renderDim({
+          top: hole.y,
+          left: 0,
+          width: hole.x,
+          height: hole.height,
+        })}
+        {renderDim({
+          top: hole.y,
+          left: hole.x + hole.width,
+          right: 0,
+          height: hole.height,
+        })}
+        {renderDim({ top: hole.y + hole.height, left: 0, right: 0, bottom: 0 })}
       </>
     ) : (
-      <Pressable onPress={block} style={[styles.dim, StyleSheet.absoluteFillObject]} />
+      renderDim(StyleSheet.absoluteFillObject)
     );
 
   return (
@@ -288,6 +289,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dim: {
       position: "absolute",
       backgroundColor: "rgba(0, 0, 0, 0.72)",
+    },
+    dimPassthrough: {
+      position: "absolute",
+      backgroundColor: "rgba(0, 0, 0, 0.38)",
     },
     highlight: {
       position: "absolute",

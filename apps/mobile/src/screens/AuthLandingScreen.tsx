@@ -61,6 +61,9 @@ const TRY_DEMO_SLIDE_INDEX = 6;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
+const MIN_ONBOARDING_AGE = 1;
+const MAX_ONBOARDING_AGE = 100;
+const SUGGESTED_BIRTH_AGE = 22;
 const WORKOUT_VIDEO = require("../../assets/my-workout.mp4");
 const NUNO_VIDEO = require("../../assets/nuno.mov");
 const NICOLETTE_VIDEO = require("../../assets/nicolette.mp4");
@@ -174,11 +177,12 @@ const goals: Array<{
 const sexOptions: Array<{ label: string; sub: string; value: OnboardingSex }> = [
   { label: "Male", sub: "He / him", value: "male" },
   { label: "Female", sub: "She / her", value: "female" },
-  { label: "Prefer not to say", sub: "Skip creator matching", value: "prefer_not_to_say" },
 ];
 
-/** Ages allowed by onboarding API (13–120); wheel is view-only preview. */
-const ageOptions = Array.from({ length: 108 }, (_, index) => index + 13);
+const ageOptions = Array.from(
+  { length: MAX_ONBOARDING_AGE - MIN_ONBOARDING_AGE + 1 },
+  (_, index) => index + MIN_ONBOARDING_AGE,
+);
 
 export function AuthLandingScreen({
   activeIndex,
@@ -226,10 +230,10 @@ export function AuthLandingScreen({
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber ?? "");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
-  const defaultBirthYear = new Date().getFullYear() - 22;
-  const [birthMonth, setBirthMonth] = useState("6");
-  const [birthDay, setBirthDay] = useState("15");
-  const [birthYear, setBirthYear] = useState(String(defaultBirthYear));
+  const suggestedBirthYear = String(new Date().getFullYear() - SUGGESTED_BIRTH_AGE);
+  const [birthMonth, setBirthMonth] = useState("");
+  const [birthDay, setBirthDay] = useState("");
+  const [birthYear, setBirthYear] = useState("");
   const [sex, setSex] = useState<OnboardingSex | null>(null);
   const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>([]);
   const [weightLbs, setWeightLbs] = useState("");
@@ -329,7 +333,9 @@ export function AuthLandingScreen({
     parsedBirthDay,
   );
   const hasValidBirthDate =
-    computedAge != null && computedAge >= 13 && computedAge <= 120;
+    computedAge != null &&
+    computedAge >= MIN_ONBOARDING_AGE &&
+    computedAge <= MAX_ONBOARDING_AGE;
   const birthDateIso = hasValidBirthDate
     ? formatBirthDateIso(parsedBirthYear, parsedBirthMonth, parsedBirthDay)
     : null;
@@ -644,18 +650,21 @@ export function AuthLandingScreen({
               <StatInput
                 label="Month"
                 onChange={setBirthMonth}
+                placeholder="1-12"
                 suffix=""
                 value={birthMonth}
               />
               <StatInput
                 label="Day"
                 onChange={setBirthDay}
+                placeholder="1-31"
                 suffix=""
                 value={birthDay}
               />
               <StatInput
                 label="Year"
                 onChange={setBirthYear}
+                placeholder={suggestedBirthYear}
                 suffix=""
                 value={birthYear}
               />
@@ -703,7 +712,7 @@ export function AuthLandingScreen({
           index={2}
           next={next}
           title="What's your sex?"
-          subtitle="Used for creator-style previews and personalization. You can skip the signal."
+          subtitle="Used for creator-style previews and personalization."
           width={width}
         >
           <View style={styles.optionList}>
@@ -1707,12 +1716,14 @@ function StatInput({
   decimal = false,
   label,
   onChange,
+  placeholder,
   suffix,
   value,
 }: {
   decimal?: boolean;
   label: string;
   onChange: (value: string) => void;
+  placeholder?: string;
   suffix: string;
   value: string;
 }) {
@@ -1729,6 +1740,7 @@ function StatInput({
               : text.replace(/[^0-9]/g, "");
             onChange(sanitized.slice(0, decimal ? 6 : 5));
           }}
+          placeholder={placeholder}
           placeholderTextColor={colors.inputPlaceholder}
           style={styles.statInput}
           value={value}

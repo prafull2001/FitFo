@@ -155,6 +155,10 @@ export default function CoachSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
+  const messagePositionsRef = useRef<Record<number, number>>({});
+  const previousMessageCountRef = useRef(messages.length);
+  const previousPendingRef = useRef(pending);
+  const previousVisibleRef = useRef(visible);
   const workoutRef = useRef(workout);
   useEffect(() => {
     workoutRef.current = workout;
@@ -190,10 +194,56 @@ export default function CoachSheet({
   }, [visible, coachStatusBlink]);
 
   useEffect(() => {
+    const wasVisible = previousVisibleRef.current;
+    const wasPending = previousPendingRef.current;
+    const previousMessageCount = previousMessageCountRef.current;
+    const justOpened = visible && !wasVisible;
+    const firstNewAssistantIndex = messages.findIndex(
+      (message, idx) =>
+        idx >= previousMessageCount &&
+        message.role === "assistant" &&
+        message.variant !== "feature_feedback",
+    );
+    let latestAssistantIndex = -1;
+    for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+      const message = messages[idx];
+      if (message?.role === "assistant" && message.variant !== "feature_feedback") {
+        latestAssistantIndex = idx;
+        break;
+      }
+    }
+    const answerAnchorIndex =
+      firstNewAssistantIndex >= 0
+        ? firstNewAssistantIndex
+        : justOpened
+          ? latestAssistantIndex
+          : -1;
+    const shouldAnchorAnswer =
+      visible &&
+      answerAnchorIndex >= 0 &&
+      (wasPending || messages.length > previousMessageCount || justOpened);
+    const shouldScrollToPending =
+      visible &&
+      pending &&
+      (messages.length > previousMessageCount || !wasPending || justOpened);
+
+    previousVisibleRef.current = visible;
+    previousPendingRef.current = pending;
+    previousMessageCountRef.current = messages.length;
+
     if (!visible) return;
     const t = setTimeout(() => {
-      scrollRef.current?.scrollToEnd({ animated: true });
-    }, 50);
+      if (shouldAnchorAnswer) {
+        const y = messagePositionsRef.current[answerAnchorIndex];
+        if (typeof y === "number") {
+          scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+        }
+        return;
+      }
+      if (shouldScrollToPending) {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      }
+    }, 80);
     return () => clearTimeout(t);
   }, [messages, pending, visible]);
 
@@ -466,7 +516,13 @@ export default function CoachSheet({
                     : [];
                 if (message.variant === "feature_feedback") {
                   return (
-                    <View key={idx} style={styles.assistantRow}>
+                    <View
+                      key={idx}
+                      onLayout={(event) => {
+                        messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
+                      }}
+                      style={styles.assistantRow}
+                    >
                       <View
                         style={[
                           styles.assistantBubble,
@@ -494,67 +550,29 @@ export default function CoachSheet({
                 }
 
                 return (
-                  <View key={idx} style={styles.assistantRow}>
+                  <View
+                    key={idx}
+                    onLayout={(event) => {
+                      messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
+                    }}
+                    style={styles.assistantRow}
+                  >
                     <View style={styles.assistantBubble}>
                       {renderMarkdown(message.content, `m${idx}`, message.citations)}
                       {sortedAssistantCitations.length > 0 ? (
-                        <>
-                          <View style={styles.refsDivider} />
-                          <Text style={styles.refsHeading}>References</Text>
-                          {sortedAssistantCitations.map((cite) => {
-                            const tapUrl = resolveCoachCitationTapUrl(
-                              workoutRef.current?.source_url,
-                              cite.source_url,
-                            );
-                            const preview = clipReferenceSnippet(cite.snippet ?? "", 200);
-                            return (
-                              <Pressable
-                                key={`m${idx}-ref-${cite.index}`}
-                                accessibilityLabel={`Reference ${cite.index}. Open source`}
-                                accessibilityRole={tapUrl ? "link" : "button"}
-                                disabled={!tapUrl}
-                                hitSlop={10}
-                                onPress={
-                                  tapUrl
-                                    ? () => {
-                                        posthog.capture("coach_reference_open", {
-                                          citation_index: cite.index,
-                                        });
-                                        void Linking.openURL(tapUrl);
-                                      }
-                                    : undefined
-                                }
-                                style={[
-                                  styles.refRow,
-                                  !tapUrl && styles.refRowDisabled,
-                                ]}
-                              >
-                                <View style={styles.refIndexBadge}>
-                                  <Text style={styles.refIndexBadgeText}>
-                                    {cite.index}
-                                  </Text>
-                                </View>
-                                <View style={styles.refMiddle}>
-                                  <Text style={styles.refSnippetText} numberOfLines={4}>
-                                    {preview || cite.source_url || "Creator coaching tip"}
-                                  </Text>
-                                  {tapUrl ? (
-                                    <View style={styles.refOpenRow}>
-                                      <Ionicons
-                                        color={theme.colors.primary}
-                                        name="open-outline"
-                                        size={14}
-                                      />
-                                      <Text style={styles.refOpenLink}>Open reel</Text>
-                                    </View>
-                                  ) : (
-                                    <Text style={styles.refNoLinkText}>No link for this cite</Text>
-                                  )}
-                                </View>
-                              </Pressable>
-                            );
-                          })}
-                        </>
+                        <CoachReferences
+                          citations={sortedAssistantCitations}
+                          onOpenReference={(citationIndex, tapUrl) => {
+                            posthog.capture("coach_reference_open", {
+                              citation_index: citationIndex,
+                              source: "list",
+                            });
+                            void Linking.openURL(tapUrl);
+                          }}
+                          sourceUrl={workoutRef.current?.source_url}
+                          styles={styles}
+                          theme={theme}
+                        />
                       ) : null}
                     </View>
                   </View>
@@ -610,6 +628,95 @@ export default function CoachSheet({
         </KeyboardAvoidingView>
       </View>
     </Modal>
+  );
+}
+
+function CoachReferences({
+  citations,
+  onOpenReference,
+  sourceUrl,
+  styles,
+  theme,
+}: {
+  citations: ChatCitation[];
+  onOpenReference: (citationIndex: number, tapUrl: string) => void;
+  sourceUrl: string | null | undefined;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const countLabel = citations.length === 1 ? "1 ref" : `${citations.length} refs`;
+
+  return (
+    <>
+      <View style={styles.refsDivider} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+        style={({ pressed }) => [
+          styles.refsToggle,
+          pressed ? styles.refsTogglePressed : null,
+        ]}
+      >
+        <View style={styles.refsToggleLeft}>
+          <Ionicons
+            color={theme.colors.textSecondary}
+            name={expanded ? "chevron-up" : "chevron-down"}
+            size={16}
+          />
+          <Text style={styles.refsToggleText}>
+            {expanded ? "Hide references" : "Show references"}
+          </Text>
+        </View>
+        <Text style={styles.refsToggleCount}>{countLabel}</Text>
+      </Pressable>
+      {expanded ? (
+        <View style={styles.refsList}>
+          {citations.map((cite) => {
+            const tapUrl = resolveCoachCitationTapUrl(sourceUrl, cite.source_url);
+            const preview = clipReferenceSnippet(cite.snippet ?? "", 200);
+            return (
+              <Pressable
+                key={`ref-${cite.index}`}
+                accessibilityLabel={`Reference ${cite.index}. Open source`}
+                accessibilityRole={tapUrl ? "link" : "button"}
+                disabled={!tapUrl}
+                hitSlop={10}
+                onPress={tapUrl ? () => onOpenReference(cite.index, tapUrl) : undefined}
+                style={[
+                  styles.refRow,
+                  !tapUrl && styles.refRowDisabled,
+                ]}
+              >
+                <View style={styles.refIndexBadge}>
+                  <Text style={styles.refIndexBadgeText}>
+                    {cite.index}
+                  </Text>
+                </View>
+                <View style={styles.refMiddle}>
+                  <Text style={styles.refSnippetText} numberOfLines={4}>
+                    {preview || cite.source_url || "Creator coaching tip"}
+                  </Text>
+                  {tapUrl ? (
+                    <View style={styles.refOpenRow}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="open-outline"
+                        size={14}
+                      />
+                      <Text style={styles.refOpenLink}>Open reel</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.refNoLinkText}>No link for this cite</Text>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -830,6 +937,42 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       letterSpacing: 0.14,
       textTransform: "uppercase",
       marginBottom: 8,
+    },
+    refsToggle: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: radii.medium,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 42,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+    },
+    refsTogglePressed: {
+      opacity: 0.82,
+    },
+    refsToggleLeft: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      gap: 7,
+      minWidth: 0,
+    },
+    refsToggleText: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    refsToggleCount: {
+      color: colors.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 11,
+      marginLeft: 10,
+    },
+    refsList: {
+      marginTop: 8,
     },
     refRow: {
       flexDirection: "row",

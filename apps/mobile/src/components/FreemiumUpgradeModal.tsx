@@ -116,6 +116,15 @@ export function FreePlanIntroModal({
     <Modal animationType="fade" transparent visible={visible} onRequestClose={onContinue}>
       <View style={styles.overlay}>
         <View style={styles.card}>
+          <Pressable
+            accessibilityLabel="Continue with Fitfo Free"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={onContinue}
+            style={styles.closeButton}
+          >
+            <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+          </Pressable>
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             <View style={styles.iconBubble}>
               <Ionicons color={theme.colors.surface} name="sparkles" size={22} />

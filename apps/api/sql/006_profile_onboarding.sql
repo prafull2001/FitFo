@@ -46,7 +46,7 @@ create table if not exists public.profile_onboarding (
   constraint profile_onboarding_experience_level_allowed
     check (experience_level in ('beginner', 'intermediate', 'advanced')),
   constraint profile_onboarding_age_check
-    check (age between 13 and 120)
+    check (age between 1 and 100)
 );
 
 create index if not exists profile_onboarding_completed_at_idx

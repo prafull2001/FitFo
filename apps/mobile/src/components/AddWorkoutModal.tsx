@@ -52,6 +52,7 @@ interface AddWorkoutModalProps {
   onClose: () => void;
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
+  onBuildCustomProgram?: () => void;
   /** Open Apple Files / DocumentPicker and upload the selected CSV. */
   onImportFromCsv?: () => void;
   onSaveImported: () => void;
@@ -144,6 +145,7 @@ export function AddWorkoutModal({
   onClose,
   onSubmit,
   onCreateManual,
+  onBuildCustomProgram,
   onImportFromCsv,
   onSaveImported,
   onScheduleImported,
@@ -806,6 +808,34 @@ export function AddWorkoutModal({
                   </>
                 ) : null}
 
+                {onBuildCustomProgram ? (
+                  <Pressable
+                    onPress={onBuildCustomProgram}
+                    style={({ pressed }) => [
+                      styles.programButton,
+                      pressed ? styles.programButtonPressed : null,
+                    ]}
+                  >
+                    <View style={styles.programButtonIcon}>
+                      <Ionicons color={theme.colors.primary} name="sparkles" size={18} />
+                    </View>
+                    <View style={styles.programButtonCopy}>
+                      <Text style={styles.programButtonEyebrow}>10-week program</Text>
+                      <Text style={styles.programButtonTitle}>
+                        Build custom program
+                      </Text>
+                      <Text style={styles.programButtonSubtitle}>
+                        Built from your goals and schedule.
+                      </Text>
+                    </View>
+                    <Ionicons
+                      color={theme.colors.textMuted}
+                      name="chevron-forward"
+                      size={18}
+                    />
+                  </Pressable>
+                ) : null}
+
                 <Pressable onPress={onCreateManual}>
                   <Text style={styles.linkButton}>Create manually instead</Text>
                 </Pressable>
@@ -1397,6 +1427,59 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     csvStatusTextError: {
       color: theme.colors.error,
+    },
+    programButton: {
+      marginTop: 14,
+      minHeight: 78,
+      borderRadius: 22,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    programButtonPressed: {
+      opacity: 0.86,
+    },
+    programButtonIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.12)",
+    },
+    programButtonCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    programButtonEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    programButtonTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+    programButtonSubtitle: {
+      color: theme.colors.textSecondary,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
   });
 };

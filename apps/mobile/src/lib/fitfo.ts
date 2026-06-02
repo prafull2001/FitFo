@@ -5,6 +5,7 @@ import type {
   CompletedWorkoutRecord,
   JobResponse,
   LiftLatestSetSnapshot,
+  MuscleGroup,
   SavedWorkoutRecord,
   SavedRoutinePreview,
   ScheduledWorkoutRecord,
@@ -12,6 +13,7 @@ import type {
   WorkoutPlan,
   WorkoutRow,
 } from "../types";
+import { getMuscleGroupsForPlan } from "./muscleGroups";
 
 const LEGACY_IMPORT_DESCRIPTORS = [
   "Killer",
@@ -416,7 +418,7 @@ function inferFocusFromText(text: string): string | null {
     { keywords: ["squat", "hack squat", "leg press"], label: "Squat Day" },
     { keywords: ["bench", "bench press"], label: "Bench Day" },
     { keywords: ["pull up", "pull-up", "chin up", "chin-up"], label: "Pull-Up Session" },
-    { keywords: ["row", "lat pulldown", "back day"], label: "Back Builder" },
+    { keywords: ["row", "lat pulldown", "back day", "back workout", "back builder"], label: "Back Builder" },
     { keywords: ["shoulder", "overhead press", "lateral raise"], label: "Shoulder Day" },
     { keywords: ["bicep", "tricep", "arm day", "arms"], label: "Arm Day" },
     { keywords: ["glute", "glutes", "hip thrust", "hip thrusts"], label: "Glute Day" },
@@ -440,6 +442,260 @@ function inferFocusFromText(text: string): string | null {
   return null;
 }
 
+const FOCUS_TITLE_BY_GROUP: Record<MuscleGroup, string> = {
+  chest: "Chest Day",
+  back: "Back Builder",
+  shoulders: "Shoulder Day",
+  arms: "Arm Day",
+  legs: "Leg Day",
+};
+
+const TITLE_EXERCISE_GROUP_PATTERNS: Array<{
+  group: MuscleGroup;
+  patterns: RegExp[];
+}> = [
+  {
+    group: "legs",
+    patterns: [
+      /\bsquat(?:s)?\b/,
+      /\blunge(?:s)?\b/,
+      /\bleg\s*press\b/,
+      /\bleg\s*extensions?\b/,
+      /\bleg\s*curl\b/,
+      /\bham(?:string)?\s*curl\b/,
+      /\bhip\s*(?:adduction|abduction)\b/,
+      /\badductor(?:s)?\b/,
+      /\babductor(?:s)?\b/,
+      /\bhip\s*thrust\b/,
+      /\bglute\s*bridge\b/,
+      /\bcalf\s*raises?\b/,
+      /\bstep[-\s]?up\b/,
+      /\bbulgarian\s*split\s*squat\b/,
+      /\bsplit\s*squat\b/,
+      /\bgoblet\s*squat\b/,
+      /\bwall\s*sit\b/,
+      /\bquad(?:ricep)?s?\b/,
+      /\bglute(?:s)?\b/,
+      /\bhamstring(?:s)?\b/,
+    ],
+  },
+  {
+    group: "back",
+    patterns: [
+      /\brow(?:s|ing)?\b/,
+      /\bpull[-\s]?up\b/,
+      /\bpullup\b/,
+      /\bchin[-\s]?up\b/,
+      /\blat\s*(?:pull[-\s]?down|pulldown)?\b/,
+      /\bdeadlift\b/,
+      /\brdl\b/,
+      /\bromanian\s*deadlift\b/,
+      /\bshrug\b/,
+      /\bpullover\b/,
+      /\bback\s*extension\b/,
+      /\bsuperman\b/,
+    ],
+  },
+  {
+    group: "chest",
+    patterns: [
+      /\bbench\s*press\b/,
+      /\bchest\s*press\b/,
+      /\bpec(?:toral)?\s*(?:fly|flye|deck)?\b/,
+      /\b(?:cable|dumbbell|db|incline|decline|flat)?\s*fly(?:e|es)?\b/,
+      /\bpush[-\s]?up\b/,
+      /\bpushup\b/,
+      /\bdip(?:s)?\b/,
+      /\bchest\b/,
+    ],
+  },
+  {
+    group: "shoulders",
+    patterns: [
+      /\boverhead\s*press\b/,
+      /\b(?:military|shoulder|ohp|strict|push)\s*press\b/,
+      /\blateral\s*raises?\b/,
+      /\bside\s*raises?\b/,
+      /\bfront\s*raises?\b/,
+      /\brear\s*delt\b/,
+      /\bupright\s*row\b/,
+      /\barnold\s*press\b/,
+      /\bdelt(?:oid)?\b/,
+      /\bshoulder\b/,
+    ],
+  },
+  {
+    group: "arms",
+    patterns: [
+      /\bbicep(?:s)?\b/,
+      /\btricep(?:s)?\b/,
+      /\bhammer\s*curl\b/,
+      /\bpreacher\s*curl\b/,
+      /\bconcentration\s*curl\b/,
+      /\bskull\s*crusher\b/,
+      /\btricep\s*extension\b/,
+      /\bpush[-\s]?down\b/,
+      /\bkickback(?:s)?\b/,
+      /\bclose[-\s]?grip\s*(?:bench|press)\b/,
+    ],
+  },
+];
+
+function groupsForFocusLabel(label: string | null | undefined): MuscleGroup[] {
+  if (!label) {
+    return [];
+  }
+  const normalized = label.toLowerCase();
+  if (normalized.includes("leg") || normalized.includes("squat") || normalized.includes("glute")) {
+    return ["legs"];
+  }
+  if (normalized.includes("back") || normalized.includes("pull") || normalized.includes("deadlift")) {
+    return ["back"];
+  }
+  if (normalized.includes("chest") || normalized.includes("bench")) {
+    return ["chest"];
+  }
+  if (normalized.includes("shoulder")) {
+    return ["shoulders"];
+  }
+  if (normalized.includes("arm") || normalized.includes("bicep") || normalized.includes("tricep")) {
+    return ["arms"];
+  }
+  if (normalized.includes("upper body")) {
+    return ["chest", "back", "shoulders", "arms"];
+  }
+  if (normalized.includes("full body")) {
+    return ["chest", "back", "shoulders", "arms", "legs"];
+  }
+  return [];
+}
+
+function groupsOverlap(left: MuscleGroup[], right: MuscleGroup[]): boolean {
+  return left.some((group) => right.includes(group));
+}
+
+function focusLabelFromMuscleGroups(groups: MuscleGroup[]): string | null {
+  const unique = Array.from(new Set(groups));
+  if (unique.length === 0) {
+    return null;
+  }
+  if (unique.length === 1) {
+    return FOCUS_TITLE_BY_GROUP[unique[0]];
+  }
+  const has = (group: MuscleGroup) => unique.includes(group);
+  if (has("chest") && has("shoulders") && has("arms") && !has("back") && !has("legs")) {
+    return "Push Day";
+  }
+  if (has("back") && has("arms") && !has("chest") && !has("legs")) {
+    return "Pull Day";
+  }
+  if (has("legs") && unique.length <= 2) {
+    return "Lower Body Session";
+  }
+  if (!has("legs") && unique.length >= 2) {
+    return "Upper Body Session";
+  }
+  return "Full Body Session";
+}
+
+function inferGroupsFromExerciseNameForTitle(name: string): MuscleGroup[] {
+  const text = name.toLowerCase();
+  const groups = new Set<MuscleGroup>();
+  for (const { group, patterns } of TITLE_EXERCISE_GROUP_PATTERNS) {
+    if (patterns.some((pattern) => pattern.test(text))) {
+      groups.add(group);
+    }
+  }
+  return Array.from(groups);
+}
+
+function getExerciseNames(plan: WorkoutPlan): string[] {
+  return plan.blocks.flatMap((block) =>
+    block.exercises
+      .map((exercise) => asString(exercise.name))
+      .filter((name): name is string => Boolean(name)),
+  );
+}
+
+function getDominantExerciseGroup(plan: WorkoutPlan): MuscleGroup | null {
+  const names = getExerciseNames(plan);
+  if (names.length < 2) {
+    return null;
+  }
+  const counts: Record<MuscleGroup, number> = {
+    chest: 0,
+    back: 0,
+    shoulders: 0,
+    arms: 0,
+    legs: 0,
+  };
+  let matchedExerciseCount = 0;
+  for (const name of names) {
+    const groups = inferGroupsFromExerciseNameForTitle(name);
+    if (groups.length === 0) {
+      continue;
+    }
+    matchedExerciseCount += 1;
+    for (const group of groups) {
+      counts[group] += 1;
+    }
+  }
+  if (matchedExerciseCount < 2) {
+    return null;
+  }
+  const ranked = (Object.entries(counts) as Array<[MuscleGroup, number]>)
+    .sort((left, right) => right[1] - left[1]);
+  const [topGroup, topCount] = ranked[0];
+  const secondCount = ranked[1]?.[1] ?? 0;
+  if (topCount >= 2 && topCount / matchedExerciseCount >= 0.6 && topCount > secondCount) {
+    return topGroup;
+  }
+  return null;
+}
+
+function getPlanFocusEvidence(
+  plan: WorkoutPlan | null | undefined,
+): { label: string; groups: MuscleGroup[]; strong: boolean } | null {
+  if (!plan) {
+    return null;
+  }
+  const dominantGroup = getDominantExerciseGroup(plan);
+  if (dominantGroup) {
+    return {
+      label: FOCUS_TITLE_BY_GROUP[dominantGroup],
+      groups: [dominantGroup],
+      strong: true,
+    };
+  }
+
+  const groups = getMuscleGroupsForPlan(plan);
+  const label = focusLabelFromMuscleGroups(groups);
+  return label ? { label, groups, strong: groups.length === 1 } : null;
+}
+
+function shouldPreferPlanFocusOverTitle(
+  title: string | null | undefined,
+  planFocus: { groups: MuscleGroup[]; strong: boolean } | null,
+): boolean {
+  if (!title || !planFocus?.strong) {
+    return false;
+  }
+  const titleGroups = groupsForFocusLabel(inferFocusFromText(title));
+  return titleGroups.length > 0 && !groupsOverlap(titleGroups, planFocus.groups);
+}
+
+function formatFocusWithCreator(
+  focus: string,
+  sourceUrl: string | null | undefined,
+  title?: string | null,
+): string {
+  const creatorLabel = getCreatorDisplayLabel(sourceUrl, title);
+  const creatorName = creatorLabel
+    ? humanizeWords(creatorLabel.replace(/^@/, ""))
+    : null;
+  return creatorName ? `${toPossessive(creatorName)} ${focus}` : focus;
+}
+
 function getPrimaryExerciseName(plan: WorkoutPlan): string | null {
   for (const block of plan.blocks) {
     for (const exercise of block.exercises) {
@@ -457,12 +713,20 @@ function getWorkoutFocus(workout: WorkoutRow, job?: JobResponse | null): string 
   const explicitRaw = asString(workout.title) || asString(workout.plan.title);
   const suspectExerciseTitle = isLikelyMisassignedExerciseTitle(explicitRaw, workout.plan);
   const explicitTitle = normalizeTitleCandidateForPlan(explicitRaw);
+  const planFocus = getPlanFocusEvidence(workout.plan);
   if (
     explicitTitle &&
     !GENERIC_ROUTINE_TITLES.has(explicitTitle.toLowerCase()) &&
     !suspectExerciseTitle
   ) {
+    if (shouldPreferPlanFocusOverTitle(explicitTitle, planFocus)) {
+      return planFocus!.label;
+    }
     return humanizeWords(explicitTitle);
+  }
+
+  if (planFocus?.strong) {
+    return planFocus.label;
   }
 
   const captionMatch = extractCaption(job);
@@ -515,12 +779,20 @@ function getWorkoutFocusFromPlan(plan: WorkoutPlan, fallbackTitle?: string | nul
   const explicitTitle = planTitleCandidate || fallbackCandidate;
   const suspectSource = asString(plan.title) || asString(fallbackTitle);
   const suspectExerciseTitle = isLikelyMisassignedExerciseTitle(suspectSource, plan);
+  const planFocus = getPlanFocusEvidence(plan);
   if (
     explicitTitle &&
     !GENERIC_ROUTINE_TITLES.has(explicitTitle.toLowerCase()) &&
     !suspectExerciseTitle
   ) {
+    if (shouldPreferPlanFocusOverTitle(explicitTitle, planFocus)) {
+      return planFocus!.label;
+    }
     return stripLegacyImportDescriptor(humanizeWords(explicitTitle));
+  }
+
+  if (planFocus?.strong) {
+    return planFocus.label;
   }
 
   const primaryExercise = getPrimaryExerciseName(plan);
@@ -557,6 +829,7 @@ export function getRoutineDisplayTitle(input: {
   workoutPlan?: WorkoutPlan | null;
 }): string {
   const cleanedTitle = stripLegacyImportDescriptor(input.title);
+  const planFocusEvidence = getPlanFocusEvidence(input.workoutPlan);
   const suspectExerciseTitle =
     input.workoutPlan &&
     cleanedTitle &&
@@ -570,16 +843,15 @@ export function getRoutineDisplayTitle(input: {
     !suspectExerciseTitle &&
     !captionNoise
   ) {
+    if (shouldPreferPlanFocusOverTitle(cleanedTitle, planFocusEvidence)) {
+      return formatFocusWithCreator(
+        planFocusEvidence!.label,
+        input.sourceUrl,
+        cleanedTitle,
+      );
+    }
     return titleCase(cleanedTitle) || cleanedTitle;
   }
-
-  const creatorLabel = getCreatorDisplayLabel(
-    input.sourceUrl,
-    suspectExerciseTitle ? undefined : cleanedTitle,
-  );
-  const creatorName = creatorLabel
-    ? humanizeWords(creatorLabel.replace(/^@/, ""))
-    : null;
 
   const planFocusRaw = input.workoutPlan
     ? getWorkoutFocusFromPlan(input.workoutPlan, cleanedTitle)
@@ -592,7 +864,11 @@ export function getRoutineDisplayTitle(input: {
   const focus = planFocus || captionFocus;
 
   if (focus) {
-    return creatorName ? `${toPossessive(creatorName)} ${focus}` : focus;
+    return formatFocusWithCreator(
+      focus,
+      input.sourceUrl,
+      suspectExerciseTitle ? undefined : cleanedTitle,
+    );
   }
 
   if (cleanedTitle) {
@@ -925,7 +1201,12 @@ export function createActiveSessionFromPlan(
     title?: string;
   },
 ): ActiveSessionPreview {
-  const rawTitle = overrides?.title || plan.title || "Imported Workout";
+  const requestedTitle = overrides?.title || plan.title || "Imported Workout";
+  const rawTitle = getRoutineDisplayTitle({
+    sourceUrl: overrides?.sourceUrl,
+    title: requestedTitle,
+    workoutPlan: plan,
+  });
   const title = titleCase(rawTitle) || rawTitle;
   const rawDescription =
     overrides?.description ||

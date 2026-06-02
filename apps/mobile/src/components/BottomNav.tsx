@@ -44,7 +44,7 @@ const leftTabs: TabConfig[] = [
 const rightTabs: TabConfig[] = [
   {
     key: "coach",
-    label: "Coach",
+    label: "Recovery",
     icon: "sparkles-outline",
     activeIcon: "sparkles",
   },

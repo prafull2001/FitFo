@@ -26,6 +26,7 @@ import { PostHogProvider } from "posthog-react-native";
 import { posthog } from "./src/lib/posthog";
 import { applyDefaultFont } from "./src/lib/fonts";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
+import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
 import {
   CancellationFeedbackModal,
   type CancellationFeedbackSubmit,
@@ -115,6 +116,8 @@ import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   buildCustomProgramScheduledWorkouts,
   createCustomProgramBuildResult,
+  readStoredCustomProgramRecord,
+  storeCustomProgramRecord,
   type CustomProgramBuildResult,
   type CustomProgramConfig,
   type CustomProgramGenerationMode,
@@ -509,6 +512,12 @@ export default function App() {
     null,
   );
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
+  const [isCustomProgramBuilderVisible, setIsCustomProgramBuilderVisible] =
+    useState(false);
+  const [customProgramGenerationMode, setCustomProgramGenerationMode] =
+    useState<CustomProgramGenerationMode>("restart");
+  const [storedCustomProgram, setStoredCustomProgram] =
+    useState<StoredCustomProgramRecord | null>(null);
   const [proAnnouncementVisible, setProAnnouncementVisible] = useState(false);
   const proAnnouncementHydratedRef = useRef(false);
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>(
@@ -630,6 +639,24 @@ export default function App() {
   useEffect(() => {
     scheduledWorkoutsRef.current = scheduledWorkouts;
   }, [scheduledWorkouts]);
+
+  useEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId) {
+      setStoredCustomProgram(null);
+      setIsCustomProgramBuilderVisible(false);
+      return;
+    }
+    let cancelled = false;
+    void readStoredCustomProgramRecord(userId).then((record) => {
+      if (!cancelled) {
+        setStoredCustomProgram(record);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
@@ -970,6 +997,23 @@ export default function App() {
       );
     }
   }, [activeSession, isActiveWorkoutVisible]);
+
+  useEffect(() => {
+    setActiveSession((current) => {
+      if (!current?.workoutPlan) {
+        return current;
+      }
+      const nextTitle = getRoutineDisplayTitle({
+        sourceUrl: current.sourceUrl,
+        title: current.title,
+        workoutPlan: current.workoutPlan,
+      }).trim();
+      if (!nextTitle || nextTitle === current.title) {
+        return current;
+      }
+      return { ...current, title: nextTitle };
+    });
+  }, [activeSession?.sourceUrl, activeSession?.title, activeSession?.workoutPlan]);
 
   useEffect(() => {
     if (!workout || handledImportedWorkoutId.current === workout.id) {
@@ -2979,6 +3023,74 @@ export default function App() {
     [accessToken, currentUser, isFreePlan],
   );
 
+  const openCustomProgramBuilder = useCallback(
+    (mode: CustomProgramGenerationMode) => {
+      setCustomProgramGenerationMode(mode);
+      setIsAddWorkoutVisible(false);
+      setIsCustomProgramBuilderVisible(true);
+    },
+    [],
+  );
+
+  const handleOpenCustomProgramBuilder = useCallback(() => {
+    if (isFreePlan) {
+      setIsAddWorkoutVisible(false);
+      openUpgradePrompt("AI-driven custom programs are a Pro feature.");
+      return;
+    }
+    if (!storedCustomProgram) {
+      openCustomProgramBuilder("restart");
+      return;
+    }
+    Alert.alert(
+      "Rebuild your program?",
+      "Update keeps this training block going from your current week. Start over removes the remaining scheduled program workouts and begins again at Week 1.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Update current block",
+          onPress: () => openCustomProgramBuilder("update"),
+        },
+        {
+          text: "Start over",
+          style: "destructive",
+          onPress: () => openCustomProgramBuilder("restart"),
+        },
+      ],
+    );
+  }, [
+    isFreePlan,
+    openCustomProgramBuilder,
+    openUpgradePrompt,
+    storedCustomProgram,
+  ]);
+
+  const handleGenerateCustomProgram = useCallback(
+    async (config: CustomProgramConfig): Promise<CustomProgramBuildResult> => {
+      if (!currentUser?.id) {
+        throw new Error("Sign in before building a custom program.");
+      }
+      const result = await handleBuildCustomProgram(config, {
+        existingProgram: storedCustomProgram,
+        generationMode: customProgramGenerationMode,
+      });
+      const record: StoredCustomProgramRecord = {
+        ...result,
+        builtAt: new Date().toISOString(),
+        feedback: null,
+      };
+      await storeCustomProgramRecord(currentUser.id, record);
+      setStoredCustomProgram(record);
+      return result;
+    },
+    [
+      currentUser?.id,
+      customProgramGenerationMode,
+      handleBuildCustomProgram,
+      storedCustomProgram,
+    ],
+  );
+
   const maybeRequestStoreReviewAfterFirstWorkout = useCallback(
     async (userId: string) => {
       if (storeReviewPromptQueuedUserIdsRef.current.has(userId)) {
@@ -4204,7 +4316,6 @@ export default function App() {
       return (
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
-          onBuildCustomProgram={handleBuildCustomProgram}
           onOpenWorkouts={() => setActiveTab("saved")}
           profile={currentUser}
           isFreePlan={isFreePlan}
@@ -4484,6 +4595,7 @@ export default function App() {
               <View style={styles.screenArea}>
                 {renderAuthenticatedScreen()}
                 <SavedWorkoutsCoachmark
+                  blockOutside={false}
                   body="Tap here for cues, weight guidance, and substitutions during your workout."
                   onTargetPress={() => {
                     if (!currentUser?.id) {
@@ -4603,6 +4715,7 @@ export default function App() {
         job={job}
         ingestionJobId={jobId}
         onClose={handleCloseAddWorkout}
+        onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleCreateManualWorkout}
         onImportFromCsv={handleImportFromCsv}
@@ -4623,6 +4736,27 @@ export default function App() {
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}
       />
+
+      {currentUser ? (
+        <CustomProgramBuilderModal
+          generationMode={customProgramGenerationMode}
+          initialConfig={storedCustomProgram?.config ?? null}
+          onClose={() => setIsCustomProgramBuilderVisible(false)}
+          onGenerate={handleGenerateCustomProgram}
+          onOpenWorkouts={() => {
+            setIsCustomProgramBuilderVisible(false);
+            setIsActiveWorkoutVisible(false);
+            setSelectedSavedRoutine(null);
+            setSelectedCompletedWorkout(null);
+            setIsProfileVisible(false);
+            setIsSavedLibraryVisible(false);
+            setActiveTab("saved");
+          }}
+          profile={currentUser}
+          themeMode={themeMode}
+          visible={isCustomProgramBuilderVisible}
+        />
+      ) : null}
 
       <ScheduleAgainModal
         visible={scheduleAgainTarget != null}

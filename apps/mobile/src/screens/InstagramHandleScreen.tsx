@@ -71,6 +71,20 @@ export function InstagramHandleScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
+      <Pressable
+        accessibilityLabel="Skip Instagram setup"
+        accessibilityRole="button"
+        disabled={isSubmitting}
+        onPress={onSkip}
+        style={({ pressed }) => [
+          styles.topSkipButton,
+          isSubmitting && styles.topSkipButtonDisabled,
+          pressed && styles.topSkipButtonPressed,
+        ]}
+      >
+        <Text style={styles.topSkipButtonText}>Skip</Text>
+      </Pressable>
+
       <View style={styles.card}>
         <View style={styles.iconShell}>
           <Ionicons color={theme.colors.primary} name="logo-instagram" size={28} />
@@ -125,19 +139,6 @@ export function InstagramHandleScreen({
             </>
           )}
         </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={isSubmitting}
-          onPress={onSkip}
-          style={({ pressed }) => [
-            styles.skipButton,
-            isSubmitting && styles.skipButtonDisabled,
-            pressed && styles.skipButtonPressed,
-          ]}
-        >
-          <Text style={styles.skipButtonText}>Skip for now</Text>
-        </Pressable>
       </View>
     </KeyboardAvoidingView>
   );
@@ -150,6 +151,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: theme.colors.background,
       paddingHorizontal: 24,
+    },
+    topSkipButton: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      minHeight: 42,
+      justifyContent: "center",
+      paddingHorizontal: 18,
+      position: "absolute",
+      right: 24,
+      top: Platform.OS === "ios" ? 58 : 34,
+      zIndex: 2,
+    },
+    topSkipButtonDisabled: {
+      opacity: 0.5,
+    },
+    topSkipButtonPressed: {
+      opacity: 0.72,
+    },
+    topSkipButtonText: {
+      color: theme.colors.textSecondary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     card: {
       borderRadius: 28,
@@ -251,22 +278,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-    },
-    skipButton: {
-      minHeight: 48,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    skipButtonDisabled: {
-      opacity: 0.5,
-    },
-    skipButtonPressed: {
-      opacity: 0.7,
-    },
-    skipButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
     },
   });

@@ -23,6 +23,8 @@ TrainingSplit = Literal[
 ]
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 OnboardingSex = Literal["male", "female", "prefer_not_to_say"]
+ONBOARDING_MIN_AGE = 1
+ONBOARDING_MAX_AGE = 100
 
 
 class UserOnboardingResponse(BaseModel):
@@ -34,7 +36,7 @@ class UserOnboardingResponse(BaseModel):
     weight_lbs: float = Field(..., gt=0, le=1000)
     height_inches: int = Field(..., ge=36, le=96)
     experience_level: ExperienceLevel
-    age: int = Field(..., ge=13, le=120)
+    age: int = Field(..., ge=ONBOARDING_MIN_AGE, le=ONBOARDING_MAX_AGE)
     completed_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
@@ -170,7 +172,7 @@ class SaveOnboardingRequest(BaseModel):
     weight_lbs: float = Field(..., gt=0, le=1000)
     height_inches: int = Field(..., ge=36, le=96)
     experience_level: ExperienceLevel
-    age: int = Field(..., ge=13, le=120)
+    age: int = Field(..., ge=ONBOARDING_MIN_AGE, le=ONBOARDING_MAX_AGE)
     birth_date: Optional[str] = Field(
         default=None,
         description="ISO calendar date YYYY-MM-DD from onboarding birthday step.",

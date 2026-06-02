@@ -261,20 +261,12 @@ export function RecoveryMapScreen({
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
           <Text style={[styles.eyebrow, { color: accent }]}>RECOVERY MAP</Text>
-          <Text style={styles.title}>Coach</Text>
+          <Text style={styles.title}>Recovery</Text>
           <Text style={styles.subtitle}>
             Track which muscles are still cooked vs. ready to train.
           </Text>
         </View>
       </View>
-
-      <ProgramBuilderCard
-        isFeedbackDue={isFeedbackDue}
-        onBuild={handleBuildPress}
-        onFeedback={openFeedback}
-        record={storedProgram}
-        themeMode={themeMode}
-      />
 
       <View style={styles.bodyCard}>
         <View style={styles.bodyRow}>

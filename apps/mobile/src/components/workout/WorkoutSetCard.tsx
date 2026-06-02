@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
   TextInput,
   Pressable,
   StyleSheet,
+  type KeyboardTypeOptions,
 } from "react-native";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import Animated, {
@@ -83,6 +84,9 @@ export default function WorkoutSetCard({
     : Boolean(String(set.loggedWeight).trim()) && Boolean(String(set.loggedReps).trim());
 
   const [hasDragged, setHasDragged] = useState(false);
+  const holdTimeInputRef = useRef<TextInput | null>(null);
+  const weightInputRef = useRef<TextInput | null>(null);
+  const repsInputRef = useRef<TextInput | null>(null);
   // Once a note exists for this set (or the user explicitly opens the input),
   // keep the editor visible. Local state — there's no need to round-trip an
   // "expanded" flag through the persisted data model.
@@ -289,7 +293,9 @@ export default function WorkoutSetCard({
           <View style={styles.inputsArea}>
             {isTimed ? (
               <BigInput
+                inputRef={holdTimeInputRef}
                 label="HOLD TIME"
+                keyboardType="number-pad"
                 unit="sec"
                 value={set.loggedReps}
                 placeholder={String(set.targetDurationSec ?? 0)}
@@ -298,16 +304,20 @@ export default function WorkoutSetCard({
             ) : (
               <View style={styles.inputRow}>
                 <BigInput
+                  inputRef={weightInputRef}
                   label="WEIGHT"
                   unit={displayWeightUnit}
                   value={set.loggedWeight}
                   placeholder="0"
                   onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
+                  onSubmitEditing={() => repsInputRef.current?.focus()}
                   flex={1.2}
                 />
                 <View style={{ width: 8 }} />
                 <BigInput
+                  inputRef={repsInputRef}
                   label="REPS"
+                  keyboardType="number-pad"
                   unit={set.targetReps ? `/ ${set.targetReps}` : ""}
                   value={set.loggedReps}
                   placeholder={set.targetReps ? String(set.targetReps) : "0"}
@@ -378,23 +388,37 @@ function normalizeLiftLabel(label?: string | null) {
 }
 
 function BigInput({
+  inputRef,
+  keyboardType = "decimal-pad",
   label,
   unit,
   value,
   placeholder,
   onChangeText,
+  onSubmitEditing,
   flex,
 }: {
+  inputRef?: React.RefObject<TextInput | null>;
+  keyboardType?: KeyboardTypeOptions;
   label: string;
   unit: string;
   value: string;
   placeholder: string;
   onChangeText: (v: string) => void;
+  onSubmitEditing?: () => void;
   flex?: number;
 }) {
   const [focused, setFocused] = useState(false);
+  const fallbackInputRef = useRef<TextInput | null>(null);
+  const resolvedInputRef = inputRef ?? fallbackInputRef;
+  const focusInput = () => {
+    resolvedInputRef.current?.focus();
+  };
   return (
-    <View
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label.toLowerCase()} input`}
+      onPress={focusInput}
       style={[
         styles.bigInput,
         focused && styles.bigInputFocused,
@@ -404,20 +428,24 @@ function BigInput({
       <Text style={styles.bigInputLabel}>{label}</Text>
       <View style={styles.bigInputValueRow}>
         <TextInput
+          ref={resolvedInputRef}
           style={styles.bigInputValue}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={C.textMuted}
-          keyboardType="decimal-pad"
+          keyboardType={keyboardType}
           returnKeyType="done"
+          blurOnSubmit={false}
+          onSubmitEditing={onSubmitEditing}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          rejectResponderTermination={false}
           selectTextOnFocus
         />
         {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
