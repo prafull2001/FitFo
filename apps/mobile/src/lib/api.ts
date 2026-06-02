@@ -103,6 +103,40 @@ function humanizeErrorPayload(status: number, rawBody: string): string {
   return body;
 }
 
+function formatValidationLocation(loc: unknown): string {
+  if (!Array.isArray(loc)) {
+    return "";
+  }
+  return loc
+    .map((part) => String(part))
+    .filter((part) => !["body", "query", "path"].includes(part))
+    .join(".");
+}
+
+function messageFromValidationDetail(detail: unknown): string | null {
+  if (!Array.isArray(detail)) {
+    return null;
+  }
+  const messages = detail
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") {
+        return null;
+      }
+      const record = entry as { loc?: unknown; msg?: unknown };
+      if (typeof record.msg !== "string" || !record.msg.trim()) {
+        return null;
+      }
+      const loc = formatValidationLocation(record.loc);
+      return loc ? `${loc}: ${record.msg.trim()}` : record.msg.trim();
+    })
+    .filter((value): value is string => Boolean(value));
+
+  if (messages.length === 0) {
+    return null;
+  }
+  return messages.slice(0, 3).join("\n");
+}
+
 interface RequestOptions extends RequestInit {
   accessToken?: string;
 }
@@ -126,7 +160,10 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
     try {
       const parsed = JSON.parse(body) as { detail?: unknown };
       const detail = parsed.detail;
-      if (typeof detail === "string" && detail.trim()) {
+      const validationMessage = messageFromValidationDetail(detail);
+      if (validationMessage) {
+        message = validationMessage;
+      } else if (typeof detail === "string" && detail.trim()) {
         message = looksLikeHtmlPayload(detail)
           ? defaultMessageForStatus(response.status)
           : detail.trim();

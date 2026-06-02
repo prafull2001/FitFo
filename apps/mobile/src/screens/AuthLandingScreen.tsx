@@ -369,11 +369,17 @@ export function AuthLandingScreen({
   const metricHeightInches = Number.isFinite(parsedHeightCm)
     ? cmToInches(parsedHeightCm)
     : 0;
-  const totalHeightInches =
+  const rawHeightInches =
     unitSystem === "metric" ? metricHeightInches : imperialHeightInches;
+  const totalHeightInches = Number.isFinite(rawHeightInches)
+    ? Math.round(rawHeightInches)
+    : 0;
   const numericWeight =
     unitSystem === "metric" ? kgToLbs(parsedWeightKg) : parsedWeightLbs;
-  const hasValidHeight = Number.isFinite(totalHeightInches) && totalHeightInches > 0;
+  const hasValidHeight =
+    Number.isFinite(totalHeightInches) &&
+    totalHeightInches >= 36 &&
+    totalHeightInches <= 96;
   const hasValidWeight = Number.isFinite(numericWeight) && numericWeight > 0;
 
   // Username has both a synchronous format check and an async server check.
