@@ -16,6 +16,7 @@ import { getTheme, type ThemeMode } from "../theme";
 interface InstagramHandleScreenProps {
   error?: string | null;
   isSubmitting?: boolean;
+  onBack?: () => void;
   onContinue: (handle: string) => void;
   onSkip: () => void;
   themeMode?: ThemeMode;
@@ -43,6 +44,7 @@ function getInstagramHint(handle: string): string {
 export function InstagramHandleScreen({
   error,
   isSubmitting = false,
+  onBack,
   onContinue,
   onSkip,
   themeMode = "dark",
@@ -71,6 +73,26 @@ export function InstagramHandleScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
+      {onBack ? (
+        <Pressable
+          accessibilityLabel="Go back from Instagram setup"
+          accessibilityRole="button"
+          disabled={isSubmitting}
+          onPress={onBack}
+          style={({ pressed }) => [
+            styles.topBackButton,
+            isSubmitting && styles.topSkipButtonDisabled,
+            pressed && styles.topSkipButtonPressed,
+          ]}
+        >
+          <Ionicons
+            color={theme.colors.textSecondary}
+            name="chevron-back"
+            size={22}
+          />
+        </Pressable>
+      ) : null}
+
       <Pressable
         accessibilityLabel="Skip Instagram setup"
         accessibilityRole="button"
@@ -151,6 +173,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: theme.colors.background,
       paddingHorizontal: 24,
+    },
+    topBackButton: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      height: 42,
+      justifyContent: "center",
+      left: 24,
+      position: "absolute",
+      top: Platform.OS === "ios" ? 58 : 34,
+      width: 42,
+      zIndex: 2,
     },
     topSkipButton: {
       alignItems: "center",

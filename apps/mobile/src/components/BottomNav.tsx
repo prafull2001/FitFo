@@ -22,8 +22,9 @@ interface BottomNavProps {
 type TabConfig = {
   key: AppTab;
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
+  icon?: keyof typeof Ionicons.glyphMap;
+  activeIcon?: keyof typeof Ionicons.glyphMap;
+  customIcon?: "verticalBattery";
 };
 
 const leftTabs: TabConfig[] = [
@@ -45,8 +46,7 @@ const rightTabs: TabConfig[] = [
   {
     key: "coach",
     label: "Recovery",
-    icon: "sparkles-outline",
-    activeIcon: "sparkles",
+    customIcon: "verticalBattery",
   },
   {
     key: "profile",
@@ -77,6 +77,7 @@ export function BottomNav({
 
   const renderTab = (tab: TabConfig) => {
     const isActive = tab.key === activeTab;
+    const iconColor = isActive ? "#FFFFFF" : inactiveColor;
     return (
       <Pressable
         key={tab.key}
@@ -93,11 +94,49 @@ export function BottomNav({
             isActive ? styles.iconWrapActive : null,
           ]}
         >
-          <Ionicons
-            color={isActive ? "#FFFFFF" : inactiveColor}
-            name={isActive ? tab.activeIcon : tab.icon}
-            size={17}
-          />
+          {tab.customIcon === "verticalBattery" ? (
+            <View style={styles.verticalBattery}>
+              <View
+                style={[
+                  styles.verticalBatteryCap,
+                  { backgroundColor: iconColor },
+                ]}
+              />
+              <View
+                style={[
+                  styles.verticalBatteryBody,
+                  { borderColor: iconColor },
+                ]}
+              >
+                <Ionicons
+                  color={iconColor}
+                  name="flash"
+                  size={8}
+                  style={styles.verticalBatteryBolt}
+                />
+                <View style={styles.verticalBatteryBars}>
+                  <View
+                    style={[
+                      styles.verticalBatteryBar,
+                      { backgroundColor: iconColor },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.verticalBatteryBar,
+                      { backgroundColor: iconColor },
+                    ]}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : tab.icon && tab.activeIcon ? (
+            <Ionicons
+              color={iconColor}
+              name={isActive ? tab.activeIcon : tab.icon}
+              size={17}
+            />
+          ) : null}
         </View>
         <Text
           style={[
@@ -216,6 +255,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 4 },
       elevation: 6,
+    },
+    verticalBattery: {
+      width: 18,
+      height: 22,
+      alignItems: "center",
+      justifyContent: "flex-start",
+    },
+    verticalBatteryCap: {
+      width: 7,
+      height: 2,
+      borderTopLeftRadius: 2,
+      borderTopRightRadius: 2,
+      marginBottom: 1,
+    },
+    verticalBatteryBody: {
+      width: 14,
+      height: 18,
+      borderWidth: 1.6,
+      borderRadius: 4,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+    },
+    verticalBatteryBolt: {
+      position: "absolute",
+      top: 3,
+    },
+    verticalBatteryBars: {
+      position: "absolute",
+      left: 2,
+      right: 2,
+      bottom: 2,
+      gap: 2,
+    },
+    verticalBatteryBar: {
+      height: 1.4,
+      borderRadius: 999,
     },
     importButton: {
       width: 50,

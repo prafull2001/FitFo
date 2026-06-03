@@ -28,6 +28,18 @@ def _env_csv(name: str) -> set[str]:
     return {part.strip() for part in normalized.split(",") if part.strip()}
 
 
+def _phone_variants(value: Any) -> set[str]:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if not digits:
+        return set()
+    variants = {digits}
+    if len(digits) == 10:
+        variants.add(f"1{digits}")
+    if len(digits) == 11 and digits.startswith("1"):
+        variants.add(digits[1:])
+    return variants
+
+
 def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
     """True when this account should be treated as Pro on the backend."""
     user_id = str(profile.get("id") or "").strip()
@@ -40,10 +52,12 @@ def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
         if email in env_emails:
             return True
 
-    phone = str(profile.get("phone") or "").replace(" ", "")
-    if phone:
-        env_phones = {p.replace(" ", "") for p in _env_csv("FITFO_PRO_BYPASS_PHONES")}
-        if phone in env_phones:
+    phone_variants = _phone_variants(profile.get("phone"))
+    if phone_variants:
+        env_phone_variants = set()
+        for phone in _env_csv("FITFO_PRO_BYPASS_PHONES"):
+            env_phone_variants.update(_phone_variants(phone))
+        if phone_variants & env_phone_variants:
             return True
 
     return False

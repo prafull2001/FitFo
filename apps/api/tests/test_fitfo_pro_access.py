@@ -34,7 +34,7 @@ class FitfoProBypassTests(unittest.TestCase):
         self.assertTrue(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
 
     def test_env_phone_normalized(self) -> None:
-        os.environ["FITFO_PRO_BYPASS_PHONES"] = "+1 555 000 1111"
+        os.environ["FITFO_PRO_BYPASS_PHONES"] = "(555) 000-1111"
         profile = {"id": "x", "email": None, "phone": "+15550001111"}
         self.assertTrue(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
 

@@ -81,7 +81,6 @@ interface ActiveWorkoutScreenProps {
   } | null;
   userId?: string | null;
   accessToken?: string | null;
-  isFreePlan?: boolean;
   onRequireUpgrade?: (message: string) => void;
   onOpenSuggestFeatures?: () => void;
 }
@@ -163,7 +162,6 @@ export function ActiveWorkoutScreen({
   resolveExerciseLiftSummary,
   userId = null,
   accessToken = null,
-  isFreePlan = false,
   onRequireUpgrade,
   onOpenSuggestFeatures,
 }: ActiveWorkoutScreenProps) {
@@ -763,7 +761,6 @@ export function ActiveWorkoutScreen({
         themeMode={themeMode}
         userId={userId}
         accessToken={accessToken}
-        isFreePlan={isFreePlan}
         onRequireUpgrade={onRequireUpgrade}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
       />

@@ -10,7 +10,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
 import {
@@ -366,6 +367,13 @@ export function AddWorkoutModal({
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
+        <BlurView
+          intensity={theme.mode === "dark" ? 24 : 18}
+          pointerEvents="none"
+          style={styles.backdropBlur}
+          tint={theme.mode === "dark" ? "dark" : "light"}
+        />
+        <View pointerEvents="none" style={styles.backdropScrim} />
         <View style={styles.card}>
           <Pressable onPress={onClose} style={styles.closeButton}>
             <Ionicons color={theme.colors.textMuted} name="close" size={20} />
@@ -478,20 +486,29 @@ export function AddWorkoutModal({
               </View>
             ) : !hasImportedWorkout ? (
               <>
-                <View style={styles.headerIcon}>
-                  <MaterialIcons
-                    color={theme.colors.primary}
-                    name="fitness-center"
-                    size={24}
-                  />
-                </View>
-                <Text style={styles.title}>Import Workout</Text>
+                <Text style={styles.title}>Add a workout</Text>
                 <Text style={styles.subtitle}>
-                  Share from TikTok or Instagram, or paste a link.
+                  Bring one in, or build from scratch.
                 </Text>
 
+                {onBuildCustomProgram ? (
+                  <View style={styles.segmentedControl}>
+                    <View style={styles.segmentTabActive}>
+                      <Text style={styles.segmentTextActive}>Import a link</Text>
+                    </View>
+                    <Pressable
+                      onPress={onBuildCustomProgram}
+                      style={({ pressed }) => [
+                        styles.segmentTab,
+                        pressed ? styles.segmentTabPressed : null,
+                      ]}
+                    >
+                      <Text style={styles.segmentText}>Build a program</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
                 <View style={styles.formBlock}>
-                  <Text style={styles.label}>Link</Text>
                   <View style={styles.inputShell}>
                     <Ionicons
                       color={theme.colors.textMuted}
@@ -522,14 +539,66 @@ export function AddWorkoutModal({
                   >
                     <View style={styles.buttonRow}>
                       <Ionicons
-                        color={theme.colors.surface}
+                        color="#FFFFFF"
                         name="flash"
                         size={16}
                       />
-                      <Text style={styles.primaryButtonText}>Import Workout</Text>
+                      <Text style={styles.primaryButtonText}>Import workout</Text>
                     </View>
                   </Pressable>
                 </View>
+
+                <View style={styles.footerActions}>
+                  {onImportFromCsv ? (
+                    <>
+                      <Pressable
+                        disabled={isImportingCsv}
+                        onPress={onImportFromCsv}
+                        style={({ pressed }) => [
+                          styles.footerAction,
+                          isImportingCsv ? styles.footerActionDisabled : null,
+                          pressed ? styles.footerActionPressed : null,
+                        ]}
+                      >
+                        <Text style={styles.footerActionText}>
+                          {isImportingCsv ? "Importing CSV..." : "Import from CSV"}
+                        </Text>
+                      </Pressable>
+                      <View style={styles.footerDivider} />
+                    </>
+                  ) : null}
+                  <Pressable
+                    onPress={onCreateManual}
+                    style={({ pressed }) => [
+                      styles.footerAction,
+                      pressed ? styles.footerActionPressed : null,
+                    ]}
+                  >
+                    <Text style={styles.footerActionText}>Create manually</Text>
+                  </Pressable>
+                </View>
+
+                {csvImportStatus ? (
+                  <View
+                    style={[
+                      styles.csvStatusCard,
+                      csvImportStatus.kind === "success"
+                        ? styles.csvStatusCardSuccess
+                        : styles.csvStatusCardError,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.csvStatusText,
+                        csvImportStatus.kind === "success"
+                          ? styles.csvStatusTextSuccess
+                          : styles.csvStatusTextError,
+                      ]}
+                    >
+                      {csvImportStatus.message}
+                    </Text>
+                  </View>
+                ) : null}
               </>
             ) : null}
 
@@ -747,100 +816,6 @@ export function AddWorkoutModal({
               </View>
             ) : null}
 
-            {!hasImportedWorkout && !isCompiling ? (
-              <>
-                <View style={styles.orRow}>
-                  <View style={styles.orLine} />
-                  <Text style={styles.orText}>or</Text>
-                  <View style={styles.orLine} />
-                </View>
-
-                {onImportFromCsv ? (
-                  <>
-                    <Pressable
-                      disabled={isImportingCsv}
-                      onPress={onImportFromCsv}
-                      style={({ pressed }) => [
-                        styles.csvImportButton,
-                        isImportingCsv ? styles.csvImportButtonDisabled : null,
-                        pressed ? styles.csvImportButtonPressed : null,
-                      ]}
-                    >
-                      <View style={styles.buttonRow}>
-                        {isImportingCsv ? (
-                          <ActivityIndicator
-                            color={theme.colors.primary}
-                            size="small"
-                          />
-                        ) : (
-                          <Ionicons
-                            color={theme.colors.primary}
-                            name="cloud-upload-outline"
-                            size={18}
-                          />
-                        )}
-                        <Text style={styles.csvImportButtonText}>
-                          {isImportingCsv ? "Importing CSV…" : "Import from CSV"}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    {csvImportStatus ? (
-                      <View
-                        style={[
-                          styles.csvStatusCard,
-                          csvImportStatus.kind === "success"
-                            ? styles.csvStatusCardSuccess
-                            : styles.csvStatusCardError,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.csvStatusText,
-                            csvImportStatus.kind === "success"
-                              ? styles.csvStatusTextSuccess
-                              : styles.csvStatusTextError,
-                          ]}
-                        >
-                          {csvImportStatus.message}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </>
-                ) : null}
-
-                {onBuildCustomProgram ? (
-                  <Pressable
-                    onPress={onBuildCustomProgram}
-                    style={({ pressed }) => [
-                      styles.programButton,
-                      pressed ? styles.programButtonPressed : null,
-                    ]}
-                  >
-                    <View style={styles.programButtonIcon}>
-                      <Ionicons color={theme.colors.primary} name="sparkles" size={18} />
-                    </View>
-                    <View style={styles.programButtonCopy}>
-                      <Text style={styles.programButtonEyebrow}>Multi-month program</Text>
-                      <Text style={styles.programButtonTitle}>
-                        Build custom program
-                      </Text>
-                      <Text style={styles.programButtonSubtitle}>
-                        Built from your goals and schedule.
-                      </Text>
-                    </View>
-                    <Ionicons
-                      color={theme.colors.textMuted}
-                      name="chevron-forward"
-                      size={18}
-                    />
-                  </Pressable>
-                ) : null}
-
-                <Pressable onPress={onCreateManual}>
-                  <Text style={styles.linkButton}>Create manually instead</Text>
-                </Pressable>
-              </>
-            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -867,74 +842,108 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.overlay,
       padding: 24,
+    },
+    backdropBlur: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    backdropScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(0, 0, 0, 0.62)" : theme.colors.overlay,
     },
     card: {
       width: "100%",
-      maxWidth: 360,
+      maxWidth: 372,
       maxHeight: "92%",
-      borderRadius: 30,
+      borderRadius: 34,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "transparent",
       ...theme.shadows.card,
     },
     cardScroll: {
       width: "100%",
     },
     cardContent: {
-      padding: 24,
-      paddingBottom: 26,
+      paddingHorizontal: 28,
+      paddingTop: 40,
+      paddingBottom: 28,
     },
     closeButton: {
       position: "absolute",
-      top: 18,
-      right: 18,
+      top: 24,
+      right: 22,
       zIndex: 2,
       height: 32,
       width: 32,
       alignItems: "center",
       justifyContent: "center",
     },
-    headerIcon: {
-      height: 48,
-      width: 48,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 16,
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 16,
-    },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 31,
+      fontSize: 32,
+      lineHeight: 38,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.8,
+      letterSpacing: 0,
     },
     subtitle: {
-      marginTop: 4,
+      marginTop: 6,
       color: theme.colors.textSecondary,
       fontSize: 17,
       fontFamily: "satoshi",
       lineHeight: 24,
     },
-    formBlock: {
-      marginTop: 22,
-      gap: 12,
+    segmentedControl: {
+      marginTop: 30,
+      minHeight: 56,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surfaceMuted,
+      flexDirection: "row",
+      padding: 6,
     },
-    label: {
+    segmentTabActive: {
+      flex: 1,
+      borderRadius: 16,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#FFFFFF",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    segmentTab: {
+      flex: 1,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    segmentTabPressed: {
+      opacity: 0.74,
+    },
+    segmentTextActive: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    segmentText: {
       color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 2.4,
-      textTransform: "uppercase",
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    formBlock: {
+      marginTop: 30,
+      gap: 20,
     },
     inputShell: {
-      minHeight: 52,
-      borderRadius: theme.radii.large,
+      minHeight: 58,
+      borderRadius: 28,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -946,10 +955,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     input: {
       flex: 1,
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     primaryButton: {
-      minHeight: 54,
+      minHeight: 60,
       borderRadius: 999,
       backgroundColor: theme.colors.primaryBright,
       alignItems: "center",
@@ -969,10 +980,42 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       gap: 8,
     },
     primaryButtonText: {
-      color: theme.colors.surface,
-      fontSize: 17,
+      color: "#FFFFFF",
+      fontSize: 18,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    footerActions: {
+      marginTop: 24,
+      minHeight: 32,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    footerAction: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 4,
+      paddingHorizontal: 4,
+    },
+    footerActionDisabled: {
+      opacity: 0.58,
+    },
+    footerActionPressed: {
+      opacity: 0.7,
+    },
+    footerActionText: {
+      color: theme.colors.primary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    footerDivider: {
+      width: 1,
+      height: 24,
+      backgroundColor: theme.colors.borderSoft,
     },
     compilingBlock: {
       paddingTop: 8,
@@ -1353,55 +1396,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
-    orRow: {
-      marginTop: 18,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-    },
-    orLine: {
-      flex: 1,
-      height: 1,
-      backgroundColor: theme.colors.borderSoft,
-    },
-    orText: {
-      color: theme.colors.textMuted,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textTransform: "uppercase",
-    },
-    linkButton: {
-      marginTop: 18,
-      color: theme.colors.primary,
-      fontSize: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    csvImportButton: {
-      marginTop: 16,
-      minHeight: 52,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 18,
-    },
-    csvImportButtonDisabled: {
-      opacity: 0.65,
-    },
-    csvImportButtonPressed: {
-      opacity: 0.85,
-    },
-    csvImportButtonText: {
-      color: theme.colors.primary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
     csvStatusCard: {
       marginTop: 10,
       borderRadius: 14,
@@ -1427,59 +1421,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     csvStatusTextError: {
       color: theme.colors.error,
-    },
-    programButton: {
-      marginTop: 14,
-      minHeight: 78,
-      borderRadius: 22,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-    },
-    programButtonPressed: {
-      opacity: 0.86,
-    },
-    programButtonIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.12)",
-    },
-    programButtonCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    programButtonEyebrow: {
-      color: theme.colors.primary,
-      fontSize: 10,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.1,
-      textTransform: "uppercase",
-    },
-    programButtonTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
-    },
-    programButtonSubtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 12.5,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
   });
 };

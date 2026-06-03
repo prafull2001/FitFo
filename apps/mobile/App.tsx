@@ -40,11 +40,6 @@ import {
   type CoachmarkRect,
 } from "./src/components/SavedWorkoutsCoachmark";
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
-import {
-  FreePlanIntroModal,
-  ProFreemiumAnnouncementModal,
-  ProUpgradeModal,
-} from "./src/components/FreemiumUpgradeModal";
 import { BottomNav } from "./src/components/BottomNav";
 import { ScheduleAgainModal } from "./src/components/ScheduleAgainModal";
 import { useShareIntent } from "expo-share-intent";
@@ -94,7 +89,6 @@ import {
   patchProfile,
   saveInstagramHandle,
   saveOnboarding,
-  startFreeAccess,
   saveUsername,
   saveWorkoutForLater,
   sendOtp,
@@ -256,6 +250,43 @@ const AUTH_LANDING_AUTH_INDEX = 9;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 const STORE_REVIEW_COMPLETION_RATIO_THRESHOLD = 0.7;
 
+function getOnboardingReviewPayload(
+  profile: UserProfile | null,
+  pendingPayload: SaveOnboardingRequest | null,
+): SaveOnboardingRequest | null {
+  if (pendingPayload) {
+    return pendingPayload;
+  }
+
+  const onboarding = profile?.onboarding;
+  if (!onboarding?.sex) {
+    return null;
+  }
+
+  return {
+    age: onboarding.age,
+    birth_date: onboarding.birth_date ?? null,
+    custom_split_notes: onboarding.custom_split_notes,
+    days_per_week: onboarding.days_per_week,
+    experience_level: onboarding.experience_level,
+    goals: onboarding.goals,
+    height_inches: onboarding.height_inches,
+    sex: onboarding.sex,
+    training_split: onboarding.training_split,
+    weight_lbs: onboarding.weight_lbs,
+  };
+}
+
+function isRejectedAuthSessionError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 401 &&
+    /account not found|invalid|expired access token|not authorized/i.test(
+      error.message,
+    )
+  );
+}
+
 function getStoreReviewPromptStorageKey(userId: string) {
   return `@fitfo/store-review-prompted/${userId}`;
 }
@@ -384,6 +415,8 @@ export default function App() {
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [pendingInstagramOnboarding, setPendingInstagramOnboarding] =
     useState(false);
+  const [isOnboardingReviewVisible, setIsOnboardingReviewVisible] =
+    useState(false);
   const [isInstagramSubmitting, setIsInstagramSubmitting] = useState(false);
   const [instagramError, setInstagramError] = useState<string | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -507,10 +540,6 @@ export default function App() {
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
     useState(false);
-  const [freeIntroVisible, setFreeIntroVisible] = useState(false);
-  const [upgradePromptMessage, setUpgradePromptMessage] = useState<string | null>(
-    null,
-  );
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
   const [isCustomProgramBuilderVisible, setIsCustomProgramBuilderVisible] =
     useState(false);
@@ -518,8 +547,6 @@ export default function App() {
     useState<CustomProgramGenerationMode>("restart");
   const [storedCustomProgram, setStoredCustomProgram] =
     useState<StoredCustomProgramRecord | null>(null);
-  const [proAnnouncementVisible, setProAnnouncementVisible] = useState(false);
-  const proAnnouncementHydratedRef = useRef(false);
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>(
     [],
   );
@@ -698,58 +725,19 @@ export default function App() {
     isAccountBillingBypass ||
     isServerProBypass ||
     revenueCat.hasPro;
-  const hasFreeAccess = Boolean(currentUser?.free_access_started_at);
-  const hasAppAccess = hasProAccess || hasFreeAccess;
-  const isFreePlan = hasAppAccess && !hasProAccess;
+  const hasAppAccess = hasProAccess;
   const hasBillingAccess = hasProAccess;
-  const importedSavedWorkouts = useMemo(
-    () => savedWorkouts.filter((routine) => Boolean(routine.sourceUrl || routine.jobId)),
-    [savedWorkouts],
-  );
-  const freeAccessibleImportedSavedIds = useMemo(
-    () => new Set(importedSavedWorkouts.slice(0, 3).map((routine) => routine.id)),
-    [importedSavedWorkouts],
-  );
-
-  const isImportedRoutineLockedForFree = useCallback(
-    (routine: SavedRoutinePreview | null | undefined) => {
-      if (!isFreePlan || !routine || !(routine.sourceUrl || routine.jobId)) {
-        return false;
-      }
-      if (!routine.savedWorkoutId) {
-        return importedSavedWorkouts.length >= 3;
-      }
-      return !freeAccessibleImportedSavedIds.has(routine.savedWorkoutId);
-    },
-    [freeAccessibleImportedSavedIds, importedSavedWorkouts.length, isFreePlan],
-  );
-
-  const freeScheduleEndsAt = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const daysUntilSunday = (7 - today.getDay()) % 7;
-    const sunday = new Date(today);
-    sunday.setDate(today.getDate() + daysUntilSunday);
-    return sunday;
-  }, []);
-
-  const isDatePastFreeScheduleWindow = useCallback(
-    (isoDate: string | null | undefined) => {
-      if (!isFreePlan || !isoDate) {
-        return false;
-      }
-      const [year, month, day] = isoDate.slice(0, 10).split("-").map(Number);
-      const date = new Date(year, (month || 1) - 1, day || 1);
-      date.setHours(0, 0, 0, 0);
-      return date.getTime() > freeScheduleEndsAt.getTime();
-    },
-    [freeScheduleEndsAt, isFreePlan],
-  );
 
   const userPastOnboarding = Boolean(currentUser?.onboarding);
   const needsUsername = Boolean(
     currentUser && userPastOnboarding && !currentUser.username?.trim(),
   );
+  const onboardingReviewPayload = useMemo(
+    () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
+    [authLandingOnboardingPayload, currentUser],
+  );
+  const onboardingReviewUsername =
+    proposedUsername ?? currentUser?.username ?? "";
 
   const [billingCheckGiveUp, setBillingCheckGiveUp] = useState(false);
   const [billingCheckShowBuyNow, setBillingCheckShowBuyNow] = useState(false);
@@ -763,7 +751,6 @@ export default function App() {
   const needsBillingVerification =
     Boolean(currentUser && userPastOnboarding) &&
     !needsUsername &&
-    !hasFreeAccess &&
     !isAccountBillingBypass &&
     !isServerProBypass;
 
@@ -827,32 +814,26 @@ export default function App() {
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
 
-  const handleStartFreeAccess = useCallback(async () => {
-    if (!accessToken || !currentUser) {
+  const handleBackToTrialExplainer = useCallback(() => {
+    setHasSeenTrialExplainer(false);
+    if (!trialExplainerStorageKey) {
       return;
     }
-    try {
-      const response = await startFreeAccess(accessToken);
-      setCurrentUser(response.profile);
-      await storeAuthSession(accessToken, response.profile);
-      posthog.capture("free_access_started");
-      setFreeIntroVisible(true);
-      setIsUpgradePaywallVisible(false);
-    } catch (error) {
-      Alert.alert(
-        "Could not start Free",
-        error instanceof Error ? error.message : "Please try again.",
-      );
+    void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
+  }, [trialExplainerStorageKey]);
+
+  const handleBackFromTrialExplainer = useCallback(() => {
+    setHasSeenTrialExplainer(false);
+    setInstagramError(null);
+    setIsOnboardingReviewVisible(false);
+    setPendingInstagramOnboarding(true);
+    if (!trialExplainerStorageKey) {
+      return;
     }
-  }, [accessToken, currentUser]);
+    void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
+  }, [trialExplainerStorageKey]);
 
-  const openUpgradePrompt = useCallback((message: string) => {
-    setUpgradePromptMessage(message);
-  }, []);
-
-  const openUpgradePaywall = useCallback(() => {
-    setUpgradePromptMessage(null);
-    setFreeIntroVisible(false);
+  const openUpgradePrompt = useCallback((_message?: string) => {
     setIsUpgradePaywallVisible(true);
   }, []);
 
@@ -910,56 +891,6 @@ export default function App() {
       cancelled = true;
     };
   }, [currentUser?.id, hasBillingAccess, isBillingCheckPending]);
-
-  useEffect(() => {
-    const userId = currentUser?.id;
-    const isRevenueCatPro =
-      Boolean(userId) &&
-      revenueCat.hasPro &&
-      !isAccountBillingBypass &&
-      !isServerProBypass;
-    if (!userId || !isRevenueCatPro || isBillingCheckPending) {
-      proAnnouncementHydratedRef.current = false;
-      setProAnnouncementVisible(false);
-      return;
-    }
-    if (proAnnouncementHydratedRef.current) {
-      return;
-    }
-    proAnnouncementHydratedRef.current = true;
-    let cancelled = false;
-    void AsyncStorage.getItem(`@fitfo:freemium-pro-announcement:v1:${userId}`)
-      .then((flag) => {
-        if (!cancelled && flag !== "1") {
-          setProAnnouncementVisible(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setProAnnouncementVisible(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    currentUser?.id,
-    isAccountBillingBypass,
-    isBillingCheckPending,
-    isServerProBypass,
-    revenueCat.hasPro,
-  ]);
-
-  const dismissProAnnouncement = useCallback(() => {
-    const userId = currentUser?.id;
-    setProAnnouncementVisible(false);
-    if (userId) {
-      void AsyncStorage.setItem(
-        `@fitfo:freemium-pro-announcement:v1:${userId}`,
-        "1",
-      ).catch(() => undefined);
-    }
-  }, [currentUser?.id]);
 
   const resetPostLoginState = useCallback(() => {
     setActiveTab("saved");
@@ -1366,29 +1297,33 @@ export default function App() {
 
   const applyAuthLandingOnboarding = useCallback(
     async (profile: UserProfile, token: string) => {
-      if (!authLandingOnboardingPayload || profile.onboarding) {
+      if (!authLandingOnboardingPayload) {
         return profile;
       }
 
+      const isInitialOnboarding = !profile.onboarding;
       const response = await saveOnboarding(token, authLandingOnboardingPayload);
       setAuthLandingOnboardingPayload(null);
-      posthog.capture("onboarding_completed", { user_id: response.profile.id });
+      posthog.capture(
+        isInitialOnboarding ? "onboarding_completed" : "onboarding_updated",
+        { user_id: response.profile.id },
+      );
       await loadBodyWeightEntries(token);
-      setTimeout(() => {
-        void requestNotificationPermissionForOnboarding().then(() => {
-          void syncExpoPushTokenWithBackend(token);
-        });
-      }, 400);
+      if (isInitialOnboarding) {
+        setTimeout(() => {
+          void requestNotificationPermissionForOnboarding().then(() => {
+            void syncExpoPushTokenWithBackend(token);
+          });
+        }, 400);
+      }
 
-      // If the user picked a username during the onboarding carousel, claim
-      // it immediately so they don't see the post-auth UsernameScreen. If
-      // the claim races / fails (409, etc), we silently swallow — the
-      // mandatory UsernameScreen will render next because the profile's
-      // `username` field will still be null.
+      // If the user picked or changed a username during onboarding, claim it
+      // with the final profile save. If it races / fails (409, etc), we
+      // silently swallow so the existing username fallback flow can handle it.
       let finalProfile = response.profile;
       if (
         proposedUsername &&
-        !finalProfile.username?.trim()
+        finalProfile.username?.trim().toLowerCase() !== proposedUsername
       ) {
         try {
           const usernameResponse = await saveUsername(token, {
@@ -1894,16 +1829,6 @@ export default function App() {
   const handleStartSession = useCallback(
     (routine?: SavedRoutinePreview) => {
       const sourceRoutine = routine || latestImportedRoutine;
-      if (isImportedRoutineLockedForFree(sourceRoutine)) {
-        openUpgradePrompt(
-          "You've maxed out your imported workouts. Remove one from your saved workouts, or upgrade to Pro for unlimited imports.",
-        );
-        return;
-      }
-      if (isDatePastFreeScheduleWindow(sourceRoutine?.scheduledFor)) {
-        openUpgradePrompt("You can only schedule workouts within this week on the free plan.");
-        return;
-      }
       const tourStepNow = hubTourStepRef.current;
       const advanceTourToActiveScroll =
         POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
@@ -1959,11 +1884,8 @@ export default function App() {
       }
     },
     [
-      isDatePastFreeScheduleWindow,
-      isImportedRoutineLockedForFree,
       latestImportedRoutine,
       onboardingSex,
-      openUpgradePrompt,
       resetImportFlow,
     ],
   );
@@ -1971,16 +1893,6 @@ export default function App() {
   const handleScheduleImportedWorkout = useCallback(
     async (scheduledFor: string, scheduledTimeMinutes: number) => {
       if (!accessToken || !latestImportedRoutine) {
-        return;
-      }
-      if (isImportedRoutineLockedForFree(latestImportedRoutine)) {
-        openUpgradePrompt(
-          "You've maxed out your imported workouts. Remove one from your saved workouts, or upgrade to Pro for unlimited imports.",
-        );
-        return;
-      }
-      if (isDatePastFreeScheduleWindow(scheduledFor)) {
-        openUpgradePrompt("You can only schedule workouts within this week on the free plan.");
         return;
       }
 
@@ -2081,8 +1993,6 @@ export default function App() {
     },
     [
       accessToken,
-      isDatePastFreeScheduleWindow,
-      isImportedRoutineLockedForFree,
       isShareDrivenIngest,
       job,
       latestImportedRoutine,
@@ -2094,12 +2004,6 @@ export default function App() {
 
   const handleSaveImportedWorkout = useCallback(async () => {
     if (!accessToken || !latestImportedRoutine) {
-      return;
-    }
-    if (isImportedRoutineLockedForFree(latestImportedRoutine)) {
-      openUpgradePrompt(
-        "You've maxed out your imported workouts. Remove one from your saved workouts, or upgrade to Pro for unlimited imports.",
-      );
       return;
     }
 
@@ -2164,7 +2068,6 @@ export default function App() {
     }
   }, [
     accessToken,
-    isImportedRoutineLockedForFree,
     job,
     latestImportedRoutine,
     openUpgradePrompt,
@@ -2579,12 +2482,6 @@ export default function App() {
   // re-save it.
   const handleRequestScheduleSavedWorkout = useCallback(
     (routine: SavedRoutinePreview) => {
-      if (isImportedRoutineLockedForFree(routine)) {
-        openUpgradePrompt(
-          "You've maxed out your imported workouts. Remove one from your saved workouts, or upgrade to Pro for unlimited imports.",
-        );
-        return;
-      }
       const savedWorkoutId = routine.savedWorkoutId || routine.id;
       setScheduleAgainError(null);
       setScheduleAgainTarget({
@@ -2603,15 +2500,11 @@ export default function App() {
         mode: "schedule",
       });
     },
-    [isImportedRoutineLockedForFree, openUpgradePrompt],
+    [],
   );
 
   const handleRequestRescheduleScheduledWorkout = useCallback(
     (routine: SavedRoutinePreview) => {
-      if (isDatePastFreeScheduleWindow(routine.scheduledFor)) {
-        openUpgradePrompt("You can only schedule workouts within this week on the free plan.");
-        return;
-      }
       const scheduledWorkoutId =
         routine.scheduledWorkoutId?.trim() || routine.id;
       if (!scheduledWorkoutId) {
@@ -2637,7 +2530,7 @@ export default function App() {
         mode: "reschedule",
       });
     },
-    [isDatePastFreeScheduleWindow, openUpgradePrompt],
+    [],
   );
 
   const handleCloseScheduleAgain = useCallback(() => {
@@ -2655,10 +2548,6 @@ export default function App() {
       options?: { swapWith?: ScheduledWorkoutRecord },
     ) => {
       if (!accessToken || !scheduleAgainTarget) {
-        return;
-      }
-      if (isDatePastFreeScheduleWindow(scheduledFor)) {
-        openUpgradePrompt("You can only schedule workouts within this week on the free plan.");
         return;
       }
 
@@ -2817,7 +2706,7 @@ export default function App() {
         setIsSchedulingAgain(false);
       }
     },
-    [accessToken, isDatePastFreeScheduleWindow, openUpgradePrompt, scheduleAgainTarget],
+    [accessToken, openUpgradePrompt, scheduleAgainTarget],
   );
 
   const handleConfirmScheduleAgain = useCallback(
@@ -2926,9 +2815,6 @@ export default function App() {
       if (!accessToken || !currentUser) {
         throw new Error("You need to be logged in to build a program.");
       }
-      if (isFreePlan) {
-        throw new Error("AI-driven custom programs are a Pro feature.");
-      }
 
       const generationMode = options?.generationMode ?? "restart";
       const generationOptions = {
@@ -3020,7 +2906,7 @@ export default function App() {
         generationOptions,
       );
     },
-    [accessToken, currentUser, isFreePlan],
+    [accessToken, currentUser],
   );
 
   const openCustomProgramBuilder = useCallback(
@@ -3033,11 +2919,6 @@ export default function App() {
   );
 
   const handleOpenCustomProgramBuilder = useCallback(() => {
-    if (isFreePlan) {
-      setIsAddWorkoutVisible(false);
-      openUpgradePrompt("AI-driven custom programs are a Pro feature.");
-      return;
-    }
     if (!storedCustomProgram) {
       openCustomProgramBuilder("restart");
       return;
@@ -3059,9 +2940,7 @@ export default function App() {
       ],
     );
   }, [
-    isFreePlan,
     openCustomProgramBuilder,
-    openUpgradePrompt,
     storedCustomProgram,
   ]);
 
@@ -3262,6 +3141,7 @@ export default function App() {
       setPendingOtpChallenge(null);
       setAuthLandingIndex(0);
       setAuthMode("signup");
+      setIsOnboardingReviewVisible(false);
       resetPostLoginState();
 
       // Mirror the Supabase ↔ RevenueCat mapping to the API. The RC SDK
@@ -3288,6 +3168,7 @@ export default function App() {
       if (shouldShowInstagramOnboarding(profile)) {
         await storeAuthSession(token, profile);
         applyAuthenticatedSession(profile, token);
+        setIsOnboardingReviewVisible(false);
         setPendingInstagramOnboarding(true);
         return profile;
       }
@@ -3295,6 +3176,7 @@ export default function App() {
       const updated = await applyAuthLandingOnboarding(profile, token);
       await storeAuthSession(token, updated);
       applyAuthenticatedSession(updated, token);
+      setIsOnboardingReviewVisible(false);
       setPendingInstagramOnboarding(false);
       return updated;
     },
@@ -3304,6 +3186,25 @@ export default function App() {
       shouldShowInstagramOnboarding,
     ],
   );
+
+  const handleRejectedAuthSession = useCallback(() => {
+    const fallbackPhone = currentUser?.phone || authPrefillPhone;
+    void clearAuthSession().catch(() => undefined);
+    setAccessToken(null);
+    setCurrentUser(null);
+    setPendingInstagramOnboarding(false);
+    setIsOnboardingReviewVisible(false);
+    setIsInstagramSubmitting(false);
+    setInstagramError(null);
+    setPendingOtpChallenge(null);
+    setAuthMode("login");
+    setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
+    setAuthNotice(null);
+    setAuthError("Your session expired. Please log in again.");
+    if (fallbackPhone) {
+      setAuthPrefillPhone(fallbackPhone);
+    }
+  }, [authPrefillPhone, currentUser?.phone]);
 
   const completeSignupOnboardingAfterInstagram = useCallback(async (
     profileOverride?: UserProfile,
@@ -3323,8 +3224,13 @@ export default function App() {
       );
       await storeAuthSession(accessToken, finalProfile);
       setCurrentUser(finalProfile);
+      setIsOnboardingReviewVisible(false);
       setPendingInstagramOnboarding(false);
     } catch (error) {
+      if (isRejectedAuthSessionError(error)) {
+        handleRejectedAuthSession();
+        return;
+      }
       setInstagramError(
         error instanceof Error
           ? error.message
@@ -3333,7 +3239,47 @@ export default function App() {
     } finally {
       setIsInstagramSubmitting(false);
     }
-  }, [accessToken, applyAuthLandingOnboarding, currentUser]);
+  }, [
+    accessToken,
+    applyAuthLandingOnboarding,
+    currentUser,
+    handleRejectedAuthSession,
+  ]);
+
+  const handleBackFromInstagramOnboarding = useCallback(() => {
+    setInstagramError(null);
+    setIsInstagramSubmitting(false);
+    setPendingInstagramOnboarding(false);
+    setIsOnboardingReviewVisible(true);
+    setAuthMode("signup");
+    setAuthError(null);
+    setAuthNotice(null);
+    setPendingOtpChallenge(null);
+    setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX - 1);
+  }, []);
+
+  const handleCompleteOnboardingReview = useCallback(() => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setIsOnboardingReviewVisible(false);
+    setPendingInstagramOnboarding(true);
+    setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX - 1);
+  }, []);
+
+  const handleSelectModeFromOnboardingReview = useCallback(
+    (mode: Exclude<AuthMode, "otp">) => {
+      setAuthMode(mode);
+      setPendingOtpChallenge(null);
+      setAuthError(null);
+      setAuthNotice(null);
+      setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
+      if (mode === "login") {
+        setAuthLandingOnboardingPayload(null);
+        setProposedUsername(null);
+      }
+    },
+    [],
+  );
 
   const handleInstagramOnboardingContinue = useCallback(
     async (handle: string) => {
@@ -3355,6 +3301,10 @@ export default function App() {
         });
         await completeSignupOnboardingAfterInstagram(response.profile);
       } catch (error) {
+        if (isRejectedAuthSessionError(error)) {
+          handleRejectedAuthSession();
+          return;
+        }
         setInstagramError(
           error instanceof Error
             ? error.message
@@ -3363,7 +3313,12 @@ export default function App() {
         setIsInstagramSubmitting(false);
       }
     },
-    [accessToken, completeSignupOnboardingAfterInstagram, currentUser],
+    [
+      accessToken,
+      completeSignupOnboardingAfterInstagram,
+      currentUser,
+      handleRejectedAuthSession,
+    ],
   );
 
   const handleInstagramOnboardingSkip = useCallback(async () => {
@@ -3699,6 +3654,7 @@ export default function App() {
     setAuthPrefillFullName("");
     setAuthSubmittingMode(null);
     setPendingInstagramOnboarding(false);
+    setIsOnboardingReviewVisible(false);
     setIsInstagramSubmitting(false);
     setInstagramError(null);
   }, []);
@@ -4026,28 +3982,14 @@ export default function App() {
   );
 
   const handleOpenSuggestFeaturesFromCoach = useCallback(() => {
-    if (isFreePlan) {
-      openUpgradePrompt("Suggesting features is a Fitfo Pro feature.");
-      return;
-    }
     openFeatureSuggestion((event) => posthog.capture(event));
-  }, [isFreePlan, openUpgradePrompt]);
+  }, []);
 
   const handleOpenSavedRoutine = useCallback(
     (routine: SavedRoutinePreview) => {
-      if (isImportedRoutineLockedForFree(routine)) {
-        openUpgradePrompt(
-          "You've maxed out your imported workouts. Remove one from your saved workouts, or upgrade to Pro for unlimited imports.",
-        );
-        return;
-      }
-      if (isDatePastFreeScheduleWindow(routine.scheduledFor)) {
-        openUpgradePrompt("You can only schedule workouts within this week on the free plan.");
-        return;
-      }
       setSelectedSavedRoutine(routine);
     },
-    [isDatePastFreeScheduleWindow, isImportedRoutineLockedForFree, openUpgradePrompt],
+    [],
   );
 
   const renderAuthenticatedScreen = () => {
@@ -4102,7 +4044,6 @@ export default function App() {
           unitSystem={unitSystem}
           userId={currentUser?.id ?? null}
           accessToken={accessToken}
-          isFreePlan={isFreePlan}
           onRequireUpgrade={openUpgradePrompt}
           onOpenSuggestFeatures={handleOpenSuggestFeaturesFromCoach}
         />
@@ -4198,8 +4139,6 @@ export default function App() {
           onThemeModeChange={handleThemeModeChange}
           onUpdateFullName={handleUpdateFullName}
           isDeletingAccount={isDeletingAccount}
-          isFreePlan={isFreePlan}
-          onRequireUpgrade={openUpgradePrompt}
           profile={currentUser}
           themeMode={themeMode}
         />
@@ -4251,8 +4190,6 @@ export default function App() {
           completedWorkoutsLoading={completedWorkoutsLoading}
           importedWorkouts={savedWorkouts}
           isScheduleLoading={scheduledWorkoutsLoading}
-          freeScheduleEndsAt={freeScheduleEndsAt}
-          isFreePlan={isFreePlan}
           onAddWorkout={handleOpenAddWorkout}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
           onSavedWorkoutsCardMeasured={(rect) => {
@@ -4278,7 +4215,6 @@ export default function App() {
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
           onStartSession={handleStartSession}
           onUnschedule={handleUnscheduleWorkout}
-          onRequireUpgrade={openUpgradePrompt}
           scheduledError={scheduledWorkoutsError}
           scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
           themeMode={themeMode}
@@ -4318,8 +4254,6 @@ export default function App() {
           completedWorkouts={completedWorkouts}
           onOpenWorkouts={() => setActiveTab("saved")}
           profile={currentUser}
-          isFreePlan={isFreePlan}
-          onRequireUpgrade={openUpgradePrompt}
           themeMode={themeMode}
         />
       );
@@ -4337,8 +4271,6 @@ export default function App() {
             onThemeModeChange={handleThemeModeChange}
             onUpdateFullName={handleUpdateFullName}
             isDeletingAccount={isDeletingAccount}
-            isFreePlan={isFreePlan}
-            onRequireUpgrade={openUpgradePrompt}
             profile={currentUser}
             themeMode={themeMode}
           />
@@ -4521,10 +4453,54 @@ export default function App() {
             />
           </View>
         ) : currentUser ? (
-          pendingInstagramOnboarding ? (
+          authMode === "otp" && pendingOtpChallenge ? (
+            <OtpVerificationScreen
+              error={authError}
+              intent={pendingOtpChallenge.intent}
+              isResending={isResendingOtp}
+              isSubmitting={authSubmittingMode === "otp"}
+              notice={authNotice}
+              onBack={handleBackFromOtp}
+              onResend={handleResendOtp}
+              onVerify={handleVerifyOtp}
+              phone={pendingOtpChallenge.phone}
+              sentAt={pendingOtpChallenge.sentAt}
+              themeMode={themeMode}
+            />
+          ) : isOnboardingReviewVisible ? (
+            <AuthLandingScreen
+              activeIndex={authLandingIndex}
+              authMode={authMode === "login" ? "login" : "signup"}
+              error={authError}
+              initialFullName={authPrefillFullName || currentUser.full_name}
+              initialOnboardingPayload={onboardingReviewPayload}
+              initialPhoneNumber={authPrefillPhone || currentUser.phone || ""}
+              initialProposedUsername={onboardingReviewUsername}
+              initialUsernameAvailable={Boolean(onboardingReviewUsername)}
+              isAppleSubmitting={authSubmittingMode === "apple"}
+              isSubmitting={
+                authMode === "signup"
+                  ? authSubmittingMode === "signup"
+                  : authSubmittingMode === "login"
+              }
+              notice={authNotice}
+              onAppleSignIn={handleAppleSignIn}
+              onChangeIndex={setAuthLandingIndex}
+              onCompleteReview={handleCompleteOnboardingReview}
+              onCreateAccount={handleCreateAccount}
+              onLogin={handleLogin}
+              onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
+              onProposedUsernameChange={setProposedUsername}
+              onSelectMode={handleSelectModeFromOnboardingReview}
+              onThemeModeChange={handleThemeModeChange}
+              onUnitSystemChange={handleUnitSystemChange}
+              themeMode={themeMode}
+            />
+          ) : pendingInstagramOnboarding ? (
             <InstagramHandleScreen
               error={instagramError}
               isSubmitting={isInstagramSubmitting}
+              onBack={handleBackFromInstagramOnboarding}
               onContinue={handleInstagramOnboardingContinue}
               onSkip={handleInstagramOnboardingSkip}
               themeMode={themeMode}
@@ -4572,6 +4548,7 @@ export default function App() {
           ) : !hasAppAccess ? (
             !hasSeenTrialExplainer ? (
               <TrialExplainerScreen
+                onBack={handleBackFromTrialExplainer}
                 onContinue={handleAcceptTrialExplainer}
                 themeMode={themeMode}
               />
@@ -4579,6 +4556,7 @@ export default function App() {
               <PaywallScreen
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
+                onBackToOnboarding={handleBackToTrialExplainer}
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
                 onRestorePurchases={revenueCat.restorePurchases}
@@ -4586,7 +4564,6 @@ export default function App() {
                   pendingPostPaywallWelcomeRef.current = true;
                   void revenueCat.refreshCustomerInfo();
                 }}
-                onStartFree={handleStartFreeAccess}
                 themeMode={themeMode}
               />
             )
@@ -4793,31 +4770,6 @@ export default function App() {
         onDismiss={handleDismissPostPaywallWelcome}
       />
 
-      <FreePlanIntroModal
-        onContinue={() => setFreeIntroVisible(false)}
-        onUpgrade={openUpgradePaywall}
-        themeMode={themeMode}
-        visible={Boolean(currentUser && freeIntroVisible)}
-      />
-
-      <ProUpgradeModal
-        message={upgradePromptMessage ?? ""}
-        onClose={() => setUpgradePromptMessage(null)}
-        onUpgrade={openUpgradePaywall}
-        themeMode={themeMode}
-        visible={Boolean(upgradePromptMessage)}
-      />
-
-      <ProFreemiumAnnouncementModal
-        onCancelSubscription={() => {
-          dismissProAnnouncement();
-          setIsCancellationFeedbackVisible(true);
-        }}
-        onContinuePro={dismissProAnnouncement}
-        themeMode={themeMode}
-        visible={Boolean(currentUser && proAnnouncementVisible)}
-      />
-
       {isUpgradePaywallVisible ? (
         <View style={styles.upgradePaywallOverlay}>
           <PaywallScreen
@@ -4826,7 +4778,6 @@ export default function App() {
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
             onRestorePurchases={revenueCat.restorePurchases}
-            onStartFree={() => setIsUpgradePaywallVisible(false)}
             onUnlocked={() => {
               setIsUpgradePaywallVisible(false);
               pendingPostPaywallWelcomeRef.current = true;

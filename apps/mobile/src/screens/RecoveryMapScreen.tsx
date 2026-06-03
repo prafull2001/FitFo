@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import Body, {
   type ExtendedBodyPart,
   type Slug,
@@ -54,8 +54,6 @@ interface RecoveryMapScreenProps {
   ) => Promise<CustomProgramBuildResult>;
   onOpenWorkouts?: () => void;
   profile?: UserProfile | null;
-  isFreePlan?: boolean;
-  onRequireUpgrade?: (message: string) => void;
   themeMode?: ThemeMode;
 }
 
@@ -73,8 +71,6 @@ export function RecoveryMapScreen({
   onBuildCustomProgram,
   onOpenWorkouts,
   profile = null,
-  isFreePlan = false,
-  onRequireUpgrade,
   themeMode = "light",
 }: RecoveryMapScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -179,10 +175,6 @@ export function RecoveryMapScreen({
   };
 
   const handleBuildPress = () => {
-    if (isFreePlan) {
-      onRequireUpgrade?.("AI-driven custom programs are a Pro feature.");
-      return;
-    }
     if (!storedProgram) {
       openBuilder("restart");
       return;
@@ -262,9 +254,6 @@ export function RecoveryMapScreen({
         <View style={styles.titleBlock}>
           <Text style={[styles.eyebrow, { color: accent }]}>RECOVERY MAP</Text>
           <Text style={styles.title}>Recovery</Text>
-          <Text style={styles.subtitle}>
-            Track which muscles are still cooked vs. ready to train.
-          </Text>
         </View>
       </View>
 
@@ -272,7 +261,7 @@ export function RecoveryMapScreen({
         <View style={styles.bodyRow}>
           <View style={styles.bodyColumn}>
             <Body
-              data={isFreePlan ? [] : bodyData}
+              data={bodyData}
               gender="male"
               side="front"
               scale={bodyScale}
@@ -284,7 +273,7 @@ export function RecoveryMapScreen({
           </View>
           <View style={styles.bodyColumn}>
             <Body
-              data={isFreePlan ? [] : bodyData}
+              data={bodyData}
               gender="male"
               side="back"
               scale={bodyScale}
@@ -296,20 +285,6 @@ export function RecoveryMapScreen({
           </View>
         </View>
 
-        {isFreePlan ? (
-          <View style={styles.recoveryLockedOverlay}>
-            <Ionicons color={theme.colors.primary} name="lock-closed" size={18} />
-            <Text style={styles.recoveryLockedTitle}>
-              Upgrade to Pro to unlock your Recovery Map
-            </Text>
-            <Pressable
-              onPress={() => onRequireUpgrade?.("Recovery Map is a Pro feature.")}
-              style={styles.recoveryLockedButton}
-            >
-              <Text style={styles.recoveryLockedButtonText}>Upgrade to Pro</Text>
-            </Pressable>
-          </View>
-        ) : (
         <View style={styles.legendRow}>
           {STAGE_ORDER.map((stage) => {
             const meta = RECOVERY_STAGE_META[stage];
@@ -323,10 +298,9 @@ export function RecoveryMapScreen({
             );
           })}
         </View>
-        )}
       </View>
 
-      {isFreePlan ? null : isAllFresh ? (
+      {isAllFresh ? (
         <AllFreshCard themeMode={themeMode} />
       ) : (
         <NeedsAttentionCard
@@ -336,7 +310,7 @@ export function RecoveryMapScreen({
         />
       )}
 
-      {!isFreePlan && freshStates.length > 0 ? (
+      {freshStates.length > 0 ? (
         <ReadyToTrainCard states={freshStates} themeMode={themeMode} />
       ) : null}
 
@@ -400,7 +374,11 @@ function ProgramBuilderCard({
   return (
     <View style={styles.card}>
       <View style={styles.iconBubble}>
-        <Ionicons color={theme.colors.surface} name="sparkles" size={20} />
+        <MaterialCommunityIcons
+          color={theme.colors.surface}
+          name="target"
+          size={22}
+        />
       </View>
       <View style={styles.copy}>
         <Text style={styles.eyebrow}>Custom Program</Text>
@@ -687,19 +665,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingHorizontal: 16,
+      paddingHorizontal: 20,
       paddingTop: 24,
       gap: 16,
     },
     headerRow: {
       flexDirection: "row",
+      justifyContent: "space-between",
       alignItems: "center",
       paddingHorizontal: 2,
       marginTop: 4,
       marginBottom: 4,
     },
     titleBlock: {
-      gap: 6,
+      gap: 8,
       flex: 1,
     },
     eyebrow: {
@@ -710,16 +689,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
     },
     title: {
-      fontSize: 34,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
       color: theme.colors.textPrimary,
-      lineHeight: 38,
-    },
-    subtitle: {
-      fontSize: 13,
-      lineHeight: 18,
-      color: theme.colors.textSecondary,
+      fontSize: 40,
+      lineHeight: 44,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0,
     },
     bodyCard: {
       borderRadius: 24,
@@ -775,37 +750,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       color: theme.colors.textPrimary,
-    },
-    recoveryLockedOverlay: {
-      alignItems: "center",
-      gap: 10,
-      padding: 16,
-      borderRadius: 18,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    recoveryLockedTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      textAlign: "center",
-    },
-    recoveryLockedButton: {
-      minHeight: 38,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 14,
-      backgroundColor: theme.colors.primary,
-    },
-    recoveryLockedButtonText: {
-      color: theme.colors.surface,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
   });
 

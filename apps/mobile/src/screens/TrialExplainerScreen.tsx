@@ -7,6 +7,8 @@ import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface TrialExplainerScreenProps {
+  /** Tapped when the user wants to return to the previous setup step. */
+  onBack?: () => void;
   /** Tapped when the user accepts the explainer; parent advances to paywall. */
   onContinue: () => void;
   themeMode?: ThemeMode;
@@ -39,6 +41,7 @@ const TRIAL_TIMELINE: Array<{
 ];
 
 export function TrialExplainerScreen({
+  onBack,
   onContinue,
   themeMode = "dark",
 }: TrialExplainerScreenProps) {
@@ -63,6 +66,23 @@ export function TrialExplainerScreen({
       showsVerticalScrollIndicator={false}
       style={styles.scrollRoot}
     >
+      {onBack ? (
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityLabel="Back to setup"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed ? styles.closeButtonPressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.heroIcon}>
         <Image
           accessibilityIgnoresInvertColors
@@ -158,6 +178,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 32,
       paddingHorizontal: 28,
       paddingTop: 32,
+    },
+    topBar: {
+      width: "100%",
+      maxWidth: 360,
+      minHeight: 32,
+      alignItems: "flex-end",
+      justifyContent: "center",
+      marginBottom: -8,
+    },
+    closeButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(18, 25, 48, 0.08)",
+    },
+    closeButtonPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.96 }],
     },
     heroIcon: {
       width: 96,

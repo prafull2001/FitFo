@@ -47,8 +47,8 @@ interface PaywallScreenProps {
   onRestorePurchases: () => Promise<boolean>;
   /** Called when entitlements unlock (success or restore). Parent should refresh + route Home. */
   onUnlocked: () => void;
-  /** Lets the user enter Fitfo Free instead of starting Pro. */
-  onStartFree?: () => void;
+  /** Returns to the required onboarding / trial explainer before checkout. */
+  onBackToOnboarding?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -89,9 +89,9 @@ export function PaywallScreen({
   error,
   isLoading = false,
   onManageSubscription,
+  onBackToOnboarding,
   onPurchasePackage,
   onRestorePurchases,
-  onStartFree,
   onUnlocked,
   themeMode = "dark",
 }: PaywallScreenProps) {
@@ -372,6 +372,23 @@ export function PaywallScreen({
       showsVerticalScrollIndicator={false}
       style={styles.root}
     >
+      {onBackToOnboarding ? (
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityLabel="Back to onboarding"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onBackToOnboarding}
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed ? styles.closeButtonPressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.headerBlock}>
         <View style={styles.heroIcon}>
           <Image
@@ -630,23 +647,6 @@ export function PaywallScreen({
         <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
       ) : null}
 
-      {onStartFree ? (
-        <Pressable
-          accessibilityLabel="Use Fitfo Free"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={onStartFree}
-          style={({ pressed }) => [
-            styles.freeButton,
-            busy ? styles.freeButtonDisabled : null,
-            pressed ? styles.freeButtonPressed : null,
-          ]}
-        >
-          <Text style={styles.freeButtonText}>Use Fitfo Free</Text>
-          <Ionicons color={theme.colors.textPrimary} name="arrow-forward" size={17} />
-        </Pressable>
-      ) : null}
-
       <View style={styles.footerRow}>
         <Pressable
           accessibilityRole="link"
@@ -717,6 +717,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 24,
       paddingBottom: 40,
       gap: 14,
+    },
+    topBar: {
+      minHeight: 32,
+      alignItems: "flex-end",
+      justifyContent: "center",
+      marginBottom: -4,
+    },
+    closeButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(18, 25, 48, 0.08)",
+    },
+    closeButtonPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.96 }],
     },
     headerBlock: {
       alignItems: "center",
@@ -1026,29 +1047,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       lineHeight: 16,
       textAlign: "center",
-    },
-    freeButton: {
-      minHeight: 52,
-      borderRadius: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      flexDirection: "row",
-      gap: 8,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    freeButtonDisabled: {
-      opacity: 0.55,
-    },
-    freeButtonPressed: {
-      opacity: 0.86,
-    },
-    freeButtonText: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
     },
     footerRow: {
       flexDirection: "row",

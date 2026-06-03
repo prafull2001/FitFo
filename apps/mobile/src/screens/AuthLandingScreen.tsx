@@ -18,7 +18,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -134,12 +134,16 @@ interface AuthLandingScreenProps {
   authMode: Exclude<AuthMode, "otp">;
   error?: string | null;
   initialFullName?: string;
+  initialOnboardingPayload?: SaveOnboardingRequest | null;
   initialPhoneNumber?: string;
+  initialProposedUsername?: string | null;
+  initialUsernameAvailable?: boolean;
   isAppleSubmitting?: boolean;
   isSubmitting?: boolean;
   notice?: string | null;
   onAppleSignIn: () => void;
   onChangeIndex: (index: number) => void;
+  onCompleteReview?: () => void;
   onCreateAccount: (fullName: string, phone: string) => void;
   onLogin: (phone: string) => void;
   onOnboardingPayloadChange?: (payload: SaveOnboardingRequest | null) => void;
@@ -179,6 +183,41 @@ const sexOptions: Array<{ label: string; sub: string; value: OnboardingSex }> = 
   { label: "Female", sub: "She / her", value: "female" },
 ];
 
+function getBirthDatePartsFromPayload(payload?: SaveOnboardingRequest | null) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload?.birth_date ?? "");
+  if (!match) {
+    return { day: "", month: "", year: "" };
+  }
+  return {
+    day: String(Number.parseInt(match[3], 10)),
+    month: String(Number.parseInt(match[2], 10)),
+    year: match[1],
+  };
+}
+
+function getInitialHeightParts(payload?: SaveOnboardingRequest | null) {
+  if (!payload?.height_inches) {
+    return { cm: "", feet: "", inches: "" };
+  }
+  const totalInches = Math.round(payload.height_inches);
+  const { feet, inches } = totalInchesToFeetInches(totalInches);
+  return {
+    cm: formatMetricNumber(inchesToCm(totalInches), 0),
+    feet: String(feet),
+    inches: String(inches),
+  };
+}
+
+function getInitialWeightParts(payload?: SaveOnboardingRequest | null) {
+  if (!payload?.weight_lbs) {
+    return { kg: "", lbs: "" };
+  }
+  return {
+    kg: formatMetricNumber(lbsToKg(payload.weight_lbs), 1),
+    lbs: formatMetricNumber(payload.weight_lbs, 1),
+  };
+}
+
 const ageOptions = Array.from(
   { length: MAX_ONBOARDING_AGE - MIN_ONBOARDING_AGE + 1 },
   (_, index) => index + MIN_ONBOARDING_AGE,
@@ -189,12 +228,16 @@ export function AuthLandingScreen({
   authMode,
   error,
   initialFullName,
+  initialOnboardingPayload,
   initialPhoneNumber,
+  initialProposedUsername,
+  initialUsernameAvailable = false,
   isAppleSubmitting = false,
   isSubmitting = false,
   notice,
   onAppleSignIn,
   onChangeIndex,
+  onCompleteReview,
   onCreateAccount,
   onLogin,
   onOnboardingPayloadChange,
@@ -211,6 +254,17 @@ export function AuthLandingScreen({
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
   const ageScrollRef = useRef<ScrollView>(null);
+  const isReviewMode = Boolean(onCompleteReview);
+  const initialBirthDateParts = getBirthDatePartsFromPayload(
+    initialOnboardingPayload,
+  );
+  const initialHeightParts = getInitialHeightParts(initialOnboardingPayload);
+  const initialWeightParts = getInitialWeightParts(initialOnboardingPayload);
+  const initialCleanProposedUsername = (
+    initialProposedUsername ?? ""
+  ).trim().toLowerCase();
+  const initialCleanProposedUsernameRef = useRef(initialCleanProposedUsername);
+  const isReviewAuthSlide = isReviewMode && activeIndex === AUTH_SLIDE_INDEX;
   const workoutVideoPlayer = useVideoPlayer(WORKOUT_VIDEO, (player) => {
     player.loop = true;
     player.muted = true;
@@ -231,26 +285,37 @@ export function AuthLandingScreen({
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber ?? "");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
   const suggestedBirthYear = String(new Date().getFullYear() - SUGGESTED_BIRTH_AGE);
-  const [birthMonth, setBirthMonth] = useState("");
-  const [birthDay, setBirthDay] = useState("");
-  const [birthYear, setBirthYear] = useState("");
-  const [sex, setSex] = useState<OnboardingSex | null>(null);
-  const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>([]);
-  const [weightLbs, setWeightLbs] = useState("");
-  const [weightKg, setWeightKg] = useState("");
-  const [heightFeet, setHeightFeet] = useState("");
-  const [heightInches, setHeightInches] = useState("");
+  const [birthMonth, setBirthMonth] = useState(initialBirthDateParts.month);
+  const [birthDay, setBirthDay] = useState(initialBirthDateParts.day);
+  const [birthYear, setBirthYear] = useState(initialBirthDateParts.year);
+  const [sex, setSex] = useState<OnboardingSex | null>(
+    initialOnboardingPayload?.sex ?? null,
+  );
+  const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>(
+    initialOnboardingPayload?.goals ?? [],
+  );
+  const [weightLbs, setWeightLbs] = useState(initialWeightParts.lbs);
+  const [weightKg, setWeightKg] = useState(initialWeightParts.kg);
+  const [heightFeet, setHeightFeet] = useState(initialHeightParts.feet);
+  const [heightInches, setHeightInches] = useState(initialHeightParts.inches);
   // Metric height is captured in centimeters per onboarding (user-facing label
   // "cm"). We translate to inches for the API which always stores
   // `height_inches`.
-  const [heightCm, setHeightCm] = useState("");
+  const [heightCm, setHeightCm] = useState(initialHeightParts.cm);
   const [unitSystem, setUnitSystem] = useState<MeasurementUnitSystem>("imperial");
-  const [proposedUsername, setProposedUsername] = useState("");
+  const [proposedUsername, setProposedUsername] = useState(
+    initialProposedUsername ?? "",
+  );
   // Tracks the live availability state for the username step. `null` while
   // idle or invalid, `"checking"` mid-debounce, otherwise the resolved boolean.
   const [usernameAvailability, setUsernameAvailability] = useState<
     "checking" | "available" | "taken" | "error" | null
-  >(null);
+  >(
+    initialUsernameAvailable &&
+      USERNAME_RE.test(initialCleanProposedUsername)
+      ? "available"
+      : null,
+  );
   const [isThemeModalVisible, setIsThemeModalVisible] = useState(false);
   const [tryStage, setTryStage] = useState<"tiktok" | "share" | "import" | "workout">("tiktok");
   const isNicoletteDemo = sex === "female";
@@ -286,6 +351,12 @@ export function AuthLandingScreen({
 
   useEffect(() => { setFullName(initialFullName ?? ""); }, [initialFullName]);
   useEffect(() => { setPhoneNumber(initialPhoneNumber ?? ""); }, [initialPhoneNumber]);
+  useEffect(() => {
+    if (initialProposedUsername === undefined) {
+      return;
+    }
+    setProposedUsername(initialProposedUsername ?? "");
+  }, [initialProposedUsername]);
 
   useEffect(() => {
     let alive = true;
@@ -396,6 +467,14 @@ export function AuthLandingScreen({
       onProposedUsernameChange?.(null);
       return;
     }
+    if (
+      initialUsernameAvailable &&
+      cleanProposedUsername === initialCleanProposedUsernameRef.current
+    ) {
+      setUsernameAvailability("available");
+      onProposedUsernameChange?.(cleanProposedUsername);
+      return;
+    }
     setUsernameAvailability("checking");
     onProposedUsernameChange?.(cleanProposedUsername);
     let cancelled = false;
@@ -419,7 +498,12 @@ export function AuthLandingScreen({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [cleanProposedUsername, isUsernameFormatValid, onProposedUsernameChange]);
+  }, [
+    cleanProposedUsername,
+    initialUsernameAvailable,
+    isUsernameFormatValid,
+    onProposedUsernameChange,
+  ]);
 
   const onboardingPayload = useMemo<SaveOnboardingRequest | null>(() => {
     if (
@@ -468,8 +552,9 @@ export function AuthLandingScreen({
   }, [onOnboardingPayloadChange, onboardingPayload]);
 
   const ageWheelSidePadding = Math.max(0, (width - 48 - AGE_ITEM_WIDTH) / 2);
-  const canSubmit =
-    authMode === "signup"
+  const canSubmit = isReviewMode && !isReviewAuthSlide
+    ? !isSubmitting
+    : authMode === "signup"
       ? Boolean(fullName.trim() && phoneNumber.trim()) && !isSubmitting
       : Boolean(phoneNumber.trim()) && !isSubmitting;
 
@@ -494,11 +579,18 @@ export function AuthLandingScreen({
     }
     onChangeIndex(clamped);
   };
-  const next = () => goTo(activeIndex + 1);
+  const next = () => {
+    if (onCompleteReview && activeIndex >= AUTH_SLIDE_INDEX - 1) {
+      Keyboard.dismiss();
+      onCompleteReview();
+      return;
+    }
+    goTo(activeIndex + 1);
+  };
   const back = () => goTo(activeIndex - 1);
 
   const handleGetStarted = () => {
-    if (onThemeModeChange) {
+    if (onThemeModeChange && !isReviewMode) {
       setIsThemeModalVisible(true);
       return;
     }
@@ -545,6 +637,10 @@ export function AuthLandingScreen({
   };
 
   const handleSubmit = () => {
+    if (onCompleteReview && !isReviewAuthSlide) {
+      onCompleteReview();
+      return;
+    }
     const phone = phoneNumber.trim();
     const name = fullName.trim();
     if (authMode === "signup") {
@@ -598,6 +694,7 @@ export function AuthLandingScreen({
         keyboardShouldPersistTaps="handled"
         onMomentumScrollEnd={handleMomentumEnd}
         pagingEnabled
+        scrollEnabled={!isReviewMode}
         scrollEventThrottle={16}
         showsHorizontalScrollIndicator={false}
         style={styles.carousel}
@@ -1192,26 +1289,34 @@ export function AuthLandingScreen({
           >
             <View style={styles.authSlideMain}>
               <Text style={styles.authTitle}>
-                {authMode === "login" ? "Welcome\nBack" : "Save\nYour Setup"}
+                {isReviewMode && !isReviewAuthSlide
+                  ? "Review\nYour Setup"
+                  : authMode === "login"
+                    ? "Welcome\nBack"
+                    : "Save\nYour Setup"}
                 <Text style={styles.authDot}>.</Text>
               </Text>
               <Text style={styles.authSub}>
-                {authMode === "login"
+                {isReviewMode && !isReviewAuthSlide
+                  ? "Make any changes you want, then continue to Instagram."
+                  : authMode === "login"
                   ? "Log in to pick up where you left off."
                   : "Create an account so your imports and progress sync everywhere."}
               </Text>
 
-              <View style={styles.tabs}>
-                <Pressable onPress={() => onSelectMode("signup")} style={[styles.tab, authMode === "signup" && styles.tabActive]}>
-                  <Text style={[styles.tabText, authMode === "signup" && styles.tabTextActive]}>Sign Up</Text>
-                </Pressable>
-                <Pressable onPress={() => onSelectMode("login")} style={[styles.tab, authMode === "login" && styles.tabActive]}>
-                  <Text style={[styles.tabText, authMode === "login" && styles.tabTextActive]}>Log In</Text>
-                </Pressable>
-              </View>
+              {isReviewMode && !isReviewAuthSlide ? null : (
+                <View style={styles.tabs}>
+                  <Pressable onPress={() => onSelectMode("signup")} style={[styles.tab, authMode === "signup" && styles.tabActive]}>
+                    <Text style={[styles.tabText, authMode === "signup" && styles.tabTextActive]}>Sign Up</Text>
+                  </Pressable>
+                  <Pressable onPress={() => onSelectMode("login")} style={[styles.tab, authMode === "login" && styles.tabActive]}>
+                    <Text style={[styles.tabText, authMode === "login" && styles.tabTextActive]}>Log In</Text>
+                  </Pressable>
+                </View>
+              )}
 
               <View style={styles.authCard}>
-                {isAppleAvailable ? (
+                {!(isReviewMode && !isReviewAuthSlide) && isAppleAvailable ? (
                   <>
                     <AppleSignInButton
                       disabled={isSubmitting || isAppleSubmitting}
@@ -1268,11 +1373,19 @@ export function AuthLandingScreen({
                   {isSubmitting ? (
                     <>
                       <ActivityIndicator color={colors.buttonText} size="small" />
-                      <Text style={styles.submitBtnText}>Sending Code</Text>
+                      <Text style={styles.submitBtnText}>
+                        {isReviewMode && !isReviewAuthSlide
+                          ? "Continuing"
+                          : "Sending Code"}
+                      </Text>
                     </>
                   ) : (
                     <>
-                      <Text style={styles.submitBtnText}>Send Code</Text>
+                      <Text style={styles.submitBtnText}>
+                        {isReviewMode && !isReviewAuthSlide
+                          ? "Continue"
+                          : "Send Code"}
+                      </Text>
                       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
                     </>
                   )}
@@ -1308,6 +1421,7 @@ function ThemePreferenceModal({
   visible: boolean;
 }) {
   const { colors, styles } = useAuthTheme();
+  const isDarkModeSelected = themeMode === "dark";
 
   return (
     <Modal
@@ -1340,13 +1454,17 @@ function ThemePreferenceModal({
           </Text>
           <AuthSettingToggle
             accessibilityLabel="Dark mode"
-            body="Easier on the eyes at night."
-            icon="moon-outline"
+            body={
+              isDarkModeSelected
+                ? "Easier on the eyes at night."
+                : "Brighter canvas for daytime."
+            }
+            icon={isDarkModeSelected ? "moon-outline" : "sunny-outline"}
             onValueChange={(enabled) => {
               onThemeModeChange(enabled ? "dark" : "light");
             }}
-            title="Dark mode"
-            value={themeMode === "dark"}
+            title={isDarkModeSelected ? "Dark mode" : "Light mode"}
+            value={isDarkModeSelected}
           />
           <PrimaryButton label="Continue" onPress={onContinue} />
         </View>
@@ -1824,7 +1942,11 @@ function ProgramScheduleCard() {
     <View style={styles.programCard}>
       <View style={styles.programHeader}>
         <View style={styles.programEyebrowRow}>
-          <Ionicons color={colors.accent} name="sparkles" size={13} />
+          <MaterialCommunityIcons
+            color={colors.accent}
+            name="target"
+            size={14}
+          />
           <Text style={styles.programEyebrow}>Multi-month program</Text>
         </View>
         <View style={styles.programWeekBadge}>
