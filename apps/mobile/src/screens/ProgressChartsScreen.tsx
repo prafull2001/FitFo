@@ -1,13 +1,18 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +20,8 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { getCompletedWorkoutSetCount } from "../lib/fitfo";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -1592,6 +1599,875 @@ function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+// ─── Strength Progression ─────────────────────────────────────────────────────
+
+type StrMuscleGroup = "Chest" | "Back" | "Shoulders" | "Arms" | "Legs" | "Core" | "Other";
+
+// ── Step 1 — clean up the raw name before any lookup ─────────────────────────
+// Expands abbreviations, normalises plurals and minor typos.
+// Does NOT strip "single arm", "incline", etc. — those stay in the canonical.
+// Only strips pure body-position prefixes (seated / standing / lying …) from
+// the START of the name because they never change the primary muscle trained.
+
+const ABBREV_RULES: Array<[RegExp, string]> = [
+  [/\bDB\b/gi,              "Dumbbell"],
+  [/\bBB\b/gi,              "Barbell"],
+  [/\bKB\b/gi,              "Kettlebell"],
+  [/\bDumbell(s)?\b/gi,     "Dumbbell"],
+  [/\bDumbbells?\b/gi,      "Dumbbell"],
+  [/\bBarbells?\b/gi,       "Barbell"],
+  [/\bEZ[-\s]?Bar\b/gi,     "EZ Bar"],
+  [/\bSmith\s+Machine\b/gi, "Smith Machine"],
+  [/\bMach\.\b/gi,          "Machine"],
+  [/\bCbl\b/gi,             "Cable"],
+  [/\bSgl\b/gi,             "Single"],
+];
+
+// Only leading body-position words — NOT "single arm", "incline", "decline"
+const POSITION_PREFIX = /^(seated|standing|lying|supine|prone|kneeling)\s+/i;
+
+function cleanRawName(raw: string): string {
+  let s = raw.trim();
+  for (const [re, rep] of ABBREV_RULES) s = s.replace(re, rep);
+  // Strip position prefix(es) that stack (e.g. "Seated Lying …")
+  let prev = "";
+  while (prev !== s) { prev = s; s = s.replace(POSITION_PREFIX, ""); }
+  return s.replace(/\s+/g, " ").trim();
+}
+
+// Produce a lowercase lookup key used ONLY for alias map matching.
+function aliasKey(raw: string): string {
+  return cleanRawName(raw)
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")  // punctuation → space
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toTitleCase(s: string): string {
+  return s.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// ── Step 2 — alias map (exact / near-exact matching) ──────────────────────────
+// Entries: [alias string (raw, will be run through aliasKey()), canonicalName, group]
+// Order within a group doesn't matter — all get compiled into the map.
+// Equipment variations are SEPARATE entries so they stay distinct charts.
+// Spell-variants / phrasing variants point to the same canonical.
+
+const ALIAS_ENTRIES: Array<[string, string, StrMuscleGroup]> = [
+  // ── Chest ──────────────────────────────────────────────────────────────────
+  ["Pec Dec",                 "Pec Deck",           "Chest"],
+  ["Pec Deck",                "Pec Deck",           "Chest"],
+  ["Peck Deck",               "Pec Deck",           "Chest"],
+  ["Pec Deck Machine",        "Pec Deck",           "Chest"],
+  ["Butterfly Machine",       "Pec Deck",           "Chest"],
+  ["Machine Chest Fly",       "Pec Deck",           "Chest"],
+  ["Machine Fly",             "Pec Deck",           "Chest"],
+  ["Chest Fly Machine",       "Pec Deck",           "Chest"],
+  ["Push Up",                 "Push Up",            "Chest"],
+  ["Push-Up",                 "Push Up",            "Chest"],
+  ["Pushup",                  "Push Up",            "Chest"],
+  ["Cable Fly",               "Cable Fly",          "Chest"],
+  ["Cable Crossover",         "Cable Crossover",    "Chest"],
+  ["Cable Cross",             "Cable Crossover",    "Chest"],
+  ["Chest Fly",               "Dumbbell Chest Fly", "Chest"],
+  ["Dumbbell Fly",            "Dumbbell Chest Fly", "Chest"],
+  ["Flat Dumbbell Fly",       "Dumbbell Chest Fly", "Chest"],
+
+  // ── Arms — Cable Tricep Extension cluster ───────────────────────────────────
+  // "Cable Extension" alone defaults to tricep (most common usage).
+  // If the user has a leg cable extension, the name will contain "leg".
+  ["Cable Extension",             "Cable Tricep Extension", "Arms"],
+  ["Single Arm Cable Extension",  "Cable Tricep Extension", "Arms"],
+  ["Cable Tricep Extension Single Arm", "Cable Tricep Extension", "Arms"],
+  ["Cable Tricep Extension",      "Cable Tricep Extension", "Arms"],
+  ["Cable Triceps Extension",     "Cable Tricep Extension", "Arms"],
+  ["Tricep Cable Extension",      "Cable Tricep Extension", "Arms"],
+  ["Cable Overhead Extension",    "Cable Tricep Extension", "Arms"],
+  ["Overhead Cable Extension",    "Cable Tricep Extension", "Arms"],
+  ["Overhead Extension",          "Cable Tricep Extension", "Arms"],
+  ["Cable Overhead Tricep",       "Cable Tricep Extension", "Arms"],
+  // Tricep Pushdown cluster
+  ["Tricep Pushdown",             "Tricep Pushdown", "Arms"],
+  ["Triceps Pushdown",            "Tricep Pushdown", "Arms"],
+  ["Cable Pushdown",              "Tricep Pushdown", "Arms"],
+  ["Rope Pushdown",               "Tricep Pushdown", "Arms"],
+  ["Rope Tricep Pushdown",        "Tricep Pushdown", "Arms"],
+  ["V Bar Pushdown",              "Tricep Pushdown", "Arms"],
+  ["Bar Pushdown",                "Tricep Pushdown", "Arms"],
+  // Skull crusher cluster
+  ["Skull Crusher",               "Skull Crusher",   "Arms"],
+  ["Skull Crushers",              "Skull Crusher",   "Arms"],
+  ["EZ Bar Skull Crusher",        "Skull Crusher",   "Arms"],
+  ["Lying Tricep Extension",      "Skull Crusher",   "Arms"],
+  // Overhead Tricep Extension (dumbbell)
+  ["Overhead Tricep Extension",   "Overhead Tricep Extension", "Arms"],
+  ["Dumbbell Overhead Extension", "Overhead Tricep Extension", "Arms"],
+  // Dips
+  ["Tricep Dip",                  "Dip",             "Arms"],
+  ["Tricep Dips",                 "Dip",             "Arms"],
+  ["Bench Dip",                   "Dip",             "Arms"],
+  ["Dip",                         "Dip",             "Arms"],
+  ["Dips",                        "Dip",             "Arms"],
+  // Curls
+  ["Hammer Curl",                 "Hammer Curl",     "Arms"],
+  ["Hammer Curls",                "Hammer Curl",     "Arms"],
+  ["Dumbbell Hammer Curl",        "Hammer Curl",     "Arms"],
+  ["Preacher Curl",               "Preacher Curl",   "Arms"],
+  ["Preacher Curls",              "Preacher Curl",   "Arms"],
+  ["EZ Bar Curl",                 "EZ Bar Curl",     "Arms"],
+  ["EZ Curl",                     "EZ Bar Curl",     "Arms"],
+  ["Barbell Curl",                "Barbell Curl",    "Arms"],
+  ["Straight Bar Curl",           "Barbell Curl",    "Arms"],
+  ["Dumbbell Curl",               "Dumbbell Curl",   "Arms"],
+  ["Dumbbell Bicep Curl",         "Dumbbell Curl",   "Arms"],
+  ["Alternating Dumbbell Curl",   "Dumbbell Curl",   "Arms"],
+  ["Cable Curl",                  "Cable Curl",      "Arms"],
+  ["Cable Bicep Curl",            "Cable Curl",      "Arms"],
+  ["Concentration Curl",          "Concentration Curl", "Arms"],
+
+  // ── Shoulders ───────────────────────────────────────────────────────────────
+  ["Lateral Raise",               "Lateral Raise",            "Shoulders"],
+  ["Side Lateral Raise",          "Lateral Raise",            "Shoulders"],
+  ["Side Raise",                  "Lateral Raise",            "Shoulders"],
+  ["Dumbbell Lateral Raise",      "Dumbbell Lateral Raise",   "Shoulders"],
+  ["Cable Lateral Raise",         "Cable Lateral Raise",      "Shoulders"],
+  ["Single Arm Lateral Raise",    "Single Arm Lateral Raise", "Shoulders"],
+  ["Rear Delt Fly",               "Rear Delt Fly",            "Shoulders"],
+  ["Rear Fly",                    "Rear Delt Fly",            "Shoulders"],
+  ["Reverse Fly",                 "Rear Delt Fly",            "Shoulders"],
+  ["Dumbbell Rear Delt Fly",      "Rear Delt Fly",            "Shoulders"],
+  ["Machine Rear Delt Fly",       "Machine Rear Delt Fly",    "Shoulders"],
+  ["Pec Deck Rear Delt",          "Machine Rear Delt Fly",    "Shoulders"],
+  ["Face Pull",                   "Face Pull",                "Shoulders"],
+  ["Face Pulls",                  "Face Pull",                "Shoulders"],
+  ["Front Raise",                 "Front Raise",              "Shoulders"],
+  ["Dumbbell Front Raise",        "Front Raise",              "Shoulders"],
+  ["Upright Row",                 "Upright Row",              "Shoulders"],
+  ["Barbell Upright Row",         "Upright Row",              "Shoulders"],
+  ["Dumbbell Upright Row",        "Upright Row",              "Shoulders"],
+  ["Arnold Press",                "Arnold Press",             "Shoulders"],
+
+  // ── Back ───────────────────────────────────────────────────────────────────
+  ["Lat Pulldown",                "Lat Pulldown",             "Back"],
+  ["Cable Pulldown",              "Lat Pulldown",             "Back"],
+  ["Wide Grip Pulldown",          "Lat Pulldown",             "Back"],
+  ["Close Grip Pulldown",         "Lat Pulldown",             "Back"],
+  ["Pull Up",                     "Pull Up",                  "Back"],
+  ["Pull-Up",                     "Pull Up",                  "Back"],
+  ["Pullup",                      "Pull Up",                  "Back"],
+  ["Chin Up",                     "Chin Up",                  "Back"],
+  ["Chin-Up",                     "Chin Up",                  "Back"],
+  ["Chinup",                      "Chin Up",                  "Back"],
+  ["Seated Cable Row",            "Cable Row",                "Back"],
+  ["Cable Row",                   "Cable Row",                "Back"],
+  ["Low Row",                     "Cable Row",                "Back"],
+  ["Low Cable Row",               "Cable Row",                "Back"],
+  ["Chest Supported Row",         "Chest Supported Row",      "Back"],
+  ["Chest Supported Dumbbell Row","Chest Supported Row",      "Back"],
+  ["Barbell Row",                 "Barbell Row",              "Back"],
+  ["Bent Over Row",               "Barbell Row",              "Back"],
+  ["Bent Over Barbell Row",       "Barbell Row",              "Back"],
+  ["Pendlay Row",                 "Barbell Row",              "Back"],
+  ["Dumbbell Row",                "Dumbbell Row",             "Back"],
+  ["Single Arm Dumbbell Row",     "Dumbbell Row",             "Back"],
+  ["T Bar Row",                   "T-Bar Row",                "Back"],
+  ["T-Bar Row",                   "T-Bar Row",                "Back"],
+  ["Machine Row",                 "Machine Row",              "Back"],
+  ["Shrug",                       "Shrug",                    "Back"],
+  ["Barbell Shrug",               "Shrug",                    "Back"],
+  ["Dumbbell Shrug",              "Shrug",                    "Back"],
+  ["Hyperextension",              "Hyperextension",           "Back"],
+  ["Back Extension",              "Hyperextension",           "Back"],
+  ["Rack Pull",                   "Rack Pull",                "Back"],
+  ["RDL",                         "Romanian Deadlift",        "Back"],
+  ["Romanian Deadlift",           "Romanian Deadlift",        "Back"],
+  ["Stiff Leg Deadlift",          "Romanian Deadlift",        "Back"],
+
+  // ── Legs ───────────────────────────────────────────────────────────────────
+  ["Squat",                       "Squat",                    "Legs"],
+  ["Back Squat",                  "Squat",                    "Legs"],
+  ["Barbell Squat",               "Squat",                    "Legs"],
+  ["Dumbbell Squat",              "Dumbbell Squat",           "Legs"],
+  ["Goblet Squat",                "Goblet Squat",             "Legs"],
+  ["Front Squat",                 "Front Squat",              "Legs"],
+  ["Hack Squat",                  "Hack Squat",               "Legs"],
+  ["Smith Machine Squat",         "Smith Machine Squat",      "Legs"],
+  ["Leg Press",                   "Leg Press",                "Legs"],
+  ["Leg Extension",               "Leg Extension",            "Legs"],
+  ["Cable Leg Extension",         "Leg Extension",            "Legs"],
+  ["Leg Curl",                    "Leg Curl",                 "Legs"],
+  ["Hamstring Curl",              "Leg Curl",                 "Legs"],
+  ["Lying Leg Curl",              "Leg Curl",                 "Legs"],
+  ["Lunge",                       "Lunge",                    "Legs"],
+  ["Dumbbell Lunge",              "Lunge",                    "Legs"],
+  ["Walking Lunge",               "Lunge",                    "Legs"],
+  ["Split Squat",                 "Split Squat",              "Legs"],
+  ["Bulgarian Split Squat",       "Split Squat",              "Legs"],
+  ["Hip Thrust",                  "Hip Thrust",               "Legs"],
+  ["Barbell Hip Thrust",          "Hip Thrust",               "Legs"],
+  ["Glute Bridge",                "Glute Bridge",             "Legs"],
+  ["Calf Raise",                  "Calf Raise",               "Legs"],
+  ["Standing Calf Raise",         "Calf Raise",               "Legs"],
+  ["Deadlift",                    "Deadlift",                 "Legs"],
+
+  // ── Core ──────────────────────────────────────────────────────────────────
+  ["Crunch",                      "Crunch",                   "Core"],
+  ["Crunches",                    "Crunch",                   "Core"],
+  ["Cable Crunch",                "Cable Crunch",             "Core"],
+  ["Plank",                       "Plank",                    "Core"],
+  ["Side Plank",                  "Side Plank",               "Core"],
+  ["Sit Up",                      "Sit Up",                   "Core"],
+  ["Sit-Up",                      "Sit Up",                   "Core"],
+  ["Russian Twist",               "Russian Twist",            "Core"],
+  ["Leg Raise",                   "Leg Raise",                "Core"],
+  ["Hanging Leg Raise",           "Hanging Leg Raise",        "Core"],
+  ["Hanging Knee Raise",          "Hanging Leg Raise",        "Core"],
+  ["Ab Rollout",                  "Ab Rollout",               "Core"],
+  ["Ab Wheel",                    "Ab Rollout",               "Core"],
+  ["Mountain Climber",            "Mountain Climber",         "Core"],
+  ["Mountain Climbers",           "Mountain Climber",         "Core"],
+];
+
+// Compile to a Map at module init — O(1) lookups at runtime.
+const ALIAS_MAP = new Map<string, { canonicalName: string; group: StrMuscleGroup }>();
+for (const [raw, canonical, group] of ALIAS_ENTRIES) {
+  ALIAS_MAP.set(aliasKey(raw), { canonicalName: canonical, group });
+}
+
+// ── Step 3 — keyword fallback for names not in the alias map ─────────────────
+// Rules are checked in declaration order; first match wins.
+// Shoulders is checked before Back to prevent "lateral" matching the "lat" rule.
+// Each test operates on the fully cleaned (lowercase) canonical string.
+
+function wordBoundary(text: string, word: string): boolean {
+  const esc = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z])${esc}([^a-z]|$)`).test(text);
+}
+
+const KEYWORD_RULES: Array<{ group: StrMuscleGroup; test: (l: string) => boolean }> = [
+  {
+    group: "Shoulders",
+    test: (l) =>
+      l.includes("lateral raise") || l.includes("front raise") ||
+      l.includes("rear delt") || l.includes("face pull") ||
+      l.includes("upright row") || l.includes("overhead press") ||
+      l.includes("military press") || l.includes("arnold press") ||
+      l.includes("ohp") || l.includes("shoulder"),
+  },
+  {
+    group: "Chest",
+    test: (l) =>
+      l.includes("bench press") || l.includes("chest press") ||
+      l.includes("incline press") || l.includes("decline press") ||
+      l.includes("chest fly") || l.includes("dumbbell fly") ||
+      l.includes("cable fly") || l.includes("cable crossover") ||
+      l.includes("pec deck") || l.includes("push-up") || l.includes("pushup") ||
+      (l.includes("chest") && !l.includes("chest supported") && !l.includes("chest-supported")),
+  },
+  {
+    group: "Core",
+    // Core before Back/Legs: "leg raise" should be Core not Legs
+    test: (l) =>
+      l.includes("crunch") || l.includes("plank") ||
+      l.includes("sit-up") || l.includes("sit up") ||
+      l.includes("russian twist") || l.includes("leg raise") ||
+      l.includes("ab rollout") || l.includes("mountain climber") ||
+      l.includes("hanging knee") ||
+      wordBoundary(l, "abs") || wordBoundary(l, "core"),
+  },
+  {
+    group: "Arms",
+    test: (l) =>
+      l.includes("tricep") || l.includes("bicep") ||
+      l.includes("skull crusher") || l.includes("pushdown") ||
+      l.includes("close grip bench") ||
+      wordBoundary(l, "curl") || wordBoundary(l, "dip"),
+  },
+  {
+    group: "Back",
+    test: (l) =>
+      wordBoundary(l, "lat") ||       // "lat pulldown" but NOT "lateral"
+      l.includes("pulldown") || l.includes("pull-up") || l.includes("pull up") ||
+      l.includes("pullup") || l.includes("chin-up") || l.includes("chin up") ||
+      l.includes("row") ||            // seated row, cable row, etc. (upright row caught by Shoulders first)
+      l.includes("hyperextension") || l.includes("good morning") ||
+      wordBoundary(l, "shrug") || wordBoundary(l, "trap") ||
+      l.includes("rdl") || l.includes("romanian") || l.includes("rack pull") ||
+      l.includes("pullover") || wordBoundary(l, "back"),
+  },
+  {
+    group: "Legs",
+    test: (l) =>
+      l.includes("squat") || l.includes("leg press") || l.includes("lunge") ||
+      l.includes("leg curl") || l.includes("leg extension") ||
+      l.includes("hip thrust") || l.includes("glute bridge") ||
+      l.includes("calf raise") || l.includes("step up") || l.includes("box jump") ||
+      l.includes("deadlift") || l.includes("hamstring") ||
+      wordBoundary(l, "quad") || wordBoundary(l, "glute") || wordBoundary(l, "calf"),
+  },
+];
+
+// ── Public entry point ────────────────────────────────────────────────────────
+function normalizeExerciseForAnalytics(rawName: string): {
+  canonicalName: string;
+  primaryMuscleGroup: StrMuscleGroup;
+} {
+  const cleaned = cleanRawName(rawName);
+  const key = aliasKey(rawName);
+
+  // Phase 1: exact alias lookup — try raw key then cleaned key
+  const hit = ALIAS_MAP.get(key) ?? ALIAS_MAP.get(aliasKey(cleaned));
+  if (hit) return { canonicalName: hit.canonicalName, primaryMuscleGroup: hit.group };
+
+  // Phase 2: derive a tidy display name + keyword classify
+  const displayName = toTitleCase(cleaned);
+  const lower = cleaned.toLowerCase();
+  for (const { group, test } of KEYWORD_RULES) {
+    if (test(lower)) return { canonicalName: displayName, primaryMuscleGroup: group };
+  }
+
+  return { canonicalName: displayName, primaryMuscleGroup: "Other" };
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function computeE1RM(weight: number, reps: number): number {
+  return weight * (1 + reps / 30);
+}
+
+function formatStrDate(iso: string): string {
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const [, m, d] = iso.split("-");
+  return `${MONTHS[(parseInt(m, 10) || 1) - 1]} ${parseInt(d, 10)}`;
+}
+
+interface StrPoint {
+  date: string;
+  label: string;
+  e1rm: number;
+  weight: number;
+  reps: number;
+}
+
+function buildStrengthData(
+  workouts: CompletedWorkoutRecord[],
+  overrides: Record<string, StrMuscleGroup> = {},
+) {
+  // canonical name → date → best {e1rm, weight, reps}
+  const exMap = new Map<string, { group: StrMuscleGroup; dates: Map<string, { e1rm: number; weight: number; reps: number }> }>();
+
+  for (const w of workouts) {
+    const date = w.completed_at.slice(0, 10);
+    for (const ex of w.exercises) {
+      const { canonicalName, primaryMuscleGroup } = normalizeExerciseForAnalytics(ex.name);
+      const resolvedGroup = overrides[canonicalName] ?? primaryMuscleGroup;
+      if (!exMap.has(canonicalName)) {
+        exMap.set(canonicalName, { group: resolvedGroup, dates: new Map() });
+      } else {
+        // If an override was applied after initial insertion, update the group.
+        exMap.get(canonicalName)!.group = resolvedGroup;
+      }
+      const entry = exMap.get(canonicalName)!;
+      for (const set of ex.sets) {
+        if (!set.completed) continue;
+        const weight = parseFloat(set.loggedWeight);
+        const reps = parseInt(set.loggedReps, 10);
+        if (!Number.isFinite(weight) || weight <= 0 || !Number.isFinite(reps) || reps <= 0) continue;
+        const e1rm = computeE1RM(weight, reps);
+        const prev = entry.dates.get(date);
+        if (!prev || e1rm > prev.e1rm) entry.dates.set(date, { e1rm, weight, reps });
+      }
+    }
+  }
+
+  const byGroup: Record<string, Set<string>> = {};
+  const pointsBy: Record<string, StrPoint[]> = {};
+
+  for (const [canonical, { group, dates }] of exMap) {
+    if (dates.size === 0) continue;
+    if (!byGroup[group]) byGroup[group] = new Set();
+    byGroup[group].add(canonical);
+    pointsBy[canonical] = Array.from(dates.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, d]) => ({
+        date,
+        label: formatStrDate(date),
+        e1rm: Math.round(d.e1rm * 10) / 10,
+        weight: d.weight,
+        reps: d.reps,
+      }));
+  }
+
+  const GROUP_ORDER: StrMuscleGroup[] = ["Chest","Back","Shoulders","Legs","Arms","Core","Other"];
+  const muscleGroups = Object.keys(byGroup).sort(
+    (a, b) => GROUP_ORDER.indexOf(a as StrMuscleGroup) - GROUP_ORDER.indexOf(b as StrMuscleGroup),
+  );
+  const exercisesByGroup: Record<string, string[]> = {};
+  for (const g of muscleGroups) {
+    exercisesByGroup[g] = Array.from(byGroup[g]).sort();
+  }
+
+  return { muscleGroups, exercisesByGroup, pointsBy };
+}
+
+function buildStrYTicks(values: number[]): number[] {
+  if (!values.length) return [];
+  const mn = Math.min(...values), mx = Math.max(...values);
+  const raw = (mx - mn) || mn * 0.2 || 10;
+  const step = Math.ceil(raw / 3 / 5) * 5;
+  const base = Math.floor(mn / step) * step;
+  return [base, base + step, base + step * 2, base + step * 3];
+}
+
+function StrengthLineChart({
+  points,
+  themeMode = "light",
+}: {
+  points: StrPoint[];
+  themeMode?: ThemeMode;
+}) {
+  const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
+  const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  const [plotWidth, setPlotWidth] = useState(0);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const plotWidthRef = useRef(0);
+  const accent = theme.colors.primary;
+  const CHART_H = 180;
+
+  const values = points.map((p) => p.e1rm);
+  const yTicks = buildStrYTicks(values);
+  const yMin = yTicks[0] ?? 0;
+  const yMax = yTicks[yTicks.length - 1] ?? 1;
+  const yRange = yMax - yMin || 1;
+
+  const getPlotPts = useCallback((w: number) =>
+    points.map((_, i) => ({
+      x: (i / Math.max(points.length - 1, 1)) * w,
+      y: ((yMax - points[i].e1rm) / yRange) * CHART_H,
+    })),
+    [points, yMax, yRange],
+  );
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => {
+        const w = plotWidthRef.current;
+        const pts = Array.from({ length: points.length }, (_, i) => (i / Math.max(points.length - 1, 1)) * w);
+        const tx = e.nativeEvent.locationX;
+        let best = 0, bestD = Infinity;
+        pts.forEach((x, i) => { const d = Math.abs(x - tx); if (d < bestD) { bestD = d; best = i; } });
+        setActiveIdx(best);
+      },
+      onPanResponderMove: (e) => {
+        const w = plotWidthRef.current;
+        const pts = Array.from({ length: points.length }, (_, i) => (i / Math.max(points.length - 1, 1)) * w);
+        const tx = e.nativeEvent.locationX;
+        let best = 0, bestD = Infinity;
+        pts.forEach((x, i) => { const d = Math.abs(x - tx); if (d < bestD) { bestD = d; best = i; } });
+        setActiveIdx(best);
+      },
+      onPanResponderRelease: () => setActiveIdx(null),
+      onPanResponderTerminate: () => setActiveIdx(null),
+    }),
+  ).current;
+
+  const w = plotWidth || 280;
+  const plotPts = getPlotPts(w);
+  const activePt = activeIdx !== null ? points[activeIdx] : null;
+  const activePlotPt = activeIdx !== null ? plotPts[activeIdx] : null;
+  const s = strStyles(theme, palette);
+
+  // X-axis: show ~5 evenly spaced labels
+  const xLabelStep = Math.max(1, Math.floor(points.length / 5));
+  const xLabelIndices = new Set(
+    Array.from({ length: points.length }, (_, i) => i).filter(
+      (i) => i % xLabelStep === 0 || i === points.length - 1,
+    ),
+  );
+
+  return (
+    <View style={s.chartCard}>
+      {/* Tooltip */}
+      {activePt && activePlotPt ? (
+        <View
+          style={[
+            s.tooltip,
+            { left: Math.max(8, Math.min(activePlotPt.x + 58 - 88, w + 58 - 176)) },
+          ]}
+        >
+          <Text style={s.tooltipDate}>{activePt.label}</Text>
+          <Text style={s.tooltipSet}>{activePt.weight} lbs × {activePt.reps} reps</Text>
+          <Text style={s.tooltipE1RM}>Est. 1RM: {activePt.e1rm} lbs</Text>
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: "row" }}>
+        {/* Y-axis */}
+        <View style={[s.yAxis, { height: CHART_H }]}>
+          {yTicks.map((tick) => (
+            <Text
+              key={`yt-${tick}`}
+              style={[s.yLabel, { top: ((yMax - tick) / yRange) * CHART_H - 8 }]}
+            >
+              {tick}
+            </Text>
+          ))}
+        </View>
+
+        {/* Plot area */}
+        <View
+          style={[s.plotArea, { height: CHART_H }]}
+          onLayout={(e) => {
+            const nextW = Math.round(e.nativeEvent.layout.width);
+            if (nextW !== plotWidth) { setPlotWidth(nextW); plotWidthRef.current = nextW; }
+          }}
+          {...panResponder.panHandlers}
+        >
+          {/* Grid lines */}
+          {yTicks.map((tick) => (
+            <View
+              key={`grid-${tick}`}
+              style={[s.gridLine, { top: ((yMax - tick) / yRange) * CHART_H, backgroundColor: palette.liftGrid }]}
+            />
+          ))}
+
+          {/* Area fill */}
+          {plotPts.map((pt, i) => (
+            <View
+              key={`fill-${i}`}
+              style={[s.fillBar, { left: pt.x - 3, top: pt.y, bottom: 0, backgroundColor: palette.liftFill }]}
+            />
+          ))}
+
+          {/* Active vertical rule */}
+          {activePlotPt ? (
+            <View style={[s.activeRule, { left: activePlotPt.x - 0.5 }]} />
+          ) : null}
+
+          {/* Line segments */}
+          {plotPts.slice(0, -1).map((pt, i) => {
+            const nx = plotPts[i + 1];
+            const dx = nx.x - pt.x, dy = nx.y - pt.y;
+            const len = Math.sqrt(dx * dx + dy * dy);
+            return (
+              <View
+                key={`seg-${i}`}
+                style={[s.lineSeg, {
+                  width: len,
+                  left: (pt.x + nx.x) / 2 - len / 2,
+                  top: (pt.y + nx.y) / 2 - 1.5,
+                  backgroundColor: accent,
+                  transform: [{ rotateZ: `${Math.atan2(dy, dx)}rad` }],
+                }]}
+              />
+            );
+          })}
+
+          {/* Data points */}
+          {plotPts.map((pt, i) => {
+            const isAct = i === activeIdx;
+            return (
+              <View
+                key={`dot-${i}`}
+                style={[s.dot, {
+                  left: pt.x - 5, top: pt.y - 5,
+                  backgroundColor: isAct ? "#fff" : accent,
+                  borderColor: accent,
+                  transform: [{ scale: isAct ? 1.5 : 1 }],
+                }]}
+              />
+            );
+          })}
+        </View>
+      </View>
+
+      {/* X-axis labels */}
+      <View style={{ flexDirection: "row", marginLeft: 50 }}>
+        <View style={[s.xAxis, { height: 26 }]}>
+          {plotPts.map((pt, i) =>
+            xLabelIndices.has(i) ? (
+              <Text key={`xl-${i}`} style={[s.xLabel, { left: pt.x - 20 }]} numberOfLines={1}>
+                {points[i].label}
+              </Text>
+            ) : null,
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const STRENGTH_OVERRIDES_KEY = "strength_muscle_group_overrides";
+const ALL_GROUPS: StrMuscleGroup[] = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Other"];
+
+export function StrengthProgressionSection({
+  completedWorkouts,
+  themeMode = "light",
+}: {
+  completedWorkouts: CompletedWorkoutRecord[];
+  themeMode?: ThemeMode;
+}) {
+  const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
+  const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+
+  const [overrides, setOverrides] = useState<Record<string, StrMuscleGroup>>({});
+
+  // Load saved overrides from AsyncStorage on mount.
+  useEffect(() => {
+    void AsyncStorage.getItem(STRENGTH_OVERRIDES_KEY).then((v) => {
+      if (v) {
+        try { setOverrides(JSON.parse(v)); } catch { /* ignore malformed */ }
+      }
+    });
+  }, []);
+
+  const { muscleGroups, exercisesByGroup, pointsBy } = useMemo(
+    () => buildStrengthData(completedWorkouts, overrides),
+    [completedWorkouts, overrides],
+  );
+  const [selGroup, setSelGroup] = useState<string | null>(null);
+  const [selExercise, setSelExercise] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // Auto-select first group once data loads.
+  useEffect(() => {
+    if (!selGroup && muscleGroups.length > 0) setSelGroup(muscleGroups[0]);
+  }, [muscleGroups, selGroup]);
+
+  useEffect(() => { setSelExercise(null); }, [selGroup]);
+  useEffect(() => {
+    if (selGroup && !selExercise) {
+      setSelExercise(exercisesByGroup[selGroup]?.[0] ?? null);
+    }
+  }, [selGroup, selExercise, exercisesByGroup]);
+
+  const saveOverride = (canonicalName: string, newGroup: StrMuscleGroup) => {
+    const next = { ...overrides, [canonicalName]: newGroup };
+    setOverrides(next);
+    void AsyncStorage.setItem(STRENGTH_OVERRIDES_KEY, JSON.stringify(next));
+    // If the exercise was selected and just moved away from this group, deselect it.
+    if (canonicalName === selExercise && newGroup !== selGroup) {
+      setSelExercise(null);
+    }
+  };
+
+  const handleMoveExercise = (exerciseName: string) => {
+    Alert.alert(
+      "Move to muscle group",
+      `Where should "${exerciseName}" be classified?`,
+      [
+        ...ALL_GROUPS.map((g) => ({
+          text: g,
+          onPress: () => saveOverride(exerciseName, g),
+        })),
+        { text: "Cancel", style: "cancel" as const },
+      ],
+    );
+  };
+
+  const pts = selExercise ? (pointsBy[selExercise] ?? []) : [];
+  const groupExs = selGroup ? (exercisesByGroup[selGroup] ?? []) : [];
+  const e1rms = pts.map((p) => p.e1rm);
+  const lifetimeBest = e1rms.length ? Math.max(...e1rms) : 0;
+  const currentBest = e1rms.length ? e1rms[e1rms.length - 1] : 0;
+  const firstBest = e1rms.length ? e1rms[0] : 0;
+  const pct = firstBest > 0 ? ((currentBest - firstBest) / firstBest) * 100 : 0;
+  const accent = theme.colors.primary;
+  const s = strStyles(theme, palette);
+
+  if (muscleGroups.length === 0) {
+    return (
+      <View style={s.emptyCard}>
+        <Text style={s.emptyTitle}>No strength data yet</Text>
+        <Text style={s.emptyBody}>
+          Log weighted exercises to see your strength progression here.
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ gap: 14 }}>
+      {/* Muscle group chips */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+        {muscleGroups.map((g) => (
+          <Pressable key={g} onPress={() => setSelGroup(g)} style={[s.chip, g === selGroup && s.chipActive]}>
+            <Text style={[s.chipText, g === selGroup && s.chipTextActive]}>{g}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      {/* Exercise picker button */}
+      {groupExs.length > 0 ? (
+        <Pressable onPress={() => setPickerOpen(true)} style={s.exPickerBtn}>
+          <Text style={s.exPickerText} numberOfLines={1}>{selExercise ?? "Select exercise"}</Text>
+          <Ionicons color={theme.colors.textMuted} name="chevron-down" size={16} />
+        </Pressable>
+      ) : null}
+
+      {/* Stats + chart */}
+      {pts.length > 0 ? (
+        <>
+          <View style={s.statsRow}>
+            <View style={s.statCard}>
+              <Text style={s.statVal}>{Math.round(currentBest)}</Text>
+              <Text style={s.statUnit}>lbs</Text>
+              <Text style={s.statLbl}>CURRENT BEST</Text>
+            </View>
+            <View style={s.statCard}>
+              <Text style={s.statVal}>{Math.round(lifetimeBest)}</Text>
+              <Text style={s.statUnit}>lbs</Text>
+              <Text style={s.statLbl}>LIFETIME BEST</Text>
+            </View>
+            <View style={s.statCard}>
+              <Text style={[s.statVal, pct >= 0 ? s.statPos : s.statNeg]}>
+                {pct >= 0 ? "+" : ""}{Math.round(pct)}%
+              </Text>
+              <Text style={s.statLbl}>IMPROVEMENT</Text>
+            </View>
+            <View style={s.statCard}>
+              <Text style={s.statVal}>{pts.length}</Text>
+              <Text style={s.statLbl}>SESSIONS</Text>
+            </View>
+          </View>
+
+          <StrengthLineChart points={pts} themeMode={themeMode} />
+        </>
+      ) : selExercise ? (
+        <View style={s.emptyCard}>
+          <Text style={s.emptyBody}>No weighted sets logged for this exercise yet.</Text>
+        </View>
+      ) : null}
+
+      {/* Exercise picker modal */}
+      <Modal animationType="slide" transparent visible={pickerOpen} onRequestClose={() => setPickerOpen(false)}>
+        <View style={s.modalOuter}>
+          <Pressable style={s.modalBackdrop} onPress={() => setPickerOpen(false)} />
+          <View style={s.modalSheet}>
+            <View style={s.modalHandle} />
+            <Text style={s.modalTitle}>{selGroup ?? "All"} exercises</Text>
+            <Text style={s.modalSubtitle}>Tap an exercise to select. Tap ↔ to move it to a different muscle group.</Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {groupExs.map((ex) => {
+                const isActive = ex === selExercise;
+                const isOverridden = Boolean(overrides[ex]);
+                return (
+                  <View key={ex} style={s.modalRow}>
+                    <Pressable
+                      onPress={() => { setSelExercise(ex); setPickerOpen(false); }}
+                      style={{ flex: 1 }}
+                    >
+                      <Text style={[s.modalRowText, isActive && s.modalRowTextActive]} numberOfLines={1}>
+                        {ex}
+                        {isOverridden ? " ✎" : ""}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => handleMoveExercise(ex)}
+                      hitSlop={8}
+                      style={s.moveBtn}
+                      accessibilityLabel={`Move ${ex} to a different muscle group`}
+                    >
+                      <Ionicons color={isActive ? accent : theme.colors.textMuted} name="swap-horizontal" size={17} />
+                    </Pressable>
+                    {isActive ? <Ionicons color={accent} name="checkmark" size={18} /> : null}
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
+  const isDark = theme.mode === "dark";
+  const accent = theme.colors.primary;
+  return StyleSheet.create({
+    chipRow: { gap: 8, paddingVertical: 2 },
+    chip: {
+      paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999,
+      backgroundColor: isDark ? "#1A1614" : theme.colors.surface,
+      borderWidth: 1, borderColor: theme.colors.borderSoft,
+    },
+    chipActive: { backgroundColor: accent, borderColor: accent },
+    chipText: { fontSize: 13, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textSecondary },
+    chipTextActive: { color: "#fff" },
+    exPickerBtn: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      paddingHorizontal: 16, paddingVertical: 13, borderRadius: 16,
+      backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
+    },
+    exPickerText: { flex: 1, fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary, letterSpacing: -0.2 },
+    statsRow: { flexDirection: "row", gap: 8 },
+    statCard: {
+      flex: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 8,
+      alignItems: "center", backgroundColor: theme.colors.surface,
+      borderWidth: 1, borderColor: theme.colors.borderSoft, ...theme.shadows.softCard,
+    },
+    statVal: { fontSize: 22, lineHeight: 24, fontFamily: "Satoshi-Black", fontWeight: "900", color: theme.colors.textPrimary, textAlign: "center" },
+    statUnit: { fontSize: 10, fontFamily: "Satoshi-Bold", color: theme.colors.textMuted, marginTop: 1 },
+    statLbl: { marginTop: 4, fontSize: 8, fontFamily: "Satoshi-Bold", fontWeight: "800", letterSpacing: 0.6, color: theme.colors.textMuted, textAlign: "center" },
+    statPos: { color: theme.colors.success },
+    statNeg: { color: theme.colors.error },
+    chartCard: {
+      borderRadius: 20, backgroundColor: theme.colors.surface, padding: 14,
+      borderWidth: 1, borderColor: theme.colors.borderSoft, ...theme.shadows.softCard,
+    },
+    tooltip: {
+      position: "absolute", top: 0, width: 176, zIndex: 20,
+      backgroundColor: isDark ? "#252220" : "#fff",
+      borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10,
+      borderWidth: 1, borderColor: theme.colors.borderSoft,
+      ...theme.shadows.card,
+    },
+    tooltipDate: { fontSize: 11, fontFamily: "Satoshi-Bold", fontWeight: "800", color: accent, marginBottom: 3 },
+    tooltipSet: { fontSize: 13, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary },
+    tooltipE1RM: { fontSize: 11, fontFamily: "Satoshi-Medium", color: theme.colors.textSecondary, marginTop: 2 },
+    yAxis: { width: 44, position: "relative" },
+    yLabel: { position: "absolute", left: 0, width: 40, fontSize: 10, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, textAlign: "right" },
+    plotArea: { flex: 1, position: "relative" },
+    gridLine: { position: "absolute", left: 0, right: 0, height: 1 },
+    fillBar: { position: "absolute", width: 6, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+    activeRule: { position: "absolute", top: 0, bottom: 0, width: 1, backgroundColor: isDark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)" },
+    lineSeg: { position: "absolute", height: 2.5, borderRadius: 999 },
+    dot: { position: "absolute", width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
+    xAxis: { flex: 1, position: "relative", marginTop: 6 },
+    xLabel: { position: "absolute", fontSize: 9, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, width: 40, textAlign: "center" },
+    emptyCard: {
+      borderRadius: 18, padding: 20, backgroundColor: theme.colors.surface,
+      borderWidth: 1, borderColor: theme.colors.borderSoft, alignItems: "center", gap: 6,
+    },
+    emptyTitle: { fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary },
+    emptyBody: { fontSize: 13, color: theme.colors.textSecondary, textAlign: "center", lineHeight: 19 },
+    modalOuter: { flex: 1, justifyContent: "flex-end" },
+    modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.5)" },
+    modalSheet: {
+      backgroundColor: isDark ? "#1c1917" : theme.colors.surface, borderTopLeftRadius: 24,
+      borderTopRightRadius: 24, paddingHorizontal: 20, paddingBottom: 40, paddingTop: 12,
+      borderTopWidth: 1, borderColor: theme.colors.borderSoft, maxHeight: "70%",
+    },
+    modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: theme.colors.borderSoft, alignSelf: "center", marginBottom: 18 },
+    modalTitle: { fontSize: 17, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary, marginBottom: 4, letterSpacing: -0.3 },
+    modalSubtitle: { fontSize: 12, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, marginBottom: 12, lineHeight: 17 },
+    moveBtn: { paddingHorizontal: 10, paddingVertical: 4, marginRight: 4 },
+    modalRow: {
+      flexDirection: "row", alignItems: "center",
+      paddingVertical: 12, paddingHorizontal: 4,
+      borderBottomWidth: 1, borderBottomColor: theme.colors.borderSoft,
+      gap: 4,
+    },
+    modalRowActive: {},
+    modalRowText: { flex: 1, fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "700", color: theme.colors.textSecondary },
+    modalRowTextActive: { color: theme.colors.textPrimary },
+  });
+}
+
 export function ProgressChartsScreen({
   bodyWeightError,
   completedWorkouts,
@@ -1694,6 +2570,14 @@ export function ProgressChartsScreen({
               isSubmitting={isSubmittingWeightEntry}
               onAddPointPress={() => setIsAddWeightVisible(true)}
               series={weightSeries}
+            />
+          </View>
+
+          <View style={styles.section}>
+            <SectionHeader title="Strength Progression" />
+            <StrengthProgressionSection
+              completedWorkouts={completedWorkouts}
+              themeMode={themeMode}
             />
           </View>
 

@@ -19,6 +19,7 @@ import {
   getTotalLoggedLiftVolume,
 } from "../lib/fitfo";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ActiveSessionPreview, CompletedWorkoutRecord } from "../types";
 
@@ -215,30 +216,12 @@ export function LogsScreen({
 
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>History</Text>
-        <Animated.View style={headlineAnimatedStyle}>
+        <View style={styles.titleRow}>
           <Text style={styles.title}>
-            Stop watching.{"\n"}
-            <Text style={styles.titleAccent}>Start lifting.</Text>
+            Your <Text style={styles.titleAccent}>logs.</Text>
           </Text>
-        </Animated.View>
-      </View>
-
-      {showTotalLiftedStat ? (
-        <View style={styles.totalLiftCard}>
-          <View style={styles.totalLiftIcon}>
-            <Ionicons color={theme.colors.primary} name="barbell" size={18} />
-          </View>
-          <View style={styles.totalLiftCopy}>
-            <Text style={styles.totalLiftLabel}>Total weight lifted</Text>
-            <Text style={styles.totalLiftValue}>
-              {formatTotalLiftedVolume(totalLiftedVolume)}
-            </Text>
-            <Text style={styles.totalLiftCaption}>
-              Across all logged sets in your history
-            </Text>
-          </View>
         </View>
-      ) : null}
+      </View>
 
       {activeWorkout ? (
         <View style={styles.activeWorkoutCard}>
@@ -282,10 +265,13 @@ export function LogsScreen({
         </View>
       ) : null}
 
+      <StrengthProgressionSection
+        completedWorkouts={workouts}
+        themeMode={themeMode}
+      />
+
       <View style={styles.recentSessionsSection}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Past sessions</Text>
-        </View>
+        <Text style={styles.pastSessionsLabel}>Past sessions</Text>
 
         {isLoading ? (
           <View style={styles.feedbackCard}>
@@ -350,91 +336,58 @@ export function LogsScreen({
                   onPress={() => onOpenWorkout(item)}
                   style={styles.sessionCard}
                 >
-                  <View style={styles.sessionTop}>
-                    <View style={styles.sessionImageShell}>
-                      <Ionicons color={theme.colors.primary} name="barbell-outline" size={17} />
-                    </View>
-                    <View style={styles.sessionCopy}>
-                      <Text numberOfLines={1} style={styles.sessionTitle}>
-                        {displayTitle}
-                      </Text>
-                      {metaLine ? (
-                        <Text style={styles.sessionMetaLine}>{metaLine}</Text>
-                      ) : null}
-                    </View>
-                    {onDeleteCompletedSession ? (
-                      <Pressable
-                        accessibilityLabel={`Delete logged workout ${displayTitle}`}
-                        accessibilityHint="Opens a confirmation prompt"
-                        accessibilityRole="button"
-                        disabled={deletingCompletedWorkoutId === item.id}
-                        hitSlop={8}
-                        onPress={confirmDeletePastSession}
-                        style={({ pressed }) => [
-                          styles.sessionDeleteButton,
-                          pressed && deletingCompletedWorkoutId !== item.id
-                            ? styles.sessionDeleteButtonPressed
-                            : null,
-                        ]}
-                      >
-                        {deletingCompletedWorkoutId === item.id ? (
-                          <ActivityIndicator color={theme.colors.error} size="small" />
-                        ) : (
-                          <Ionicons
-                            color={theme.colors.error}
-                            name="close"
-                            size={18}
-                          />
-                        )}
-                      </Pressable>
-                    ) : null}
+                  {/* Icon */}
+                  <View style={styles.sessionIcon}>
+                    <Ionicons color={theme.colors.primary} name="barbell-outline" size={17} />
                   </View>
-                  {(onStartFromCompleted || onScheduleAgain) ? (
-                    <View style={styles.sessionActions}>
-                      {onStartFromCompleted ? (
-                        <Pressable
-                          disabled={!canReplayCompletedSession(item)}
-                          onPress={() => onStartFromCompleted(item)}
-                          style={({ pressed }) => [
-                            styles.startNowButton,
-                            !canReplayCompletedSession(item)
-                              ? styles.sessionActionMuted
-                              : null,
-                            pressed && canReplayCompletedSession(item)
-                              ? styles.sessionActionPressed
-                              : null,
-                          ]}
-                        >
-                          <Ionicons color={theme.colors.surface} name="play" size={13} />
-                          <Text style={styles.startNowButtonText}>Start</Text>
-                        </Pressable>
-                      ) : null}
-                      {onScheduleAgain ? (
-                        <Pressable
-                          disabled={isSchedulingThis}
-                          onPress={() => onScheduleAgain(item)}
-                          style={({ pressed }) => [
-                            styles.scheduleAgainButton,
-                            isSchedulingThis ? styles.scheduleAgainButtonBusy : null,
-                            onStartFromCompleted ? styles.scheduleAgainButtonFlexible : null,
-                            pressed && !isSchedulingThis ? styles.sessionActionPressed : null,
-                          ]}
-                        >
-                          {isSchedulingThis ? (
-                            <ActivityIndicator color={theme.colors.primary} size="small" />
-                          ) : (
-                            <Ionicons
-                              color={theme.colors.primary}
-                              name="calendar-outline"
-                              size={13}
-                            />
-                          )}
-                          <Text style={styles.scheduleAgainButtonText}>
-                            {isSchedulingThis ? "Scheduling..." : "Schedule"}
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
+
+                  {/* Title + date */}
+                  <View style={styles.sessionCopy}>
+                    <Text numberOfLines={1} style={styles.sessionTitle}>{displayTitle}</Text>
+                    {metaLine ? <Text style={styles.sessionMeta}>{metaLine}</Text> : null}
+                  </View>
+
+                  {/* Start */}
+                  {onStartFromCompleted ? (
+                    <Pressable
+                      disabled={!canReplayCompletedSession(item)}
+                      onPress={(e) => { e.stopPropagation?.(); onStartFromCompleted(item); }}
+                      style={({ pressed }) => [
+                        styles.startBtn,
+                        !canReplayCompletedSession(item) && styles.startBtnMuted,
+                        pressed && canReplayCompletedSession(item) && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons color="#fff" name="play" size={11} />
+                      <Text style={styles.startBtnText}>Start</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {/* Schedule */}
+                  {onScheduleAgain ? (
+                    <Pressable
+                      disabled={isSchedulingThis}
+                      onPress={(e) => { e.stopPropagation?.(); onScheduleAgain(item); }}
+                      style={({ pressed }) => [styles.iconCircleBtn, pressed && styles.pressed]}
+                    >
+                      {isSchedulingThis
+                        ? <ActivityIndicator color={theme.colors.primary} size="small" />
+                        : <Ionicons color={theme.colors.primary} name="calendar-outline" size={15} />}
+                    </Pressable>
+                  ) : null}
+
+                  {/* Delete */}
+                  {onDeleteCompletedSession ? (
+                    <Pressable
+                      disabled={deletingCompletedWorkoutId === item.id}
+                      hitSlop={8}
+                      onPress={(e) => { e.stopPropagation?.(); confirmDeletePastSession(); }}
+                      style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+                    >
+                      {deletingCompletedWorkoutId === item.id
+                        ? <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                        : <Ionicons color={theme.colors.textMuted} name="close" size={16} />}
+                    </Pressable>
                   ) : null}
                 </Pressable>
               );
@@ -510,9 +463,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
     },
     titleBlock: {
-      gap: 8,
+      gap: 4,
       paddingHorizontal: 2,
       marginTop: 4,
+    },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
     eyebrow: {
       color: theme.colors.primary,
@@ -524,11 +482,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
+      fontSize: 38,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      lineHeight: 38,
-      letterSpacing: -1.25,
+      lineHeight: 42,
+      letterSpacing: -1.4,
     },
     titleAccent: {
       color: theme.colors.primary,
@@ -791,121 +749,97 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sessionList: {
       gap: 12,
     },
+    pastSessionsLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      marginBottom: -8,
+    },
     sessionCard: {
+      flexDirection: "row",
+      alignItems: "center",
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surface,
       paddingHorizontal: 14,
-      paddingVertical: 10,
+      paddingVertical: 12,
       gap: 10,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       ...theme.shadows.softCard,
     },
-    sessionTop: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-      width: "100%",
-    },
-    sessionDeleteButton: {
-      alignSelf: "flex-start",
-      padding: 8,
-      marginTop: 2,
-      marginLeft: -2,
-      marginRight: -4,
-      borderRadius: theme.radii.small,
-    },
-    sessionDeleteButtonPressed: {
-      opacity: 0.72,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    sessionImageShell: {
-      width: 42,
-      height: 42,
+    sessionIcon: {
+      width: 40,
+      height: 40,
       borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : theme.colors.surfaceMuted,
+      flexShrink: 0,
+      backgroundColor: theme.mode === "dark"
+        ? "rgba(255, 111, 34, 0.12)"
+        : theme.colors.surfaceMuted,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: "rgba(255, 111, 34, 0.22)",
     },
     sessionCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
+      gap: 1,
     },
     sessionTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.35,
-      lineHeight: 22,
+      letterSpacing: -0.3,
+      lineHeight: 19,
     },
-    sessionMetaLine: {
-      marginTop: 3,
+    sessionMeta: {
       color: theme.colors.textMuted,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       fontSize: 12,
-      lineHeight: 16,
+      lineHeight: 15,
     },
-    sessionActions: {
+    startBtn: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
-      marginTop: 10,
-    },
-    sessionActionPressed: {
-      opacity: 0.86,
-    },
-    sessionActionMuted: {
-      opacity: 0.45,
-    },
-    startNowButton: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 7,
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
+      flexShrink: 0,
+      shadowColor: theme.colors.primary,
+      shadowOpacity: 0.4,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 3 },
     },
-    startNowButtonText: {
-      color: theme.colors.surface,
-      fontSize: 12,
+    startBtnMuted: { opacity: 0.45 },
+    startBtnText: {
+      color: "#fff",
+      fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 0.2,
     },
-    scheduleAgainButton: {
-      flexDirection: "row",
+    iconCircleBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
-      borderRadius: 999,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: 1.5,
       borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.surfaceMuted,
+      flexShrink: 0,
     },
-    scheduleAgainButtonFlexible: {
-      flex: 1,
+    closeBtn: {
+      width: 28,
+      height: 28,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
     },
-    scheduleAgainButtonBusy: {
-      opacity: 0.75,
-    },
-    scheduleAgainButtonText: {
-      color: theme.colors.primary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.2,
-    },
+    pressed: { opacity: 0.72 },
   });
