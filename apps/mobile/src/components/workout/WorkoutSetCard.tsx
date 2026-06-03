@@ -294,11 +294,11 @@ export default function WorkoutSetCard({
             {isTimed ? (
               <BigInput
                 inputRef={holdTimeInputRef}
-                label="HOLD TIME"
+                label="TIME"
                 keyboardType="number-pad"
                 unit="sec"
                 value={set.loggedReps}
-                placeholder={String(set.targetDurationSec ?? 0)}
+                placeholder={String(set.targetDurationSec ?? 60)}
                 onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
               />
             ) : (

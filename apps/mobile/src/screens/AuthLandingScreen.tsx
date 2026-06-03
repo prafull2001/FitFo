@@ -174,7 +174,7 @@ const goals: Array<{
   { icon: "body-outline", label: "Gain muscle", value: "build_muscle" },
   { icon: "flame-outline", label: "Lose body fat", value: "lose_fat" },
   { icon: "walk-outline", label: "Improve cardio", value: "improve_cardio" },
-  { icon: "trophy-outline", label: "Sport performance", value: "athletic_performance" },
+  { icon: "trophy-outline", label: "Hybrid athlete training", value: "athletic_performance" },
   { icon: "checkmark-circle-outline", label: "Stay consistent", value: "stay_active" },
 ];
 

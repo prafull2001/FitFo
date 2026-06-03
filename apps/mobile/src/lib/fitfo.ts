@@ -969,16 +969,33 @@ function formatExerciseSummary(exercise: WorkoutExercise): string {
   return "Follow coach notes";
 }
 
+const CARDIO_KEYWORDS = [
+  "cardio", "run", "running", "treadmill", "bike", "cycling", "cycle",
+  "row", "rowing", "elliptical", "stair", "stairs", "jump rope", "skipping",
+  "sprint", "jog", "jogging", "walk", "walking", "hiit", "interval",
+  "assault bike", "air bike", "ski erg", "sled", "conditioning",
+];
+
+function isCardioExercise(name: string): boolean {
+  const normalized = name.toLowerCase();
+  return CARDIO_KEYWORDS.some((kw) => normalized.includes(kw));
+}
+
 function createSessionSets(exercise: WorkoutExercise, exerciseIndex: number) {
   // When the parser didn't pick up a set count, default to 3 so users start with
   // a realistic template they can trim or extend, instead of a single set.
   const setCount = exercise.sets != null ? Math.max(1, exercise.sets) : 3;
 
+  // If the parser gave us a duration, use it. If it's a cardio exercise with no
+  // duration, default to 60 s so the timed input shows instead of weight+reps.
+  const targetDurationSec =
+    exercise.duration_sec ?? (isCardioExercise(exercise.name) ? 60 : null);
+
   return Array.from({ length: setCount }, (_, setIndex) => ({
     id: `${exerciseIndex + 1}-${setIndex + 1}`,
     label: `Set ${setIndex + 1}`,
-    targetReps: exercise.reps,
-    targetDurationSec: exercise.duration_sec,
+    targetReps: targetDurationSec != null ? null : exercise.reps,
+    targetDurationSec,
     loggedWeight: "",
     loggedReps: "",
     completed: false,

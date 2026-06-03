@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,12 +16,22 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
-import { ApiError } from "../lib/api";
+import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { getTheme, type ThemeMode } from "../theme";
 import type { UserProfile } from "../types";
+
+const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
+const USERNAME_DEBOUNCE_MS = 350;
+const USERNAME_COOLDOWN_DAYS = 7;
+const GENERIC_NAME_PATTERNS = ["fitfo user", "apple user", "icloud user"];
+
+function isGenericAppleName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return GENERIC_NAME_PATTERNS.some((p) => lower.includes(p));
+}
 
 interface ProfileScreenProps {
   onClose?: () => void;
@@ -31,6 +41,9 @@ interface ProfileScreenProps {
   /** When set, the Settings dark-mode toggle persists via App and updates the shell. */
   onThemeModeChange?: (mode: ThemeMode) => void;
   onUpdateFullName: (fullName: string) => Promise<void>;
+  onUpdateUsername?: (username: string) => Promise<void>;
+  /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
+  usernameChangedAt?: string | null;
   /** Opens photo options (library / camera / remove). Optional so older shells keep working during rollout. */
   onManageProfilePhoto?: () => void;
   /** True while uploading or deleting the profile photo. */
@@ -47,6 +60,8 @@ export function ProfileScreen({
   onManageSubscription,
   onThemeModeChange,
   onUpdateFullName,
+  onUpdateUsername,
+  usernameChangedAt,
   onManageProfilePhoto,
   isProfilePhotoBusy = false,
   isDeletingAccount = false,
@@ -108,34 +123,78 @@ export function ProfileScreen({
 
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const [isNameModalOpen, setIsNameModalOpen] = useState(false);
-  const [draftFullName, setDraftFullName] = useState(profile.full_name);
-  const [isSavingName, setIsSavingName] = useState(false);
+  // Username modal state
+  const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
+  const [draftUsername, setDraftUsername] = useState(profile.username ?? "");
+  const [usernameAvailability, setUsernameAvailability] = useState<
+    "idle" | "checking" | "available" | "taken" | "error"
+  >("idle");
+  const [isSavingUsername, setIsSavingUsername] = useState(false);
+  const usernameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (isNameModalOpen) {
-      setDraftFullName(profile.full_name);
+    if (isUsernameModalOpen) {
+      setDraftUsername(profile.username ?? "");
+      setUsernameAvailability("idle");
     }
-  }, [isNameModalOpen, profile.full_name]);
+  }, [isUsernameModalOpen, profile.username]);
 
-  const trimmedDraft = draftFullName.trim();
-  const canSaveName =
-    trimmedDraft.length > 0 && trimmedDraft !== profile.full_name.trim();
+  // Cooldown: username can only be changed once every 7 days
+  const cooldownDaysLeft = useMemo(() => {
+    if (!usernameChangedAt) return 0;
+    const ms = USERNAME_COOLDOWN_DAYS * 24 * 60 * 60 * 1000 - (Date.now() - new Date(usernameChangedAt).getTime());
+    return ms > 0 ? Math.ceil(ms / (24 * 60 * 60 * 1000)) : 0;
+  }, [usernameChangedAt]);
+  const isUsernameCooledDown = cooldownDaysLeft > 0;
 
-  const handleSaveName = async () => {
-    if (!trimmedDraft || isSavingName) {
+  const cleanDraftUsername = draftUsername.trim().toLowerCase();
+  const isUsernameFormatValid = USERNAME_RE.test(cleanDraftUsername);
+  const usernameIsUnchanged = cleanDraftUsername === (profile.username ?? "").toLowerCase();
+  const canSaveUsername =
+    isUsernameFormatValid &&
+    !usernameIsUnchanged &&
+    usernameAvailability === "available" &&
+    !isUsernameCooledDown;
+
+  useEffect(() => {
+    if (usernameDebounceRef.current) {
+      clearTimeout(usernameDebounceRef.current);
+    }
+    if (!isUsernameFormatValid || usernameIsUnchanged) {
+      setUsernameAvailability("idle");
       return;
     }
-    setIsSavingName(true);
+    setUsernameAvailability("checking");
+    usernameDebounceRef.current = setTimeout(async () => {
+      try {
+        const res = await checkUsernameAvailability(cleanDraftUsername);
+        setUsernameAvailability(res.available ? "available" : "taken");
+      } catch {
+        setUsernameAvailability("error");
+      }
+    }, USERNAME_DEBOUNCE_MS);
+    return () => {
+      if (usernameDebounceRef.current) clearTimeout(usernameDebounceRef.current);
+    };
+  }, [cleanDraftUsername, isUsernameFormatValid, usernameIsUnchanged]);
+
+  const handleSaveUsername = async () => {
+    if (!canSaveUsername || isSavingUsername || !onUpdateUsername) return;
+    setIsSavingUsername(true);
     try {
-      await onUpdateFullName(trimmedDraft);
-      setIsNameModalOpen(false);
+      await onUpdateUsername(cleanDraftUsername);
+      setIsUsernameModalOpen(false);
     } catch (error) {
-      Alert.alert("Could not update name", errorMessage(error));
+      Alert.alert("Could not update username", errorMessage(error));
     } finally {
-      setIsSavingName(false);
+      setIsSavingUsername(false);
     }
   };
+
+  const hasGenericName = isGenericAppleName(profile.full_name);
+  const displayName = hasGenericName && profile.username
+    ? `@${profile.username}`
+    : profile.full_name;
 
   const initials = profile.full_name
     .split(" ")
@@ -203,22 +262,32 @@ export function ProfileScreen({
               </Pressable>
             </View>
 
-            <Pressable
-              accessibilityHint="Opens a screen to edit your display name."
-              accessibilityLabel={`Name, ${profile.full_name}`}
-              accessibilityRole="button"
-              disabled={isSavingName}
-              onPress={() => setIsNameModalOpen(true)}
-              style={[styles.profileCopy, styles.profileNamePress]}
-            >
+            <View style={styles.profileCopy}>
               <View style={styles.nameRow}>
                 <Text style={styles.profileName} numberOfLines={2}>
-                  {profile.full_name}
+                  {displayName}
                 </Text>
-                <Ionicons color={theme.colors.primary} name="pencil" size={18} />
               </View>
+              {/* Username row — show @handle, or prompt to set one */}
+              {onUpdateUsername ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setIsUsernameModalOpen(true)}
+                  style={styles.usernameRow}
+                >
+                  <Text style={[
+                    styles.usernameHandle,
+                    !profile.username && styles.usernameHandlePlaceholder,
+                  ]}>
+                    {profile.username ? `@${profile.username}` : "Set username"}
+                  </Text>
+                  <Ionicons color={theme.colors.primary} name="pencil" size={13} />
+                </Pressable>
+              ) : profile.username ? (
+                <Text style={styles.usernameHandle}>@{profile.username}</Text>
+              ) : null}
               <Text style={styles.profilePhone}>{profile.phone ?? ""}</Text>
-            </Pressable>
+            </View>
           </View>
       </View>
 
@@ -325,20 +394,17 @@ export function ProfileScreen({
       </View>
     </ScrollView>
 
+      {/* Username edit modal */}
       <Modal
         animationType="fade"
-        onRequestClose={() => {
-          if (!isSavingName) {
-            setIsNameModalOpen(false);
-          }
-        }}
+        onRequestClose={() => { if (!isSavingUsername) setIsUsernameModalOpen(false); }}
         transparent
-        visible={isNameModalOpen}
+        visible={isUsernameModalOpen}
       >
         <View style={styles.modalOuter}>
           <Pressable
-            disabled={isSavingName}
-            onPress={() => setIsNameModalOpen(false)}
+            disabled={isSavingUsername}
+            onPress={() => setIsUsernameModalOpen(false)}
             style={styles.modalBackdrop}
           />
           <KeyboardAvoidingView
@@ -346,50 +412,67 @@ export function ProfileScreen({
             style={styles.modalRoot}
           >
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Your name</Text>
-              <Text style={styles.modalCaption}>
-                This is how you appear in Fitfo. You can change it anytime.
-              </Text>
-              <TextInput
-                autoCapitalize="words"
-                autoCorrect={false}
-                autoFocus
-                editable={!isSavingName}
-                maxLength={120}
-                onChangeText={setDraftFullName}
-                placeholder="Full name"
-                placeholderTextColor={theme.colors.textMuted}
-                selectionColor={theme.colors.primary}
-                style={styles.modalInput}
-                value={draftFullName}
-              />
+              <Text style={styles.modalTitle}>Your username</Text>
+              {isUsernameCooledDown ? (
+                <Text style={styles.cooldownNotice}>
+                  You can change your username again in {cooldownDaysLeft} {cooldownDaysLeft === 1 ? "day" : "days"}.
+                </Text>
+              ) : (
+                <Text style={styles.modalCaption}>
+                  Usernames must be unique. You can change yours once every 7 days.
+                </Text>
+              )}
+              <View style={styles.usernameInputShell}>
+                <Text style={styles.usernameAt}>@</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                  editable={!isSavingUsername && !isUsernameCooledDown}
+                  maxLength={20}
+                  onChangeText={(v) => setDraftUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                  placeholder="your_handle"
+                  placeholderTextColor={theme.colors.textMuted}
+                  selectionColor={theme.colors.primary}
+                  style={styles.usernameInput}
+                  value={draftUsername}
+                />
+                {usernameAvailability === "checking" ? (
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                ) : usernameAvailability === "available" ? (
+                  <Ionicons color={theme.colors.success} name="checkmark-circle" size={20} />
+                ) : usernameAvailability === "taken" ? (
+                  <Ionicons color={theme.colors.error} name="close-circle" size={20} />
+                ) : null}
+              </View>
+              {usernameAvailability === "taken" ? (
+                <Text style={styles.usernameHintError}>That username is already taken.</Text>
+              ) : usernameAvailability === "available" ? (
+                <Text style={styles.usernameHintOk}>@{cleanDraftUsername} is available!</Text>
+              ) : !isUsernameFormatValid && draftUsername.length > 0 ? (
+                <Text style={styles.usernameHintError}>
+                  3–20 chars, letters, numbers, underscores. Must start and end with a letter or number.
+                </Text>
+              ) : null}
               <View style={styles.modalActions}>
                 <Pressable
-                  disabled={isSavingName}
+                  disabled={isSavingUsername}
                   hitSlop={8}
-                  onPress={() => setIsNameModalOpen(false)}
-                  style={({ pressed }) => [
-                    styles.modalButtonGhost,
-                    pressed && !isSavingName ? styles.modalButtonGhostPressed : null,
-                  ]}
+                  onPress={() => setIsUsernameModalOpen(false)}
+                  style={styles.modalButtonGhost}
                 >
                   <Text style={styles.modalButtonGhostText}>Cancel</Text>
                 </Pressable>
                 <Pressable
-                  disabled={isSavingName || !canSaveName}
+                  disabled={isSavingUsername || !canSaveUsername}
                   hitSlop={8}
-                  onPress={() => {
-                    void handleSaveName();
-                  }}
-                  style={({ pressed }) => [
+                  onPress={() => { void handleSaveUsername(); }}
+                  style={[
                     styles.modalButtonPrimary,
-                    (!canSaveName || isSavingName) ? styles.modalButtonPrimaryDisabled : null,
-                    pressed && canSaveName && !isSavingName
-                      ? styles.modalButtonPrimaryPressed
-                      : null,
+                    (!canSaveUsername || isSavingUsername) ? styles.modalButtonPrimaryDisabled : null,
                   ]}
                 >
-                  {isSavingName ? (
+                  {isSavingUsername ? (
                     <ActivityIndicator color={theme.colors.surface} size="small" />
                   ) : (
                     <Text style={styles.modalButtonPrimaryText}>Save</Text>
@@ -545,6 +628,65 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+    },
+    usernameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      alignSelf: "flex-start",
+    },
+    usernameHandle: {
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    usernameHandlePlaceholder: {
+      color: theme.colors.primary,
+    },
+    cooldownNotice: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      marginBottom: 4,
+    },
+    usernameInputShell: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 14,
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      marginBottom: 6,
+    },
+    usernameAt: {
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textMuted,
+    },
+    usernameInput: {
+      flex: 1,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textPrimary,
+      padding: 0,
+    },
+    usernameHintOk: {
+      fontSize: 12,
+      color: theme.colors.success,
+      fontFamily: "Satoshi-Medium",
+      marginBottom: 4,
+    },
+    usernameHintError: {
+      fontSize: 12,
+      color: theme.colors.error,
+      fontFamily: "Satoshi-Medium",
+      marginBottom: 4,
     },
     profileBody: {
       color: theme.colors.textSecondary,

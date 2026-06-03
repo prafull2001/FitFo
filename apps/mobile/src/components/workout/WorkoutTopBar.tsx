@@ -19,6 +19,8 @@ interface WorkoutTopBarProps {
   onCoach: () => void;
   onOverview: () => void;
   onFinish: () => void;
+  onSetRestTime: () => void;
+  restSeconds: number;
   coachButtonRef?: RefObject<View | null>;
 }
 
@@ -34,6 +36,8 @@ export default function WorkoutTopBar({
   onCoach,
   onOverview,
   onFinish,
+  onSetRestTime,
+  restSeconds,
   coachButtonRef,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
@@ -86,6 +90,10 @@ export default function WorkoutTopBar({
 
           <Pressable onPress={onOverview} style={styles.iconBtn}>
             <Text style={styles.iconBtnText}>≡</Text>
+          </Pressable>
+
+          <Pressable onPress={onSetRestTime} style={styles.restBtn} accessibilityLabel="Set rest time">
+            <Text style={styles.restBtnText}>SET REST</Text>
           </Pressable>
 
           <Pressable
@@ -185,6 +193,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  restBtn: {
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 44,
+  },
+  restBtnText: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 0.4,
+    color: C.textPrimary,
   },
   finishBtn: {
     paddingHorizontal: 14,

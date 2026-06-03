@@ -37,6 +37,7 @@ import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
+import RestTimerPickerModal from "../components/workout/RestTimerPickerModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -172,6 +173,8 @@ export function ActiveWorkoutScreen({
     deepCloneExercises(session.exercises),
   );
   const [restState, setRestState] = useState<RestState | null>(null);
+  const [globalRestSeconds, setGlobalRestSeconds] = useState(90);
+  const [showRestPicker, setShowRestPicker] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
@@ -449,11 +452,10 @@ export function ActiveWorkoutScreen({
       return next;
     });
 
-    const ex = exercises[cursor.exerciseIndex];
-    if (ex?.restSeconds && ex.restSeconds > 0) {
-      setRestState({ targetSeconds: ex.restSeconds, startedAt: Date.now() });
+    if (globalRestSeconds > 0) {
+      setRestState({ targetSeconds: globalRestSeconds, startedAt: Date.now() });
     }
-  }, [cursor, exercises]);
+  }, [cursor, exercises, globalRestSeconds]);
 
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
@@ -558,6 +560,8 @@ export function ActiveWorkoutScreen({
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
         onFinish={() => setShowFinish(true)}
+        onSetRestTime={() => setShowRestPicker(true)}
+        restSeconds={globalRestSeconds}
         coachButtonRef={coachButtonRef}
       />
 
@@ -750,6 +754,13 @@ export function ActiveWorkoutScreen({
           onCancel={() => setShowFinish(false)}
         />
       ) : null}
+
+      <RestTimerPickerModal
+        visible={showRestPicker}
+        currentSeconds={globalRestSeconds}
+        onConfirm={setGlobalRestSeconds}
+        onClose={() => setShowRestPicker(false)}
+      />
 
       {/* Coach sheet */}
       <CoachSheet

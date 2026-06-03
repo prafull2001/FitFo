@@ -18,12 +18,14 @@ import { getTheme, type ThemeMode } from "../theme";
 interface PostPaywallWelcomeModalProps {
   visible: boolean;
   onDismiss: () => void;
+  onBuildPlan?: () => void;
   themeMode?: ThemeMode;
 }
 
 export function PostPaywallWelcomeModal({
   visible,
   onDismiss,
+  onBuildPlan,
   themeMode = "dark",
 }: PostPaywallWelcomeModalProps) {
   const theme = getTheme(themeMode);
@@ -97,25 +99,41 @@ export function PostPaywallWelcomeModal({
             >
               <Ionicons
                 color={theme.colors.primary}
-                name="heart"
+                name="barbell-outline"
                 size={22}
               />
             </Animated.View>
 
             <Text accessibilityRole="header" style={styles.title}>
-              Welcome to Fitfo
+              Build Your First Plan
             </Text>
 
             <View style={styles.bodyWrap}>
               <Text style={styles.body}>
-                Your Workout screen is your fitness hub—everything you import and
-                train lives there.
+                Create a custom workout plan tailored to your goals. Fitfo
+                schedules every session and tracks your progress automatically.
               </Text>
-              <Text style={[styles.body, styles.bodyParagraph]}>
-                Get back to scrolling! When you spot workout or fitness videos you
-                love, share them straight to Fitfo so we can turn them into real
-                routines.
-              </Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Build my plan"
+              onPress={() => {
+                onDismiss();
+                onBuildPlan?.();
+              }}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed ? styles.primaryButtonPressed : null,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>Build my plan</Text>
+            </Pressable>
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or find workouts to import</Text>
+              <View style={styles.dividerLine} />
             </View>
 
             <View style={styles.socialRow}>
@@ -154,8 +172,8 @@ export function PostPaywallWelcomeModal({
             </View>
 
             <Text style={styles.hint}>
-              Jump into the feed, then use Share → Fitfo when you find something
-              worth training.
+              Scroll the feed, then Share → Fitfo to turn any workout video into
+              a real routine.
             </Text>
 
             <Pressable
@@ -163,11 +181,11 @@ export function PostPaywallWelcomeModal({
               accessibilityLabel="Continue in Fitfo"
               onPress={onDismiss}
               style={({ pressed }) => [
-                styles.primaryButton,
-                pressed ? styles.primaryButtonPressed : null,
+                styles.skipButton,
+                pressed ? styles.skipButtonPressed : null,
               ]}
             >
-              <Text style={styles.primaryButtonText}>Continue in Fitfo</Text>
+              <Text style={styles.skipButtonText}>Continue in Fitfo</Text>
             </Pressable>
           </View>
         </View>
@@ -284,6 +302,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 14,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
+      marginBottom: 16,
       ...theme.shadows.primary,
     },
     primaryButtonPressed: {
@@ -294,5 +313,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    dividerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 12,
+    },
+    dividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: theme.colors.borderSoft,
+    },
+    dividerText: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Medium",
+    },
+    skipButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+    },
+    skipButtonPressed: {
+      opacity: 0.6,
+    },
+    skipButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Medium",
     },
   });

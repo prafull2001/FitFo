@@ -8,7 +8,6 @@ import {
 } from "react";
 import {
   Alert,
-  LayoutAnimation,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -17,6 +16,7 @@ import {
   StyleSheet,
   Text,
   UIManager,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -46,6 +46,7 @@ interface SavedWorkoutsScreenProps {
   importedWorkouts: SavedRoutinePreview[];
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
+  onBuildCustomProgram: () => void;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
   onOpenSavedList: () => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
@@ -119,11 +120,9 @@ function normalizeScheduledDateKey(raw: string): string {
   return raw;
 }
 
-const CALENDAR_PAGE_SIZE = 5;
-/** First paint: show yesterday onward. Pagination can move farther back via `MIN_…`. */
-const INITIAL_CALENDAR_START_OFFSET = -1;
-/** ~15 mo of backward paging (`calendarStartOffset` is consumed as day shift with `addDays`). */
-const MIN_CALENDAR_START_OFFSET = -450;
+const CALENDAR_DAYS_BACK = 90;
+const CALENDAR_DAYS_FORWARD = 90;
+const CALENDAR_TOTAL_DAYS = CALENDAR_DAYS_BACK + 1 + CALENDAR_DAYS_FORWARD;
 const UPCOMING_PREVIEW_LIMIT = 4;
 
 function addDays(date: Date, offset: number): Date {
@@ -243,27 +242,20 @@ function SavedLibraryBento({
         ref.current = node;
       }}
       style={({ pressed }) => [
-        styles.libraryBento,
+        styles.listRow,
         pressed ? styles.bentoPressed : null,
       ]}
     >
-      <View style={[styles.libraryBentoIcon, { borderColor: accent }]}>
-        <Ionicons color={accent} name="folder-open" size={18} />
-      </View>
-      <View style={styles.libraryBentoTextBlock}>
-        <Text style={[styles.libraryBentoEyebrow, { color: accent }]}>
-          Library
-        </Text>
-        <Text numberOfLines={1} style={styles.libraryBentoTitle}>
+      <Ionicons color={accent} name="folder-open-outline" size={20} />
+      <View style={styles.listRowTextBlock}>
+        <Text numberOfLines={1} style={styles.listRowTitle}>
           Saved Workouts
         </Text>
-        <Text numberOfLines={2} style={styles.libraryBentoBody}>
-          Manage and schedule saved plans.
+        <Text numberOfLines={1} style={styles.listRowSub}>
+          Manage &amp; schedule plans
         </Text>
       </View>
-      <View style={styles.libraryBentoArrow}>
-        <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
-      </View>
+      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
     </Pressable>
   );
 }
@@ -440,6 +432,7 @@ export function SavedWorkoutsScreen({
   importedWorkouts,
   isScheduleLoading,
   onAddWorkout,
+  onBuildCustomProgram,
   onOpenCompletedSession,
   onOpenSavedList,
   onOpenWorkout,
@@ -479,10 +472,9 @@ export function SavedWorkoutsScreen({
     today.setHours(0, 0, 0, 0);
     return today;
   }, []);
+  const { width: screenWidth } = useWindowDimensions();
+  const calendarStripRef = useRef<ScrollView>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-  const [calendarStartOffset, setCalendarStartOffset] = useState<number>(
-    INITIAL_CALENDAR_START_OFFSET,
-  );
 
   useEffect(() => {
     if (Platform.OS === "android") {
@@ -538,11 +530,21 @@ export function SavedWorkoutsScreen({
     return map;
   }, [completedWorkouts]);
 
-  const visibleCalendarDays = useMemo(() => {
-    return Array.from({ length: CALENDAR_PAGE_SIZE }, (_, index) =>
-      addDays(todayDate, calendarStartOffset + index),
+  const calendarStripItemWidth = Math.floor((screenWidth - 40) / 7);
+
+  const allCalendarDays = useMemo(() => {
+    return Array.from({ length: CALENDAR_TOTAL_DAYS }, (_, i) =>
+      addDays(todayDate, i - CALENDAR_DAYS_BACK),
     );
-  }, [calendarStartOffset, todayDate]);
+  }, [todayDate]);
+
+  useEffect(() => {
+    const x = (CALENDAR_DAYS_BACK - 1) * calendarStripItemWidth;
+    const id = setTimeout(() => {
+      calendarStripRef.current?.scrollTo({ x, animated: false });
+    }, 80);
+    return () => clearTimeout(id);
+  }, [calendarStripItemWidth]);
 
   const selectedDateObject = useMemo(() => {
     const [year, month, day] = selectedDate.split("-").map(Number);
@@ -553,11 +555,6 @@ export function SavedWorkoutsScreen({
   const selectionHasPlans = scheduledForSelected.length > 0;
   const selectionHasLogs = completedForSelected.length > 0;
 
-  const scheduleDayActionLabel =
-    selectionHasPlans || selectionHasLogs
-      ? "Add to this day"
-      : "Schedule for this day";
-
   const upcomingAfterSelected = useMemo(() => {
     const sorted = [...scheduledWorkouts]
       .filter((routine) => routine.scheduledFor)
@@ -565,7 +562,6 @@ export function SavedWorkoutsScreen({
         routine,
         key: normalizeScheduledDateKey(routine.scheduledFor || ""),
       }))
-      // Only show items strictly after the selected day (never duplicate the selected day).
       .filter((entry) => entry.key > selectedDate)
       .sort((left, right) => left.key.localeCompare(right.key));
     return sorted.map((entry) => entry.routine);
@@ -577,24 +573,6 @@ export function SavedWorkoutsScreen({
   );
   const hasMoreUpcoming =
     upcomingAfterSelected.length > UPCOMING_PREVIEW_LIMIT;
-
-  const canPageBackward = calendarStartOffset > MIN_CALENDAR_START_OFFSET;
-
-  const shiftCalendarWindow = (direction: "backward" | "forward") => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setCalendarStartOffset((currentOffset) => {
-      const nextOffset =
-        direction === "forward"
-          ? currentOffset + CALENDAR_PAGE_SIZE
-          : Math.max(
-              MIN_CALENDAR_START_OFFSET,
-              currentOffset - CALENDAR_PAGE_SIZE,
-            );
-      const nextSelectedDate = toIsoDate(addDays(todayDate, nextOffset + 1));
-      setSelectedDate(nextSelectedDate);
-      return nextOffset;
-    });
-  };
 
   const handleScheduledSectionLayout = (event: LayoutChangeEvent) => {
     setScheduledSectionY(event.nativeEvent.layout.y);
@@ -634,12 +612,35 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      <SavedLibraryBento
-        onMeasured={onSavedWorkoutsCardMeasured}
-        onPress={onOpenSavedList}
-        theme={theme}
-        tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
-      />
+      <View>
+        <SavedLibraryBento
+          onMeasured={onSavedWorkoutsCardMeasured}
+          onPress={onOpenSavedList}
+          theme={theme}
+          tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
+        />
+        <View style={styles.listRowDivider} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Build custom workout program"
+          onPress={onBuildCustomProgram}
+          style={({ pressed }) => [
+            styles.listRow,
+            pressed ? styles.bentoPressed : null,
+          ]}
+        >
+          <Ionicons color={accent} name="barbell-outline" size={20} />
+          <View style={styles.listRowTextBlock}>
+            <Text numberOfLines={1} style={styles.listRowTitle}>
+              Build Custom Program
+            </Text>
+            <Text numberOfLines={1} style={styles.listRowSub}>
+              Tailored to your goals
+            </Text>
+          </View>
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        </Pressable>
+      </View>
 
       {completedWorkoutsError ? (
         <FeedbackCard
@@ -653,32 +654,34 @@ export function SavedWorkoutsScreen({
       ) : null}
 
       <View style={styles.section} onLayout={handleScheduledSectionLayout}>
-        <Text style={[styles.sectionEyebrow, { color: accent }]}>CALENDAR</Text>
-        <Text style={styles.sectionTitle}>Scheduled Workouts</Text>
-        
+        <View style={styles.dateHeaderRow}>
+          <Text style={[styles.dateHeaderNumber, { color: accent }]}>
+            {selectedDateObject.getDate()}
+          </Text>
+          <View style={styles.dateHeaderInfo}>
+            <Text style={styles.dateHeaderWeekday}>
+              {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+            </Text>
+            <Text style={styles.dateHeaderStatus}>
+              {MONTH_LABELS[selectedDateObject.getMonth()]}
+              {" • "}
+              {selectionHasPlans
+                ? `${scheduledForSelected.length} scheduled`
+                : selectionHasLogs
+                  ? `${completedForSelected.length} logged`
+                  : "nothing scheduled"}
+            </Text>
+          </View>
+        </View>
 
-        <View style={styles.calendarPagerRow}>
-          <Pressable
-            accessibilityLabel="Show previous dates"
-            disabled={!canPageBackward}
-            onPress={() => shiftCalendarWindow("backward")}
-            style={[
-              styles.calendarArrowButton,
-              !canPageBackward ? styles.calendarArrowButtonDisabled : null,
-            ]}
-          >
-            <Ionicons
-              color={
-                canPageBackward
-                  ? theme.colors.textPrimary
-                  : theme.colors.textMuted
-              }
-              name="chevron-back"
-              size={15}
-            />
-          </Pressable>
-
-          {visibleCalendarDays.map((day) => {
+        <ScrollView
+          ref={calendarStripRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.calendarStrip}
+          contentContainerStyle={styles.calendarStripContent}
+        >
+          {allCalendarDays.map((day) => {
             const iso = toIsoDate(day);
             const isSelected = selectedDate === iso;
             const hasWorkout =
@@ -688,83 +691,43 @@ export function SavedWorkoutsScreen({
               <Pressable
                 key={iso}
                 onPress={() => setSelectedDate(iso)}
-                style={[
-                  styles.calendarPill,
-                  isSelected
-                    ? { backgroundColor: accent, borderColor: accent }
-                    : null,
-                ]}
+                accessibilityRole="button"
+                style={[styles.stripDayButton, { width: calendarStripItemWidth }]}
               >
-                <Text
-                  style={[
-                    styles.calendarPillLabel,
-                    isSelected ? styles.calendarPillLabelSelected : null,
-                  ]}
-                >
-                  {DAY_LABELS[day.getDay()].toUpperCase()}
+                <Text style={[styles.stripDayLetter, isSelected && styles.stripDayLetterSelected]}>
+                  {DAY_LABELS[day.getDay()][0]}
                 </Text>
-                <Text
-                  style={[
-                    styles.calendarPillNumber,
-                    isSelected ? styles.calendarPillNumberSelected : null,
-                  ]}
-                >
-                  {day.getDate()}
-                </Text>
-                <Text
-                  style={[
-                    styles.calendarPillMonth,
-                    isSelected ? styles.calendarPillMonthSelected : null,
-                  ]}
-                >
-                  {MONTH_LABELS[day.getMonth()]}
-                </Text>
-                {hasWorkout ? (
-                  <View
-                    style={[
-                      styles.calendarPillDot,
-                      { backgroundColor: accent },
-                      isSelected ? styles.calendarPillDotSelected : null,
-                    ]}
-                  />
-                ) : null}
+                <View style={[styles.stripDayCircle, isSelected && { backgroundColor: accent }]}>
+                  <Text style={[styles.stripDayNumber, isSelected && styles.stripDayNumberSelected]}>
+                    {day.getDate()}
+                  </Text>
+                </View>
+                {(isSelected || hasWorkout) ? (
+                  <View style={[styles.stripDayDot, { backgroundColor: isSelected ? accent : theme.colors.textMuted }]} />
+                ) : <View style={styles.stripDayDotPlaceholder} />}
               </Pressable>
             );
           })}
+        </ScrollView>
 
+        <View style={styles.calendarDivider} />
+        <View style={styles.calendarActionsRow}>
           <Pressable
-            accessibilityLabel="Show next dates"
-            onPress={() => shiftCalendarWindow("forward")}
-            style={styles.calendarArrowButton}
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name="chevron-forward"
-              size={15}
-            />
-          </Pressable>
-        </View>
-
-        <View style={styles.scheduledSubHeader}>
-          <View style={styles.scheduledDateBlock}>
-            <Text style={styles.calendarSelectedLabel}>
-              {formatReadableDate(selectedDateObject)}
-            </Text>
-            <Text style={styles.calendarSelectedSubtitle}>
-              {formatCalendarSubtitle(selectedDateObject)}
-            </Text>
-          </View>
-          <Pressable
-            onPress={onAddWorkout}
-            style={({ pressed }) => [
-              styles.scheduledChip,
-              pressed ? styles.bentoPressed : null,
-            ]}
             accessibilityRole="button"
-            accessibilityLabel={`${scheduleDayActionLabel} — opens workout flow`}
+            accessibilityLabel="Create workout"
+            onPress={onAddWorkout}
+            style={({ pressed }) => [styles.calendarActionButton, pressed && styles.bentoPressed]}
           >
-            <Ionicons color="#FFFFFF" name="add" size={15} />
-            <Text style={styles.scheduledChipText}>{scheduleDayActionLabel}</Text>
+            <Ionicons color={accent} name="add" size={16} />
+            <Text style={[styles.calendarActionText, { color: accent }]}>Create workout</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Browse library"
+            onPress={onOpenSavedList}
+            style={({ pressed }) => [styles.calendarActionButton, pressed && styles.bentoPressed]}
+          >
+            <Text style={styles.calendarActionText}>Browse library</Text>
           </Pressable>
         </View>
 
@@ -1037,6 +1000,140 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       transform: [{ scale: 0.99 }],
     },
 
+    listRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      paddingVertical: 14,
+      paddingHorizontal: 2,
+    },
+    listRowTextBlock: {
+      flex: 1,
+      gap: 2,
+    },
+    listRowTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    listRowSub: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    listRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
+      marginLeft: 34,
+    },
+
+    dateHeaderRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      paddingHorizontal: 2,
+    },
+    dateHeaderNumber: {
+      fontSize: 80,
+      lineHeight: 84,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: -4,
+    },
+    dateHeaderInfo: {
+      flex: 1,
+      gap: 2,
+    },
+    dateHeaderWeekday: {
+      color: theme.colors.textPrimary,
+      fontSize: 26,
+      lineHeight: 30,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.6,
+    },
+    dateHeaderStatus: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+
+    calendarStrip: {
+      marginHorizontal: -2,
+    },
+    calendarStripContent: {
+      flexDirection: "row",
+      paddingHorizontal: 2,
+    },
+    stripDayButton: {
+      alignItems: "center",
+      gap: 4,
+      paddingVertical: 4,
+    },
+    stripDayLetter: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: 0.4,
+    },
+    stripDayLetterSelected: {
+      color: theme.colors.textPrimary,
+    },
+    stripDayCircle: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    stripDayNumber: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    stripDayNumberSelected: {
+      color: "#FFFFFF",
+    },
+    stripDayDot: {
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+    },
+    stripDayDotPlaceholder: {
+      width: 4,
+      height: 4,
+    },
+
+    calendarDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
+      marginVertical: 4,
+    },
+    calendarActionsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 20,
+      paddingVertical: 4,
+      paddingHorizontal: 2,
+    },
+    calendarActionButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    calendarActionText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+
     libraryBento: {
       borderRadius: 20,
       backgroundColor: theme.mode === "dark" ? "#161616" : theme.colors.surface,
@@ -1102,6 +1199,62 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.12)"
           : theme.colors.primary,
+    },
+    buildProgramBento: {
+      borderRadius: 20,
+      backgroundColor: theme.mode === "dark" ? "#161616" : theme.colors.surface,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(71, 88, 240, 0.12)",
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      marginTop: 10,
+      overflow: "hidden",
+      ...theme.shadows.softCard,
+    },
+    buildProgramIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    buildProgramTextBlock: {
+      flex: 1,
+      gap: 1,
+    },
+    buildProgramEyebrow: {
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+    },
+    buildProgramTitle: {
+      color: theme.mode === "dark" ? "#FFFFFF" : theme.colors.textPrimary,
+      fontSize: 17,
+      lineHeight: 21,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.4,
+      marginTop: 1,
+    },
+    buildProgramBody: {
+      color:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.62)"
+          : theme.colors.textSecondary,
+      fontSize: 11,
+      lineHeight: 15,
+      marginTop: 2,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
 
     statsRow: {

@@ -408,6 +408,7 @@ export default function App() {
   // users skip the post-auth UsernameScreen entirely. The screen still
   // renders (and is unskippable) for any account where claiming fails or
   // for legacy users created before this slide existed.
+  const [usernameChangedAt, setUsernameChangedAt] = useState<string | null>(null);
   const [proposedUsername, setProposedUsername] = useState<string | null>(null);
   const [pendingOtpChallenge, setPendingOtpChallenge] =
     useState<PendingOtpChallenge | null>(null);
@@ -3757,6 +3758,40 @@ export default function App() {
     [accessToken],
   );
 
+  const handleUpdateUsername = useCallback(
+    async (username: string) => {
+      if (!accessToken || !currentUser?.id) {
+        throw new Error("You need to be signed in to change your username.");
+      }
+      const response = await saveUsername(accessToken, { username });
+      const now = new Date().toISOString();
+      posthog.capture("username_updated", { username });
+      setCurrentUser(response.profile);
+      setUsernameChangedAt(now);
+      await storeAuthSession(accessToken, response.profile);
+      try {
+        await AsyncStorage.setItem(`username_changed_at_${currentUser.id}`, now);
+      } catch {
+        // non-fatal
+      }
+    },
+    [accessToken, currentUser?.id],
+  );
+
+  // Load username cooldown timestamp for the current user.
+  useEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId) {
+      setUsernameChangedAt(null);
+      return;
+    }
+    let cancelled = false;
+    void AsyncStorage.getItem(`username_changed_at_${userId}`).then((v) => {
+      if (!cancelled) setUsernameChangedAt(v ?? null);
+    });
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
+
   const finalizeAvatarProfile = useCallback(
     async (nextProfile: UserProfile) => {
       setCurrentUser(nextProfile);
@@ -4138,6 +4173,8 @@ export default function App() {
           onManageSubscription={handleManageSubscription}
           onThemeModeChange={handleThemeModeChange}
           onUpdateFullName={handleUpdateFullName}
+          onUpdateUsername={handleUpdateUsername}
+          usernameChangedAt={usernameChangedAt}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
           themeMode={themeMode}
@@ -4191,6 +4228,7 @@ export default function App() {
           importedWorkouts={savedWorkouts}
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
+          onBuildCustomProgram={handleOpenCustomProgramBuilder}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
           onSavedWorkoutsCardMeasured={(rect) => {
             if (hubTourStep === "saved_card") {
@@ -4270,6 +4308,8 @@ export default function App() {
             onManageSubscription={handleManageSubscription}
             onThemeModeChange={handleThemeModeChange}
             onUpdateFullName={handleUpdateFullName}
+            onUpdateUsername={handleUpdateUsername}
+            usernameChangedAt={usernameChangedAt}
             isDeletingAccount={isDeletingAccount}
             profile={currentUser}
             themeMode={themeMode}
@@ -4768,6 +4808,7 @@ export default function App() {
         themeMode={themeMode}
         visible={Boolean(currentUser && hasBillingAccess && isPostPaywallWelcomeVisible)}
         onDismiss={handleDismissPostPaywallWelcome}
+        onBuildPlan={handleOpenCustomProgramBuilder}
       />
 
       {isUpgradePaywallVisible ? (

@@ -15,7 +15,6 @@ import {
   CUSTOM_PROGRAM_GOAL_OPTIONS,
   CUSTOM_PROGRAM_WEEKDAY_LABELS,
   formatProgramWeekdayList,
-  getDefaultProgramWeekdays,
   getProgramSplitLabel,
   getSupportedProgramGoalsFromOnboarding,
   isCustomProgramSupportedGoal,
@@ -98,7 +97,7 @@ function resolveInitialWeekdays(
   ) {
     return sortProgramWeekdays(initialConfig.weekdays);
   }
-  return getDefaultProgramWeekdays(frequency);
+  return [];
 }
 
 function stepTitle(step: BuilderStep): string {
@@ -145,9 +144,7 @@ export function CustomProgramBuilderModal({
       profile.onboarding?.experience_level ||
       "intermediate",
   );
-  const [scheduleMode, setScheduleMode] = useState<"fixed" | "flexible">(
-    () => initialConfig?.scheduleMode || "flexible",
-  );
+  const [scheduleMode, setScheduleMode] = useState<"fixed" | "flexible">("fixed");
   const [weekdays, setWeekdays] = useState<CustomProgramWeekday[]>(() =>
     resolveInitialWeekdays(
       coerceFrequency(initialConfig?.frequency ?? profile.onboarding?.days_per_week),
@@ -181,7 +178,7 @@ export function CustomProgramBuilderModal({
         profile.onboarding?.experience_level ||
         "intermediate",
     );
-    setScheduleMode(initialConfig?.scheduleMode || "flexible");
+    setScheduleMode("fixed");
     setWeekdays(resolveInitialWeekdays(nextFrequency, initialConfig));
     setError(null);
     setIsSubmitting(false);
@@ -189,8 +186,7 @@ export function CustomProgramBuilderModal({
   }, [initialConfig, profile, visible]);
 
   const stepIndex = step === "complete" ? STEPS.length : STEPS.indexOf(step);
-  const selectedWeekdays =
-    scheduleMode === "flexible" ? getDefaultProgramWeekdays(frequency) : weekdays;
+  const selectedWeekdays = weekdays;
   const selectedWeekdayLabel = formatProgramWeekdayList(selectedWeekdays);
   const hasBuildMuscle = goals.includes("build_muscle");
   const hasFatLoss = goals.includes("lose_fat");
@@ -218,12 +214,7 @@ export function CustomProgramBuilderModal({
 
   const handleSelectFrequency = (next: CustomProgramFrequency) => {
     setFrequency(next);
-    setWeekdays((current) => {
-      if (scheduleMode === "flexible") {
-        return getDefaultProgramWeekdays(next);
-      }
-      return sortProgramWeekdays(current).slice(0, next);
-    });
+    setWeekdays((current) => sortProgramWeekdays(current).slice(0, next));
     setError(null);
   };
 
@@ -240,9 +231,6 @@ export function CustomProgramBuilderModal({
   };
 
   const toggleWeekday = (weekday: CustomProgramWeekday) => {
-    if (scheduleMode === "flexible") {
-      return;
-    }
     setWeekdays((current) => {
       if (current.includes(weekday)) {
         return current.filter((day) => day !== weekday);
@@ -442,69 +430,19 @@ export function CustomProgramBuilderModal({
       case "schedule":
         return (
           <View style={styles.stack}>
-            <Pressable
-              onPress={() => {
-                const nextMode = scheduleMode === "flexible" ? "fixed" : "flexible";
-                setScheduleMode(nextMode);
-                if (nextMode === "flexible") {
-                  setWeekdays(getDefaultProgramWeekdays(frequency));
-                }
-                setError(null);
-              }}
-              style={[
-                styles.flexibleButton,
-                scheduleMode === "flexible" ? styles.flexibleButtonActive : null,
-              ]}
-            >
-              <Ionicons
-                color={
-                  scheduleMode === "flexible"
-                    ? theme.colors.surface
-                    : theme.colors.primary
-                }
-                name="calendar-clear-outline"
-                size={18}
-              />
-              <View style={styles.goalTextCol}>
-                <Text
-                  style={[
-                    styles.flexibleTitle,
-                    scheduleMode === "flexible" ? styles.flexibleTitleActive : null,
-                  ]}
-                >
-                  I'm flexible
-                </Text>
-                <Text
-                  style={[
-                    styles.flexibleSubtitle,
-                    scheduleMode === "flexible"
-                      ? styles.flexibleSubtitleActive
-                      : null,
-                  ]}
-                >
-                  {formatProgramWeekdayList(getDefaultProgramWeekdays(frequency))}
-                </Text>
-              </View>
-            </Pressable>
-
             <View style={styles.weekdayGrid}>
               {sortProgramWeekdays(MONDAY_FIRST_WEEKDAYS).map((weekday) => {
                 const active = selectedWeekdays.includes(weekday);
-                const locked =
-                  scheduleMode === "fixed" &&
-                  !active &&
-                  weekdays.length >= frequency;
+                const locked = !active && weekdays.length >= frequency;
                 return (
                   <Pressable
                     key={weekday}
-                    disabled={scheduleMode === "flexible" || locked}
+                    disabled={locked}
                     onPress={() => toggleWeekday(weekday)}
                     style={[
                       styles.weekdayButton,
                       active ? styles.weekdayButtonActive : null,
-                      scheduleMode === "flexible" || locked
-                        ? styles.weekdayButtonDisabled
-                        : null,
+                      locked ? styles.weekdayButtonDisabled : null,
                     ]}
                   >
                     <Text
@@ -520,9 +458,9 @@ export function CustomProgramBuilderModal({
               })}
             </View>
             <Text style={styles.helperText}>
-              {scheduleMode === "flexible"
-                ? "Default days will be added to your calendar."
-                : `${selectedWeekdays.length}/${frequency} days selected.`}
+              {selectedWeekdays.length === 0
+                ? "Tap days above to build your weekly schedule."
+                : `${selectedWeekdays.length} of ${frequency} days selected.`}
             </Text>
           </View>
         );
@@ -599,6 +537,8 @@ export function CustomProgramBuilderModal({
                 ? "Your multi-month program is already on the calendar."
                 : step === "review"
                 ? "This creates a multi-month calendar program."
+                : step === "schedule"
+                ? `Pick ${frequency} days for your training week.`
                 : "Build Muscle is the launch program. More goals are on the way."}
             </Text>
           </View>

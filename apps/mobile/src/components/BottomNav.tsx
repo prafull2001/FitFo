@@ -46,7 +46,8 @@ const rightTabs: TabConfig[] = [
   {
     key: "coach",
     label: "Recovery",
-    customIcon: "verticalBattery",
+    icon: "heart-outline",
+    activeIcon: "heart",
   },
   {
     key: "profile",

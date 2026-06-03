@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import Body, {
   type ExtendedBodyPart,
   type Slug,
@@ -65,6 +66,29 @@ const STAGE_ORDER: RecoveryStage[] = [
   "almost",
   "fresh",
 ];
+
+// Smooth red→orange→yellow→green interpolation based on recovery %.
+// 0% = fully fatigued (red), 100% = fully recovered (green).
+function percentToRecoveryColor(pct: number): string {
+  const stops: [number, number, number, number][] = [
+    [0, 220, 38, 38],    // #DC2626
+    [33, 249, 115, 22],  // #F97316
+    [66, 250, 204, 21],  // #FACC15
+    [100, 34, 197, 94],  // #22C55E
+  ];
+  const c = Math.max(0, Math.min(100, pct));
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [ap, ar, ag, ab] = stops[i];
+    const [bp, br, bg, bb] = stops[i + 1];
+    if (c >= ap && c <= bp) {
+      const t = (c - ap) / (bp - ap);
+      return `rgb(${Math.round(ar + t * (br - ar))}, ${Math.round(ag + t * (bg - ag))}, ${Math.round(ab + t * (bb - ab))})`;
+    }
+  }
+  return "#22C55E";
+}
+
+const RECOVERY_GRADIENT_COLORS = ["#DC2626", "#F97316", "#FACC15", "#22C55E"] as const;
 
 export function RecoveryMapScreen({
   completedWorkouts,
@@ -251,9 +275,17 @@ export function RecoveryMapScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headerRow}>
-        <View style={styles.titleBlock}>
-          <Text style={[styles.eyebrow, { color: accent }]}>RECOVERY MAP</Text>
-          <Text style={styles.title}>Recovery</Text>
+        <Text style={styles.title}>Recovery</Text>
+        <View style={[
+          styles.statusChip,
+          { borderColor: isAllFresh ? "#22C55E55" : "#F9731655", backgroundColor: isAllFresh ? "#22C55E1F" : "#F973161F" },
+        ]}>
+          <View style={[styles.statusDot, { backgroundColor: isAllFresh ? "#22C55E" : "#F97316" }]} />
+          <Text style={[styles.statusChipText, { color: isAllFresh ? "#22C55E" : "#F97316" }]}>
+            {isAllFresh
+              ? `${freshStates.length} / ${RECOVERY_MUSCLES.length} ready`
+              : `${recoveringStates.length} recovering`}
+          </Text>
         </View>
       </View>
 
@@ -285,23 +317,23 @@ export function RecoveryMapScreen({
           </View>
         </View>
 
-        <View style={styles.legendRow}>
-          {STAGE_ORDER.map((stage) => {
-            const meta = RECOVERY_STAGE_META[stage];
-            return (
-              <View key={stage} style={styles.legendChip}>
-                <View
-                  style={[styles.legendDot, { backgroundColor: meta.color }]}
-                />
-                <Text style={styles.legendLabel}>{meta.label}</Text>
-              </View>
-            );
-          })}
+        <View style={styles.gradientScaleWrap}>
+          <LinearGradient
+            colors={RECOVERY_GRADIENT_COLORS}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.gradientScaleBar}
+          />
+          <View style={styles.gradientScaleLabels}>
+            {["Fatigued", "Recovering", "Almost", "Fresh"].map((label) => (
+              <Text key={label} style={styles.gradientScaleLabel}>{label}</Text>
+            ))}
+          </View>
         </View>
       </View>
 
       {isAllFresh ? (
-        <AllFreshCard themeMode={themeMode} />
+        <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
       ) : (
         <NeedsAttentionCard
           states={recoveringStates}
@@ -310,7 +342,7 @@ export function RecoveryMapScreen({
         />
       )}
 
-      {freshStates.length > 0 ? (
+      {!isAllFresh && freshStates.length > 0 ? (
         <ReadyToTrainCard states={freshStates} themeMode={themeMode} />
       ) : null}
 
@@ -510,19 +542,81 @@ function ProgramFeedbackModal({
   );
 }
 
-function AllFreshCard({ themeMode }: { themeMode: ThemeMode }) {
+// Stacks LinearGradients at 8 evenly-spaced angles. Each one fades
+// transparent → color → transparent through the same center point, so the
+// center receives every layer's contribution while the edges only catch a
+// few — producing a smooth radial fall-off with no sharp rings.
+// Must live OUTSIDE any overflow:hidden container so it isn't clipped.
+const GLOW_ANGLE_COUNT = 8;
+const GLOW_ANGLES = Array.from({ length: GLOW_ANGLE_COUNT }, (_, i) => {
+  const rad = (i * Math.PI) / GLOW_ANGLE_COUNT;
+  return {
+    start: { x: 0.5 - 0.5 * Math.cos(rad), y: 0.5 - 0.5 * Math.sin(rad) },
+    end:   { x: 0.5 + 0.5 * Math.cos(rad), y: 0.5 + 0.5 * Math.sin(rad) },
+  };
+});
+
+function RadialGlow({ color }: { color: string }) {
+  const glowColors = [`${color}00`, `${color}38`, `${color}00`] as const;
+  return (
+    <View pointerEvents="none" style={radialGlowStyles.container}>
+      {GLOW_ANGLES.map((angle, i) => (
+        <LinearGradient
+          key={i}
+          colors={glowColors}
+          start={angle.start}
+          end={angle.end}
+          style={StyleSheet.absoluteFill}
+        />
+      ))}
+    </View>
+  );
+}
+
+const radialGlowStyles = StyleSheet.create({
+  container: {
+    position: "absolute",
+    // Extend beyond the card bounds so the gradient covers the full card area.
+    top: 0,
+    left: -20,
+    right: -20,
+    bottom: 0,
+    zIndex: 0,
+  },
+});
+
+function AllFreshCard({
+  onOpenWorkouts,
+  themeMode,
+}: {
+  onOpenWorkouts?: () => void;
+  themeMode: ThemeMode;
+}) {
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
+  const FRESH_GREEN = "#22C55E";
 
   return (
     <View style={styles.allFreshCard}>
-      <View style={styles.freshIconBox}>
-        <Ionicons color={theme.colors.success} name="checkmark" size={22} />
+      <LinearGradient
+        colors={[`${FRESH_GREEN}18`, "transparent"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.freshIconCircle}>
+        <Ionicons color={FRESH_GREEN} name="checkmark" size={28} />
       </View>
-      <View style={styles.summaryCopy}>
-        <Text style={styles.summaryTitle}>All muscles fresh</Text>
-        <Text style={styles.summarySubtitle}>Train any group today.</Text>
-      </View>
+      <Text style={styles.allFreshTitle}>All muscles fresh</Text>
+      <Text style={styles.allFreshSubtitle}>
+        Every group is fully recovered. Train anything you like today.
+      </Text>
+      {onOpenWorkouts ? (
+        <Pressable onPress={onOpenWorkouts} style={styles.startWorkoutButton}>
+          <Ionicons color={theme.colors.surface} name="add" size={18} />
+          <Text style={styles.startWorkoutText}>Start a workout</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -611,16 +705,15 @@ function RecoveryBar({
   const meta = RECOVERY_STAGE_META[state.stage];
   const label = RECOVERY_MUSCLE_LABELS[state.muscle];
   const percent = Math.round(state.percent);
+  const barColor = percentToRecoveryColor(percent);
 
   return (
     <View style={styles.row}>
       <View style={styles.rowHeader}>
         <Text style={styles.muscle}>{label}</Text>
         <View style={styles.stagePill}>
-          <View
-            style={[styles.stageDot, { backgroundColor: meta.color }]}
-          />
-          <Text style={[styles.stageLabel, { color: meta.color }]}>
+          <View style={[styles.stageDot, { backgroundColor: barColor }]} />
+          <Text style={[styles.stageLabel, { color: barColor }]}>
             {meta.label}
           </Text>
           <Text style={styles.percent}>{percent}%</Text>
@@ -628,15 +721,7 @@ function RecoveryBar({
       </View>
 
       <View style={styles.track}>
-        <View
-          style={[
-            styles.fill,
-            {
-              width: `${percent}%`,
-              backgroundColor: meta.color,
-            },
-          ]}
-        />
+        <View style={[styles.fill, { width: `${percent}%`, backgroundColor: barColor }]} />
       </View>
 
       <Text style={styles.lastHit}>{getRecoveryBarDetail(state)}</Text>
@@ -671,22 +756,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     headerRow: {
       flexDirection: "row",
+      alignItems: "flex-end",
       justifyContent: "space-between",
-      alignItems: "center",
       paddingHorizontal: 2,
       marginTop: 4,
       marginBottom: 4,
-    },
-    titleBlock: {
-      gap: 8,
-      flex: 1,
-    },
-    eyebrow: {
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
@@ -694,17 +768,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 44,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 0,
+      letterSpacing: -1,
+    },
+    statusChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      height: 30,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      borderWidth: 1,
+      marginBottom: 6,
+    },
+    statusDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 999,
+    },
+    statusChipText: {
+      fontSize: 12.5,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    bodyCardWrapper: {
+      position: "relative",
     },
     bodyCard: {
-      borderRadius: 24,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 20,
+      borderRadius: 26,
+      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
+      paddingTop: 20,
+      paddingBottom: 18,
       paddingHorizontal: 16,
       gap: 16,
+      overflow: "hidden",
       borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderColor: theme.colors.borderSoft,
       ...theme.shadows.card,
     },
     bodyRow: {
@@ -725,47 +823,84 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
       color: theme.colors.textMuted,
     },
-    legendRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      justifyContent: "center",
+    gradientScaleWrap: {
       gap: 8,
     },
-    legendChip: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+    gradientScaleBar: {
+      height: 7,
       borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
     },
-    legendDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
+    gradientScaleLabels: {
+      flexDirection: "row",
+      justifyContent: "space-between",
     },
-    legendLabel: {
-      fontSize: 11,
+    gradientScaleLabel: {
+      fontSize: 10.5,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      color: theme.colors.textPrimary,
+      color: theme.colors.textMuted,
+      letterSpacing: 0.2,
     },
   });
 
 const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     allFreshCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 18,
+      borderRadius: 24,
+      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
+      padding: 22,
+      alignItems: "center",
+      gap: 0,
+      overflow: "hidden",
+      borderWidth: 1,
+      borderColor: "#22C55E40",
+      ...theme.shadows.card,
+    },
+    freshIconCircle: {
+      width: 56,
+      height: 56,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#22C55E22",
+      marginBottom: 14,
+    },
+    allFreshTitle: {
+      fontSize: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textPrimary,
+      letterSpacing: -0.4,
+      textAlign: "center",
+    },
+    allFreshSubtitle: {
+      marginTop: 6,
+      fontSize: 14.5,
+      lineHeight: 21,
+      color: theme.colors.textSecondary,
+      textAlign: "center",
+    },
+    startWorkoutButton: {
+      marginTop: 18,
+      width: "100%",
+      minHeight: 52,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
+      justifyContent: "center",
+      gap: 8,
+      shadowColor: theme.colors.primary,
+      shadowOpacity: 0.55,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 8,
+    },
+    startWorkoutText: {
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.surface,
     },
     needsCard: {
       borderRadius: 24,
@@ -787,16 +922,6 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
-    },
-    freshIconBox: {
-      width: 42,
-      height: 42,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.successSoft,
-      borderWidth: 1,
-      borderColor: theme.colors.success,
     },
     summaryCopy: {
       flex: 1,
