@@ -42,6 +42,8 @@ interface ProfileScreenProps {
   onThemeModeChange?: (mode: ThemeMode) => void;
   onUpdateFullName: (fullName: string) => Promise<void>;
   onUpdateUsername?: (username: string) => Promise<void>;
+  /** Opens the onboarding review carousel so the user can update their fitness profile. */
+  onEditOnboarding?: () => void;
   /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
   usernameChangedAt?: string | null;
   /** Opens photo options (library / camera / remove). Optional so older shells keep working during rollout. */
@@ -62,6 +64,7 @@ export function ProfileScreen({
   onUpdateFullName,
   onUpdateUsername,
   usernameChangedAt,
+  onEditOnboarding,
   onManageProfilePhoto,
   isProfilePhotoBusy = false,
   isDeletingAccount = false,
@@ -323,6 +326,21 @@ export function ProfileScreen({
             />
           </View>
         ) : null}
+        {onEditOnboarding ? (
+          <Pressable onPress={onEditOnboarding} style={styles.infoCard}>
+            <View style={styles.infoIcon}>
+              <Ionicons color={theme.colors.primary} name="body-outline" size={18} />
+            </View>
+            <View style={styles.infoCopy}>
+              <Text style={styles.infoTitle}>Update fitness profile</Text>
+              <Text style={styles.infoBody}>
+                Edit your goals, experience, height, weight, and birthday.
+              </Text>
+            </View>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+          </Pressable>
+        ) : null}
+
         <Pressable onPress={handleSuggestFeatures} style={styles.infoCard}>
           <View style={styles.infoIcon}>
             <Ionicons color={theme.colors.primary} name="mail-outline" size={18} />

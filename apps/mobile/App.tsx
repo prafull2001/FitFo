@@ -4175,6 +4175,7 @@ export default function App() {
           onUpdateFullName={handleUpdateFullName}
           onUpdateUsername={handleUpdateUsername}
           usernameChangedAt={usernameChangedAt}
+          onEditOnboarding={() => setIsOnboardingReviewVisible(true)}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
           themeMode={themeMode}
@@ -4310,6 +4311,7 @@ export default function App() {
             onUpdateFullName={handleUpdateFullName}
             onUpdateUsername={handleUpdateUsername}
             usernameChangedAt={usernameChangedAt}
+            onEditOnboarding={() => setIsOnboardingReviewVisible(true)}
             isDeletingAccount={isDeletingAccount}
             profile={currentUser}
             themeMode={themeMode}
