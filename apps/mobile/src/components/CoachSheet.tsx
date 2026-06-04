@@ -62,7 +62,6 @@ interface CoachSheetProps {
   /** Used for lifetime coach engagement + one-time feedback prompt gating. */
   userId?: string | null;
   accessToken?: string | null;
-  onRequireUpgrade?: (message: string) => void;
   /** Deep link: opens the same mail flow as Profile → Suggest features. */
   onOpenSuggestFeatures?: () => void;
 }
@@ -133,7 +132,6 @@ export default function CoachSheet({
   themeMode = "dark",
   userId = null,
   accessToken = null,
-  onRequireUpgrade,
   onOpenSuggestFeatures,
 }: CoachSheetProps) {
   const posthog = usePostHog();
@@ -316,9 +314,7 @@ export default function CoachSheet({
     } catch (exc) {
       if (exc instanceof ChatApiError) {
         if (exc.status === 402) {
-          onRequireUpgrade?.(exc.message);
-          setMessages(messages);
-          setInput(trimmed);
+          setError(exc.message || "Coach access is unavailable right now.");
           return;
         }
         setError(exc.message);

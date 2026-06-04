@@ -4079,7 +4079,6 @@ export default function App() {
           unitSystem={unitSystem}
           userId={currentUser?.id ?? null}
           accessToken={accessToken}
-          onRequireUpgrade={openUpgradePrompt}
           onOpenSuggestFeatures={handleOpenSuggestFeaturesFromCoach}
         />
       );

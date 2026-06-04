@@ -82,7 +82,6 @@ interface ActiveWorkoutScreenProps {
   } | null;
   userId?: string | null;
   accessToken?: string | null;
-  onRequireUpgrade?: (message: string) => void;
   onOpenSuggestFeatures?: () => void;
 }
 
@@ -163,7 +162,6 @@ export function ActiveWorkoutScreen({
   resolveExerciseLiftSummary,
   userId = null,
   accessToken = null,
-  onRequireUpgrade,
   onOpenSuggestFeatures,
 }: ActiveWorkoutScreenProps) {
   const preferredWeightUnit: "lb" | "kg" =
@@ -772,7 +770,6 @@ export function ActiveWorkoutScreen({
         themeMode={themeMode}
         userId={userId}
         accessToken={accessToken}
-        onRequireUpgrade={onRequireUpgrade}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
       />
     </View>
