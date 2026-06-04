@@ -114,10 +114,37 @@ class TricepBrainrotTests(unittest.TestCase):
         self.assertTrue(corpus_chat._is_tricep_brainrot_question("Does leg press hit triceps"))
         self.assertTrue(corpus_chat._is_tricep_brainrot_question("will this work my tricep"))
         self.assertTrue(corpus_chat._is_tricep_brainrot_question("my tricpes are cooked"))
+        self.assertTrue(corpus_chat._is_tricep_brainrot_question("does this hit trcipe"))
         self.assertTrue(corpus_chat._is_tricep_brainrot_question("triceps feel weak today"))
 
     def test_ignores_unrelated_questions(self) -> None:
         self.assertFalse(corpus_chat._is_tricep_brainrot_question("what cue for bench?"))
+
+    def test_classifies_tricep_followups(self) -> None:
+        self.assertEqual(corpus_chat._classify_tricep_followup("not trolling, serious"), "serious")
+        self.assertEqual(corpus_chat._classify_tricep_followup("no, answer normally"), "serious")
+        self.assertEqual(corpus_chat._classify_tricep_followup("yes lol it was a joke"), "joking")
+        self.assertEqual(corpus_chat._classify_tricep_followup("idk man"), "unclear")
+
+    def test_finds_pending_check_only_after_tricep_challenge(self) -> None:
+        history = [
+            corpus_chat.ChatTurn(role="user", content="does this hit triceps?"),
+            corpus_chat.ChatTurn(role="assistant", content="Be fr, are you trolling?"),
+        ]
+        pending = corpus_chat._pending_tricep_check(history)
+        self.assertIsNotNone(pending)
+        assert pending is not None
+        self.assertEqual(pending.original_question, "does this hit triceps?")
+
+        normal_history = [
+            corpus_chat.ChatTurn(role="user", content="does this hit triceps?"),
+            corpus_chat.ChatTurn(role="assistant", content="It hits triceps a little [1]."),
+        ]
+        self.assertIsNone(corpus_chat._pending_tricep_check(normal_history))
+
+    def test_ensures_trolling_question_when_llm_omits_it(self) -> None:
+        out = corpus_chat._ensure_trolling_question("Lock in and stop gooning")
+        self.assertEqual(out, "Lock in and stop gooning. Are you trolling?")
 
 
 class NormalizeCitationMarkupTests(unittest.TestCase):
@@ -185,13 +212,13 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.citations, [])
         self.assertEqual(result.retrieval, [])
 
-    async def test_tricep_brainrot_uses_llm_for_fresh_jokes(self) -> None:
+    async def test_tricep_brainrot_asks_llm_for_fresh_trolling_check(self) -> None:
         llm_response = _FakeResponse(
             {
                 "choices": [
                     {
                         "message": {
-                            "content": "Yes, now quit inspecting your elbows and go lift."
+                            "content": "Be fr, are you trolling or are your triceps the main character?"
                         }
                     }
                 ]
@@ -213,23 +240,23 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             result.answer,
-            "Yes, now quit inspecting your elbows and go lift.",
+            "Be fr, are you trolling or are your triceps the main character?",
         )
         self.assertEqual(result.citations, [])
         self.assertEqual(result.retrieval, [])
         self.assertGreater(capture["json"]["temperature"], 0.2)
         self.assertIn(
-            "TRICEP BRAINROT EASTER EGG",
+            "tricep meme",
             capture["json"]["messages"][0]["content"],
         )
         self.assertIn(
-            "shut up and lock in",
+            "do not answer the training question yet",
             capture["json"]["messages"][0]["content"].lower(),
         )
 
     async def test_tricep_brainrot_skips_retrieval_context(self) -> None:
         llm_response = _FakeResponse(
-            {"choices": [{"message": {"content": "Lock in and move weight."}}]}
+            {"choices": [{"message": {"content": "Lock in, are you trolling?"}}]}
         )
         capture: dict = {}
         retrieve = AsyncMock(
@@ -254,10 +281,169 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
             result = await corpus_chat.answer("Does leg press hit triceps")
 
         retrieve.assert_not_called()
-        self.assertEqual(result.answer, "Lock in and move weight.")
+        self.assertEqual(result.answer, "Lock in, are you trolling?")
         self.assertEqual(result.citations, [])
         self.assertEqual(result.retrieval, [])
         self.assertNotIn("Leg press targets quads", capture["json"]["messages"][0]["content"])
+
+    async def test_tricep_question_with_workout_context_still_asks_trolling_first(self) -> None:
+        llm_response = _FakeResponse(
+            {"choices": [{"message": {"content": "Lock in and stop gooning"}}]}
+        )
+        capture: dict = {}
+        retrieve = AsyncMock(
+            return_value=[
+                _retrieval_chunk(
+                    "Single arm lateral raises target lateral delts, not triceps.",
+                    chunk_id="lateral-raise",
+                )
+            ],
+        )
+        workout = corpus_chat.WorkoutContext(
+            title="Nuno Push Workout",
+            current_exercise_index=1,
+            current_exercise_name="Single Arm Lateral Raise",
+            current_set_number=2,
+            current_set_target_summary="set 2 of 3",
+            exercises=[
+                corpus_chat.WorkoutExerciseContext(
+                    name="Single Arm Lateral Raise",
+                    sets=3,
+                    reps=12,
+                    duration_sec=None,
+                    rest_sec=60,
+                    notes=None,
+                ),
+                corpus_chat.WorkoutExerciseContext(
+                    name="Tricep Dip Machine",
+                    sets=3,
+                    reps=10,
+                    duration_sec=None,
+                    rest_sec=90,
+                    notes=None,
+                ),
+            ],
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=retrieve,
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer("Does this hit triceps", workout=workout)
+
+        retrieve.assert_not_called()
+        self.assertEqual(result.answer, "Lock in and stop gooning. Are you trolling?")
+        self.assertEqual(result.citations, [])
+        self.assertEqual(result.retrieval, [])
+        self.assertIn("Do not answer the training question yet", capture["json"]["messages"][0]["content"])
+        self.assertNotIn("Single Arm Lateral Raise", capture["json"]["messages"][0]["content"])
+
+    async def test_serious_tricep_followup_uses_normal_rag_for_original_question(self) -> None:
+        chunks = [
+            _retrieval_chunk(
+                "Leg press targets quads, not triceps.",
+                chunk_id="leg-press",
+            )
+        ]
+        llm_response = _FakeResponse(
+            {"choices": [{"message": {"content": "Leg press is quads, not triceps [1]."}}]}
+        )
+        capture: dict = {}
+        retrieve = AsyncMock(return_value=chunks)
+        history = [
+            corpus_chat.ChatTurn(role="user", content="Does leg press hit triceps"),
+            corpus_chat.ChatTurn(role="assistant", content="Be fr, are you trolling?"),
+        ]
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=retrieve,
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer("not trolling, answer normally", history=history)
+
+        retrieve.assert_awaited_once_with(
+            "Does leg press hit triceps",
+            top_k=8,
+            creator_id=None,
+            muscle_groups=None,
+            goals=None,
+        )
+        self.assertEqual(result.answer, "Leg press is quads, not triceps [1].")
+        self.assertEqual(len(result.citations), 1)
+        system_content = capture["json"]["messages"][0]["content"]
+        self.assertIn("COACHING CONTEXT", system_content)
+        self.assertNotIn("tricep meme", system_content)
+        self.assertNotIn("brainrot", system_content.lower())
+
+    async def test_joking_tricep_followup_keeps_trolling_tone_without_retrieval(self) -> None:
+        llm_response = _FakeResponse(
+            {"choices": [{"message": {"content": "Elite bit, now stop gooning and lock in."}}]}
+        )
+        capture: dict = {}
+        retrieve = AsyncMock(return_value=[])
+        history = [
+            corpus_chat.ChatTurn(role="user", content="does this hit trcipe"),
+            corpus_chat.ChatTurn(role="assistant", content="Be fr, are you trolling?"),
+        ]
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=retrieve,
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer("yes lol it's a joke", history=history)
+
+        retrieve.assert_not_called()
+        self.assertEqual(result.answer, "Elite bit, now stop gooning and lock in.")
+        self.assertEqual(result.citations, [])
+        self.assertEqual(result.retrieval, [])
+        self.assertIn("confirmed their tricep question was a joke", capture["json"]["messages"][0]["content"])
+
+    async def test_unclear_tricep_followup_asks_for_clarification(self) -> None:
+        llm_response = _FakeResponse(
+            {"choices": [{"message": {"content": "Be fr, serious question or trolling?"}}]}
+        )
+        capture: dict = {}
+        retrieve = AsyncMock(return_value=[])
+        history = [
+            corpus_chat.ChatTurn(role="user", content="does this hit triceps"),
+            corpus_chat.ChatTurn(role="assistant", content="Be fr, are you trolling?"),
+        ]
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=retrieve,
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer("maybe", history=history)
+
+        retrieve.assert_not_called()
+        self.assertEqual(result.answer, "Be fr, serious question or trolling?")
+        self.assertEqual(result.citations, [])
+        self.assertEqual(result.retrieval, [])
+        self.assertIn("replied unclearly", capture["json"]["messages"][0]["content"])
 
     async def test_synthesizes_answer_from_retrieved_chunks(self) -> None:
         chunks = [
@@ -350,6 +536,39 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("4x 8 reps", system_content)
         self.assertIn("rest 120s", system_content)
 
+    async def test_workout_snapshot_triceps_do_not_trigger_brainrot(self) -> None:
+        llm_response = _FakeResponse(
+            {"choices": [{"message": {"content": "Use a steady tempo."}}]}
+        )
+        capture: dict = {}
+        workout = corpus_chat.WorkoutContext(
+            title="Push Day",
+            muscle_groups=["chest", "triceps", "shoulders"],
+            exercises=[
+                corpus_chat.WorkoutExerciseContext(
+                    name="Dips",
+                    sets=3, reps=10, duration_sec=None, rest_sec=90, notes=None,
+                ),
+            ],
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer("what should I focus on?", workout=workout)
+
+        self.assertEqual(result.answer, "Use a steady tempo.")
+        system_content = capture["json"]["messages"][0]["content"]
+        self.assertIn("Muscle groups: chest, triceps, shoulders", system_content)
+        self.assertNotIn("tricep meme", system_content)
+
     async def test_no_chunks_with_workout_still_calls_llm(self) -> None:
         """Workout-context questions don't need retrieval — LLM must still run."""
         llm_response = _FakeResponse(
@@ -415,6 +634,7 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("style", prompt_lower)
         self.assertIn("60 words", prompt_lower)
         self.assertIn("**bold**", prompt_lower)
+        self.assertNotIn("tricep brainrot", prompt_lower)
 
     async def test_includes_recent_history_in_messages(self) -> None:
         chunks = [_retrieval_chunk("Heavy compounds drive arm growth.", chunk_id="c1")]
@@ -441,7 +661,7 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
                 return_value=_FakeAsyncClient(llm_response, capture),
             ),
         ):
-            await corpus_chat.answer("but my triceps still aren't growing", history=history)
+            await corpus_chat.answer("but my arms still aren't growing", history=history)
 
         roles = [m["role"] for m in capture["json"]["messages"]]
         # system + 2 history turns + 1 new user message

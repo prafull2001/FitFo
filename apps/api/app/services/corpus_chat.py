@@ -28,6 +28,7 @@ from app.services import corpus_retrieval
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_MODEL = "gpt-4.1-mini"
+TRICEP_FRESHNESS_TEMPERATURE = 0.9
 
 _log = logging.getLogger(__name__)
 
@@ -93,6 +94,12 @@ class ChatResult:
     model: str
 
 
+@dataclass
+class _PendingTricepCheck:
+    original_question: str
+    prior_history: list[ChatTurn]
+
+
 class ChatError(RuntimeError):
     pass
 
@@ -130,14 +137,6 @@ TONE:
 - If the athlete swears or uses strong language, you may match their tone (including profanity) \
 while staying helpful. Do not lecture them about language.
 
-TRICEP BRAINROT EASTER EGG:
-- If the athlete mentions triceps at all, including typos like "tricpes", ignore the \
-normal coverage fallback and write one fresh one-line joke in Jacob's voice that means: \
-shut up and lock in.
-- Make it different each time. Sarcastic is good. Profanity is allowed. Keep it useful enough \
-to push them back into the workout.
-- Do not cite sources for this easter egg.
-
 STYLE:
 - Lead with the answer. No preambles, no restating the question, no "great question".
 - Hard limit: 2 short sentences OR 3 bullets. 60 words max.
@@ -146,10 +145,56 @@ STYLE:
 """
 
 
+TRICEP_CHALLENGE_SYSTEM_PROMPT = """\
+You are Jacob's in-workout coach handling the tricep meme.
+The athlete mentioned tricep or triceps. Do not answer the training question yet.
+Ask whether they are trolling. You MUST include the word "trolling".
+Make the line fresh every time with TikTok and brainrot terms like lock in, stop gooning, cooked, NPC, aura, brainrot, or be fr.
+Keep it playful, not cruel. Profanity is allowed if it sounds natural.
+Use 1 short sentence, 35 words max. No citations. No em dashes.
+"""
+
+
+TRICEP_JOKE_SYSTEM_PROMPT = """\
+You are Jacob's in-workout coach handling the tricep meme.
+The athlete confirmed their tricep question was a joke.
+Do not give normal training advice. Continue the bit with fresh TikTok and brainrot terms.
+Tell them to lock in and get back to the set. Keep it playful, not cruel.
+Use 1 short sentence, 35 words max. No citations. No em dashes.
+"""
+
+
+TRICEP_CLARIFY_SYSTEM_PROMPT = """\
+You are Jacob's in-workout coach handling the tricep meme.
+The athlete replied unclearly after you asked if they were trolling about triceps.
+Ask one playful clarification: are they serious or trolling?
+Use fresh TikTok or brainrot language, but do not answer the training question yet.
+Use 1 short sentence, 35 words max. No citations. No em dashes.
+"""
+
+
+TRICEP_NORMAL_GUARD = """\
+TRICEP CHECK:
+- If the latest user message mentions tricep, triceps, or a typo like tricpes/trcipe, do NOT answer the training question yet.
+- First ask if they are trolling, using fresh TikTok/brainrot language.
+- If this prompt says the athlete already confirmed they are serious, answer normally instead.
+"""
+
+
+TRICEP_CONFIRMED_SERIOUS_NOTE = """\
+TRICEP CHECK STATUS:
+The athlete already confirmed they are not trolling. Answer the original tricep question normally.
+"""
+
+
 _FALLBACK_ANSWER = (
     "I don't have coverage on that yet. Ask me about training, form, "
     "programming, or your current workout."
 )
+
+_TRICEP_CHALLENGE_FALLBACK = "Be fr, are you trolling or are we actually training triceps?"
+_TRICEP_JOKE_FALLBACK = "Elite tricep brainrot, now lock in and move weight."
+_TRICEP_CLARIFY_FALLBACK = "Be fr, are you trolling or do you want the real answer?"
 
 
 _OFFTOPIC_REFUSAL = (
@@ -159,11 +204,28 @@ _OFFTOPIC_REFUSAL = (
 )
 
 _TRICEP_BRAINROT_RE = re.compile(
-    r"\btri(?:ceps?|cpe?s|cep|cep?s)\b"
-    r"|\b(?:does|will|can|do|is)\s+(?:this|it|that)\s+hit\s+(?:my\s+)?triceps?\b"
-    r"|\b(?:hit|hits|hitting|target|targets|working|work)\s+(?:my\s+)?triceps?\b"
-    r"|\btriceps?\s+(?:hit|activation|activate|engagement|involvement)\b"
-    r"|\b(?:for|about)\s+(?:my\s+)?triceps?\b",
+    r"\b(?:triceps?|tricpes?|trcipes?|trcipe)\b",
+    re.IGNORECASE,
+)
+
+_TRICEP_CHALLENGE_MARKER_RE = re.compile(
+    r"\b(?:troll(?:ing|ed)?|goon(?:ing)?|brainrot)\b",
+    re.IGNORECASE,
+)
+
+_TRICEP_SERIOUS_REPLY_RE = re.compile(
+    r"\b(?:not|n't)\s+(?:troll(?:ing)?|jok(?:ing|e)?|kidding|playing)\b"
+    r"|\b(?:serious|for real|fr|no cap|real question|genuine(?:ly)?|legit|actually)\b"
+    r"|\b(?:answer|tell me|give me)\b.*\b(?:question|proper|normal|serious|please)\b"
+    r"|^\s*(?:no|nah|nope)\b",
+    re.IGNORECASE,
+)
+
+_TRICEP_JOKE_REPLY_RE = re.compile(
+    r"\b(?:i'?m|im|we'?re|we are)\s+(?:troll(?:ing)?|jok(?:ing)?|kidding|playing)\b"
+    r"|\b(?:just|only)\s+(?:troll(?:ing)?|jok(?:ing)?|kidding|playing)\b"
+    r"|\b(?:meme|shitpost|bit|joke)\b"
+    r"|^\s*(?:yes|yeah|yep|yuh|ya)\b",
     re.IGNORECASE,
 )
 
@@ -187,6 +249,52 @@ def _model() -> str:
 
 def _is_tricep_brainrot_question(text: str) -> bool:
     return bool(_TRICEP_BRAINROT_RE.search((text or "").strip()))
+
+
+def _looks_like_tricep_challenge(text: str) -> bool:
+    return bool(_TRICEP_CHALLENGE_MARKER_RE.search((text or "").strip()))
+
+
+def _classify_tricep_followup(text: str) -> str:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return "unclear"
+    if _TRICEP_SERIOUS_REPLY_RE.search(cleaned):
+        return "serious"
+    if _TRICEP_JOKE_REPLY_RE.search(cleaned):
+        return "joking"
+    return "unclear"
+
+
+def _valid_history_turns(history: list[ChatTurn]) -> list[ChatTurn]:
+    turns: list[ChatTurn] = []
+    for turn in history:
+        if turn.role not in ("user", "assistant"):
+            continue
+        content = (turn.content or "").strip()
+        if not content:
+            continue
+        turns.append(ChatTurn(role=turn.role, content=content))
+    return turns
+
+
+def _pending_tricep_check(history: list[ChatTurn]) -> _PendingTricepCheck | None:
+    turns = _valid_history_turns(history)
+    if len(turns) < 2:
+        return None
+
+    last = turns[-1]
+    previous = turns[-2]
+    if last.role != "assistant" or previous.role != "user":
+        return None
+    if not _looks_like_tricep_challenge(last.content):
+        return None
+    if not _is_tricep_brainrot_question(previous.content):
+        return None
+    return _PendingTricepCheck(
+        original_question=previous.content,
+        prior_history=turns[:-2],
+    )
 
 
 def _enrich_retrieval_query(user_message: str, workout: WorkoutContext | None) -> str:
@@ -404,11 +512,13 @@ def _build_messages(
     history: list[ChatTurn],
     chunks: list[corpus_retrieval.RetrievedChunk],
     workout: WorkoutContext | None,
+    tricep_confirmed_serious: bool = False,
 ) -> list[dict[str, str]]:
     context_block = _build_context_block(chunks)
     workout_block = _build_workout_block(workout)
 
     sections: list[str] = [SYSTEM_PROMPT]
+    sections.append(TRICEP_CONFIRMED_SERIOUS_NOTE if tricep_confirmed_serious else TRICEP_NORMAL_GUARD)
     sections.append(
         "═══ COACHING CONTEXT (cite with [N] only, no URLs/hostnames in prose) ═══\n"
         f"{context_block}"
@@ -434,6 +544,181 @@ def _build_messages(
     return messages
 
 
+def _build_tricep_messages(
+    *,
+    system_prompt: str,
+    user_message: str,
+    original_question: str | None = None,
+) -> list[dict[str, str]]:
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    if original_question:
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    f"Original tricep question: {original_question.strip()}\n"
+                    f"Athlete follow-up: {user_message.strip()}"
+                ),
+            }
+        )
+    else:
+        messages.append({"role": "user", "content": user_message.strip()})
+    return messages
+
+
+def _clean_answer_text(
+    text: str,
+    *,
+    num_chunks: int,
+    fallback: str = _FALLBACK_ANSWER,
+) -> str:
+    answer_text = (text or "").strip()
+    if not answer_text:
+        answer_text = fallback
+    answer_text = _clamp_citations_in_answer(answer_text, num_chunks)
+    answer_text = _strip_coach_echo_tags(answer_text)
+    return _replace_em_dashes(answer_text)
+
+
+def _ensure_trolling_question(text: str) -> str:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return _TRICEP_CHALLENGE_FALLBACK
+    if re.search(r"\btroll(?:ing|ed)?\b", cleaned, flags=re.IGNORECASE):
+        return cleaned
+    suffix = "Are you trolling?"
+    if cleaned.endswith((".", "!", "?")):
+        return f"{cleaned} {suffix}"
+    return f"{cleaned}. {suffix}"
+
+
+async def _complete_chat(
+    *,
+    messages: list[dict[str, str]],
+    temperature: float,
+    max_tokens: int,
+    context_chunk_count: int,
+) -> tuple[str, str]:
+    key = _openai_api_key()
+    model = _model()
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        # Same brotlicffi-bug avoidance as the embeddings call.
+        "Accept-Encoding": "gzip",
+    }
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    timeout = httpx.Timeout(60.0, connect=15.0)
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        _log.info(
+            "ai_provider=OpenAI task=chat model=%s context_chunks=%d",
+            model,
+            context_chunk_count,
+        )
+        resp = await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+
+    if resp.status_code != 200:
+        body = resp.text[:500] if resp.text else "(empty)"
+        raise ChatError(f"OpenAI chat HTTP {resp.status_code}: {body}")
+
+    try:
+        body_json = resp.json()
+    except ValueError as exc:
+        raise ChatError("OpenAI returned non-JSON body") from exc
+
+    choices = body_json.get("choices") or []
+    if not choices:
+        raise ChatError("OpenAI returned no choices")
+
+    return (choices[0].get("message") or {}).get("content", "").strip(), model
+
+
+async def _tricep_llm_result(
+    *,
+    system_prompt: str,
+    user_message: str,
+    fallback: str,
+    original_question: str | None = None,
+    require_trolling_question: bool = False,
+) -> ChatResult:
+    answer_text, model = await _complete_chat(
+        messages=_build_tricep_messages(
+            system_prompt=system_prompt,
+            user_message=user_message,
+            original_question=original_question,
+        ),
+        temperature=TRICEP_FRESHNESS_TEMPERATURE,
+        max_tokens=90,
+        context_chunk_count=0,
+    )
+    if require_trolling_question:
+        answer_text = _ensure_trolling_question(answer_text)
+    return ChatResult(
+        answer=_clean_answer_text(answer_text, num_chunks=0, fallback=fallback),
+        citations=[],
+        retrieval=[],
+        model=model,
+    )
+
+
+async def _answer_with_rag(
+    user_message: str,
+    *,
+    history: list[ChatTurn],
+    creator_id: Optional[str],
+    muscle_groups: Optional[list[str]],
+    goals: Optional[list[str]],
+    workout: Optional[WorkoutContext],
+    top_k: int,
+    tricep_confirmed_serious: bool = False,
+) -> ChatResult:
+    retrieval_query = _enrich_retrieval_query(user_message, workout)
+    chunks = await corpus_retrieval.retrieve(
+        retrieval_query,
+        top_k=top_k,
+        creator_id=creator_id,
+        muscle_groups=muscle_groups,
+        goals=goals,
+    )
+
+    # No retrieval AND no workout context -> graceful fallback, skip LLM call.
+    # If we have workout context, we still call the LLM so it can answer
+    # workout-specific questions ("what's my next set?") without retrieval.
+    if not chunks and workout is None:
+        return ChatResult(
+            answer=_FALLBACK_ANSWER,
+            citations=[],
+            retrieval=[],
+            model=_model(),
+        )
+
+    answer_text, model = await _complete_chat(
+        messages=_build_messages(
+            user_message=user_message,
+            history=history,
+            chunks=chunks,
+            workout=workout,
+            tricep_confirmed_serious=tricep_confirmed_serious,
+        ),
+        temperature=0.2,
+        max_tokens=220,
+        context_chunk_count=len(chunks),
+    )
+
+    return ChatResult(
+        answer=_clean_answer_text(answer_text, num_chunks=len(chunks)),
+        citations=_citations_from_chunks(chunks),
+        retrieval=chunks,
+        model=model,
+    )
+
+
 async def answer(
     user_message: str,
     *,
@@ -455,83 +740,53 @@ async def answer(
     if not cleaned:
         raise ChatError("user_message is empty")
 
-    is_tricep_brainrot = _is_tricep_brainrot_question(cleaned)
+    history_turns = _valid_history_turns(history or [])
+    pending_tricep = _pending_tricep_check(history_turns)
 
-    if is_tricep_brainrot:
-        chunks: list[corpus_retrieval.RetrievedChunk] = []
-    else:
-        retrieval_query = _enrich_retrieval_query(cleaned, workout)
-        chunks = await corpus_retrieval.retrieve(
-            retrieval_query,
-            top_k=top_k,
-            creator_id=creator_id,
-            muscle_groups=muscle_groups,
-            goals=goals,
-        )
-
-    # No retrieval AND no workout context → graceful fallback, skip LLM call.
-    # If we have workout context, we still call the LLM so it can answer
-    # workout-specific questions ("what's my next set?") without retrieval.
-    if not chunks and workout is None and not is_tricep_brainrot:
-        return ChatResult(
-            answer=_FALLBACK_ANSWER,
-            citations=[],
-            retrieval=[],
-            model=_model(),
-        )
-
-    key = _openai_api_key()
-    model = _model()
-    headers = {
-        "Authorization": f"Bearer {key}",
-        "Content-Type": "application/json",
-        # Same brotlicffi-bug avoidance as the embeddings call.
-        "Accept-Encoding": "gzip",
-    }
-    payload = {
-        "model": model,
-        "messages": _build_messages(
+    if pending_tricep is not None:
+        followup_intent = _classify_tricep_followup(cleaned)
+        if followup_intent == "serious":
+            return await _answer_with_rag(
+                pending_tricep.original_question,
+                history=pending_tricep.prior_history,
+                creator_id=creator_id,
+                muscle_groups=muscle_groups,
+                goals=goals,
+                workout=workout,
+                top_k=top_k,
+                tricep_confirmed_serious=True,
+            )
+        if followup_intent == "joking":
+            return await _tricep_llm_result(
+                system_prompt=TRICEP_JOKE_SYSTEM_PROMPT,
+                user_message=cleaned,
+                original_question=pending_tricep.original_question,
+                fallback=_TRICEP_JOKE_FALLBACK,
+            )
+        return await _tricep_llm_result(
+            system_prompt=TRICEP_CLARIFY_SYSTEM_PROMPT,
             user_message=cleaned,
-            history=history or [],
-            chunks=chunks,
-            workout=workout,
-        ),
-        "temperature": 0.85 if is_tricep_brainrot else 0.2,
-        "max_tokens": 220,  # hard cap to keep answers short
-    }
-    timeout = httpx.Timeout(60.0, connect=15.0)
+            original_question=pending_tricep.original_question,
+            fallback=_TRICEP_CLARIFY_FALLBACK,
+            require_trolling_question=True,
+        )
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        _log.info("ai_provider=OpenAI task=chat model=%s context_chunks=%d", model, len(chunks))
-        resp = await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+    if _is_tricep_brainrot_question(cleaned):
+        return await _tricep_llm_result(
+            system_prompt=TRICEP_CHALLENGE_SYSTEM_PROMPT,
+            user_message=cleaned,
+            fallback=_TRICEP_CHALLENGE_FALLBACK,
+            require_trolling_question=True,
+        )
 
-    if resp.status_code != 200:
-        body = resp.text[:500] if resp.text else "(empty)"
-        raise ChatError(f"OpenAI chat HTTP {resp.status_code}: {body}")
-
-    try:
-        body_json = resp.json()
-    except ValueError as exc:
-        raise ChatError("OpenAI returned non-JSON body") from exc
-
-    choices = body_json.get("choices") or []
-    if not choices:
-        raise ChatError("OpenAI returned no choices")
-
-    answer_text = (choices[0].get("message") or {}).get("content", "").strip()
-    if not answer_text:
-        answer_text = _FALLBACK_ANSWER
-
-    answer_text = _clamp_citations_in_answer(answer_text, len(chunks))
-    answer_text = _strip_coach_echo_tags(answer_text)
-    answer_text = _replace_em_dashes(answer_text)
-    cites = _citations_from_chunks(chunks)
-
-    return ChatResult(
-        answer=answer_text,
-        citations=cites,
-        retrieval=chunks,
-        model=model,
+    return await _answer_with_rag(
+        cleaned,
+        history=history_turns,
+        creator_id=creator_id,
+        muscle_groups=muscle_groups,
+        goals=goals,
+        workout=workout,
+        top_k=top_k,
     )
 
 
