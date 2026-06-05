@@ -581,7 +581,7 @@ export function PaywallScreen({
             editable={!purchaseBusy && !creatorCodeBusy}
             onChangeText={handleCreatorCodeChange}
             onSubmitEditing={handleApplyCreatorCode}
-            placeholder="STRIKER, NUNO, NIRV"
+            placeholder="Enter code"
             placeholderTextColor={theme.colors.textMuted}
             returnKeyType="done"
             style={styles.creatorCodeInput}
