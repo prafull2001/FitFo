@@ -4595,6 +4595,7 @@ export default function App() {
               />
             ) : (
               <PaywallScreen
+                accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
                 onBackToOnboarding={handleBackToTrialExplainer}
@@ -4815,6 +4816,7 @@ export default function App() {
       {isUpgradePaywallVisible ? (
         <View style={styles.upgradePaywallOverlay}>
           <PaywallScreen
+            accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
             onManageSubscription={handleManageSubscription}

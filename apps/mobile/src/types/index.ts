@@ -141,6 +141,18 @@ export interface AccountStatusResponse {
   message: string;
 }
 
+export interface CreatorCodeValidateRequest {
+  code: string;
+}
+
+export interface CreatorCodeValidateResponse {
+  valid: boolean;
+  code: string;
+  offering_id: string | null;
+  expires_at: string | null;
+  reason: "expired" | "unknown" | "not_configured" | null;
+}
+
 export interface SendOtpRequest {
   phone: string;
   intent: OtpIntent;

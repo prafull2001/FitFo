@@ -10,6 +10,7 @@ import { Platform } from "react-native";
 
 export const FITFO_PRO_ENTITLEMENT = "pro";
 export const REVENUECAT_OFFERING_ID = "default";
+export const REVENUECAT_CREATOR_CODE_OFFERING_ID = "creator_code";
 
 export const REVENUECAT_PRODUCT_IDS = {
   monthly: "fitfo_premium_monthly",
@@ -132,12 +133,15 @@ export async function getCustomerInfo() {
   return Purchases.getCustomerInfo();
 }
 
-export async function getCurrentOffering(): Promise<PurchasesOffering | null> {
+export async function getOfferingById(
+  offeringId?: string | null,
+): Promise<PurchasesOffering | null> {
   try {
     const offerings = await Purchases.getOfferings();
     // TEMP DEBUG — remove once paywall pricing is confirmed working in dev/sandbox.
     // eslint-disable-next-line no-console
     console.log("[RC DEBUG] getOfferings →", JSON.stringify({
+      requestedOfferingId: offeringId ?? null,
       currentIdentifier: offerings.current?.identifier ?? null,
       currentPackageCount: offerings.current?.availablePackages.length ?? 0,
       currentAnnualProduct: offerings.current?.annual?.product.identifier ?? null,
@@ -150,12 +154,21 @@ export async function getCurrentOffering(): Promise<PurchasesOffering | null> {
           priceString: p.product.priceString,
         })) ?? null,
     }, null, 2));
+
+    if (offeringId) {
+      return offerings.all[offeringId] ?? null;
+    }
+
     return offerings.current ?? offerings.all[REVENUECAT_OFFERING_ID] ?? null;
   } catch (error) {
     // eslint-disable-next-line no-console
     console.log("[RC DEBUG] getOfferings threw →", error);
     throw error;
   }
+}
+
+export async function getCurrentOffering(): Promise<PurchasesOffering | null> {
+  return getOfferingById();
 }
 
 export function getPackageByProductId(
@@ -201,13 +214,23 @@ export function getMonthlyPackage(offering: PurchasesOffering): PurchasesPackage
   );
 }
 
-export async function getPaywallPackages() {
-  const offering = await getCurrentOffering();
+export async function getPaywallPackages(options?: { offeringId?: string | null }) {
+  const offering = await getOfferingById(options?.offeringId ?? null);
   return {
     offering,
     annualPackage: offering ? getAnnualPackage(offering) : null,
     monthlyPackage: offering ? getMonthlyPackage(offering) : null,
   };
+}
+
+export async function setRevenueCatAttributes(
+  attributes: Record<string, string | null | undefined>,
+) {
+  const normalized: Record<string, string> = {};
+  Object.entries(attributes).forEach(([key, value]) => {
+    normalized[key] = value ?? "";
+  });
+  await Purchases.setAttributes(normalized);
 }
 
 export async function purchasePackage(packageToPurchase: PurchasesPackage) {

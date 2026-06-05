@@ -7,6 +7,8 @@ import type {
   BodyWeightEntryRecord,
   CompletedWorkoutCreateRequest,
   CompletedWorkoutRecord,
+  CreatorCodeValidateRequest,
+  CreatorCodeValidateResponse,
   CsvImportResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
@@ -248,6 +250,17 @@ export async function checkAccountStatus(
 
   return request<AccountStatusResponse>("/auth/account-status", {
     method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function validateCreatorCode(
+  accessToken: string,
+  body: CreatorCodeValidateRequest,
+): Promise<CreatorCodeValidateResponse> {
+  return request<CreatorCodeValidateResponse>("/billing/creator-code/validate", {
+    method: "POST",
+    accessToken,
     body: JSON.stringify(body),
   });
 }
