@@ -44,6 +44,7 @@ interface SavedWorkoutsScreenProps {
   completedWorkoutsError: string | null;
   completedWorkoutsLoading: boolean;
   importedWorkouts: SavedRoutinePreview[];
+  hasCustomProgram?: boolean;
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
@@ -429,6 +430,7 @@ export function SavedWorkoutsScreen({
   completedWorkouts,
   completedWorkoutsError,
   completedWorkoutsLoading,
+  hasCustomProgram = false,
   importedWorkouts,
   isScheduleLoading,
   onAddWorkout,
@@ -622,7 +624,9 @@ export function SavedWorkoutsScreen({
         <View style={styles.listRowDivider} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Build custom workout program"
+          accessibilityLabel={
+            hasCustomProgram ? "View custom workout program" : "Build custom workout program"
+          }
           onPress={onBuildCustomProgram}
           style={({ pressed }) => [
             styles.listRow,
@@ -632,10 +636,10 @@ export function SavedWorkoutsScreen({
           <Ionicons color={accent} name="barbell-outline" size={20} />
           <View style={styles.listRowTextBlock}>
             <Text numberOfLines={1} style={styles.listRowTitle}>
-              Build Custom Program
+              {hasCustomProgram ? "View Program" : "Build Custom Program"}
             </Text>
             <Text numberOfLines={1} style={styles.listRowSub}>
-              Tailored to your goals
+              {hasCustomProgram ? "Edit, restart, or delete" : "Tailored to your goals"}
             </Text>
           </View>
           <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />

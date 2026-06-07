@@ -42,7 +42,7 @@ interface ProfileScreenProps {
   onThemeModeChange?: (mode: ThemeMode) => void;
   onUpdateFullName: (fullName: string) => Promise<void>;
   onUpdateUsername?: (username: string) => Promise<void>;
-  /** Opens the onboarding review carousel so the user can update their fitness profile. */
+  /** Opens signed-in fitness profile editing for onboarding-derived details. */
   onEditOnboarding?: () => void;
   /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
   usernameChangedAt?: string | null;
@@ -149,6 +149,9 @@ export function ProfileScreen({
     return ms > 0 ? Math.ceil(ms / (24 * 60 * 60 * 1000)) : 0;
   }, [usernameChangedAt]);
   const isUsernameCooledDown = cooldownDaysLeft > 0;
+  const usernameCooldownLabel =
+    cooldownDaysLeft === 1 ? "1 day" : `${cooldownDaysLeft} days`;
+  const usernameCooldownMessage = `You can change your username in ${usernameCooldownLabel}.`;
 
   const cleanDraftUsername = draftUsername.trim().toLowerCase();
   const isUsernameFormatValid = USERNAME_RE.test(cleanDraftUsername);
@@ -284,10 +287,19 @@ export function ProfileScreen({
                   ]}>
                     {profile.username ? `@${profile.username}` : "Set username"}
                   </Text>
-                  <Ionicons color={theme.colors.primary} name="pencil" size={13} />
+                  <Ionicons
+                    color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
+                    name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
+                    size={13}
+                  />
                 </Pressable>
               ) : profile.username ? (
                 <Text style={styles.usernameHandle}>@{profile.username}</Text>
+              ) : null}
+              {isUsernameCooledDown ? (
+                <Text style={styles.usernameCooldownInline}>
+                  Change in {usernameCooldownLabel}
+                </Text>
               ) : null}
               <Text style={styles.profilePhone}>{profile.phone ?? ""}</Text>
             </View>
@@ -332,9 +344,9 @@ export function ProfileScreen({
               <Ionicons color={theme.colors.primary} name="body-outline" size={18} />
             </View>
             <View style={styles.infoCopy}>
-              <Text style={styles.infoTitle}>Update fitness profile</Text>
+              <Text style={styles.infoTitle}>Fitness profile</Text>
               <Text style={styles.infoBody}>
-                Edit your goals, experience, height, weight, and birthday.
+                Update your birthday, height, weight, goals, and training days.
               </Text>
             </View>
             <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
@@ -433,7 +445,7 @@ export function ProfileScreen({
               <Text style={styles.modalTitle}>Your username</Text>
               {isUsernameCooledDown ? (
                 <Text style={styles.cooldownNotice}>
-                  You can change your username again in {cooldownDaysLeft} {cooldownDaysLeft === 1 ? "day" : "days"}.
+                  {usernameCooldownMessage}
                 </Text>
               ) : (
                 <Text style={styles.modalCaption}>
@@ -488,12 +500,20 @@ export function ProfileScreen({
                   style={[
                     styles.modalButtonPrimary,
                     (!canSaveUsername || isSavingUsername) ? styles.modalButtonPrimaryDisabled : null,
+                    isUsernameCooledDown ? styles.modalButtonCooldown : null,
                   ]}
                 >
                   {isSavingUsername ? (
                     <ActivityIndicator color={theme.colors.surface} size="small" />
                   ) : (
-                    <Text style={styles.modalButtonPrimaryText}>Save</Text>
+                    <Text
+                      style={[
+                        styles.modalButtonPrimaryText,
+                        isUsernameCooledDown ? styles.modalButtonCooldownText : null,
+                      ]}
+                    >
+                      {isUsernameCooledDown ? `Wait ${usernameCooldownLabel}` : "Save"}
+                    </Text>
                   )}
                 </Pressable>
               </View>
@@ -661,6 +681,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     usernameHandlePlaceholder: {
       color: theme.colors.primary,
+    },
+    usernameCooldownInline: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     cooldownNotice: {
       color: theme.colors.textMuted,
@@ -896,6 +922,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     modalButtonPrimaryDisabled: {
       opacity: 0.45,
     },
+    modalButtonCooldown: {
+      backgroundColor: theme.colors.surfaceMuted,
+      shadowOpacity: 0,
+      elevation: 0,
+      opacity: 1,
+    },
     modalButtonPrimaryPressed: {
       opacity: 0.92,
     },
@@ -904,5 +936,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    modalButtonCooldownText: {
+      color: theme.colors.textMuted,
     },
   });

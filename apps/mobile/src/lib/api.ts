@@ -104,6 +104,13 @@ function humanizeErrorPayload(status: number, rawBody: string): string {
   return body;
 }
 
+function normalizeApiErrorMessage(message: string): string {
+  if (/free plan|within this week on the free plan|maxed out your imported workouts/i.test(message)) {
+    return "Fitfo could not complete that request because the API is out of date. Please try again after the app updates.";
+  }
+  return message;
+}
+
 function formatValidationLocation(loc: unknown): string {
   if (!Array.isArray(loc)) {
     return "";
@@ -173,7 +180,7 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
       message = humanizeErrorPayload(response.status, body);
     }
 
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
 
   return response.json() as Promise<T>;
@@ -398,7 +405,7 @@ export async function uploadProfileAvatar(
     } catch {
       message = humanizeErrorPayload(response.status, bodyText);
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
 
   return response.json() as Promise<MeResponse>;
@@ -447,7 +454,7 @@ export async function importWorkoutsFromCsv(
     } catch {
       message = humanizeErrorPayload(response.status, bodyText);
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
 
   return response.json() as Promise<CsvImportResponse>;
@@ -680,7 +687,7 @@ export async function deleteCompletedWorkout(
       message = humanizeErrorPayload(response.status, body);
     }
 
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
 }
 

@@ -1,0 +1,1716 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
+import {
+  cmToInches,
+  computeAgeFromBirthDate,
+  feetInchesToTotalInches,
+  formatBirthDateIso,
+  formatMetricNumber,
+  inchesToCm,
+  kgToLbs,
+  lbsToKg,
+  totalInchesToFeetInches,
+  type MeasurementUnitSystem,
+} from "../lib/measurementUnits";
+import { getTheme, type ThemeMode } from "../theme";
+import type {
+  ExperienceLevel,
+  OnboardingGoal,
+  OnboardingSex,
+  SaveOnboardingRequest,
+  TrainingSplit,
+  UserOnboarding,
+  UserProfile,
+} from "../types";
+
+type FitnessProfileField =
+  | "birthday"
+  | "body"
+  | "trainingDays"
+  | "goals"
+  | "instagram"
+  | "sex"
+  | "experience"
+  | "trainingSplit";
+
+type IconName = keyof typeof Ionicons.glyphMap;
+
+interface FitnessProfileScreenProps {
+  profile: UserProfile;
+  onBack: () => void;
+  onSave: (payload: SaveOnboardingRequest) => Promise<void>;
+  onSaveInstagram: (handle: string) => Promise<void>;
+  onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
+  themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
+}
+
+const DEFAULT_AGE = 22;
+const DEFAULT_WEIGHT_LBS = 180;
+const DEFAULT_HEIGHT_INCHES = 70;
+const dayOptions = [3, 4, 5, 6, 7] as const;
+const INSTAGRAM_HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{0,28}[a-z0-9])?$/;
+
+const goalOptions: Array<{
+  icon: IconName;
+  label: string;
+  value: OnboardingGoal;
+}> = [
+  { icon: "barbell-outline", label: "Build strength", value: "get_stronger" },
+  { icon: "body-outline", label: "Gain muscle", value: "build_muscle" },
+  { icon: "flame-outline", label: "Lose body fat", value: "lose_fat" },
+  { icon: "walk-outline", label: "Improve cardio", value: "improve_cardio" },
+  {
+    icon: "trophy-outline",
+    label: "Hybrid athlete training",
+    value: "athletic_performance",
+  },
+  { icon: "checkmark-circle-outline", label: "Stay consistent", value: "stay_active" },
+];
+
+const sexOptions: Array<{
+  label: string;
+  sub: string;
+  value: OnboardingSex;
+}> = [
+  { label: "Male", sub: "He / him", value: "male" },
+  { label: "Female", sub: "She / her", value: "female" },
+  { label: "Prefer not to say", sub: "Keep this private", value: "prefer_not_to_say" },
+];
+
+const experienceOptions: Array<{
+  label: string;
+  sub: string;
+  value: ExperienceLevel;
+}> = [
+  { label: "Beginner", sub: "Building fundamentals", value: "beginner" },
+  { label: "Intermediate", sub: "Training consistently", value: "intermediate" },
+  { label: "Advanced", sub: "Experienced lifter", value: "advanced" },
+];
+
+const trainingSplitOptions: Array<{
+  label: string;
+  sub: string;
+  value: TrainingSplit;
+}> = [
+  { label: "Push / Pull / Legs", sub: "Push, pull, legs rotation", value: "ppl" },
+  { label: "Upper / Lower", sub: "Upper and lower body days", value: "upper_lower" },
+  { label: "Bro split", sub: "One main muscle focus per day", value: "bro_split" },
+  { label: "Full body", sub: "Total body sessions", value: "full_body" },
+  { label: "5/3/1", sub: "Strength progression blocks", value: "five_three_one" },
+  { label: "Arnold split", sub: "Chest/back, shoulders/arms, legs", value: "arnold_split" },
+  { label: "Custom", sub: "Use your own training notes", value: "custom" },
+];
+
+const monthLabels = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function clampDays(value: number | null | undefined): number {
+  if (!Number.isFinite(value)) {
+    return 4;
+  }
+  return Math.min(7, Math.max(3, Math.round(value ?? 4)));
+}
+
+function finitePositive(value: number | null | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : fallback;
+}
+
+function parseBirthDate(value: string | null | undefined):
+  | { age: number; day: number; iso: string; month: number; year: number }
+  | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!match) {
+    return null;
+  }
+  const year = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10);
+  const day = Number.parseInt(match[3], 10);
+  const age = computeAgeFromBirthDate(year, month, day);
+  if (age == null) {
+    return null;
+  }
+  return {
+    age,
+    day,
+    iso: formatBirthDateIso(year, month, day),
+    month,
+    year,
+  };
+}
+
+function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnboardingRequest {
+  const parsedBirth = parseBirthDate(onboarding?.birth_date);
+  const age = parsedBirth?.age ?? finitePositive(onboarding?.age, DEFAULT_AGE);
+  return {
+    age,
+    birth_date: parsedBirth?.iso ?? null,
+    custom_split_notes: onboarding?.custom_split_notes ?? null,
+    days_per_week: clampDays(onboarding?.days_per_week),
+    experience_level: onboarding?.experience_level ?? "intermediate",
+    goals: onboarding?.goals?.length ? [...onboarding.goals] : ["build_muscle"],
+    height_inches: finitePositive(onboarding?.height_inches, DEFAULT_HEIGHT_INCHES),
+    sex: onboarding?.sex ?? "prefer_not_to_say",
+    training_split: onboarding?.training_split ?? "ppl",
+    weight_lbs: finitePositive(onboarding?.weight_lbs, DEFAULT_WEIGHT_LBS),
+  };
+}
+
+function birthPartsFromPayload(payload: SaveOnboardingRequest) {
+  const parsed = parseBirthDate(payload.birth_date);
+  if (!parsed) {
+    return { day: "", month: "", year: "" };
+  }
+  return {
+    day: String(parsed.day),
+    month: String(parsed.month),
+    year: String(parsed.year),
+  };
+}
+
+function bodyPartsFromPayload(payload: SaveOnboardingRequest) {
+  const totalInches = Math.round(payload.height_inches);
+  const { feet, inches } = totalInchesToFeetInches(totalInches);
+  return {
+    heightCm: formatMetricNumber(inchesToCm(totalInches), 0),
+    heightFeet: String(feet),
+    heightInches: String(inches),
+    weightKg: formatMetricNumber(lbsToKg(payload.weight_lbs), 1),
+    weightLbs: formatMetricNumber(payload.weight_lbs, 1),
+  };
+}
+
+function labelForValue<T extends string>(
+  options: ReadonlyArray<{ label: string; value: T }>,
+  value: T,
+): string {
+  return options.find((option) => option.value === value)?.label ?? value;
+}
+
+function formatBirthday(payload: SaveOnboardingRequest): string {
+  const parsed = parseBirthDate(payload.birth_date);
+  if (parsed) {
+    return `${monthLabels[parsed.month - 1]} ${parsed.day}, ${parsed.year}`;
+  }
+  return `Age ${payload.age}`;
+}
+
+function formatHeight(payload: SaveOnboardingRequest, unitSystem: MeasurementUnitSystem): string {
+  if (unitSystem === "metric") {
+    return `${formatMetricNumber(inchesToCm(payload.height_inches), 0)} cm`;
+  }
+  const { feet, inches } = totalInchesToFeetInches(payload.height_inches);
+  return `${feet}' ${inches}"`;
+}
+
+function formatWeight(payload: SaveOnboardingRequest, unitSystem: MeasurementUnitSystem): string {
+  if (unitSystem === "metric") {
+    return `${formatMetricNumber(lbsToKg(payload.weight_lbs), 1)} kg`;
+  }
+  return `${formatMetricNumber(payload.weight_lbs, 1)} lb`;
+}
+
+function formatGoals(values: readonly OnboardingGoal[]): string {
+  return values
+    .map((value) => labelForValue(goalOptions, value))
+    .slice(0, 3)
+    .join(", ");
+}
+
+function sanitizeInteger(value: string, maxLength: number): string {
+  return value.replace(/[^\d]/g, "").slice(0, maxLength);
+}
+
+function sanitizeDecimal(value: string): string {
+  const cleaned = value.replace(/[^\d.]/g, "");
+  const [first, ...rest] = cleaned.split(".");
+  return rest.length > 0 ? `${first}.${rest.join("")}` : first;
+}
+
+function normalizeInstagramInput(value: string): string {
+  return value.trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9._]/g, "");
+}
+
+function getInstagramHint(handle: string): string {
+  if (!handle) {
+    return "Letters, numbers, periods, and underscores only.";
+  }
+  if (handle.length > 30) {
+    return "Handle is too long (30 characters max).";
+  }
+  if (!INSTAGRAM_HANDLE_RE.test(handle)) {
+    return "Cannot start or end with a period or underscore.";
+  }
+  return "Looks good.";
+}
+
+export function FitnessProfileScreen({
+  profile,
+  onBack,
+  onSave,
+  onSaveInstagram,
+  onUnitSystemChange,
+  themeMode = "dark",
+  unitSystem = "imperial",
+}: FitnessProfileScreenProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+  const basePayload = useMemo(
+    () => buildPayloadFromOnboarding(profile.onboarding),
+    [profile.onboarding],
+  );
+  const [editingField, setEditingField] = useState<FitnessProfileField | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const [birthMonth, setBirthMonth] = useState("");
+  const [birthDay, setBirthDay] = useState("");
+  const [birthYear, setBirthYear] = useState("");
+  const [localUnitSystem, setLocalUnitSystem] =
+    useState<MeasurementUnitSystem>(unitSystem);
+  const [weightLbs, setWeightLbs] = useState("");
+  const [weightKg, setWeightKg] = useState("");
+  const [heightFeet, setHeightFeet] = useState("");
+  const [heightInches, setHeightInches] = useState("");
+  const [heightCm, setHeightCm] = useState("");
+  const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>([]);
+  const [sex, setSex] = useState<OnboardingSex>("prefer_not_to_say");
+  const [daysPerWeek, setDaysPerWeek] = useState(4);
+  const [experienceLevel, setExperienceLevel] =
+    useState<ExperienceLevel>("intermediate");
+  const [trainingSplit, setTrainingSplit] = useState<TrainingSplit>("ppl");
+  const [customSplitNotes, setCustomSplitNotes] = useState("");
+  const [instagramHandle, setInstagramHandle] = useState(
+    profile.instagram_handle ?? "",
+  );
+
+  function resetDraftFromPayload(payload: SaveOnboardingRequest) {
+    const birthParts = birthPartsFromPayload(payload);
+    const bodyParts = bodyPartsFromPayload(payload);
+    setBirthMonth(birthParts.month);
+    setBirthDay(birthParts.day);
+    setBirthYear(birthParts.year);
+    setWeightLbs(bodyParts.weightLbs);
+    setWeightKg(bodyParts.weightKg);
+    setHeightFeet(bodyParts.heightFeet);
+    setHeightInches(bodyParts.heightInches);
+    setHeightCm(bodyParts.heightCm);
+    setSelectedGoals(payload.goals);
+    setSex(payload.sex);
+    setDaysPerWeek(payload.days_per_week);
+    setExperienceLevel(payload.experience_level);
+    setTrainingSplit(payload.training_split);
+    setCustomSplitNotes(payload.custom_split_notes ?? "");
+  }
+
+  useEffect(() => {
+    resetDraftFromPayload(basePayload);
+  }, [basePayload]);
+
+  useEffect(() => {
+    setInstagramHandle(profile.instagram_handle ?? "");
+  }, [profile.instagram_handle]);
+
+  useEffect(() => {
+    setLocalUnitSystem(unitSystem);
+  }, [unitSystem]);
+
+  const parsedBirthMonth = Number.parseInt(birthMonth, 10);
+  const parsedBirthDay = Number.parseInt(birthDay, 10);
+  const parsedBirthYear = Number.parseInt(birthYear, 10);
+  const computedAge = computeAgeFromBirthDate(
+    parsedBirthYear,
+    parsedBirthMonth,
+    parsedBirthDay,
+  );
+  const hasValidBirthDate =
+    computedAge != null && computedAge >= 1 && computedAge <= 100;
+  const birthDateIso = hasValidBirthDate
+    ? formatBirthDateIso(parsedBirthYear, parsedBirthMonth, parsedBirthDay)
+    : null;
+
+  const parsedHeightFeet = Number.parseInt(heightFeet, 10);
+  const parsedHeightInches = Number.parseInt(heightInches, 10);
+  const parsedHeightCm = Number.parseFloat(heightCm);
+  const parsedWeightLbs = Number.parseFloat(weightLbs);
+  const parsedWeightKg = Number.parseFloat(weightKg);
+  const imperialHeightInches = feetInchesToTotalInches(
+    Number.isFinite(parsedHeightFeet) ? parsedHeightFeet : 0,
+    Number.isFinite(parsedHeightInches) ? parsedHeightInches : 0,
+  );
+  const metricHeightInches = Number.isFinite(parsedHeightCm)
+    ? cmToInches(parsedHeightCm)
+    : 0;
+  const rawHeightInches =
+    localUnitSystem === "metric" ? metricHeightInches : imperialHeightInches;
+  const totalHeightInches = Number.isFinite(rawHeightInches)
+    ? Math.round(rawHeightInches)
+    : 0;
+  const numericWeight =
+    localUnitSystem === "metric" ? kgToLbs(parsedWeightKg) : parsedWeightLbs;
+  const hasValidHeight =
+    Number.isFinite(totalHeightInches) &&
+    totalHeightInches >= 36 &&
+    totalHeightInches <= 96;
+  const hasValidWeight = Number.isFinite(numericWeight) && numericWeight > 0;
+  const cleanInstagramHandle = normalizeInstagramInput(instagramHandle);
+  const isInstagramValid = INSTAGRAM_HANDLE_RE.test(cleanInstagramHandle);
+  const instagramIsUnchanged =
+    cleanInstagramHandle === (profile.instagram_handle ?? "").toLowerCase();
+
+  const currentPayload = useMemo<SaveOnboardingRequest>(() => {
+    return {
+      age: computedAge ?? basePayload.age,
+      birth_date: birthDateIso ?? basePayload.birth_date ?? null,
+      custom_split_notes:
+        trainingSplit === "custom" ? customSplitNotes.trim() || null : null,
+      days_per_week: daysPerWeek,
+      experience_level: experienceLevel,
+      goals: selectedGoals,
+      height_inches: hasValidHeight ? totalHeightInches : basePayload.height_inches,
+      sex,
+      training_split: trainingSplit,
+      weight_lbs: hasValidWeight ? numericWeight : basePayload.weight_lbs,
+    };
+  }, [
+    basePayload,
+    birthDateIso,
+    computedAge,
+    customSplitNotes,
+    daysPerWeek,
+    experienceLevel,
+    hasValidHeight,
+    hasValidWeight,
+    numericWeight,
+    selectedGoals,
+    sex,
+    totalHeightInches,
+    trainingSplit,
+  ]);
+
+  const canSaveCurrentField = useMemo(() => {
+    switch (editingField) {
+      case "birthday":
+        return hasValidBirthDate;
+      case "body":
+        return hasValidHeight && hasValidWeight;
+      case "trainingDays":
+        return dayOptions.includes(daysPerWeek as (typeof dayOptions)[number]);
+      case "goals":
+        return selectedGoals.length > 0;
+      case "instagram":
+        return isInstagramValid && !instagramIsUnchanged;
+      case "sex":
+      case "experience":
+      case "trainingSplit":
+        return true;
+      default:
+        return false;
+    }
+  }, [
+    daysPerWeek,
+    editingField,
+    hasValidBirthDate,
+    hasValidHeight,
+    hasValidWeight,
+    instagramIsUnchanged,
+    isInstagramValid,
+    selectedGoals.length,
+  ]);
+
+  const updateUnitSystem = (next: MeasurementUnitSystem) => {
+    if (next === localUnitSystem) {
+      return;
+    }
+
+    if (next === "metric") {
+      const lbs = Number.parseFloat(weightLbs);
+      const feet = Number.parseInt(heightFeet, 10) || 0;
+      const inches = Number.parseInt(heightInches, 10) || 0;
+      const totalInches = feetInchesToTotalInches(feet, inches);
+      if (Number.isFinite(lbs) && lbs > 0) {
+        setWeightKg(formatMetricNumber(lbsToKg(lbs), 1));
+      }
+      if (totalInches > 0) {
+        setHeightCm(formatMetricNumber(inchesToCm(totalInches), 0));
+      }
+    } else {
+      const kg = Number.parseFloat(weightKg);
+      const cm = Number.parseFloat(heightCm);
+      if (Number.isFinite(kg) && kg > 0) {
+        setWeightLbs(formatMetricNumber(kgToLbs(kg), 1));
+      }
+      if (Number.isFinite(cm) && cm > 0) {
+        const { feet, inches } = totalInchesToFeetInches(cmToInches(cm));
+        setHeightFeet(String(feet));
+        setHeightInches(String(inches));
+      }
+    }
+
+    setLocalUnitSystem(next);
+    onUnitSystemChange?.(next);
+  };
+
+  const toggleGoal = (goal: OnboardingGoal) => {
+    setSelectedGoals((current) =>
+      current.includes(goal)
+        ? current.filter((value) => value !== goal)
+        : [...current, goal],
+    );
+  };
+
+  const openEditor = (field: FitnessProfileField) => {
+    setSaveNotice(null);
+    setEditingField(field);
+  };
+
+  const closeEditor = () => {
+    resetDraftFromPayload(basePayload);
+    setInstagramHandle(profile.instagram_handle ?? "");
+    setEditingField(null);
+  };
+
+  const handleSave = async () => {
+    if (!editingField || !canSaveCurrentField || isSaving) {
+      return;
+    }
+    setIsSaving(true);
+    try {
+      if (editingField === "instagram") {
+        await onSaveInstagram(cleanInstagramHandle);
+      } else {
+        await onSave(currentPayload);
+      }
+      setSaveNotice(`${getFieldLabel(editingField)} saved`);
+      setEditingField(null);
+    } catch (error) {
+      Alert.alert(
+        "Could not update fitness profile",
+        error instanceof Error ? error.message : "Something went wrong. Try again.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (editingField) {
+    return (
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.container}
+      >
+        <View style={styles.editorRoot}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.editorContent,
+              { paddingBottom: 132 },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.header}>
+              <Pressable
+                hitSlop={10}
+                onPress={closeEditor}
+                style={styles.iconButton}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="chevron-back"
+                  size={23}
+                />
+              </Pressable>
+              <Text style={styles.headerTitle}>Fitness profile</Text>
+              <View style={styles.iconButton} />
+            </View>
+
+            <View style={styles.editorIntro}>
+              <Text style={styles.eyebrow}>FITFO PROFILE</Text>
+              <Text style={styles.editorTitle}>{getFieldTitle(editingField)}</Text>
+              <Text style={styles.editorSubtitle}>
+                {getFieldSubtitle(editingField)}
+              </Text>
+            </View>
+
+            {renderEditorBody(editingField)}
+          </ScrollView>
+
+          <View style={styles.footer}>
+            <Pressable
+              disabled={!canSaveCurrentField || isSaving}
+              onPress={() => {
+                void handleSave();
+              }}
+              style={({ pressed }) => [
+                styles.saveButton,
+                pressed && canSaveCurrentField && !isSaving
+                  ? styles.saveButtonPressed
+                  : null,
+                !canSaveCurrentField || isSaving ? styles.saveButtonDisabled : null,
+              ]}
+            >
+              {isSaving ? (
+                <ActivityIndicator color={theme.colors.surface} />
+              ) : (
+                <>
+                  <Ionicons
+                    color={theme.colors.surface}
+                    name="checkmark"
+                    size={22}
+                  />
+                  <Text style={styles.saveButtonText}>Save</Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: 36 },
+      ]}
+      showsVerticalScrollIndicator={false}
+      style={styles.container}
+    >
+      <View style={styles.header}>
+        <Pressable hitSlop={10} onPress={onBack} style={styles.backButton}>
+          <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.hero}>
+        <Text style={styles.eyebrow}>FITFO PROFILE</Text>
+        <Text style={styles.title}>Fitness profile</Text>
+        <Text style={styles.heroBody}>
+          Your training defaults, body stats, and personalization settings.
+        </Text>
+        {saveNotice ? (
+          <View style={styles.savedPill}>
+            <Ionicons color={theme.colors.success} name="checkmark-circle" size={15} />
+            <Text style={styles.savedPillText}>{saveNotice}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.rowList}>
+        <ProfileFieldRow
+          icon="calendar-outline"
+          label="Birthday"
+          onPress={() => openEditor("birthday")}
+          styles={styles}
+          theme={theme}
+          value={formatBirthday(currentPayload)}
+        />
+        <ProfileFieldRow
+          icon="scale-outline"
+          label="Height and weight"
+          onPress={() => openEditor("body")}
+          styles={styles}
+          theme={theme}
+          value={`${formatHeight(currentPayload, localUnitSystem)} / ${formatWeight(
+            currentPayload,
+            localUnitSystem,
+          )}`}
+        />
+        <ProfileFieldRow
+          icon="calendar-number-outline"
+          label="Training days"
+          onPress={() => openEditor("trainingDays")}
+          styles={styles}
+          theme={theme}
+          value={`${currentPayload.days_per_week} days/week`}
+        />
+        <ProfileFieldRow
+          icon="flag-outline"
+          label="Goals"
+          onPress={() => openEditor("goals")}
+          styles={styles}
+          theme={theme}
+          value={formatGoals(currentPayload.goals)}
+        />
+        <ProfileFieldRow
+          icon="logo-instagram"
+          label="Instagram"
+          onPress={() => openEditor("instagram")}
+          styles={styles}
+          theme={theme}
+          value={profile.instagram_handle ? `@${profile.instagram_handle}` : "Add handle"}
+        />
+        <ProfileFieldRow
+          icon="body-outline"
+          label="Sex"
+          onPress={() => openEditor("sex")}
+          styles={styles}
+          theme={theme}
+          value={labelForValue(sexOptions, currentPayload.sex)}
+        />
+        <ProfileFieldRow
+          icon="fitness-outline"
+          label="Experience"
+          onPress={() => openEditor("experience")}
+          styles={styles}
+          theme={theme}
+          value={labelForValue(experienceOptions, currentPayload.experience_level)}
+        />
+        <ProfileFieldRow
+          icon="git-branch-outline"
+          label="Training split"
+          onPress={() => openEditor("trainingSplit")}
+          styles={styles}
+          theme={theme}
+          value={labelForValue(trainingSplitOptions, currentPayload.training_split)}
+        />
+      </View>
+    </ScrollView>
+  );
+
+  function renderEditorBody(field: FitnessProfileField) {
+    switch (field) {
+      case "birthday":
+        return (
+          <View style={styles.editorStack}>
+            <View style={styles.panel}>
+              <Text style={styles.fieldLabel}>Birthday</Text>
+              <View style={styles.birthDateRow}>
+                <StatInput
+                  label="Month"
+                  onChange={(value) => setBirthMonth(sanitizeInteger(value, 2))}
+                  placeholder="1-12"
+                  styles={styles}
+                  theme={theme}
+                  value={birthMonth}
+                />
+                <StatInput
+                  label="Day"
+                  onChange={(value) => setBirthDay(sanitizeInteger(value, 2))}
+                  placeholder="1-31"
+                  styles={styles}
+                  theme={theme}
+                  value={birthDay}
+                />
+                <StatInput
+                  label="Year"
+                  onChange={(value) => setBirthYear(sanitizeInteger(value, 4))}
+                  placeholder={String(new Date().getFullYear() - DEFAULT_AGE)}
+                  styles={styles}
+                  theme={theme}
+                  value={birthYear}
+                />
+              </View>
+            </View>
+            <View style={styles.metricPanel}>
+              <Text style={styles.metricLabel}>AGE</Text>
+              <Text style={styles.metricValue}>
+                {hasValidBirthDate ? computedAge : "--"}
+              </Text>
+            </View>
+          </View>
+        );
+      case "body":
+        return (
+          <View style={styles.editorStack}>
+            <MeasurementUnitsToggle
+              onChange={updateUnitSystem}
+              styles={styles}
+              theme={theme}
+              unitSystem={localUnitSystem}
+            />
+            <View style={styles.panel}>
+              {localUnitSystem === "metric" ? (
+                <>
+                  <View style={styles.singleField}>
+                    <StatInput
+                      decimal
+                      label="Weight"
+                      onChange={(value) => setWeightKg(sanitizeDecimal(value))}
+                      styles={styles}
+                      suffix="kg"
+                      theme={theme}
+                      value={weightKg}
+                    />
+                  </View>
+                  <View style={styles.singleField}>
+                    <StatInput
+                      label="Height"
+                      onChange={(value) => setHeightCm(sanitizeDecimal(value))}
+                      styles={styles}
+                      suffix="cm"
+                      theme={theme}
+                      value={heightCm}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.singleField}>
+                    <StatInput
+                      decimal
+                      label="Weight"
+                      onChange={(value) => setWeightLbs(sanitizeDecimal(value))}
+                      styles={styles}
+                      suffix="lb"
+                      theme={theme}
+                      value={weightLbs}
+                    />
+                  </View>
+                  <View style={styles.birthDateRow}>
+                    <StatInput
+                      label="Feet"
+                      onChange={(value) => setHeightFeet(sanitizeInteger(value, 1))}
+                      styles={styles}
+                      suffix="ft"
+                      theme={theme}
+                      value={heightFeet}
+                    />
+                    <StatInput
+                      label="Inches"
+                      onChange={(value) => setHeightInches(sanitizeInteger(value, 2))}
+                      styles={styles}
+                      suffix="in"
+                      theme={theme}
+                      value={heightInches}
+                    />
+                  </View>
+                </>
+              )}
+            </View>
+          </View>
+        );
+      case "trainingDays":
+        return (
+          <View style={styles.dayGrid}>
+            {dayOptions.map((option) => {
+              const active = daysPerWeek === option;
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => setDaysPerWeek(option)}
+                  style={({ pressed }) => [
+                    styles.dayButton,
+                    active ? styles.dayButtonActive : null,
+                    pressed ? styles.dayButtonPressed : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.dayNumber,
+                      active ? styles.dayNumberActive : null,
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                  <Text
+                    style={[styles.dayLabel, active ? styles.dayLabelActive : null]}
+                  >
+                    DAYS/WEEK
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      case "goals":
+        return (
+          <View style={styles.goalGrid}>
+            {goalOptions.map((goal) => {
+              const active = selectedGoals.includes(goal.value);
+              return (
+                <Pressable
+                  key={goal.value}
+                  onPress={() => toggleGoal(goal.value)}
+                  style={({ pressed }) => [
+                    styles.goalChip,
+                    active ? styles.goalChipActive : null,
+                    pressed ? styles.optionPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={active ? theme.colors.surface : theme.colors.primary}
+                    name={goal.icon}
+                    size={18}
+                  />
+                  <Text
+                    style={[
+                      styles.goalText,
+                      active ? styles.goalTextActive : null,
+                    ]}
+                  >
+                    {goal.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      case "instagram":
+        return (
+          <View style={styles.editorStack}>
+            <View style={styles.panel}>
+              <Text style={styles.fieldLabel}>Instagram handle</Text>
+              <View style={styles.instagramInputShell}>
+                <Text style={styles.instagramAt}>@</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  maxLength={30}
+                  onChangeText={(value) =>
+                    setInstagramHandle(normalizeInstagramInput(value))
+                  }
+                  placeholder="yourhandle"
+                  placeholderTextColor={theme.colors.textMuted}
+                  returnKeyType="done"
+                  selectionColor={theme.colors.primary}
+                  style={styles.instagramInput}
+                  value={instagramHandle}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.instagramHint,
+                  isInstagramValid ? styles.instagramHintValid : null,
+                ]}
+              >
+                {instagramIsUnchanged && isInstagramValid
+                  ? "Enter a new handle to save a change."
+                  : getInstagramHint(cleanInstagramHandle)}
+              </Text>
+            </View>
+          </View>
+        );
+      case "sex":
+        return (
+          <View style={styles.optionList}>
+            {sexOptions.map((option) => (
+              <OptionRow
+                key={option.value}
+                active={sex === option.value}
+                label={option.label}
+                onPress={() => setSex(option.value)}
+                styles={styles}
+                sub={option.sub}
+                theme={theme}
+              />
+            ))}
+          </View>
+        );
+      case "experience":
+        return (
+          <View style={styles.optionList}>
+            {experienceOptions.map((option) => (
+              <OptionRow
+                key={option.value}
+                active={experienceLevel === option.value}
+                label={option.label}
+                onPress={() => setExperienceLevel(option.value)}
+                styles={styles}
+                sub={option.sub}
+                theme={theme}
+              />
+            ))}
+          </View>
+        );
+      case "trainingSplit":
+        return (
+          <View style={styles.editorStack}>
+            <View style={styles.optionList}>
+              {trainingSplitOptions.map((option) => (
+                <OptionRow
+                  key={option.value}
+                  active={trainingSplit === option.value}
+                  label={option.label}
+                  onPress={() => setTrainingSplit(option.value)}
+                  styles={styles}
+                  sub={option.sub}
+                  theme={theme}
+                />
+              ))}
+            </View>
+            {trainingSplit === "custom" ? (
+              <View style={styles.panel}>
+                <Text style={styles.fieldLabel}>Notes</Text>
+                <TextInput
+                  multiline
+                  onChangeText={setCustomSplitNotes}
+                  placeholder="Describe your weekly split"
+                  placeholderTextColor={theme.colors.textMuted}
+                  selectionColor={theme.colors.primary}
+                  style={styles.notesInput}
+                  value={customSplitNotes}
+                />
+              </View>
+            ) : null}
+          </View>
+        );
+      default:
+        return null;
+    }
+  }
+}
+
+function getFieldLabel(field: FitnessProfileField): string {
+  switch (field) {
+    case "birthday":
+      return "Birthday";
+    case "body":
+      return "Height and weight";
+    case "trainingDays":
+      return "Training days";
+    case "goals":
+      return "Goals";
+    case "instagram":
+      return "Instagram";
+    case "sex":
+      return "Sex";
+    case "experience":
+      return "Experience";
+    case "trainingSplit":
+      return "Training split";
+  }
+}
+
+function getFieldTitle(field: FitnessProfileField): string {
+  switch (field) {
+    case "birthday":
+      return "When's your birthday?";
+    case "body":
+      return "Height and weight";
+    case "trainingDays":
+      return "How many days can you train?";
+    case "goals":
+      return "What drives you?";
+    case "instagram":
+      return "Instagram handle";
+    case "sex":
+      return "What's your sex?";
+    case "experience":
+      return "Training experience";
+    case "trainingSplit":
+      return "Training split";
+  }
+}
+
+function getFieldSubtitle(field: FitnessProfileField): string {
+  switch (field) {
+    case "birthday":
+      return "Used for age-based defaults.";
+    case "body":
+      return "Used for progress charts and workout defaults.";
+    case "trainingDays":
+      return "Choose the weekly frequency Fitfo should plan around.";
+    case "goals":
+      return "Pick all that fit your current training.";
+    case "instagram":
+      return "Connect your handle for profile personalization and future social features.";
+    case "sex":
+      return "Used for creator-style previews and personalization.";
+    case "experience":
+      return "Sets the default intensity for future programs.";
+    case "trainingSplit":
+      return "Choose the split that best matches your week.";
+  }
+}
+
+interface ProfileFieldRowProps {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+  value: string;
+}
+
+function ProfileFieldRow({
+  icon,
+  label,
+  onPress,
+  styles,
+  theme,
+  value,
+}: ProfileFieldRowProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.infoRow,
+        pressed ? styles.infoRowPressed : null,
+      ]}
+    >
+      <View style={styles.infoIcon}>
+        <Ionicons color={theme.colors.primary} name={icon} size={19} />
+      </View>
+      <View style={styles.infoCopy}>
+        <Text style={styles.infoLabel}>{label}</Text>
+        <Text numberOfLines={2} style={styles.infoValue}>
+          {value}
+        </Text>
+      </View>
+      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+    </Pressable>
+  );
+}
+
+interface OptionRowProps {
+  active: boolean;
+  label: string;
+  onPress: () => void;
+  styles: ReturnType<typeof createStyles>;
+  sub: string;
+  theme: ReturnType<typeof getTheme>;
+}
+
+function OptionRow({ active, label, onPress, styles, sub, theme }: OptionRowProps) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.optionRow,
+        active ? styles.optionRowActive : null,
+        pressed ? styles.optionPressed : null,
+      ]}
+    >
+      <View style={[styles.radio, active ? styles.radioActive : null]}>
+        {active ? <View style={styles.radioDot} /> : null}
+      </View>
+      <View style={styles.optionCopy}>
+        <Text style={[styles.optionTitle, active ? styles.optionTitleActive : null]}>
+          {label}
+        </Text>
+        <Text style={styles.optionSub}>{sub}</Text>
+      </View>
+      {active ? (
+        <Ionicons color={theme.colors.primary} name="checkmark-circle" size={22} />
+      ) : null}
+    </Pressable>
+  );
+}
+
+interface StatInputProps {
+  decimal?: boolean;
+  label: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  styles: ReturnType<typeof createStyles>;
+  suffix?: string;
+  theme: ReturnType<typeof getTheme>;
+  value: string;
+}
+
+function StatInput({
+  decimal = false,
+  label,
+  onChange,
+  placeholder,
+  styles,
+  suffix,
+  theme,
+  value,
+}: StatInputProps) {
+  return (
+    <View style={styles.statInputWrap}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <View style={styles.statInputShell}>
+        <TextInput
+          keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+          keyboardType={decimal ? "decimal-pad" : "number-pad"}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor={theme.colors.textMuted}
+          returnKeyType="done"
+          selectionColor={theme.colors.primary}
+          style={styles.statInput}
+          value={value}
+        />
+        {suffix ? <Text style={styles.statSuffix}>{suffix}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+interface MeasurementUnitsToggleProps {
+  onChange: (system: MeasurementUnitSystem) => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+  unitSystem: MeasurementUnitSystem;
+}
+
+function MeasurementUnitsToggle({
+  onChange,
+  styles,
+  theme,
+  unitSystem,
+}: MeasurementUnitsToggleProps) {
+  return (
+    <View style={styles.unitToggle}>
+      {(["imperial", "metric"] as const).map((system) => {
+        const active = unitSystem === system;
+        return (
+          <Pressable
+            key={system}
+            onPress={() => onChange(system)}
+            style={[styles.unitButton, active ? styles.unitButtonActive : null]}
+          >
+            <Text
+              style={[
+                styles.unitButtonText,
+                active ? styles.unitButtonTextActive : null,
+              ]}
+            >
+              {system === "imperial" ? "lb / ft" : "kg / cm"}
+            </Text>
+            {active ? (
+              <Ionicons color={theme.colors.surface} name="checkmark" size={14} />
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    content: {
+      paddingHorizontal: 20,
+      paddingTop: 24,
+      gap: 20,
+    },
+    editorRoot: {
+      flex: 1,
+    },
+    editorContent: {
+      paddingHorizontal: 20,
+      paddingTop: 24,
+      gap: 24,
+    },
+    header: {
+      minHeight: 38,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    backButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingVertical: 6,
+      paddingRight: 10,
+      marginLeft: -4,
+    },
+    backButtonText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    iconButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    headerTitle: {
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    hero: {
+      borderRadius: 28,
+      padding: 22,
+      gap: 10,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.card,
+    },
+    eyebrow: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      fontSize: 34,
+      lineHeight: 38,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    heroBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 15,
+      lineHeight: 22,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    savedPill: {
+      marginTop: 4,
+      alignSelf: "flex-start",
+      minHeight: 30,
+      borderRadius: 999,
+      paddingHorizontal: 11,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: theme.colors.successSoft,
+    },
+    savedPillText: {
+      color: theme.colors.success,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    rowList: {
+      gap: 12,
+    },
+    infoRow: {
+      minHeight: 76,
+      borderRadius: 22,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 13,
+      ...theme.shadows.softCard,
+    },
+    infoRowPressed: {
+      opacity: 0.82,
+      transform: [{ scale: 0.99 }],
+    },
+    infoIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    infoCopy: {
+      flex: 1,
+      gap: 3,
+    },
+    infoLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    infoValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      lineHeight: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    editorIntro: {
+      gap: 10,
+    },
+    editorTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 38,
+      lineHeight: 43,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    editorSubtitle: {
+      color: theme.colors.textSecondary,
+      fontSize: 17,
+      lineHeight: 25,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    editorStack: {
+      gap: 16,
+    },
+    panel: {
+      borderRadius: 24,
+      padding: 18,
+      gap: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    fieldLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 0.9,
+      textTransform: "uppercase",
+    },
+    birthDateRow: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    singleField: {
+      maxWidth: 220,
+    },
+    statInputWrap: {
+      flex: 1,
+      minWidth: 0,
+      gap: 8,
+    },
+    statLabel: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    statInputShell: {
+      minHeight: 58,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      gap: 8,
+    },
+    statInput: {
+      flex: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 23,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      paddingVertical: 0,
+      minWidth: 0,
+    },
+    statSuffix: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      textTransform: "uppercase",
+    },
+    metricPanel: {
+      minHeight: 116,
+      borderRadius: 24,
+      padding: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    metricLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 1,
+    },
+    metricValue: {
+      marginTop: 3,
+      color: theme.colors.textPrimary,
+      fontSize: 38,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    unitToggle: {
+      flexDirection: "row",
+      padding: 4,
+      borderRadius: 18,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      gap: 4,
+    },
+    unitButton: {
+      flex: 1,
+      minHeight: 42,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: 6,
+    },
+    unitButtonActive: {
+      backgroundColor: theme.colors.primary,
+    },
+    unitButtonText: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      textTransform: "uppercase",
+    },
+    unitButtonTextActive: {
+      color: theme.colors.surface,
+    },
+    dayGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 14,
+    },
+    dayButton: {
+      width: "47%",
+      minHeight: 124,
+      borderRadius: 24,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      gap: 8,
+      ...theme.shadows.softCard,
+    },
+    dayButtonActive: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+      ...theme.shadows.primary,
+    },
+    dayButtonPressed: {
+      opacity: 0.86,
+      transform: [{ scale: 0.98 }],
+    },
+    dayNumber: {
+      color: theme.colors.textPrimary,
+      fontSize: 46,
+      lineHeight: 50,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    dayNumberActive: {
+      color: theme.colors.surface,
+    },
+    dayLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+    dayLabelActive: {
+      color: theme.colors.surface,
+    },
+    goalGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 12,
+    },
+    goalChip: {
+      minHeight: 56,
+      maxWidth: "100%",
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    goalChipActive: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+    },
+    goalText: {
+      flexShrink: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    goalTextActive: {
+      color: theme.colors.surface,
+    },
+    optionList: {
+      gap: 12,
+    },
+    optionRow: {
+      minHeight: 76,
+      borderRadius: 22,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 13,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    optionRowActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.13)" : "rgba(71, 88, 240, 0.1)",
+    },
+    optionPressed: {
+      opacity: 0.84,
+      transform: [{ scale: 0.99 }],
+    },
+    radio: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: theme.colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    radioActive: {
+      borderColor: theme.colors.primary,
+    },
+    radioDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: theme.colors.primary,
+    },
+    optionCopy: {
+      flex: 1,
+      gap: 3,
+    },
+    optionTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+    optionTitleActive: {
+      color: theme.colors.primary,
+    },
+    optionSub: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    notesInput: {
+      minHeight: 112,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlignVertical: "top",
+    },
+    instagramInputShell: {
+      minHeight: 58,
+      borderRadius: 18,
+      paddingHorizontal: 15,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    instagramAt: {
+      color: theme.colors.textMuted,
+      fontSize: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+    instagramInput: {
+      flex: 1,
+      minWidth: 0,
+      color: theme.colors.textPrimary,
+      fontSize: 22,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      paddingVertical: 0,
+    },
+    instagramHint: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    instagramHintValid: {
+      color: theme.colors.success,
+    },
+    footer: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      paddingBottom: 20,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(8, 8, 8, 0.94)" : "rgba(243, 246, 255, 0.94)",
+    },
+    saveButton: {
+      minHeight: 58,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: 8,
+      backgroundColor: theme.colors.primary,
+      ...theme.shadows.primary,
+    },
+    saveButtonPressed: {
+      opacity: 0.86,
+      transform: [{ scale: 0.99 }],
+    },
+    saveButtonDisabled: {
+      opacity: 0.45,
+    },
+    saveButtonText: {
+      color: theme.colors.surface,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+  });

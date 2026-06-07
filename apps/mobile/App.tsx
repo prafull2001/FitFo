@@ -110,6 +110,7 @@ import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   buildCustomProgramScheduledWorkouts,
   createCustomProgramBuildResult,
+  deleteStoredCustomProgramRecord,
   readStoredCustomProgramRecord,
   storeCustomProgramRecord,
   type CustomProgramBuildResult,
@@ -181,8 +182,10 @@ import { PaywallScreen } from "./src/screens/PaywallScreen";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
+import { FitnessProfileScreen } from "./src/screens/FitnessProfileScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
+import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
 import {
   SavedWorkoutDetailScreen,
   type SavedRoutineUpdate,
@@ -485,6 +488,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("saved");
   const hubPreviousTabRef = useRef<AppTab>("saved");
   const [isProfileVisible, setIsProfileVisible] = useState(false);
+  const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSessionPreview | null>(
     null,
@@ -544,6 +548,7 @@ export default function App() {
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
   const [isCustomProgramBuilderVisible, setIsCustomProgramBuilderVisible] =
     useState(false);
+  const [isCustomProgramVisible, setIsCustomProgramVisible] = useState(false);
   const [customProgramGenerationMode, setCustomProgramGenerationMode] =
     useState<CustomProgramGenerationMode>("restart");
   const [storedCustomProgram, setStoredCustomProgram] =
@@ -594,6 +599,13 @@ export default function App() {
   const upcomingScheduledRows = useMemo(
     () => scheduledWorkouts.filter((row) => row.status === "scheduled"),
     [scheduledWorkouts],
+  );
+  const customProgramScheduledRoutines = useMemo(
+    () =>
+      upcomingScheduledRows
+        .filter((row) => row.badge_label === CUSTOM_PROGRAM_BADGE_LABEL)
+        .map(createScheduledRoutinePreview),
+    [upcomingScheduledRows],
   );
 
   const handledImportedWorkoutId = useRef<string | null>(null);
@@ -673,6 +685,7 @@ export default function App() {
     if (!userId) {
       setStoredCustomProgram(null);
       setIsCustomProgramBuilderVisible(false);
+      setIsCustomProgramVisible(false);
       return;
     }
     let cancelled = false;
@@ -897,6 +910,9 @@ export default function App() {
     setActiveTab("saved");
     setActiveSession(null);
     setIsActiveWorkoutVisible(false);
+    setIsFitnessProfileVisible(false);
+    setIsProfileVisible(false);
+    setIsCustomProgramVisible(false);
     setCoachMessagesByStartedAt({});
     void LiveWorkoutActivity.end();
     setSelectedCompletedWorkout(null);
@@ -2914,36 +2930,66 @@ export default function App() {
     (mode: CustomProgramGenerationMode) => {
       setCustomProgramGenerationMode(mode);
       setIsAddWorkoutVisible(false);
+      setIsCustomProgramVisible(false);
       setIsCustomProgramBuilderVisible(true);
     },
     [],
   );
 
   const handleOpenCustomProgramBuilder = useCallback(() => {
-    if (!storedCustomProgram) {
-      openCustomProgramBuilder("restart");
+    if (storedCustomProgram) {
+      setIsAddWorkoutVisible(false);
+      setIsCustomProgramVisible(true);
       return;
     }
-    Alert.alert(
-      "Rebuild your program?",
-      "Update keeps this training block going from your current week. Start over removes the remaining scheduled program workouts and begins again at Week 1.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Update current block",
-          onPress: () => openCustomProgramBuilder("update"),
-        },
-        {
-          text: "Start over",
-          style: "destructive",
-          onPress: () => openCustomProgramBuilder("restart"),
-        },
-      ],
-    );
+    openCustomProgramBuilder("restart");
   }, [
     openCustomProgramBuilder,
     storedCustomProgram,
   ]);
+
+  const handleDeleteCustomProgram = useCallback(() => {
+    if (!accessToken || !currentUser?.id || !storedCustomProgram) {
+      return;
+    }
+
+    const rowsToDelete = scheduledWorkoutsRef.current.filter(
+      (row) =>
+        row.badge_label === CUSTOM_PROGRAM_BADGE_LABEL &&
+        row.status === "scheduled",
+    );
+    const previousRows = scheduledWorkoutsRef.current;
+    const previousRecord = storedCustomProgram;
+
+    setIsCustomProgramVisible(false);
+    setStoredCustomProgram(null);
+    setScheduledWorkouts((current) =>
+      current.filter((row) => !rowsToDelete.some((item) => item.id === row.id)),
+    );
+    setScheduledWorkoutsError(null);
+
+    void (async () => {
+      try {
+        for (const row of rowsToDelete) {
+          await deleteScheduledWorkout(accessToken, row.id);
+          void cancelWorkoutReminder(row.id);
+        }
+        await deleteStoredCustomProgramRecord(currentUser.id);
+        posthog.capture("custom_program_deleted", {
+          scheduled_count: rowsToDelete.length,
+        });
+      } catch (error) {
+        setScheduledWorkouts(previousRows);
+        setStoredCustomProgram(previousRecord);
+        setIsCustomProgramVisible(true);
+        setScheduledWorkoutsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to delete your custom program.",
+        );
+      }
+    })();
+  }, [accessToken, currentUser?.id, storedCustomProgram]);
 
   const handleGenerateCustomProgram = useCallback(
     async (config: CustomProgramConfig): Promise<CustomProgramBuildResult> => {
@@ -3206,6 +3252,60 @@ export default function App() {
       setAuthPrefillPhone(fallbackPhone);
     }
   }, [authPrefillPhone, currentUser?.phone]);
+
+  const handleUpdateFitnessProfile = useCallback(
+    async (payload: SaveOnboardingRequest) => {
+      if (!accessToken) {
+        throw new Error("You need to be signed in to update your fitness profile.");
+      }
+
+      try {
+        const response = await saveOnboarding(accessToken, payload);
+        await storeAuthSession(accessToken, response.profile);
+        setCurrentUser(response.profile);
+        posthog.capture("onboarding_updated", {
+          source: "fitness_profile",
+          user_id: response.profile.id,
+        });
+        await loadBodyWeightEntries(accessToken);
+      } catch (error) {
+        if (isRejectedAuthSessionError(error)) {
+          handleRejectedAuthSession();
+          throw new Error("Your session expired. Please log in again.");
+        }
+        throw error;
+      }
+    },
+    [accessToken, handleRejectedAuthSession, loadBodyWeightEntries],
+  );
+
+  const handleUpdateFitnessProfileInstagram = useCallback(
+    async (handle: string) => {
+      if (!accessToken) {
+        throw new Error("You need to be signed in to update your Instagram.");
+      }
+
+      try {
+        const response = await saveInstagramHandle(accessToken, {
+          instagram_handle: handle,
+        });
+        await storeAuthSession(accessToken, response.profile);
+        setCurrentUser(response.profile);
+        posthog.capture("instagram_handle_updated", {
+          user_id: response.profile.id,
+          instagram_handle: handle,
+          source: "fitness_profile",
+        });
+      } catch (error) {
+        if (isRejectedAuthSessionError(error)) {
+          handleRejectedAuthSession();
+          throw new Error("Your session expired. Please log in again.");
+        }
+        throw error;
+      }
+    },
+    [accessToken, handleRejectedAuthSession],
+  );
 
   const completeSignupOnboardingAfterInstagram = useCallback(async (
     profileOverride?: UserProfile,
@@ -3656,6 +3756,9 @@ export default function App() {
     setAuthSubmittingMode(null);
     setPendingInstagramOnboarding(false);
     setIsOnboardingReviewVisible(false);
+    setIsFitnessProfileVisible(false);
+    setIsProfileVisible(false);
+    setIsCustomProgramVisible(false);
     setIsInstagramSubmitting(false);
     setInstagramError(null);
   }, []);
@@ -4161,6 +4264,39 @@ export default function App() {
       );
     }
 
+    if (isCustomProgramVisible && storedCustomProgram) {
+      return (
+        <CustomProgramScreen
+          onBack={() => setIsCustomProgramVisible(false)}
+          onDeleteProgram={handleDeleteCustomProgram}
+          onEditProgram={() => openCustomProgramBuilder("update")}
+          onOpenWorkout={setSelectedSavedRoutine}
+          onRestartProgram={() => openCustomProgramBuilder("restart")}
+          onStartSession={(routine) => {
+            setIsCustomProgramVisible(false);
+            handleStartSession(routine);
+          }}
+          program={storedCustomProgram}
+          scheduledWorkouts={customProgramScheduledRoutines}
+          themeMode={themeMode}
+        />
+      );
+    }
+
+    if (isFitnessProfileVisible && currentUser) {
+      return (
+        <FitnessProfileScreen
+          onBack={() => setIsFitnessProfileVisible(false)}
+          onSave={handleUpdateFitnessProfile}
+          onSaveInstagram={handleUpdateFitnessProfileInstagram}
+          onUnitSystemChange={handleUnitSystemChange}
+          profile={currentUser}
+          themeMode={themeMode}
+          unitSystem={unitSystem}
+        />
+      );
+    }
+
     if (isProfileVisible && currentUser) {
       return (
         <ProfileScreen
@@ -4174,7 +4310,7 @@ export default function App() {
           onUpdateFullName={handleUpdateFullName}
           onUpdateUsername={handleUpdateUsername}
           usernameChangedAt={usernameChangedAt}
-          onEditOnboarding={() => setIsOnboardingReviewVisible(true)}
+          onEditOnboarding={() => setIsFitnessProfileVisible(true)}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
           themeMode={themeMode}
@@ -4225,6 +4361,7 @@ export default function App() {
           completedWorkouts={completedWorkouts}
           completedWorkoutsError={completedWorkoutsError}
           completedWorkoutsLoading={completedWorkoutsLoading}
+          hasCustomProgram={Boolean(storedCustomProgram)}
           importedWorkouts={savedWorkouts}
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
@@ -4310,7 +4447,7 @@ export default function App() {
             onUpdateFullName={handleUpdateFullName}
             onUpdateUsername={handleUpdateUsername}
             usernameChangedAt={usernameChangedAt}
-            onEditOnboarding={() => setIsOnboardingReviewVisible(true)}
+            onEditOnboarding={() => setIsFitnessProfileVisible(true)}
             isDeletingAccount={isDeletingAccount}
             profile={currentUser}
             themeMode={themeMode}
@@ -4653,21 +4790,27 @@ export default function App() {
                   }
                 />
               </View>
-              <BottomNav
-                activeTab={activeTab}
-                onChangeTab={(tab) => {
-                  setIsActiveWorkoutVisible(false);
-                  setSelectedCompletedWorkout(null);
-                  setIsProfileVisible(false);
-                  setIsSavedLibraryVisible(false);
-                  setActiveTab(tab);
-                }}
-                onImportWorkout={() => {
-                  setIsProfileVisible(false);
-                  handleOpenAddWorkout();
-                }}
-                themeMode={themeMode}
-              />
+              {!isFitnessProfileVisible ? (
+                <BottomNav
+                  activeTab={activeTab}
+                  onChangeTab={(tab) => {
+                    setIsActiveWorkoutVisible(false);
+                    setSelectedCompletedWorkout(null);
+                    setIsFitnessProfileVisible(false);
+                    setIsProfileVisible(false);
+                    setIsCustomProgramVisible(false);
+                    setIsSavedLibraryVisible(false);
+                    setActiveTab(tab);
+                  }}
+                  onImportWorkout={() => {
+                    setIsFitnessProfileVisible(false);
+                    setIsProfileVisible(false);
+                    setIsCustomProgramVisible(false);
+                    handleOpenAddWorkout();
+                  }}
+                  themeMode={themeMode}
+                />
+              ) : null}
             </>
           )
         ) : authMode === "otp" && pendingOtpChallenge ? (

@@ -405,6 +405,10 @@ export async function storeCustomProgramRecord(
   );
 }
 
+export async function deleteStoredCustomProgramRecord(userId: string): Promise<void> {
+  await AsyncStorage.removeItem(getCustomProgramStorageKey(userId));
+}
+
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
