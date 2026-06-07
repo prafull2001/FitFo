@@ -183,6 +183,11 @@ import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
 import { FitnessProfileScreen } from "./src/screens/FitnessProfileScreen";
+import { V2MigrationScreen } from "./src/screens/V2MigrationScreen";
+import {
+  getV2MigrationDoneKey,
+  isV2MigrationNeeded,
+} from "./src/lib/v2Migration";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
@@ -423,6 +428,12 @@ export default function App() {
     useState(false);
   const [isInstagramSubmitting, setIsInstagramSubmitting] = useState(false);
   const [instagramError, setInstagramError] = useState<string | null>(null);
+  // One-time v2 welcome + missing-info migration. Decided once per user during
+  // hydration and only flipped to "done" by `handleCompleteV2Migration`, so
+  // saving fields mid-wizard can't collapse the flow early.
+  const [v2MigrationState, setV2MigrationState] = useState<
+    "unknown" | "needed" | "done"
+  >("unknown");
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isMinSplashDone, setIsMinSplashDone] = useState(false);
   useEffect(() => {
@@ -463,6 +474,53 @@ export default function App() {
     },
     [],
   );
+
+  // Decide once per user whether the v2 migration wizard should run. Keyed on
+  // identity + onboarding-presence (not every profile field) so per-step saves
+  // during the wizard don't re-trigger this and reshape the flow.
+  useEffect(() => {
+    const profileId = currentUser?.id;
+    if (!profileId || !currentUser?.onboarding) {
+      setV2MigrationState("unknown");
+      return;
+    }
+    let alive = true;
+    const evaluate = async () => {
+      try {
+        const flag = await AsyncStorage.getItem(getV2MigrationDoneKey(profileId));
+        if (!alive) {
+          return;
+        }
+        if (flag === "1") {
+          setV2MigrationState("done");
+          return;
+        }
+        if (isV2MigrationNeeded(currentUser)) {
+          setV2MigrationState("needed");
+          return;
+        }
+        // New v2 user who already provided everything during onboarding —
+        // seed the flag so the wizard never appears for them.
+        await AsyncStorage.setItem(getV2MigrationDoneKey(profileId), "1").catch(
+          () => undefined,
+        );
+        if (alive) {
+          setV2MigrationState("done");
+        }
+      } catch {
+        if (alive) {
+          setV2MigrationState(
+            isV2MigrationNeeded(currentUser) ? "needed" : "done",
+          );
+        }
+      }
+    };
+    void evaluate();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, Boolean(currentUser?.onboarding)]);
 
   useEffect(() => {
     let cancelled = false;
@@ -746,6 +804,14 @@ export default function App() {
   const needsUsername = Boolean(
     currentUser && userPastOnboarding && !currentUser.username?.trim(),
   );
+  // One-time v2 welcome + missing-info wizard for pre-v2 users. Gated by the
+  // hydrated state machine (not live profile fields) and suppressed during the
+  // brand-new signup flow.
+  const needsV2Migration =
+    userPastOnboarding &&
+    v2MigrationState === "needed" &&
+    !isOnboardingReviewVisible &&
+    !pendingInstagramOnboarding;
   const onboardingReviewPayload = useMemo(
     () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
     [authLandingOnboardingPayload, currentUser],
@@ -3307,6 +3373,48 @@ export default function App() {
     [accessToken, handleRejectedAuthSession],
   );
 
+  // Wizard username save: unlike `handleSaveUsername` (which owns the standalone
+  // UsernameScreen's own error state), this rejects on failure so the wizard
+  // keeps the user on the step and surfaces the message.
+  const handleV2SaveUsername = useCallback(
+    async (username: string) => {
+      if (!accessToken) {
+        throw new Error("You need to be signed in to claim a username.");
+      }
+      const response = await saveUsername(accessToken, { username });
+      await storeAuthSession(accessToken, response.profile);
+      setCurrentUser(response.profile);
+      posthog.capture("username_created", {
+        user_id: response.profile.id,
+        username: response.profile.username ?? username,
+        source: "v2_migration",
+      });
+    },
+    [accessToken],
+  );
+
+  const handleCompleteV2Migration = useCallback(async () => {
+    const profileId = currentUser?.id;
+    if (profileId) {
+      void AsyncStorage.setItem(getV2MigrationDoneKey(profileId), "1").catch(
+        () => undefined,
+      );
+      posthog.capture("v2_migration_completed", { user_id: profileId });
+    }
+    // Flip the gate immediately so the wizard unmounts and the app proceeds.
+    setV2MigrationState("done");
+    // Per-step saves already refreshed `currentUser`; pull once more so any
+    // server-derived fields stay in sync. Best-effort.
+    if (accessToken) {
+      try {
+        const response = await getCurrentUser(accessToken);
+        setCurrentUser(response.profile);
+      } catch {
+        // ignore — the wizard's own saves already updated the profile.
+      }
+    }
+  }, [accessToken, currentUser?.id]);
+
   const completeSignupOnboardingAfterInstagram = useCallback(async (
     profileOverride?: UserProfile,
   ) => {
@@ -3325,6 +3433,13 @@ export default function App() {
       );
       await storeAuthSession(accessToken, finalProfile);
       setCurrentUser(finalProfile);
+      // A freshly-onboarded v2 user already provided everything — mark the
+      // migration done so the welcome/re-ask wizard never shows for them.
+      void AsyncStorage.setItem(
+        getV2MigrationDoneKey(finalProfile.id),
+        "1",
+      ).catch(() => undefined);
+      setV2MigrationState("done");
       setIsOnboardingReviewVisible(false);
       setPendingInstagramOnboarding(false);
     } catch (error) {
@@ -4621,7 +4736,10 @@ export default function App() {
       <SafeAreaView style={styles.safeArea}>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
-        {!isAuthReady || !fontsLoaded || !isMinSplashDone ? (
+        {!isAuthReady ||
+        !fontsLoaded ||
+        !isMinSplashDone ||
+        (userPastOnboarding && v2MigrationState === "unknown") ? (
           <View style={styles.loadingScreen}>
             <FitfoLoadingAnimation
               caption="loading"
@@ -4673,6 +4791,18 @@ export default function App() {
               onThemeModeChange={handleThemeModeChange}
               onUnitSystemChange={handleUnitSystemChange}
               themeMode={themeMode}
+            />
+          ) : needsV2Migration ? (
+            <V2MigrationScreen
+              accessToken={accessToken}
+              onComplete={handleCompleteV2Migration}
+              onSaveInstagram={handleUpdateFitnessProfileInstagram}
+              onSaveProfile={handleUpdateFitnessProfile}
+              onSaveUsername={handleV2SaveUsername}
+              onUnitSystemChange={handleUnitSystemChange}
+              profile={currentUser}
+              themeMode={themeMode}
+              unitSystem={unitSystem}
             />
           ) : pendingInstagramOnboarding ? (
             <InstagramHandleScreen
