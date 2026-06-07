@@ -1,11 +1,12 @@
 import unittest
-from datetime import date
 from unittest.mock import patch
 
-from fastapi import HTTPException
-
-from app.routers import scheduled_workouts
-from app.schemas.scheduled_workouts import ScheduledWorkoutCreateRequest
+from app.routers import saved_workouts, scheduled_workouts
+from app.schemas.scheduled_workouts import (
+    ScheduledWorkoutCreateRequest,
+    ScheduledWorkoutUpdateRequest,
+)
+from app.schemas.workout_persistence import SavedWorkoutUpsertRequest
 from app.services import fitfo_pro_access
 
 
@@ -18,70 +19,95 @@ def _scheduled_request(**overrides):
     return ScheduledWorkoutCreateRequest(**payload)
 
 
-class FreemiumScheduleLimitTests(unittest.TestCase):
-    def test_current_week_sunday_returns_upcoming_sunday(self) -> None:
-        self.assertEqual(
-            scheduled_workouts._current_week_sunday(date(2026, 5, 27)),
-            date(2026, 5, 31),
+def _scheduled_row(**overrides):
+    row = {
+        "id": "scheduled-1",
+        "user_id": "user-1",
+        "source_workout_id": None,
+        "workout_id": None,
+        "job_id": None,
+        "source_url": None,
+        "thumbnail_url": None,
+        "scheduled_for": "2026-09-01",
+        "scheduled_time_minutes": None,
+        "status": "scheduled",
+        "title": "Imported Push",
+        "description": None,
+        "meta_left": None,
+        "meta_right": None,
+        "badge_label": None,
+        "workout_plan": None,
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+def _saved_workout_row(**overrides):
+    row = {
+        "id": "saved-1",
+        "user_id": "user-1",
+        "workout_id": None,
+        "job_id": "job-1",
+        "source_url": None,
+        "thumbnail_url": None,
+        "title": "Imported Push",
+        "description": None,
+        "meta_left": None,
+        "meta_right": None,
+        "badge_label": None,
+        "workout_plan": None,
+        "saved_at": None,
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+class PaidAccessScheduleTests(unittest.TestCase):
+    @patch("app.routers.scheduled_workouts.supabase_db.create_scheduled_workout")
+    def test_create_scheduled_workout_allows_future_dates(self, create_scheduled) -> None:
+        create_scheduled.return_value = _scheduled_row(scheduled_for="2026-09-01")
+
+        response = scheduled_workouts.create_scheduled_workout(
+            _scheduled_request(scheduled_for="2026-09-01", job_id="job-1"),
+            profile_id="user-1",
         )
 
-    @patch("app.routers.scheduled_workouts.profile_has_fitfo_pro_access", return_value=False)
-    @patch("app.routers.scheduled_workouts.supabase_db.get_profile_by_id", return_value={"id": "user-1"})
-    def test_free_schedule_rejects_dates_after_current_week(
-        self,
-        _get_profile,
-        _has_pro,
-    ) -> None:
-        with patch(
-            "app.routers.scheduled_workouts._current_week_sunday",
-            return_value=date(2026, 5, 31),
-        ):
-            with self.assertRaises(HTTPException) as raised:
-                scheduled_workouts._enforce_free_schedule_window("user-1", "2026-06-01")
+        self.assertEqual(response.scheduled_for, "2026-09-01")
+        create_scheduled.assert_called_once()
+        self.assertEqual(create_scheduled.call_args.kwargs["job_id"], "job-1")
 
-        self.assertEqual(raised.exception.status_code, 402)
-        self.assertIn("within this week", str(raised.exception.detail))
+    @patch("app.routers.scheduled_workouts.supabase_db.update_scheduled_workout")
+    def test_update_scheduled_workout_allows_future_dates(self, update_scheduled) -> None:
+        update_scheduled.return_value = _scheduled_row(scheduled_for="2026-10-15")
 
-    @patch("app.routers.scheduled_workouts.profile_has_fitfo_pro_access", return_value=True)
-    @patch("app.routers.scheduled_workouts.supabase_db.get_profile_by_id", return_value={"id": "user-1"})
-    def test_pro_schedule_skips_current_week_limit(self, _get_profile, _has_pro) -> None:
-        with patch(
-            "app.routers.scheduled_workouts._current_week_sunday",
-            return_value=date(2026, 5, 31),
-        ):
-            scheduled_workouts._enforce_free_schedule_window("user-1", "2026-06-01")
+        response = scheduled_workouts.update_scheduled_workout(
+            "scheduled-1",
+            ScheduledWorkoutUpdateRequest(scheduled_for="2026-10-15"),
+            profile_id="user-1",
+        )
 
-    @patch("app.routers.scheduled_workouts.supabase_db.count_imported_saved_workouts", return_value=3)
-    @patch("app.routers.scheduled_workouts.profile_has_fitfo_pro_access", return_value=False)
-    @patch("app.routers.scheduled_workouts.supabase_db.get_profile_by_id", return_value={"id": "user-1"})
-    def test_free_import_cap_blocks_scheduled_import(
-        self,
-        _get_profile,
-        _has_pro,
-        _count_imports,
-    ) -> None:
-        with self.assertRaises(HTTPException) as raised:
-            scheduled_workouts._enforce_free_import_cap(
-                "user-1",
-                _scheduled_request(job_id="job-1"),
-            )
+        self.assertEqual(response.scheduled_for, "2026-10-15")
+        update_scheduled.assert_called_once()
+        self.assertEqual(
+            update_scheduled.call_args.kwargs["fields"]["scheduled_for"],
+            "2026-10-15",
+        )
 
-        self.assertEqual(raised.exception.status_code, 402)
-        self.assertIn("maxed out", str(raised.exception.detail))
+    @patch("app.routers.saved_workouts.supabase_db.create_or_update_saved_workout")
+    def test_save_imported_workout_has_no_freemium_cap(self, save_workout) -> None:
+        save_workout.return_value = _saved_workout_row(job_id="job-1")
 
-    @patch("app.routers.scheduled_workouts.supabase_db.count_imported_saved_workouts")
-    @patch("app.routers.scheduled_workouts.profile_has_fitfo_pro_access", return_value=False)
-    @patch("app.routers.scheduled_workouts.supabase_db.get_profile_by_id")
-    def test_manual_schedule_does_not_check_import_cap(
-        self,
-        get_profile,
-        _has_pro,
-        count_imports,
-    ) -> None:
-        scheduled_workouts._enforce_free_import_cap("user-1", _scheduled_request())
+        response = saved_workouts.save_workout_for_later(
+            SavedWorkoutUpsertRequest(title="Imported Push", job_id="job-1"),
+            profile_id="user-1",
+        )
 
-        get_profile.assert_not_called()
-        count_imports.assert_not_called()
+        self.assertEqual(response.job_id, "job-1")
+        save_workout.assert_called_once()
 
 
 class FitfoProAccessTests(unittest.TestCase):
