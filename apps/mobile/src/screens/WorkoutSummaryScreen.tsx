@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -75,6 +76,41 @@ function formatLoggedSet(set: ActiveSetPreview) {
   return "No set details recorded";
 }
 
+function formatSetTarget(set: ActiveSetPreview) {
+  if (set.targetDurationSec != null) {
+    return `${set.targetDurationSec}s hold`;
+  }
+
+  if (set.targetReps != null) {
+    return `${set.targetReps} reps`;
+  }
+
+  return "No target saved";
+}
+
+function formatLoggedWeight(set: ActiveSetPreview) {
+  const weight = set.loggedWeight.trim();
+  if (!weight) {
+    return "No weight recorded";
+  }
+
+  return `${weight} ${set.weightUnit ?? "lb"}`;
+}
+
+function formatLoggedRepsOrTime(set: ActiveSetPreview) {
+  const reps = set.loggedReps.trim();
+  if (!reps) {
+    return set.targetDurationSec != null ? "No time recorded" : "No reps recorded";
+  }
+
+  return set.targetDurationSec != null ? `${reps}s` : `${reps} reps`;
+}
+
+function formatLoggedRir(set: ActiveSetPreview) {
+  const rir = String(set.rir ?? "").trim();
+  return rir ? `${rir} RIR` : "No RIR recorded";
+}
+
 function formatSourceUrl(sourceUrl: string) {
   try {
     const parsed = new URL(sourceUrl);
@@ -92,6 +128,7 @@ export function WorkoutSummaryScreen({
   workout,
   themeMode = "light",
 }: WorkoutSummaryScreenProps) {
+  const [expandedSetIds, setExpandedSetIds] = useState<Set<string>>(() => new Set());
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -107,6 +144,17 @@ export function WorkoutSummaryScreen({
     workout.calories != null ? `${workout.calories} cal` : null,
     
   ].filter((value): value is string => Boolean(value));
+  const toggleSetDetails = (setId: string) => {
+    setExpandedSetIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(setId)) {
+        next.delete(setId);
+      } else {
+        next.add(setId);
+      }
+      return next;
+    });
+  };
 
   return (
     <ScrollView
@@ -298,8 +346,22 @@ export function WorkoutSummaryScreen({
                 <View style={styles.setList}>
                   {exercise.sets.map((set) => {
                     const setNote = set.notes?.trim();
+                    const setDetailsId = `${exercise.id}:${set.id}`;
+                    const isExpanded = expandedSetIds.has(setDetailsId);
                     return (
-                      <View key={set.id} style={styles.setCard}>
+                      <Pressable
+                        key={set.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${set.label}. ${
+                          isExpanded ? "Hide" : "Show"
+                        } logged set details.`}
+                        onPress={() => toggleSetDetails(setDetailsId)}
+                        style={({ pressed }) => [
+                          styles.setCard,
+                          isExpanded ? styles.setCardExpanded : null,
+                          pressed ? styles.setCardPressed : null,
+                        ]}
+                      >
                         <View style={styles.setCardRow}>
                           <View style={styles.setCardCopy}>
                             <Text style={styles.setLabel}>{set.label}</Text>
@@ -307,26 +369,66 @@ export function WorkoutSummaryScreen({
                               {formatLoggedSet(set)}
                             </Text>
                           </View>
-                          <View style={styles.setBadge}>
+                          <View style={styles.setBadgeRow}>
+                            <View style={styles.setBadge}>
+                              <Ionicons
+                                color={theme.colors.success}
+                                name="checkmark-circle"
+                                size={14}
+                              />
+                              <Text style={styles.setBadgeText}>Saved</Text>
+                            </View>
                             <Ionicons
-                              color={theme.colors.success}
-                              name="checkmark-circle"
-                              size={14}
+                              color={theme.colors.textSecondary}
+                              name={isExpanded ? "chevron-up" : "chevron-down"}
+                              size={18}
                             />
-                            <Text style={styles.setBadgeText}>Saved</Text>
                           </View>
                         </View>
-                        {setNote ? (
-                          <View style={styles.setNote}>
-                            <Ionicons
-                              color={theme.colors.primary}
-                              name="document-text-outline"
-                              size={12}
-                            />
-                            <Text style={styles.setNoteText}>{setNote}</Text>
+
+                        {isExpanded ? (
+                          <View style={styles.setDetails}>
+                            <View style={styles.setDetailGrid}>
+                              <View style={styles.setDetailCell}>
+                                <Text style={styles.setDetailLabel}>Logged Weight</Text>
+                                <Text style={styles.setDetailValue}>
+                                  {formatLoggedWeight(set)}
+                                </Text>
+                              </View>
+                              <View style={styles.setDetailCell}>
+                                <Text style={styles.setDetailLabel}>
+                                  {set.targetDurationSec != null ? "Logged Time" : "Logged Reps"}
+                                </Text>
+                                <Text style={styles.setDetailValue}>
+                                  {formatLoggedRepsOrTime(set)}
+                                </Text>
+                              </View>
+                              <View style={styles.setDetailCell}>
+                                <Text style={styles.setDetailLabel}>Target</Text>
+                                <Text style={styles.setDetailValue}>
+                                  {formatSetTarget(set)}
+                                </Text>
+                              </View>
+                              <View style={styles.setDetailCell}>
+                                <Text style={styles.setDetailLabel}>RIR</Text>
+                                <Text style={styles.setDetailValue}>
+                                  {formatLoggedRir(set)}
+                                </Text>
+                              </View>
+                            </View>
+                            {setNote ? (
+                              <View style={styles.setNote}>
+                                <Ionicons
+                                  color={theme.colors.primary}
+                                  name="document-text-outline"
+                                  size={12}
+                                />
+                                <Text style={styles.setNoteText}>{setNote}</Text>
+                              </View>
+                            ) : null}
                           </View>
                         ) : null}
-                      </View>
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -685,6 +787,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       padding: 14,
       gap: 10,
     },
+    setCardExpanded: {
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(35, 142, 99, 0.18)" : theme.colors.successSoft,
+    },
+    setCardPressed: {
+      opacity: 0.86,
+    },
     setCardRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -694,6 +803,44 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     setCardCopy: {
       flex: 1,
       minWidth: 0,
+    },
+    setDetails: {
+      gap: 10,
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.08)",
+    },
+    setDetailGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    setDetailCell: {
+      flexGrow: 1,
+      flexBasis: "30%",
+      minWidth: 118,
+      borderRadius: theme.radii.medium,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      gap: 3,
+    },
+    setDetailLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.7,
+      textTransform: "uppercase",
+    },
+    setDetailValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     setNote: {
       flexDirection: "row",
@@ -733,6 +880,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surface,
       paddingHorizontal: 10,
       paddingVertical: 8,
+    },
+    setBadgeRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      flexShrink: 0,
     },
     setBadgeText: {
       color: theme.colors.success,

@@ -213,6 +213,7 @@ function normalizeCompletedWorkoutRecord(
           ...set,
           loggedWeight: normalizeLoggedField(set?.loggedWeight ?? set?.logged_weight),
           loggedReps: normalizeLoggedField(set?.loggedReps ?? set?.logged_reps),
+          rir: normalizeLoggedField(set?.rir ?? set?.RIR),
         })),
       };
     }),

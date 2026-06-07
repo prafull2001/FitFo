@@ -1,28 +1,20 @@
 /**
- * Recovery Map state model.
+ * Recovery Map fatigue model.
  *
- * Every muscle group runs on a 72h recovery clock anchored to the last
- * completed workout that hit it. The percentage climbs continuously (recompute
- * on screen open + every minute the screen is mounted), while the color stage
- * switches at the 24h / 48h / 72h checkpoints. V1 keeps the model flat: no
- * volume scaling, no decay, no compounding for back-to-back sessions (the
- * clock simply resets to the most recent hit).
+ * Fatigue is earned by logged set data, not by exercise presence. Empty sets
+ * contribute nothing. Each meaningful set creates raw fatigue from volume,
+ * RIR, rest, hard-set bonuses, and weighted muscle attribution. Raw fatigue
+ * decays continuously over time, then maps to a 0-100 fatigue score.
  */
 
 import type {
   ActiveExercisePreview,
+  ActiveSetPreview,
   CompletedWorkoutRecord,
   MuscleGroup,
   WorkoutPlan,
 } from "../types";
 
-/**
- * v1 taxonomy. Shoulders is one group because `react-native-body-highlighter`
- * exposes a single `deltoids` slug — splitting front/side/rear delts in the
- * bar list while showing them as one region on the map would be a confusing
- * mismatch. Forearms are tracked because curls and grip-heavy work fatigue
- * them in a way the spec calls out explicitly.
- */
 export type RecoveryMuscle =
   | "chest"
   | "back"
@@ -64,7 +56,6 @@ export const RECOVERY_MUSCLE_LABELS: Record<RecoveryMuscle, string> = {
   calves: "Calves",
 };
 
-/** Slugs from `react-native-body-highlighter` that paint each recovery group. */
 export const RECOVERY_MUSCLE_TO_BODY_SLUGS: Record<RecoveryMuscle, string[]> = {
   chest: ["chest"],
   back: ["upper-back", "lower-back", "trapezius"],
@@ -80,99 +71,121 @@ export const RECOVERY_MUSCLE_TO_BODY_SLUGS: Record<RecoveryMuscle, string[]> = {
 };
 
 export type RecoveryStage =
-  | "fatigued"
+  | "ready"
+  | "trainable"
   | "recovering"
-  | "almost"
-  | "fresh";
+  | "highlyFatigued";
 
 export interface RecoveryStageMeta {
   label: string;
-  /** Hex color used for the bar fill, body shading, and legend chip. */
   color: string;
-  /** Short note shown under the bar while a muscle is mid-recovery. */
   body: string;
 }
 
 export const RECOVERY_STAGE_META: Record<RecoveryStage, RecoveryStageMeta> = {
-  fatigued: {
-    label: "Fatigued",
-    color: "#DC2626",
-    body: "Just trained — let it cook.",
+  ready: {
+    label: "Ready To Train",
+    color: "#22C55E",
+    body: "Ready to train.",
+  },
+  trainable: {
+    label: "Trainable",
+    color: "#FACC15",
+    body: "Trainable, but not fully recovered.",
   },
   recovering: {
     label: "Recovering",
     color: "#F97316",
-    body: "Not yet — give it more time.",
+    body: "Recovery demand is still meaningful.",
   },
-  almost: {
-    label: "Almost ready",
-    color: "#FACC15",
-    body: "Okay to train, but not optimal.",
-  },
-  fresh: {
-    label: "Fresh",
-    color: "#22C55E",
-    body: "Ready to train.",
+  highlyFatigued: {
+    label: "Highly Fatigued",
+    color: "#DC2626",
+    body: "Give this muscle more recovery.",
   },
 };
 
-const RECOVERY_WINDOW_HOURS = 72;
+export type RecoveryConfidence = "high" | "medium" | "low" | "unknown";
+
+export const RECOVERY_CONFIDENCE_META: Record<
+  RecoveryConfidence,
+  { label: string; color: string; body: string }
+> = {
+  high: {
+    label: "High",
+    color: "#22C55E",
+    body: "Weight, reps, and RIR were logged.",
+  },
+  medium: {
+    label: "Medium",
+    color: "#FACC15",
+    body: "Weight and reps were logged. RIR was estimated.",
+  },
+  low: {
+    label: "Low",
+    color: "#F97316",
+    body: "Partial workout data was logged.",
+  },
+  unknown: {
+    label: "Estimated",
+    color: "#94A3B8",
+    body: "Add weight, reps, and RIR for more accurate recovery predictions.",
+  },
+};
+
 const HOUR_MS = 60 * 60 * 1000;
+const FATIGUE_HALF_LIFE_HOURS = 24;
+const RAW_FATIGUE_SCORE_SCALE = 900;
+const DEFAULT_ESTIMATED_RIR = 2.5;
 
 export interface MuscleRecoveryState {
   muscle: RecoveryMuscle;
   stage: RecoveryStage;
-  /** 0–100. 100 means fully recovered (Fresh). */
+  /** 0-100. 100 means fully recovered. */
   percent: number;
-  /** ms since the last hit. null when the muscle has never been recorded. */
+  /** 0-100. 100 means maximally fatigued. */
+  fatigueScore: number;
+  confidence: RecoveryConfidence;
+  contributingSets: number;
   msSinceLastHit: number | null;
-  /** ISO completed_at of the most recent workout that hit this muscle. */
   lastHitAt: string | null;
+  overrideAt?: string | null;
 }
 
 export type RecoveryMap = Record<RecoveryMuscle, MuscleRecoveryState>;
 
-/**
- * Per-exercise keyword inference. Order matters slightly — patterns earlier in
- * a muscle's list win when several would match, but the matcher is additive
- * across muscles (a bench press lights up chest + triceps + shoulders).
- *
- * Keep this conservative. The spec is explicit: track primary movers only. So
- * a barbell row hits back + biceps, not "everything that braces the lift".
- */
-const EXERCISE_KEYWORDS: Array<{
-  muscles: RecoveryMuscle[];
+type MuscleWeights = Partial<Record<RecoveryMuscle, number>>;
+
+const EXERCISE_MUSCLE_MAPPINGS: Array<{
+  weights: MuscleWeights;
   patterns: RegExp[];
 }> = [
-  // Chest + assists
   {
-    muscles: ["chest", "triceps", "shoulders"],
-    patterns: [
-      /\bbench\s*press\b/,
-      /\bdb\s*bench\b/,
-      /\bincline\s*press\b/,
-      /\bdecline\s*press\b/,
-      /\bchest\s*press\b/,
-      /\bpush[-\s]?up\b/,
-      /\bpushup\b/,
-    ],
+    weights: { chest: 1, triceps: 0.5, shoulders: 0.35 },
+    patterns: [/\bbench\s*press\b/, /\bdb\s*bench\b/, /\bchest\s*press\b/],
   },
   {
-    muscles: ["chest"],
+    weights: { chest: 0.85, shoulders: 0.55, triceps: 0.45 },
+    patterns: [/\bincline\s*press\b/, /\bdecline\s*press\b/],
+  },
+  {
+    weights: { chest: 0.8, triceps: 0.5, shoulders: 0.35 },
+    patterns: [/\bpush[-\s]?up\b/, /\bpushup\b/],
+  },
+  {
+    weights: { chest: 1 },
     patterns: [
       /\bpec(?:toral)?\s*(?:fly|flye|deck)?\b/,
       /\b(?:cable|dumbbell|db|incline|decline|flat)?\s*fly(?:e|es)?\b/,
       /\bchest\b/,
     ],
   },
-  // Dips emphasize triceps & lower chest
   {
-    muscles: ["triceps", "chest"],
+    weights: { triceps: 0.75, chest: 0.6, shoulders: 0.25 },
     patterns: [/\bdip(?:s)?\b/],
   },
-  // Triceps isolation
   {
-    muscles: ["triceps"],
+    weights: { triceps: 1 },
     patterns: [
       /\bskull\s*crusher\b/,
       /\btricep\s*extension\b/,
@@ -183,125 +196,103 @@ const EXERCISE_KEYWORDS: Array<{
       /\btricep(?:s)?\b/,
     ],
   },
-  // Overhead pressing
   {
-    muscles: ["shoulders", "triceps"],
+    weights: { shoulders: 1, triceps: 0.55 },
     patterns: [
       /\boverhead\s*press\b/,
       /\b(?:military|shoulder|ohp|strict|push)\s*press\b/,
       /\barnold\s*press\b/,
     ],
   },
-  // Shoulder isolation
   {
-    muscles: ["shoulders"],
+    weights: { shoulders: 1 },
     patterns: [
       /\blateral\s*raises?\b/,
       /\bside\s*raises?\b/,
       /\bfront\s*raises?\b/,
-      /\brear\s*delt\b/,
-      /\bupright\s*row\b/,
-      /\bface\s*pull\b/,
       /\bdelt(?:oid)?\b/,
       /\bshoulder\b/,
     ],
   },
-  // Pulls — back + biceps (compound)
   {
-    muscles: ["back", "biceps"],
+    weights: { shoulders: 0.75, back: 0.35 },
+    patterns: [/\brear\s*delt\b/, /\bface\s*pull\b/, /\bupright\s*row\b/],
+  },
+  {
+    weights: { back: 1, biceps: 0.45, forearms: 0.25 },
+    patterns: [/\brow(?:s|ing)?\b/],
+  },
+  {
+    weights: { back: 1, biceps: 0.5, forearms: 0.2 },
     patterns: [
-      /\brow(?:s|ing)?\b/,
       /\bpull[-\s]?up\b/,
       /\bpullup\b/,
       /\bchin[-\s]?up\b/,
       /\blat\s*(?:pull[-\s]?down|pulldown)?\b/,
     ],
   },
-  // Hinge — back + hamstrings + glutes
   {
-    muscles: ["back", "hamstrings", "glutes"],
+    weights: { back: 0.75, hamstrings: 0.75, glutes: 0.75, forearms: 0.25 },
     patterns: [/\bdeadlift\b/],
   },
   {
-    muscles: ["hamstrings", "glutes", "back"],
+    weights: { hamstrings: 0.9, glutes: 0.7, back: 0.4 },
     patterns: [/\brdl\b/, /\bromanian\s*deadlift\b/],
   },
-  // Back isolation
   {
-    muscles: ["back"],
-    patterns: [
-      /\bshrug\b/,
-      /\bpullover\b/,
-      /\bback\s*extension\b/,
-      /\bsuperman\b/,
-    ],
+    weights: { back: 1 },
+    patterns: [/\bshrug\b/, /\bpullover\b/, /\bback\s*extension\b/, /\bsuperman\b/],
   },
-  // Biceps + grip
   {
-    muscles: ["biceps", "forearms"],
+    weights: { biceps: 0.85, forearms: 0.65 },
+    patterns: [/\bhammer\s*curl(?:s)?\b/, /\breverse\s*curl(?:s)?\b/],
+  },
+  {
+    weights: { biceps: 1, forearms: 0.35 },
     patterns: [
-      /\bhammer\s*curl(?:s)?\b/,
       /\bpreacher\s*curl(?:s)?\b/,
       /\bconcentration\s*curl(?:s)?\b/,
       /\bincline\s*curl(?:s)?\b/,
       /\bspider\s*curl(?:s)?\b/,
-      /\breverse\s*curl(?:s)?\b/,
       /\b(?:barbell|bb|dumbbell|db|cable|ez[-\s]?bar)\s*curl(?:s)?\b/,
       /\bbicep(?:s)?\s*curl(?:s)?\b/,
       /\bbicep(?:s)?\b/,
     ],
   },
-  // Forearms direct
   {
-    muscles: ["forearms"],
-    patterns: [
-      /\bwrist\s*curl(?:s)?\b/,
-      /\bfarmer'?s?\s*(?:walk|carry)\b/,
-      /\bforearm\b/,
-    ],
+    weights: { forearms: 1 },
+    patterns: [/\bwrist\s*curl(?:s)?\b/, /\bfarmer'?s?\s*(?:walk|carry)\b/, /\bforearm\b/],
   },
-  // Squat pattern
   {
-    muscles: ["quads", "glutes"],
-    patterns: [
-      /\bsquat(?:s)?\b/,
-      /\bleg\s*press\b/,
-      /\blunge(?:s)?\b/,
-      /\bsplit\s*squat\b/,
-      /\bbulgarian\s*split\s*squat\b/,
-      /\bgoblet\s*squat\b/,
-      /\bstep[-\s]?up\b/,
-      /\bwall\s*sit\b/,
-    ],
+    weights: { quads: 0.85, glutes: 0.65, hamstrings: 0.25 },
+    patterns: [/\bsquat(?:s)?\b/, /\bgoblet\s*squat\b/, /\bwall\s*sit\b/],
   },
-  // Quad isolation
   {
-    muscles: ["quads"],
+    weights: { quads: 0.85, glutes: 0.45, hamstrings: 0.15 },
+    patterns: [/\bleg\s*press\b/],
+  },
+  {
+    weights: { quads: 0.75, glutes: 0.7, hamstrings: 0.3 },
+    patterns: [/\blunge(?:s)?\b/, /\bsplit\s*squat\b/, /\bbulgarian\s*split\s*squat\b/, /\bstep[-\s]?up\b/],
+  },
+  {
+    weights: { quads: 1 },
     patterns: [/\bleg\s*extensions?\b/, /\bquad(?:ricep)?s?\b/],
   },
-  // Hamstring isolation
   {
-    muscles: ["hamstrings"],
-    patterns: [
-      /\bleg\s*curl(?:s)?\b/,
-      /\bham(?:string)?\s*curl(?:s)?\b/,
-      /\bnordic\s*curl(?:s)?\b/,
-      /\bhamstring(?:s)?\b/,
-    ],
+    weights: { hamstrings: 1 },
+    patterns: [/\bleg\s*curl(?:s)?\b/, /\bham(?:string)?\s*curl(?:s)?\b/, /\bnordic\s*curl(?:s)?\b/, /\bhamstring(?:s)?\b/],
   },
-  // Glute isolation
   {
-    muscles: ["glutes"],
+    weights: { glutes: 1, hamstrings: 0.25 },
     patterns: [/\bhip\s*thrust\b/, /\bglute\s*bridge\b/, /\bglute(?:s)?\b/],
   },
-  // Calves
   {
-    muscles: ["calves"],
+    weights: { calves: 1 },
     patterns: [/\bcalf\s*raises?\b/, /\bcalves?\b/, /\btoe\s*raises?\b/],
   },
-  // Abs
   {
-    muscles: ["abs"],
+    weights: { abs: 1 },
     patterns: [
       /\bcrunch(?:es)?\b/,
       /\bsit[-\s]?up\b/,
@@ -318,7 +309,6 @@ const EXERCISE_KEYWORDS: Array<{
   },
 ];
 
-/** Expanding coarse `MuscleGroup` to fine recovery muscles for fallback only. */
 const COARSE_TO_RECOVERY: Record<MuscleGroup, RecoveryMuscle[]> = {
   chest: ["chest"],
   back: ["back"],
@@ -327,104 +317,273 @@ const COARSE_TO_RECOVERY: Record<MuscleGroup, RecoveryMuscle[]> = {
   legs: ["quads", "hamstrings", "glutes", "calves"],
 };
 
-/** Recovery muscles hit by a single exercise (by name). */
-export function inferRecoveryMusclesFromExerciseName(
-  name: string | null | undefined,
-): RecoveryMuscle[] {
+function parsePositiveNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const parsed = Number.parseFloat(value.trim());
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseRir(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = Number.parseFloat(trimmed);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function inferExerciseMuscleWeights(name: string | null | undefined): MuscleWeights {
   if (!name) {
-    return [];
+    return {};
   }
   const text = name.toLowerCase();
-  const matched = new Set<RecoveryMuscle>();
-  for (const { muscles, patterns } of EXERCISE_KEYWORDS) {
-    for (const pattern of patterns) {
-      if (pattern.test(text)) {
-        for (const muscle of muscles) {
-          matched.add(muscle);
+  const weights: MuscleWeights = {};
+  for (const mapping of EXERCISE_MUSCLE_MAPPINGS) {
+    if (mapping.patterns.some((pattern) => pattern.test(text))) {
+      for (const muscle of RECOVERY_MUSCLES) {
+        const weight = mapping.weights[muscle];
+        if (weight != null) {
+          weights[muscle] = Math.max(weights[muscle] ?? 0, weight);
         }
-        break;
       }
     }
   }
-  return RECOVERY_MUSCLES.filter((muscle) => matched.has(muscle));
+  return weights;
 }
 
-function addRecoveryHitsFromExerciseName(
-  hits: Set<RecoveryMuscle>,
-  name: string | null | undefined,
-) {
-  for (const muscle of inferRecoveryMusclesFromExerciseName(name)) {
-    hits.add(muscle);
+function coarseMuscleWeights(workoutPlan: WorkoutPlan | null | undefined): MuscleWeights {
+  const weights: MuscleWeights = {};
+  for (const group of workoutPlan?.muscle_groups || []) {
+    for (const muscle of COARSE_TO_RECOVERY[group] || []) {
+      weights[muscle] = Math.max(weights[muscle] ?? 0, 0.35);
+    }
   }
+  return weights;
 }
 
-/** Aggregate recovery muscles hit across a finished workout's exercises. */
+export function inferRecoveryMusclesFromExerciseName(
+  name: string | null | undefined,
+): RecoveryMuscle[] {
+  const weights = inferExerciseMuscleWeights(name);
+  return RECOVERY_MUSCLES.filter((muscle) => (weights[muscle] ?? 0) > 0);
+}
+
 export function inferRecoveryMusclesFromWorkout(
   exercises: ActiveExercisePreview[] | null | undefined,
   workoutPlan: WorkoutPlan | null | undefined,
 ): RecoveryMuscle[] {
   const hits = new Set<RecoveryMuscle>();
   for (const exercise of exercises || []) {
-    addRecoveryHitsFromExerciseName(hits, exercise?.name);
+    for (const muscle of inferRecoveryMusclesFromExerciseName(exercise?.name)) {
+      hits.add(muscle);
+    }
   }
   if (hits.size > 0) {
     return RECOVERY_MUSCLES.filter((muscle) => hits.has(muscle));
   }
   for (const block of workoutPlan?.blocks || []) {
     for (const exercise of block?.exercises || []) {
-      addRecoveryHitsFromExerciseName(hits, exercise?.name);
+      for (const muscle of inferRecoveryMusclesFromExerciseName(exercise?.name)) {
+        hits.add(muscle);
+      }
     }
   }
   if (hits.size > 0) {
     return RECOVERY_MUSCLES.filter((muscle) => hits.has(muscle));
   }
-  // Fallback: nothing matched by name. Use the workout plan's coarse muscle
-  // groups so the recovery clock still moves for older / unparsed workouts.
-  for (const group of workoutPlan?.muscle_groups || []) {
-    const expanded = COARSE_TO_RECOVERY[group];
-    if (expanded) {
-      for (const muscle of expanded) {
-        hits.add(muscle);
-      }
-    }
-  }
-  return RECOVERY_MUSCLES.filter((muscle) => hits.has(muscle));
+  const coarse = coarseMuscleWeights(workoutPlan);
+  return RECOVERY_MUSCLES.filter((muscle) => (coarse[muscle] ?? 0) > 0);
 }
 
-function classifyStage(hoursSince: number): RecoveryStage {
-  if (hoursSince < 24) {
-    return "fatigued";
-  }
-  if (hoursSince < 48) {
-    return "recovering";
-  }
-  if (hoursSince < RECOVERY_WINDOW_HOURS) {
-    return "almost";
-  }
-  return "fresh";
+function rirModifier(rir: number): number {
+  if (rir >= 4) return 0.6;
+  if (rir >= 3) return 0.8;
+  if (rir >= 2) return 1;
+  if (rir >= 1) return 1.25;
+  return 1.5;
 }
 
-function freshState(muscle: RecoveryMuscle): MuscleRecoveryState {
+function restModifier(restSeconds: number | null | undefined): number {
+  const rest = restSeconds ?? 90;
+  if (rest > 180) return 1;
+  if (rest >= 120) return 1.05;
+  if (rest >= 60) return 1.1;
+  if (rest >= 30) return 1.2;
+  return 1.3;
+}
+
+function classifyStageFromFatigue(fatigueScore: number): RecoveryStage {
+  if (fatigueScore >= 80) return "highlyFatigued";
+  if (fatigueScore >= 50) return "recovering";
+  if (fatigueScore >= 25) return "trainable";
+  return "ready";
+}
+
+function rawFatigueToScore(rawFatigue: number): number {
+  if (rawFatigue <= 0) {
+    return 0;
+  }
+  return Math.max(
+    0,
+    Math.min(100, 100 * (1 - Math.exp(-rawFatigue / RAW_FATIGUE_SCORE_SCALE))),
+  );
+}
+
+function decayFactor(elapsedMs: number): number {
+  const hours = Math.max(0, elapsedMs / HOUR_MS);
+  return Math.pow(0.5, hours / FATIGUE_HALF_LIFE_HOURS);
+}
+
+function formatIsoFromMs(ms: number | null): string | null {
+  if (ms == null || !Number.isFinite(ms)) {
+    return null;
+  }
+  return new Date(ms).toISOString();
+}
+
+function isMeaningfulSet(set: ActiveSetPreview): boolean {
+  return parsePositiveNumber(set.loggedReps) != null || parsePositiveNumber(set.loggedWeight) != null;
+}
+
+function getEffectiveRir(
+  set: ActiveSetPreview,
+  exerciseAverageRir: number | null,
+): { value: number; entered: boolean } {
+  const entered = parseRir(set.rir);
+  if (entered != null) {
+    return { value: entered, entered: true };
+  }
+  if (exerciseAverageRir != null) {
+    return { value: exerciseAverageRir, entered: false };
+  }
+  return { value: DEFAULT_ESTIMATED_RIR, entered: false };
+}
+
+function getExerciseAverageEnteredRir(exercise: ActiveExercisePreview): number | null {
+  const values = exercise.sets.map((set) => parseRir(set.rir)).filter((value): value is number => value != null);
+  if (values.length === 0) {
+    return null;
+  }
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function computeSetVolume(set: ActiveSetPreview): number {
+  const reps = parsePositiveNumber(set.loggedReps);
+  const rawWeight = parsePositiveNumber(set.loggedWeight);
+  const weight =
+    rawWeight != null && set.weightUnit === "kg" ? rawWeight * 2.20462 : rawWeight;
+
+  if (weight != null && reps != null) {
+    return weight * reps;
+  }
+  if (reps != null) {
+    return reps;
+  }
+  if (weight != null) {
+    return weight;
+  }
+  return 0;
+}
+
+function computeSetRawFatigue(
+  set: ActiveSetPreview,
+  effectiveRir: number,
+  restSeconds: number | null | undefined,
+): number {
+  const volumeScore = computeSetVolume(set);
+  if (volumeScore <= 0) {
+    return 0;
+  }
+  let fatigue = volumeScore * rirModifier(effectiveRir) * restModifier(restSeconds);
+  if (effectiveRir <= 3) {
+    fatigue += 10;
+  }
+  if (effectiveRir <= 0) {
+    fatigue += 15;
+  }
+  return fatigue;
+}
+
+function setConfidence(set: ActiveSetPreview, rirEntered: boolean): RecoveryConfidence {
+  const hasWeight = parsePositiveNumber(set.loggedWeight) != null;
+  const hasReps = parsePositiveNumber(set.loggedReps) != null;
+  if (hasWeight && hasReps && rirEntered) {
+    return "high";
+  }
+  if (hasWeight && hasReps) {
+    return "medium";
+  }
+  if (hasWeight || hasReps) {
+    return "low";
+  }
+  return "unknown";
+}
+
+interface MuscleAccumulator {
+  rawFatigue: number;
+  lastHitMs: number | null;
+  highSets: number;
+  mediumSets: number;
+  lowSets: number;
+}
+
+function blankAccumulator(): MuscleAccumulator {
   return {
-    muscle,
-    stage: "fresh",
-    percent: 100,
-    msSinceLastHit: null,
-    lastHitAt: null,
+    rawFatigue: 0,
+    lastHitMs: null,
+    highSets: 0,
+    mediumSets: 0,
+    lowSets: 0,
   };
 }
 
-/**
- * Build the recovery state for every muscle, given the user's completed
- * workouts. `nowMs` lets callers stamp recompute-on-tick without re-reading
- * `Date.now()` inside the function (helpful for testing).
- */
+function resolveConfidence(acc: MuscleAccumulator): RecoveryConfidence {
+  const total = acc.highSets + acc.mediumSets + acc.lowSets;
+  if (total === 0) {
+    return "unknown";
+  }
+  if (acc.lowSets > 0) {
+    return "low";
+  }
+  if (acc.mediumSets > 0) {
+    return "medium";
+  }
+  return "high";
+}
+
+function readyState(muscle: RecoveryMuscle): MuscleRecoveryState {
+  return {
+    muscle,
+    stage: "ready",
+    percent: 100,
+    fatigueScore: 0,
+    confidence: "unknown",
+    contributingSets: 0,
+    msSinceLastHit: null,
+    lastHitAt: null,
+    overrideAt: null,
+  };
+}
+
 export function computeRecoveryMap(
   completedWorkouts: ReadonlyArray<CompletedWorkoutRecord>,
   nowMs: number = Date.now(),
 ): RecoveryMap {
-  const lastHit = new Map<RecoveryMuscle, number>();
-  const lastHitIso = new Map<RecoveryMuscle, string>();
+  const accumulators = new Map<RecoveryMuscle, MuscleAccumulator>();
+  for (const muscle of RECOVERY_MUSCLES) {
+    accumulators.set(muscle, blankAccumulator());
+  }
 
   for (const workout of completedWorkouts) {
     const completedAt = workout?.completed_at;
@@ -432,59 +591,93 @@ export function computeRecoveryMap(
       continue;
     }
     const completedMs = Date.parse(completedAt);
-    if (!Number.isFinite(completedMs)) {
+    if (!Number.isFinite(completedMs) || completedMs > nowMs) {
       continue;
     }
-    const muscles = inferRecoveryMusclesFromWorkout(
-      workout.exercises,
-      workout.workout_plan,
-    );
-    for (const muscle of muscles) {
-      const prev = lastHit.get(muscle);
-      if (prev == null || completedMs > prev) {
-        lastHit.set(muscle, completedMs);
-        lastHitIso.set(muscle, completedAt);
+
+    for (const exercise of workout.exercises || []) {
+      const exerciseAverageRir = getExerciseAverageEnteredRir(exercise);
+      const weights = inferExerciseMuscleWeights(exercise.name);
+      if (Object.keys(weights).length === 0) {
+        continue;
+      }
+
+      for (const set of exercise.sets || []) {
+        if (!isMeaningfulSet(set)) {
+          continue;
+        }
+        const effectiveRir = getEffectiveRir(set, exerciseAverageRir);
+        const rawSetFatigue = computeSetRawFatigue(
+          set,
+          effectiveRir.value,
+          exercise.restSeconds ?? workout.average_rest_seconds,
+        );
+        if (rawSetFatigue <= 0) {
+          continue;
+        }
+        const confidence = setConfidence(set, effectiveRir.entered);
+        const decayedFatigue = rawSetFatigue * decayFactor(nowMs - completedMs);
+
+        for (const muscle of RECOVERY_MUSCLES) {
+          const muscleWeight = weights[muscle] ?? 0;
+          if (muscleWeight <= 0) {
+            continue;
+          }
+          const acc = accumulators.get(muscle) ?? blankAccumulator();
+          acc.rawFatigue += decayedFatigue * muscleWeight;
+          if (acc.lastHitMs == null || completedMs > acc.lastHitMs) {
+            acc.lastHitMs = completedMs;
+          }
+          if (confidence === "high") acc.highSets += 1;
+          else if (confidence === "medium") acc.mediumSets += 1;
+          else if (confidence === "low") acc.lowSets += 1;
+          accumulators.set(muscle, acc);
+        }
       }
     }
   }
 
   const map = {} as RecoveryMap;
   for (const muscle of RECOVERY_MUSCLES) {
-    const lastMs = lastHit.get(muscle);
-    if (lastMs == null) {
-      map[muscle] = freshState(muscle);
+    const acc = accumulators.get(muscle) ?? blankAccumulator();
+    const contributingSets = acc.highSets + acc.mediumSets + acc.lowSets;
+    if (contributingSets === 0) {
+      map[muscle] = readyState(muscle);
       continue;
     }
-    const elapsedMs = Math.max(0, nowMs - lastMs);
-    const hoursSince = elapsedMs / HOUR_MS;
-    const percent = Math.max(
-      0,
-      Math.min(100, (hoursSince / RECOVERY_WINDOW_HOURS) * 100),
-    );
+    const fatigueScore = rawFatigueToScore(acc.rawFatigue);
+    const roundedFatigue = Math.round(fatigueScore);
+    const elapsedMs = acc.lastHitMs == null ? null : Math.max(0, nowMs - acc.lastHitMs);
     map[muscle] = {
       muscle,
-      stage: classifyStage(hoursSince),
-      percent,
+      stage: classifyStageFromFatigue(roundedFatigue),
+      percent: Math.max(0, Math.min(100, 100 - roundedFatigue)),
+      fatigueScore: roundedFatigue,
+      confidence: resolveConfidence(acc),
+      contributingSets,
       msSinceLastHit: elapsedMs,
-      lastHitAt: lastHitIso.get(muscle) ?? null,
+      lastHitAt: formatIsoFromMs(acc.lastHitMs),
+      overrideAt: null,
     };
   }
   return map;
 }
 
-/** Human-readable "Last hit 14h ago" / "2d ago" / "Never" label. */
 export function formatLastHit(state: MuscleRecoveryState): string {
+  if (state.overrideAt) {
+    return "Marked ready by you";
+  }
   if (state.msSinceLastHit == null) {
-    return "Never logged";
+    return "No meaningful set data";
   }
   const hours = state.msSinceLastHit / HOUR_MS;
   if (hours < 1) {
     const minutes = Math.max(1, Math.round(state.msSinceLastHit / 60000));
-    return `Last hit ${minutes}m ago`;
+    return `Last meaningful set ${minutes}m ago`;
   }
   if (hours < 48) {
-    return `Last hit ${Math.round(hours)}h ago`;
+    return `Last meaningful set ${Math.round(hours)}h ago`;
   }
   const days = hours / 24;
-  return `Last hit ${days < 10 ? days.toFixed(1) : Math.round(days)}d ago`;
+  return `Last meaningful set ${days < 10 ? days.toFixed(1) : Math.round(days)}d ago`;
 }

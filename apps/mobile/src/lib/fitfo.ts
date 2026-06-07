@@ -998,6 +998,7 @@ function createSessionSets(exercise: WorkoutExercise, exerciseIndex: number) {
     targetDurationSec,
     loggedWeight: "",
     loggedReps: "",
+    rir: "",
     completed: false,
   }));
 }
@@ -1059,6 +1060,7 @@ function exercisesFromCompletedLog(
       // is not auto-marked complete.
       loggedWeight: set.loggedWeight ?? "",
       loggedReps: set.loggedReps ?? "",
+      rir: set.rir ?? "",
       // Notes survive into the replayed session so users see past coaching
       // cues / sensations while logging the next session of the same workout.
       notes: set.notes ?? null,

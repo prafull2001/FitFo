@@ -313,6 +313,8 @@ export interface ActiveSetPreview {
   targetDurationSec: number | null;
   loggedWeight: string;
   loggedReps: string;
+  /** Optional reps in reserve for this set. 0 = failure, 4+ = plenty left. */
+  rir?: string | null;
   completed: boolean;
   skipped?: boolean;
   /**

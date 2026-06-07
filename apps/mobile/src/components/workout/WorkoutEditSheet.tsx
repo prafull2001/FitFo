@@ -80,6 +80,7 @@ export default function WorkoutEditSheet({
           targetDurationSec: last.targetDurationSec,
           loggedWeight: "",
           loggedReps: "",
+          rir: "",
           completed: false,
         });
       }

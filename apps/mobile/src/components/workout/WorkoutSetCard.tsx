@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
+  InputAccessoryView,
+  Keyboard,
+  Modal,
+  Platform,
   View,
   Text,
   TextInput,
@@ -7,6 +11,7 @@ import {
   StyleSheet,
   type KeyboardTypeOptions,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import Animated, {
   useSharedValue,
@@ -39,6 +44,7 @@ interface WorkoutSetCardProps {
   canGoBack: boolean;
   onWeightChange: (v: string) => void;
   onRepsChange: (v: string) => void;
+  onRirChange: (v: string) => void;
   onNotesChange: (v: string) => void;
   onAddSet: () => void;
   onRemoveSet: () => void;
@@ -69,6 +75,7 @@ export default function WorkoutSetCard({
   canGoBack,
   onWeightChange,
   onRepsChange,
+  onRirChange,
   onNotesChange,
   onAddSet,
   onRemoveSet,
@@ -102,6 +109,10 @@ export default function WorkoutSetCard({
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
 
+  const dismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
+
   const canCommitSV = useSharedValue(canCommit);
   useEffect(() => {
     canCommitSV.value = canCommit;
@@ -111,6 +122,7 @@ export default function WorkoutSetCard({
     .enabled(isTopCard)
     .activeOffsetX([-8, 8])
     .onStart(() => {
+      runOnJS(dismissKeyboard)();
       runOnJS(setHasDragged)(true);
     })
     .onUpdate((e) => {
@@ -175,11 +187,13 @@ export default function WorkoutSetCard({
 
   const handleBackPress = () => {
     if (!canGoBack) return;
+    Keyboard.dismiss();
     onBack();
   };
 
   const handleLogPress = () => {
     if (!canCommit) return;
+    Keyboard.dismiss();
     translateX.value = withTiming(600, { duration: 240 }, () => {
       runOnJS(onLog)();
     });
@@ -326,6 +340,10 @@ export default function WorkoutSetCard({
                 />
               </View>
             )}
+            <RirInput
+              value={set.rir ?? ""}
+              onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
+            />
             <NoteRow
               value={set.notes ?? ""}
               isOpen={noteEditorOpen}
@@ -411,41 +429,188 @@ function BigInput({
   const [focused, setFocused] = useState(false);
   const fallbackInputRef = useRef<TextInput | null>(null);
   const resolvedInputRef = inputRef ?? fallbackInputRef;
+  const inputAccessoryViewID = useRef(
+    `workout-set-input-${Math.random().toString(36).slice(2)}`,
+  ).current;
+  const accessoryActionLabel = onSubmitEditing ? "Next" : "Done";
+  const returnKeyType = onSubmitEditing ? "next" : "done";
   const focusInput = () => {
     resolvedInputRef.current?.focus();
   };
+  const submitInput = () => {
+    if (onSubmitEditing) {
+      onSubmitEditing();
+      return;
+    }
+    resolvedInputRef.current?.blur();
+    Keyboard.dismiss();
+  };
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label.toLowerCase()} input`}
-      onPress={focusInput}
-      style={[
-        styles.bigInput,
-        focused && styles.bigInputFocused,
-        flex != null ? { flex } : {},
-      ]}
-    >
-      <Text style={styles.bigInputLabel}>{label}</Text>
-      <View style={styles.bigInputValueRow}>
-        <TextInput
-          ref={resolvedInputRef}
-          style={styles.bigInputValue}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={C.textMuted}
-          keyboardType={keyboardType}
-          returnKeyType="done"
-          blurOnSubmit={false}
-          onSubmitEditing={onSubmitEditing}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          rejectResponderTermination={false}
-          selectTextOnFocus
-        />
-        {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
-      </View>
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label.toLowerCase()} input`}
+        onPress={focusInput}
+        style={[
+          styles.bigInput,
+          focused && styles.bigInputFocused,
+          flex != null ? { flex } : {},
+        ]}
+      >
+        <Text style={styles.bigInputLabel}>{label}</Text>
+        <View style={styles.bigInputValueRow}>
+          <TextInput
+            ref={resolvedInputRef}
+            style={styles.bigInputValue}
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            placeholderTextColor={C.textMuted}
+            keyboardType={keyboardType}
+            returnKeyType={returnKeyType}
+            blurOnSubmit={!onSubmitEditing}
+            onSubmitEditing={submitInput}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            rejectResponderTermination={false}
+            selectTextOnFocus
+            inputAccessoryViewID={
+              Platform.OS === "ios" ? inputAccessoryViewID : undefined
+            }
+          />
+          {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
+        </View>
+      </Pressable>
+      {Platform.OS === "ios" ? (
+        <InputAccessoryView nativeID={inputAccessoryViewID}>
+          <View style={styles.keyboardAccessory}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={accessoryActionLabel}
+              hitSlop={8}
+              onPress={submitInput}
+              style={styles.keyboardAccessoryButton}
+            >
+              <Text style={styles.keyboardAccessoryButtonText}>
+                {accessoryActionLabel}
+              </Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      ) : null}
+    </>
+  );
+}
+
+function RirInput({
+  value,
+  onChangeText,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+}) {
+  const inputRef = useRef<TextInput | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const inputAccessoryViewID = useRef(
+    `workout-rir-input-${Math.random().toString(36).slice(2)}`,
+  ).current;
+  const dismiss = () => {
+    inputRef.current?.blur();
+    Keyboard.dismiss();
+  };
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Reps In Reserve input"
+        onPress={() => inputRef.current?.focus()}
+        style={styles.rirCard}
+      >
+        <View style={styles.rirHeader}>
+          <View style={styles.rirCopy}>
+            <Text style={styles.rirLabel}>Reps In Reserve (RIR)</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="What is Reps In Reserve?"
+              hitSlop={10}
+              onPress={() => setInfoOpen(true)}
+              style={styles.rirInfoBtn}
+            >
+              <Ionicons
+                name="information-circle-outline"
+                size={18}
+                color={C.primary}
+              />
+            </Pressable>
+          </View>
+          <TextInput
+            ref={inputRef}
+            value={value}
+            onChangeText={onChangeText}
+            placeholder="--"
+            placeholderTextColor={C.textMuted}
+            keyboardType="number-pad"
+            returnKeyType="done"
+            blurOnSubmit
+            onSubmitEditing={dismiss}
+            selectTextOnFocus
+            inputAccessoryViewID={
+              Platform.OS === "ios" ? inputAccessoryViewID : undefined
+            }
+            style={styles.rirInput}
+          />
+        </View>
+      </Pressable>
+      <Modal
+        visible={infoOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInfoOpen(false)}
+      >
+        <Pressable
+          style={styles.rirPopoverBackdrop}
+          onPress={() => setInfoOpen(false)}
+        >
+          <Pressable style={styles.rirPopoverCard}>
+            <View style={styles.rirPopoverHeader}>
+              <Text style={styles.rirPopoverTitle}>Reps in Reserve</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={10}
+                onPress={() => setInfoOpen(false)}
+              >
+                <Ionicons name="close" size={20} color={C.textMuted} />
+              </Pressable>
+            </View>
+            <Text style={styles.rirPopoverBody}>
+              How many reps could you have completed before failure? Adding RIR
+              makes recovery predictions significantly more accurate.
+            </Text>
+            <Text style={styles.rirPopoverScale}>
+              0 = failure, 1 = one rep left, 2 = two reps left, 3 = three reps
+              left, 4+ = plenty left.
+            </Text>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      {Platform.OS === "ios" ? (
+        <InputAccessoryView nativeID={inputAccessoryViewID}>
+          <View style={styles.keyboardAccessory}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Done"
+              hitSlop={8}
+              onPress={dismiss}
+              style={styles.keyboardAccessoryButton}
+            >
+              <Text style={styles.keyboardAccessoryButtonText}>Done</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      ) : null}
+    </>
   );
 }
 
@@ -740,6 +905,114 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 13,
     color: C.textMuted,
+  },
+  rirCard: {
+    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.025)",
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 6,
+  },
+  rirHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  rirCopy: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  rirLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: C.primary,
+    textTransform: "uppercase",
+  },
+  rirInfoBtn: {
+    padding: 2,
+  },
+  rirInput: {
+    width: 54,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    textAlign: "center",
+    fontFamily: F.black,
+    fontSize: 22,
+    color: C.textPrimary,
+    padding: 0,
+  },
+  rirPopoverBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.7)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  rirPopoverCard: {
+    width: "100%",
+    maxWidth: 320,
+    backgroundColor: C.surface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    padding: 20,
+    gap: 12,
+  },
+  rirPopoverHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  rirPopoverTitle: {
+    fontFamily: F.bold,
+    fontSize: 17,
+    letterSpacing: -0.2,
+    color: C.primary,
+  },
+  rirPopoverBody: {
+    fontFamily: F.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: C.textSecondary,
+  },
+  rirPopoverScale: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: C.textMuted,
+  },
+  keyboardAccessory: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    backgroundColor: "#14110f",
+    borderTopWidth: 1,
+    borderTopColor: C.borderSoft,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  keyboardAccessoryButton: {
+    minWidth: 72,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: C.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  keyboardAccessoryButtonText: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    color: "#fff",
   },
   swipeHint: {
     flexDirection: "row",

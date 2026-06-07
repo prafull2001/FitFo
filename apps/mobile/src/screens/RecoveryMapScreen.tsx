@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import Body, {
@@ -35,9 +36,10 @@ import {
   RECOVERY_MUSCLES,
   RECOVERY_MUSCLE_LABELS,
   RECOVERY_MUSCLE_TO_BODY_SLUGS,
+  RECOVERY_CONFIDENCE_META,
   RECOVERY_STAGE_META,
-  type RecoveryStage,
   type MuscleRecoveryState,
+  type RecoveryMuscle,
   computeRecoveryMap,
   formatLastHit,
 } from "../lib/recovery";
@@ -60,13 +62,6 @@ interface RecoveryMapScreenProps {
 
 /** Recompute the continuous % climb roughly once a minute while mounted. */
 const TICK_MS = 60_000;
-const STAGE_ORDER: RecoveryStage[] = [
-  "fatigued",
-  "recovering",
-  "almost",
-  "fresh",
-];
-
 // Smooth red→orange→yellow→green interpolation based on recovery %.
 // 0% = fully fatigued (red), 100% = fully recovered (green).
 function percentToRecoveryColor(pct: number): string {
@@ -89,6 +84,15 @@ function percentToRecoveryColor(pct: number): string {
 }
 
 const RECOVERY_GRADIENT_COLORS = ["#DC2626", "#F97316", "#FACC15", "#22C55E"] as const;
+
+type RecoveryOverrideEvent = {
+  muscle: RecoveryMuscle;
+  overriddenAt: string;
+};
+
+function getRecoveryOverrideStorageKey(profileId: string | null | undefined) {
+  return `@fitfo:recovery-ready-overrides:v1:${profileId || "anonymous"}`;
+}
 
 export function RecoveryMapScreen({
   completedWorkouts,
@@ -114,6 +118,7 @@ export function RecoveryMapScreen({
   const [feedbackRating, setFeedbackRating] = useState<number | null>(null);
   const [feedbackWentWell, setFeedbackWentWell] = useState("");
   const [feedbackChangeNext, setFeedbackChangeNext] = useState("");
+  const [recoveryOverrides, setRecoveryOverrides] = useState<RecoveryOverrideEvent[]>([]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -137,10 +142,77 @@ export function RecoveryMapScreen({
     };
   }, [profile?.id]);
 
-  const recoveryMap = useMemo(
-    () => computeRecoveryMap(completedWorkouts, now),
-    [completedWorkouts, now],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    const key = getRecoveryOverrideStorageKey(profile?.id);
+    void AsyncStorage.getItem(key)
+      .then((raw) => {
+        if (cancelled || !raw) {
+          if (!cancelled) setRecoveryOverrides([]);
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setRecoveryOverrides(
+            parsed.filter(
+              (event): event is RecoveryOverrideEvent =>
+                event &&
+                RECOVERY_MUSCLES.includes(event.muscle) &&
+                typeof event.overriddenAt === "string",
+            ),
+          );
+        } else {
+          setRecoveryOverrides([]);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRecoveryOverrides([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id]);
+
+  const recoveryMap = useMemo(() => {
+    const base = computeRecoveryMap(completedWorkouts, now);
+    const latestOverrideByMuscle = new Map<RecoveryMuscle, RecoveryOverrideEvent>();
+    for (const event of recoveryOverrides) {
+      const previous = latestOverrideByMuscle.get(event.muscle);
+      if (
+        !previous ||
+        Date.parse(event.overriddenAt) > Date.parse(previous.overriddenAt)
+      ) {
+        latestOverrideByMuscle.set(event.muscle, event);
+      }
+    }
+    const next = { ...base };
+    for (const muscle of RECOVERY_MUSCLES) {
+      const override = latestOverrideByMuscle.get(muscle);
+      if (!override) {
+        continue;
+      }
+      const overrideMs = Date.parse(override.overriddenAt);
+      const lastHitMs = next[muscle].lastHitAt
+        ? Date.parse(next[muscle].lastHitAt)
+        : null;
+      if (!Number.isFinite(overrideMs)) {
+        continue;
+      }
+      if (lastHitMs != null && Number.isFinite(lastHitMs) && lastHitMs > overrideMs) {
+        continue;
+      }
+      next[muscle] = {
+        ...next[muscle],
+        stage: "ready",
+        percent: 100,
+        fatigueScore: 0,
+        overrideAt: override.overriddenAt,
+      };
+    }
+    return next;
+  }, [completedWorkouts, now, recoveryOverrides]);
 
   // Each body part can take one color; if a muscle maps to multiple slugs
   // (e.g. back = upper-back + lower-back + trapezius), we paint all of them
@@ -149,12 +221,12 @@ export function RecoveryMapScreen({
     const parts: ExtendedBodyPart[] = [];
     for (const muscle of RECOVERY_MUSCLES) {
       const state = recoveryMap[muscle];
-      // Fresh muscles render in the body's default fill so the figure doesn't
+      // Ready muscles render in the body's default fill so the figure doesn't
       // become a sea of green on the first load.
-      if (state.stage === "fresh") {
+      if (state.stage === "ready") {
         continue;
       }
-      const color = RECOVERY_STAGE_META[state.stage].color;
+      const color = percentToRecoveryColor(state.percent);
       for (const slug of RECOVERY_MUSCLE_TO_BODY_SLUGS[muscle]) {
         parts.push({ slug: slug as Slug, color });
       }
@@ -166,15 +238,15 @@ export function RecoveryMapScreen({
     () => RECOVERY_MUSCLES.map((muscle) => recoveryMap[muscle]),
     [recoveryMap],
   );
-  const recoveringStates = useMemo(
-    () => recoveryStates.filter((state) => state.stage !== "fresh"),
+  const nonReadyStates = useMemo(
+    () => recoveryStates.filter((state) => state.stage !== "ready"),
     [recoveryStates],
   );
-  const freshStates = useMemo(
-    () => recoveryStates.filter((state) => state.stage === "fresh"),
+  const readyStates = useMemo(
+    () => recoveryStates.filter((state) => state.stage === "ready"),
     [recoveryStates],
   );
-  const isAllFresh = recoveringStates.length === 0;
+  const isAllReady = nonReadyStates.length === 0;
 
   // Two bodies must fit inside the horizontal padding of the card. The default
   // wrapper is 200px wide at scale 1; we leave a little gutter between them.
@@ -265,6 +337,33 @@ export function RecoveryMapScreen({
     void storeCustomProgramRecord(profile.id, nextRecord).catch(() => undefined);
   };
 
+  const markMuscleReady = (muscle: RecoveryMuscle) => {
+    Alert.alert(
+      "Feeling Ready To Train?",
+      `Move ${RECOVERY_MUSCLE_LABELS[muscle]} to Ready To Train now?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Confirm",
+          onPress: () => {
+            const event: RecoveryOverrideEvent = {
+              muscle,
+              overriddenAt: new Date().toISOString(),
+            };
+            setRecoveryOverrides((previous) => {
+              const next = [...previous, event].slice(-200);
+              void AsyncStorage.setItem(
+                getRecoveryOverrideStorageKey(profile?.id),
+                JSON.stringify(next),
+              ).catch(() => undefined);
+              return next;
+            });
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScrollView
       style={styles.container}
@@ -278,13 +377,13 @@ export function RecoveryMapScreen({
         <Text style={styles.title}>Recovery</Text>
         <View style={[
           styles.statusChip,
-          { borderColor: isAllFresh ? "#22C55E55" : "#F9731655", backgroundColor: isAllFresh ? "#22C55E1F" : "#F973161F" },
+          { borderColor: isAllReady ? "#22C55E55" : "#F9731655", backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F" },
         ]}>
-          <View style={[styles.statusDot, { backgroundColor: isAllFresh ? "#22C55E" : "#F97316" }]} />
-          <Text style={[styles.statusChipText, { color: isAllFresh ? "#22C55E" : "#F97316" }]}>
-            {isAllFresh
-              ? `${freshStates.length} / ${RECOVERY_MUSCLES.length} ready`
-              : `${recoveringStates.length} recovering`}
+          <View style={[styles.statusDot, { backgroundColor: isAllReady ? "#22C55E" : "#F97316" }]} />
+          <Text style={[styles.statusChipText, { color: isAllReady ? "#22C55E" : "#F97316" }]}>
+            {isAllReady
+              ? `${readyStates.length} / ${RECOVERY_MUSCLES.length} ready`
+              : `${nonReadyStates.length} with fatigue`}
           </Text>
         </View>
       </View>
@@ -325,25 +424,26 @@ export function RecoveryMapScreen({
             style={styles.gradientScaleBar}
           />
           <View style={styles.gradientScaleLabels}>
-            {["Fatigued", "Recovering", "Almost", "Fresh"].map((label) => (
+            {["Highly Fatigued", "Recovering", "Trainable", "Ready"].map((label) => (
               <Text key={label} style={styles.gradientScaleLabel}>{label}</Text>
             ))}
           </View>
         </View>
       </View>
 
-      {isAllFresh ? (
+      {isAllReady ? (
         <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
       ) : (
         <NeedsAttentionCard
-          states={recoveringStates}
+          onMarkReady={markMuscleReady}
+          states={nonReadyStates}
           themeMode={themeMode}
           totalCount={RECOVERY_MUSCLES.length}
         />
       )}
 
-      {!isAllFresh && freshStates.length > 0 ? (
-        <ReadyToTrainCard states={freshStates} themeMode={themeMode} />
+      {readyStates.length > 0 ? (
+        <ReadyToTrainCard states={readyStates} themeMode={themeMode} />
       ) : null}
 
       {profile ? (
@@ -607,9 +707,9 @@ function AllFreshCard({
       <View style={styles.freshIconCircle}>
         <Ionicons color={FRESH_GREEN} name="checkmark" size={28} />
       </View>
-      <Text style={styles.allFreshTitle}>All muscles fresh</Text>
+      <Text style={styles.allFreshTitle}>All muscles ready</Text>
       <Text style={styles.allFreshSubtitle}>
-        Every group is fully recovered. Train anything you like today.
+        No meaningful recovery demand is detected from your logged sets.
       </Text>
       {onOpenWorkouts ? (
         <Pressable onPress={onOpenWorkouts} style={styles.startWorkoutButton}>
@@ -622,24 +722,27 @@ function AllFreshCard({
 }
 
 function NeedsAttentionCard({
+  onMarkReady,
   states,
   themeMode,
   totalCount,
 }: {
+  onMarkReady: (muscle: RecoveryMuscle) => void;
   states: MuscleRecoveryState[];
   themeMode: ThemeMode;
   totalCount: number;
 }) {
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
+  const hasUnknownConfidence = states.some((state) => state.confidence === "unknown");
 
   return (
     <View style={styles.needsCard}>
       <View style={styles.needsHeader}>
         <View style={styles.summaryCopy}>
-          <Text style={styles.summaryTitle}>Still recovering</Text>
+          <Text style={styles.summaryTitle}>Recovery demand</Text>
           <Text style={styles.summarySubtitle}>
-            Train around these, or train them lightly.
+            Fatigue is based on logged weight, reps, RIR, rest, and muscle attribution.
           </Text>
         </View>
         <Text style={styles.countText}>
@@ -650,6 +753,7 @@ function NeedsAttentionCard({
         {states.map((state) => (
           <RecoveryBar
             key={state.muscle}
+            onMarkReady={onMarkReady}
             state={state}
             themeMode={themeMode}
           />
@@ -668,6 +772,9 @@ function ReadyToTrainCard({
 }) {
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
+  const hasUnknownConfidence = states.some(
+    (state) => state.confidence === "unknown",
+  );
 
   return (
     <View style={styles.readyCard}>
@@ -686,23 +793,41 @@ function ReadyToTrainCard({
             <Text style={styles.muscleChipText}>
               {RECOVERY_MUSCLE_LABELS[state.muscle]}
             </Text>
+            {state.confidence !== "unknown" ? (
+              <Text
+                style={[
+                  styles.muscleChipConfidence,
+                  { color: RECOVERY_CONFIDENCE_META[state.confidence].color },
+                ]}
+              >
+                {RECOVERY_CONFIDENCE_META[state.confidence].label}
+              </Text>
+            ) : null}
           </View>
         ))}
       </View>
+      {hasUnknownConfidence ? (
+        <Text style={styles.readyConfidenceHint}>
+          Add weight, reps, and RIR for more accurate recovery predictions.
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 function RecoveryBar({
+  onMarkReady,
   state,
   themeMode,
 }: {
+  onMarkReady: (muscle: RecoveryMuscle) => void;
   state: MuscleRecoveryState;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
   const styles = createBarStyles(theme);
   const meta = RECOVERY_STAGE_META[state.stage];
+  const confidenceMeta = RECOVERY_CONFIDENCE_META[state.confidence];
   const label = RECOVERY_MUSCLE_LABELS[state.muscle];
   const percent = Math.round(state.percent);
   const barColor = percentToRecoveryColor(percent);
@@ -724,23 +849,39 @@ function RecoveryBar({
         <View style={[styles.fill, { width: `${percent}%`, backgroundColor: barColor }]} />
       </View>
 
-      <Text style={styles.lastHit}>{getRecoveryBarDetail(state)}</Text>
+      <View style={styles.detailRow}>
+        <Text style={styles.lastHit}>{getRecoveryBarDetail(state)}</Text>
+        <View
+          style={[
+            styles.confidencePill,
+            {
+              borderColor: `${confidenceMeta.color}55`,
+              backgroundColor: `${confidenceMeta.color}1F`,
+            },
+          ]}
+        >
+          <Text style={[styles.confidenceText, { color: confidenceMeta.color }]}>
+            {confidenceMeta.label}
+          </Text>
+        </View>
+      </View>
+      <Text style={styles.confidenceBody}>{confidenceMeta.body}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Feeling Ready To Train ${label}`}
+        onPress={() => onMarkReady(state.muscle)}
+        style={styles.readyOverrideButton}
+      >
+        <Ionicons color={theme.colors.primary} name="checkmark-circle-outline" size={15} />
+        <Text style={styles.readyOverrideText}>Feeling Ready To Train?</Text>
+      </Pressable>
     </View>
   );
 }
 
 function getRecoveryBarDetail(state: MuscleRecoveryState) {
-  if (state.stage === "fresh") {
-    return "Ready to train.";
-  }
-
-  const suffixByStage: Record<Exclude<RecoveryStage, "fresh">, string> = {
-    fatigued: "just trained",
-    recovering: "give it more time",
-    almost: "train lightly",
-  };
-
-  return `${formatLastHit(state)} - ${suffixByStage[state.stage]}`;
+  const fatigue = `Fatigue ${state.fatigueScore}`;
+  return `${formatLastHit(state)} - ${fatigue}`;
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
@@ -979,17 +1120,23 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       color: theme.colors.textMuted,
     },
+    readyConfidenceHint: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.colors.textMuted,
+    },
     chipRow: {
       flexDirection: "row",
       flexWrap: "wrap",
       gap: 8,
     },
     muscleChip: {
-      minHeight: 34,
+      minHeight: 46,
       borderRadius: 17,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 13,
+      paddingVertical: 7,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surfaceMuted,
@@ -999,6 +1146,14 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
+    },
+    muscleChipConfidence: {
+      fontSize: 9.5,
+      lineHeight: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 0.5,
+      textTransform: "uppercase",
     },
   });
 
@@ -1056,8 +1211,51 @@ const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
     },
     lastHit: {
+      flex: 1,
       fontSize: 11,
       color: theme.colors.textMuted,
+    },
+    detailRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    confidencePill: {
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+    },
+    confidenceText: {
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+      letterSpacing: 0.5,
+      textTransform: "uppercase",
+    },
+    confidenceBody: {
+      fontSize: 11,
+      lineHeight: 15,
+      color: theme.colors.textMuted,
+    },
+    readyOverrideButton: {
+      alignSelf: "flex-start",
+      minHeight: 34,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 11,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginTop: 2,
+    },
+    readyOverrideText: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
   });
 

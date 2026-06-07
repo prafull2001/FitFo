@@ -94,6 +94,7 @@ function buildCoachDraftLoggedSummary(set: ActiveSetPreview): string | null {
   const parts: string[] = [];
   if (w) parts.push(`${w} lb`);
   if (r) parts.push(set.targetDurationSec != null ? `${r}s held` : `${r} reps`);
+  if (set.rir?.trim()) parts.push(`${set.rir.trim()} RIR`);
   return parts.join(" · ") || null;
 }
 
@@ -477,6 +478,7 @@ export function ActiveWorkoutScreen({
         targetDurationSec: last.targetDurationSec,
         loggedWeight: "",
         loggedReps: "",
+        rir: "",
         completed: false,
       });
       return next;
@@ -620,6 +622,11 @@ export function ActiveWorkoutScreen({
                         ? (v) => updateCurrentSet({ loggedReps: v })
                         : () => {}
                     }
+                    onRirChange={
+                      isTop
+                        ? (v) => updateCurrentSet({ rir: v })
+                        : () => {}
+                    }
                     onNotesChange={
                       isTop
                         ? (v) =>
@@ -716,6 +723,7 @@ export function ActiveWorkoutScreen({
                     targetDurationSec: null,
                     loggedWeight: "",
                     loggedReps: "",
+                    rir: "",
                     completed: false,
                   },
                   {
@@ -725,6 +733,7 @@ export function ActiveWorkoutScreen({
                     targetDurationSec: null,
                     loggedWeight: "",
                     loggedReps: "",
+                    rir: "",
                     completed: false,
                   },
                   {
@@ -734,6 +743,7 @@ export function ActiveWorkoutScreen({
                     targetDurationSec: null,
                     loggedWeight: "",
                     loggedReps: "",
+                    rir: "",
                     completed: false,
                   },
                 ],

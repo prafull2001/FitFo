@@ -1274,7 +1274,7 @@ export function AuthLandingScreen({
           index={8}
           next={next}
           title="A coach that reads your body."
-          subtitle="Open chat — the coach already sees what's fresh, what's still recovering, and what to hit next."
+          subtitle="Open chat — the coach already sees what's ready, what's still recovering, and what to hit next."
           width={width}
         >
           <CoachRecoveryPreview />
@@ -2070,11 +2070,11 @@ function CoachRecoveryPreview() {
 
   type DemoSlot = {
     slug: DemoMuscleSlug;
-    stage: Exclude<RecoveryStage, "fresh">;
+    stage: Exclude<RecoveryStage, "ready">;
   };
 
   // Mocked recovery snapshot: yesterday's push (chest / triceps / shoulders /
-  // abs) still cooking, Monday's pull (biceps / forearms) near fresh, legs
+  // abs) still cooking, Monday's pull (biceps / forearms) trainable, legs
   // fully recovered. Matches the chat reply below so the demo reads cleanly.
   const demoSlots: DemoSlot[] = [
     { slug: "chest", stage: "recovering" },
@@ -2082,8 +2082,8 @@ function CoachRecoveryPreview() {
     { slug: "triceps", stage: "recovering" },
     { slug: "abs", stage: "recovering" },
     { slug: "obliques", stage: "recovering" },
-    { slug: "biceps", stage: "almost" },
-    { slug: "forearm", stage: "almost" },
+    { slug: "biceps", stage: "trainable" },
+    { slug: "forearm", stage: "trainable" },
   ];
 
   const bodyData = useMemo<ExtendedBodyPart[]>(
@@ -2105,14 +2105,14 @@ function CoachRecoveryPreview() {
   const recoveringRows: Array<{
     label: string;
     detail: string;
-    stage: Exclude<RecoveryStage, "fresh">;
+    stage: Exclude<RecoveryStage, "ready">;
   }> = [
     { label: "Chest", detail: "18h", stage: "recovering" },
     { label: "Triceps", detail: "18h", stage: "recovering" },
-    { label: "Biceps", detail: "54h", stage: "almost" },
+    { label: "Biceps", detail: "54h", stage: "trainable" },
   ];
 
-  const freshSummary = `${RECOVERY_MUSCLE_LABELS.back}, legs · fresh`;
+  const freshSummary = `${RECOVERY_MUSCLE_LABELS.back}, legs · ready`;
 
   const defaultBodyFill = colors.isDark ? "#1F1D1B" : "#E5ECF7";
   const defaultBodyStroke = colors.isDark ? "#3A3631" : "#C9D5E6";
@@ -2204,7 +2204,7 @@ function CoachRecoveryPreview() {
                 Chest, triceps, and shoulders are still cooking from yesterday
                 (~<Text style={styles.coachPreviewAssistantBold}>62%</Text>).
                 Back and legs are{" "}
-                <Text style={styles.coachPreviewAssistantBold}>fresh</Text> —
+                <Text style={styles.coachPreviewAssistantBold}>ready</Text> —
                 pull or quad day fits.{" "}
                 <Text style={styles.coachPreviewCitation}>[1]</Text>
               </Text>
@@ -2230,7 +2230,7 @@ function CoachRecoveryPreview() {
                     <Text style={styles.coachPreviewAssistantBold}>3×8</Text>,
                     face pull{" "}
                     <Text style={styles.coachPreviewAssistantBold}>3×12</Text>.
-                    Keep RIR 1-2 — biceps aren't fully fresh yet.{" "}
+                    Keep RIR 1-2 — biceps are trainable, not fully recovered yet.{" "}
                     <Text style={styles.coachPreviewCitation}>[2]</Text>
                   </Text>
                 </View>
