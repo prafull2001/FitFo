@@ -48,7 +48,7 @@ export default function WorkoutFinishModal({
             <StatCell label="Time" value={formatClock(elapsed)} />
             <StatCell
               label="Volume"
-              value={roundedVolume > 0 ? roundedVolume.toLocaleString() : "—"}
+              value={roundedVolume > 0 ? roundedVolume.toLocaleString() : "-"}
               suffix={roundedVolume > 0 ? "lb" : undefined}
             />
           </View>
@@ -56,7 +56,7 @@ export default function WorkoutFinishModal({
           {skippedCount > 0 ? (
             <View style={styles.skippedWarning}>
               <Text style={styles.skippedText}>
-                {skippedCount} {skippedCount === 1 ? "set" : "sets"} skipped — that's okay.
+                {skippedCount} {skippedCount === 1 ? "set" : "sets"} skipped. That's okay.
               </Text>
             </View>
           ) : null}

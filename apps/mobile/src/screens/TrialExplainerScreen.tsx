@@ -95,8 +95,8 @@ export function TrialExplainerScreen({
       <Text style={styles.eyebrow}>Fitfo Pro · Required</Text>
       <Text style={styles.title}>7 days completely free.</Text>
       <Text style={styles.body}>
-        Fitfo is a paid app. Try every feature completely free for 7 days —
-        payment method required upfront so your access is uninterrupted when
+        Fitfo is a paid app. Try every feature completely free for 7 days.
+        Payment method required upfront so your access is uninterrupted when
         the trial ends.
       </Text>
 

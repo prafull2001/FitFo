@@ -116,7 +116,7 @@ export default function WorkoutRestOverlay({
 
       {/* Continue button */}
       <Pressable onPress={onDone} style={styles.continueBtn}>
-        <Text style={styles.continueBtnText}>I'm ready — continue</Text>
+        <Text style={styles.continueBtnText}>I'm ready to continue</Text>
       </Pressable>
     </View>
   );

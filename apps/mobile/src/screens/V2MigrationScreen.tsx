@@ -285,10 +285,10 @@ function getUsernameHint(
     return "Checking availability…";
   }
   if (availability === "taken") {
-    return "Already taken — pick a different handle.";
+    return "Already taken. Pick a different handle.";
   }
   if (availability === "error") {
-    return "Couldn't verify right now — we'll confirm on submit.";
+    return "Couldn't verify right now. We'll confirm on submit.";
   }
   if (availability === "available") {
     return "Available.";
@@ -660,7 +660,7 @@ function InstagramStep({
       onPrimary={() => isValid && onSubmit(clean)}
       onSkip={onSkip}
       primaryDisabled={!isValid}
-      subtitle="Optional — connect your handle to personalize your profile and upcoming social features. You can skip this."
+      subtitle="Optional. Connect your handle to personalize your profile and upcoming social features. You can skip this."
       themeMode={themeMode}
       title="Add your Instagram?"
       total={total}

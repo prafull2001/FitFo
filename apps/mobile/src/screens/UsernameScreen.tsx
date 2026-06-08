@@ -59,10 +59,10 @@ function getResolvedHint(
     return "Checking availability…";
   }
   if (availability === "taken") {
-    return "Already taken — pick a different handle.";
+    return "Already taken. Pick a different handle.";
   }
   if (availability === "error") {
-    return "Could not verify right now — we'll try again on submit.";
+    return "Could not verify right now. We'll try again on submit.";
   }
   if (availability === "available") {
     return "Available.";

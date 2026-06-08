@@ -153,6 +153,7 @@ function deriveLiveActivityProgress(
 export function ActiveWorkoutScreen({
   session,
   onFinish,
+  onBack,
   coachMessages,
   setCoachMessages,
   onCoachButtonMeasured,
@@ -172,7 +173,7 @@ export function ActiveWorkoutScreen({
     deepCloneExercises(session.exercises),
   );
   const [restState, setRestState] = useState<RestState | null>(null);
-  const [globalRestSeconds, setGlobalRestSeconds] = useState(90);
+  const [globalRestSeconds, setGlobalRestSeconds] = useState(150);
   const [showRestPicker, setShowRestPicker] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
@@ -451,10 +452,21 @@ export function ActiveWorkoutScreen({
       return next;
     });
 
-    if (globalRestSeconds > 0) {
-      setRestState({ targetSeconds: globalRestSeconds, startedAt: Date.now() });
+    // Rest after a logged set uses that exercise's rest, which defaults to the
+    // global "Set rest" value but can be overridden per exercise.
+    const exerciseRestSeconds =
+      exercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
+    if (exerciseRestSeconds > 0) {
+      setRestState({ targetSeconds: exerciseRestSeconds, startedAt: Date.now() });
     }
   }, [cursor, exercises, globalRestSeconds]);
+
+  // "Set rest" is the global default applied to every exercise. Individual
+  // exercises can still be given a different rest afterward via the edit sheet.
+  const handleSetGlobalRest = useCallback((seconds: number) => {
+    setGlobalRestSeconds(seconds);
+    setExercises((prev) => prev.map((e) => ({ ...e, restSeconds: seconds })));
+  }, []);
 
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
@@ -554,6 +566,7 @@ export function ActiveWorkoutScreen({
         done={progress.done}
         total={progress.total}
         isPaused={isPaused}
+        onExit={onBack}
         onTogglePause={togglePause}
         sourceUrl={session.sourceUrl}
         onOpenSource={handleOpenSource}
@@ -714,7 +727,7 @@ export function ActiveWorkoutScreen({
                 subtitle: "",
                 blockName: "Accessory",
                 notes: null,
-                restSeconds: 90,
+                restSeconds: globalRestSeconds,
                 sets: [
                   {
                     id: `s-new-${Date.now()}-1`,
@@ -766,7 +779,7 @@ export function ActiveWorkoutScreen({
       <RestTimerPickerModal
         visible={showRestPicker}
         currentSeconds={globalRestSeconds}
-        onConfirm={setGlobalRestSeconds}
+        onConfirm={handleSetGlobalRest}
         onClose={() => setShowRestPicker(false)}
       />
 

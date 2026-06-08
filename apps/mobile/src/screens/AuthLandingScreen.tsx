@@ -1274,7 +1274,7 @@ export function AuthLandingScreen({
           index={8}
           next={next}
           title="A coach that reads your body."
-          subtitle="Open chat — the coach already sees what's ready, what's still recovering, and what to hit next."
+          subtitle="Open chat. The coach already sees what's ready, what's still recovering, and what to hit next."
           width={width}
         >
           <CoachRecoveryPreview />
@@ -1825,13 +1825,13 @@ function getProposedUsernameHint(
     return "Checking availability…";
   }
   if (availability === "taken") {
-    return "Already taken — try a different handle.";
+    return "Already taken. Try a different handle.";
   }
   if (availability === "available") {
     return "Available.";
   }
   if (availability === "error") {
-    return "Couldn't verify right now — we'll confirm at sign-up.";
+    return "Couldn't verify right now. We'll confirm at sign-up.";
   }
   return "Enter a username.";
 }
@@ -2204,8 +2204,8 @@ function CoachRecoveryPreview() {
                 Chest, triceps, and shoulders are still cooking from yesterday
                 (~<Text style={styles.coachPreviewAssistantBold}>62%</Text>).
                 Back and legs are{" "}
-                <Text style={styles.coachPreviewAssistantBold}>ready</Text> —
-                pull or quad day fits.{" "}
+                <Text style={styles.coachPreviewAssistantBold}>ready</Text>.
+                Pull or quad day fits.{" "}
                 <Text style={styles.coachPreviewCitation}>[1]</Text>
               </Text>
             </View>
@@ -2230,7 +2230,7 @@ function CoachRecoveryPreview() {
                     <Text style={styles.coachPreviewAssistantBold}>3×8</Text>,
                     face pull{" "}
                     <Text style={styles.coachPreviewAssistantBold}>3×12</Text>.
-                    Keep RIR 1-2 — biceps are trainable, not fully recovered yet.{" "}
+                    Keep RIR 1-2. Biceps are trainable, not fully recovered yet.{" "}
                     <Text style={styles.coachPreviewCitation}>[2]</Text>
                   </Text>
                 </View>

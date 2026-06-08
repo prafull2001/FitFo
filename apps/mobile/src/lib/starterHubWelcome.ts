@@ -50,12 +50,12 @@ export function getSavedWorkoutsCoachmarkTitle(sex: OnboardingSex | null): strin
 
 export function getSavedWorkoutsCoachmarkBody(sex: OnboardingSex | null): string {
   if (sex === "female") {
-    return "Your Nicolette leg day is already saved—tap here to open it.";
+    return "Your Nicolette leg day is already saved. Tap here to open it.";
   }
   if (sex === "male") {
-    return "Your Nuno push workout is already saved—tap here to open it.";
+    return "Your Nuno push workout is already saved. Tap here to open it.";
   }
-  return "Your demo workout is already saved—tap here to open it.";
+  return "Your demo workout is already saved. Tap here to open it.";
 }
 
 export function getFirstHubTipStorageKey(profileId: string): string {

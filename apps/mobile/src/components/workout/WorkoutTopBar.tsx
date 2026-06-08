@@ -1,5 +1,6 @@
 import React, { type RefObject } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
@@ -13,6 +14,8 @@ interface WorkoutTopBarProps {
   total: number;
   isPaused: boolean;
   onTogglePause: () => void;
+  /** Leaves the workout for the hub without ending it (session stays alive). */
+  onExit?: () => void;
   /** When set, renders a "view source video" button that opens the URL. */
   sourceUrl?: string | null;
   onOpenSource?: () => void;
@@ -31,6 +34,7 @@ export default function WorkoutTopBar({
   total,
   isPaused,
   onTogglePause,
+  onExit,
   sourceUrl,
   onOpenSource,
   onCoach,
@@ -49,6 +53,17 @@ export default function WorkoutTopBar({
       {/* Row 1: pause | coach + overview + finish */}
       <View style={styles.row1}>
         <View style={styles.leftButtons}>
+          {onExit ? (
+            <Pressable
+              onPress={onExit}
+              style={styles.iconBtn}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Leave workout and keep it running"
+            >
+              <Ionicons name="chevron-back" size={20} color={C.textMuted} />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={onTogglePause}
             style={[styles.iconBtn, isPaused && styles.iconBtnActive]}
@@ -84,8 +99,14 @@ export default function WorkoutTopBar({
             ref={coachButtonRef as RefObject<View>}
             onPress={onCoach}
             style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Open coach"
           >
-            <Text style={styles.iconBtnText}>💬</Text>
+            <Ionicons
+              name="chatbubble-ellipses-outline"
+              size={17}
+              color={C.textMuted}
+            />
           </Pressable>
 
           <Pressable onPress={onOverview} style={styles.iconBtn}>

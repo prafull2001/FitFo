@@ -59,7 +59,7 @@ const GENERIC_ROUTINE_TITLES = new Set([
 ]);
 
 /** When parsing omits per-exercise `rest_sec`, rest UI and timers use this fallback. */
-export const DEFAULT_REST_BETWEEN_SETS_SEC = 90;
+export const DEFAULT_REST_BETWEEN_SETS_SEC = 150;
 
 /** Prefer plan/log average rest between sets when present; fallback so countdowns aren't blank. */
 export function resolveExerciseRestBaseline(
