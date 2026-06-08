@@ -7,7 +7,7 @@ export default {
     slug: "fitfo-mobile",
     version: "1.0.6",
     orientation: "portrait",
-    icon: "./assets/vector-no-bg.png",
+    icon: "./assets/icon.png",
     scheme: "fitfo",
     userInterfaceStyle: "dark",
     newArchEnabled: true,
@@ -20,7 +20,7 @@ export default {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
       buildNumber: "33",
-      icon: "./assets/vector-no-bg.png",
+      icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
@@ -31,7 +31,7 @@ export default {
     },
     android: {
       adaptiveIcon: {
-        foregroundImage: "./assets/vector-no-bg.png",
+        foregroundImage: "./assets/icon.png",
         backgroundColor: "#000000",
       },
       edgeToEdgeEnabled: true,
