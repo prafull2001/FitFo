@@ -392,6 +392,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
       textAlign: "center",
     },
     retryButton: {
@@ -492,6 +494,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     sourceRow: {
       flexDirection: "row",
@@ -543,8 +547,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     workoutMeta: {
       color: theme.colors.textMuted,
       fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     workoutCardPressed: {
       opacity: 0.88,

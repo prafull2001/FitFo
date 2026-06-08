@@ -14,7 +14,7 @@ import {
   CUSTOM_PROGRAM_FREQUENCIES,
   CUSTOM_PROGRAM_GOAL_OPTIONS,
   CUSTOM_PROGRAM_WEEKDAY_LABELS,
-  formatProgramWeekdayList,
+  formatProgramScheduleLabel,
   getProgramSplitLabel,
   getSupportedProgramGoalsFromOnboarding,
   isCustomProgramSupportedGoal,
@@ -144,7 +144,9 @@ export function CustomProgramBuilderModal({
       profile.onboarding?.experience_level ||
       "intermediate",
   );
-  const [scheduleMode, setScheduleMode] = useState<"fixed" | "flexible">("fixed");
+  const [scheduleMode, setScheduleMode] = useState<"fixed" | "flexible">(() =>
+    initialConfig?.scheduleMode ?? "fixed",
+  );
   const [weekdays, setWeekdays] = useState<CustomProgramWeekday[]>(() =>
     resolveInitialWeekdays(
       coerceFrequency(initialConfig?.frequency ?? profile.onboarding?.days_per_week),
@@ -178,7 +180,7 @@ export function CustomProgramBuilderModal({
         profile.onboarding?.experience_level ||
         "intermediate",
     );
-    setScheduleMode("fixed");
+    setScheduleMode(initialConfig?.scheduleMode ?? "fixed");
     setWeekdays(resolveInitialWeekdays(nextFrequency, initialConfig));
     setError(null);
     setIsSubmitting(false);
@@ -187,7 +189,11 @@ export function CustomProgramBuilderModal({
 
   const stepIndex = step === "complete" ? STEPS.length : STEPS.indexOf(step);
   const selectedWeekdays = weekdays;
-  const selectedWeekdayLabel = formatProgramWeekdayList(selectedWeekdays);
+  const selectedWeekdayLabel = formatProgramScheduleLabel({
+    scheduleMode,
+    weekdays: selectedWeekdays,
+    frequency,
+  });
   const hasBuildMuscle = goals.includes("build_muscle");
   const hasFatLoss = goals.includes("lose_fat");
 
@@ -207,10 +213,10 @@ export function CustomProgramBuilderModal({
       return hasBuildMuscle;
     }
     if (step === "schedule") {
-      return selectedWeekdays.length === frequency;
+      return scheduleMode === "flexible" || selectedWeekdays.length === frequency;
     }
     return true;
-  }, [frequency, hasBuildMuscle, selectedWeekdays.length, step]);
+  }, [frequency, hasBuildMuscle, scheduleMode, selectedWeekdays.length, step]);
 
   const handleSelectFrequency = (next: CustomProgramFrequency) => {
     setFrequency(next);
@@ -231,6 +237,7 @@ export function CustomProgramBuilderModal({
   };
 
   const toggleWeekday = (weekday: CustomProgramWeekday) => {
+    setScheduleMode("fixed");
     setWeekdays((current) => {
       if (current.includes(weekday)) {
         return current.filter((day) => day !== weekday);
@@ -269,8 +276,12 @@ export function CustomProgramBuilderModal({
       );
       return;
     }
-    if (step === "schedule" && selectedWeekdays.length !== frequency) {
-      setError(`Pick exactly ${frequency} training days.`);
+    if (
+      step === "schedule" &&
+      scheduleMode === "fixed" &&
+      selectedWeekdays.length !== frequency
+    ) {
+      setError(`Pick exactly ${frequency} training days, or choose flexible schedule.`);
       return;
     }
     if (step !== "review") {
@@ -430,38 +441,92 @@ export function CustomProgramBuilderModal({
       case "schedule":
         return (
           <View style={styles.stack}>
-            <View style={styles.weekdayGrid}>
-              {sortProgramWeekdays(MONDAY_FIRST_WEEKDAYS).map((weekday) => {
-                const active = selectedWeekdays.includes(weekday);
-                const locked = !active && weekdays.length >= frequency;
-                return (
-                  <Pressable
-                    key={weekday}
-                    disabled={locked}
-                    onPress={() => toggleWeekday(weekday)}
-                    style={[
-                      styles.weekdayButton,
-                      active ? styles.weekdayButtonActive : null,
-                      locked ? styles.weekdayButtonDisabled : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.weekdayText,
-                        active ? styles.weekdayTextActive : null,
-                      ]}
-                    >
-                      {CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={styles.helperText}>
-              {selectedWeekdays.length === 0
-                ? "Tap days above to build your weekly schedule."
-                : `${selectedWeekdays.length} of ${frequency} days selected.`}
-            </Text>
+            <Pressable
+              onPress={() => {
+                setScheduleMode("flexible");
+                setWeekdays([]);
+                setError(null);
+              }}
+              style={[
+                styles.flexibleButton,
+                scheduleMode === "flexible" ? styles.flexibleButtonActive : null,
+              ]}
+            >
+              <Ionicons
+                color={
+                  scheduleMode === "flexible"
+                    ? theme.colors.surface
+                    : theme.colors.primary
+                }
+                name="calendar-outline"
+                size={22}
+              />
+              <View style={styles.flexibleCopy}>
+                <Text
+                  style={[
+                    styles.flexibleTitle,
+                    scheduleMode === "flexible" ? styles.flexibleTitleActive : null,
+                  ]}
+                >
+                  Flexible schedule
+                </Text>
+                <Text
+                  style={[
+                    styles.flexibleSubtitle,
+                    scheduleMode === "flexible"
+                      ? styles.flexibleSubtitleActive
+                      : null,
+                  ]}
+                >
+                  I don't train on the same days each week.
+                </Text>
+              </View>
+              {scheduleMode === "flexible" ? (
+                <Ionicons color={theme.colors.surface} name="checkmark" size={18} />
+              ) : null}
+            </Pressable>
+
+            {scheduleMode === "fixed" ? (
+              <>
+                <View style={styles.weekdayGrid}>
+                  {sortProgramWeekdays(MONDAY_FIRST_WEEKDAYS).map((weekday) => {
+                    const active = selectedWeekdays.includes(weekday);
+                    const locked = !active && weekdays.length >= frequency;
+                    return (
+                      <Pressable
+                        key={weekday}
+                        disabled={locked}
+                        onPress={() => toggleWeekday(weekday)}
+                        style={[
+                          styles.weekdayButton,
+                          active ? styles.weekdayButtonActive : null,
+                          locked ? styles.weekdayButtonDisabled : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.weekdayText,
+                            active ? styles.weekdayTextActive : null,
+                          ]}
+                        >
+                          {CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.helperText}>
+                  {selectedWeekdays.length === 0
+                    ? "Tap days above to build your weekly schedule."
+                    : `${selectedWeekdays.length} of ${frequency} days selected.`}
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.helperText}>
+                We'll spread {frequency} sessions each week on your calendar.
+                You can move workouts anytime.
+              </Text>
+            )}
           </View>
         );
       case "review":
@@ -538,7 +603,9 @@ export function CustomProgramBuilderModal({
                 : step === "review"
                 ? "This creates a multi-month calendar program."
                 : step === "schedule"
-                ? `Pick ${frequency} days for your training week.`
+                ? scheduleMode === "flexible"
+                  ? "No set gym days? We'll schedule around your week."
+                  : `Pick ${frequency} days for your training week.`
                 : "Build Muscle is the launch program. More goals are on the way."}
             </Text>
           </View>
@@ -608,7 +675,7 @@ function ProgramReadySummary({
   const frequency = result?.config.frequency ?? 0;
   const split = result ? getProgramSplitLabel(result.config.frequency) : "";
   const schedule = result
-    ? formatProgramWeekdayList(result.config.weekdays)
+    ? formatProgramScheduleLabel(result.config)
     : "";
   const dateRange = result
     ? `${formatScheduleDateLabel(result.startDateIso)} to ${formatScheduleDateLabel(
@@ -661,22 +728,22 @@ function ProgramReadySummary({
         <View style={styles.nextCopy}>
           <Text style={styles.nextTitle}>What happens now</Text>
           <Text style={styles.nextBody}>
-            Open Fitfo, check the Workouts screen for today's scheduled workout,
-            tap it, and begin the session. Exercises, sets, reps, notes, and any
-            cardio finishers are already loaded.
+            Go to Workouts, tap today's session, and start. Sets, reps, and
+            notes are ready.
           </Text>
         </View>
       </View>
 
       <View style={styles.noteCard}>
-        <Ionicons
-          color={theme.colors.primary}
-          name="sparkles-outline"
-          size={18}
-        />
+        <View style={styles.noteIcon}>
+          <Ionicons
+            color={theme.colors.primary}
+            name="swap-horizontal"
+            size={18}
+          />
+        </View>
         <Text style={styles.noteText}>
-          Need swaps, form cues, or an equipment substitution? Start the workout
-          and ask the AI Coach from inside the session.
+          Need a swap or form cue? Ask AI Coach during your workout.
         </Text>
       </View>
 
@@ -773,6 +840,8 @@ const createReadyStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
       textAlign: "center",
       paddingHorizontal: 6,
     },
@@ -839,20 +908,34 @@ const createReadyStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     noteCard: {
-      borderRadius: 18,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 14,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      padding: 16,
       flexDirection: "row",
-      gap: 10,
+      gap: 12,
       alignItems: "flex-start",
+    },
+    noteIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
     },
     noteText: {
       flex: 1,
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     actions: {
       gap: 10,
@@ -966,6 +1049,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     optionGrid: {
       flexDirection: "row",
@@ -1087,6 +1172,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginTop: 3,
       color: theme.colors.textSecondary,
       fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     rowOptionSubtitleActive: {
       color: theme.colors.surface,
@@ -1106,6 +1193,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     flexibleButtonActive: {
       backgroundColor: theme.colors.primary,
       borderColor: theme.colors.primary,
+    },
+    flexibleCopy: {
+      flex: 1,
+      gap: 3,
     },
     flexibleTitle: {
       color: theme.colors.textPrimary,
@@ -1160,6 +1251,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     reviewPanel: {
       borderRadius: 22,

@@ -375,11 +375,9 @@ function UpcomingWorkoutRow({
         <Text numberOfLines={1} style={styles.upcomingTitle}>
           {routine.title}
         </Text>
-        <View style={styles.upcomingMetaRow}>
-          <Text style={styles.upcomingMetaText}>{routine.metaLeft}</Text>
-          <View style={styles.upcomingMetaDot} />
-          <Text style={styles.upcomingMetaText}>{routine.metaRight}</Text>
-        </View>
+        <Text numberOfLines={1} style={styles.upcomingMetaText}>
+          {routine.metaLeft} • {routine.metaRight}
+        </Text>
         {timeLabel ? (
           <View style={styles.upcomingTimeRow}>
             <Ionicons
@@ -696,41 +694,85 @@ export function SavedWorkoutsScreen({
                 key={iso}
                 onPress={() => setSelectedDate(iso)}
                 accessibilityRole="button"
-                style={[styles.stripDayButton, { width: calendarStripItemWidth }]}
+                style={[
+                  styles.stripDayButton,
+                  { width: calendarStripItemWidth },
+                ]}
               >
-                <Text style={[styles.stripDayLetter, isSelected && styles.stripDayLetterSelected]}>
+                <Text
+                  style={[
+                    styles.stripDayLetter,
+                    isSelected && styles.stripDayLetterSelected,
+                  ]}
+                >
                   {DAY_LABELS[day.getDay()][0]}
                 </Text>
-                <View style={[styles.stripDayCircle, isSelected && { backgroundColor: accent }]}>
-                  <Text style={[styles.stripDayNumber, isSelected && styles.stripDayNumberSelected]}>
+                <View
+                  style={[
+                    styles.stripDayCircle,
+                    isSelected && { backgroundColor: accent },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.stripDayNumber,
+                      isSelected && styles.stripDayNumberSelected,
+                    ]}
+                  >
                     {day.getDate()}
                   </Text>
                 </View>
-                {(isSelected || hasWorkout) ? (
-                  <View style={[styles.stripDayDot, { backgroundColor: isSelected ? accent : theme.colors.textMuted }]} />
-                ) : <View style={styles.stripDayDotPlaceholder} />}
+                {isSelected || hasWorkout ? (
+                  <View
+                    style={[
+                      styles.stripDayDot,
+                      {
+                        backgroundColor: isSelected
+                          ? accent
+                          : theme.colors.textMuted,
+                      },
+                    ]}
+                  />
+                ) : (
+                  <View style={styles.stripDayDotPlaceholder} />
+                )}
               </Pressable>
             );
           })}
         </ScrollView>
 
-        <View style={styles.calendarDivider} />
+        <View style={styles.calendarActionsSectionDivider} />
+
         <View style={styles.calendarActionsRow}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Create workout"
             onPress={onAddWorkout}
-            style={({ pressed }) => [styles.calendarActionButton, pressed && styles.bentoPressed]}
+            style={({ pressed }) => [
+              styles.calendarActionButton,
+              pressed && styles.bentoPressed,
+            ]}
           >
-            <Ionicons color={accent} name="add" size={16} />
-            <Text style={[styles.calendarActionText, { color: accent }]}>Create workout</Text>
+            <Ionicons color={accent} name="add" size={18} />
+            <Text style={[styles.calendarActionText, { color: accent }]}>
+              Create workout
+            </Text>
           </Pressable>
+          <View style={styles.calendarActionDivider} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Browse library"
             onPress={onOpenSavedList}
-            style={({ pressed }) => [styles.calendarActionButton, pressed && styles.bentoPressed]}
+            style={({ pressed }) => [
+              styles.calendarActionButton,
+              pressed && styles.bentoPressed,
+            ]}
           >
+            <Ionicons
+              color={theme.colors.textPrimary}
+              name="library-outline"
+              size={18}
+            />
             <Text style={styles.calendarActionText}>Browse library</Text>
           </Pressable>
         </View>
@@ -921,6 +963,7 @@ export function SavedWorkoutsScreen({
 
         {upcomingWorkouts.length > 0 ? (
           <>
+            <View style={styles.upcomingSectionDivider} />
             <View style={styles.scheduledSubHeader}>
               <Text style={styles.scheduledSubHeaderTitle}>Upcoming</Text>
               {hasMoreUpcoming ? (
@@ -1114,22 +1157,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       height: 4,
     },
 
-    calendarDivider: {
+    calendarActionsSectionDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginVertical: 4,
+      marginTop: 12,
+      marginBottom: 12,
     },
     calendarActionsRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 20,
       paddingVertical: 4,
-      paddingHorizontal: 2,
+      marginBottom: 4,
     },
     calendarActionButton: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
+      justifyContent: "center",
+      gap: 6,
+    },
+    calendarActionDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 28,
+      backgroundColor: theme.colors.borderSoft,
     },
     calendarActionText: {
       color: theme.colors.textPrimary,
@@ -1538,15 +1588,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 
     scheduledSubHeader: {
       flexDirection: "row",
-      alignItems: "flex-start",
+      alignItems: "center",
       justifyContent: "space-between",
-      marginTop: 8,
+      marginTop: 12,
       gap: 12,
     },
     scheduledSubHeaderTitle: {
       flex: 1,
       color: theme.colors.textPrimary,
       fontSize: 18,
+      lineHeight: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.4,
@@ -1654,6 +1705,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
 
+    upcomingSectionDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
+      marginTop: 8,
+    },
+
     upcomingRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1671,6 +1728,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     upcomingDatePill: {
       width: 56,
+      flexShrink: 0,
       paddingVertical: 8,
       paddingHorizontal: 4,
       alignItems: "center",
@@ -1701,8 +1759,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     upcomingContent: {
       flex: 1,
+      flexShrink: 1,
       gap: 4,
       minWidth: 0,
+      overflow: "hidden",
     },
     upcomingTitle: {
       color: theme.colors.textPrimary,
@@ -1712,22 +1772,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.2,
     },
-    upcomingMetaRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-    },
     upcomingMetaText: {
       color: theme.colors.textSecondary,
       fontSize: 11,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-    },
-    upcomingMetaDot: {
-      width: 3,
-      height: 3,
-      borderRadius: 999,
-      backgroundColor: theme.colors.textMuted,
+      flexShrink: 1,
     },
     upcomingTimeRow: {
       flexDirection: "row",
@@ -1744,11 +1794,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
+      flexShrink: 0,
     },
     upcomingMoreButton: {
-      width: 30,
-      height: 30,
-      borderRadius: 999,
+      width: 38,
+      height: 38,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
@@ -1756,10 +1807,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     upcomingStartButton: {
       flexDirection: "row",
       alignItems: "center",
+      justifyContent: "center",
       gap: 4,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
+      minHeight: 38,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
     },
     upcomingStartButtonText: {
       color: "#FFFFFF",

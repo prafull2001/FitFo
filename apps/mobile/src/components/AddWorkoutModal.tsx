@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
@@ -20,6 +20,10 @@ import {
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
+import {
+  FEATURED_CREATORS,
+  openFeaturedCreatorProfile,
+} from "../lib/featuredCreators";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
 import { getTheme, lightColors, type ThemeMode } from "../theme";
@@ -183,8 +187,11 @@ export function AddWorkoutModal({
   const styles = createStyles(theme);
   const { width: screenWidth } = useWindowDimensions();
   const isCompactPhone = screenWidth <= 430;
-  const modalSideInset =
-    screenWidth >= 390 && screenWidth <= 430 ? 38 : screenWidth < 390 ? 28 : 24;
+  const modalSideInset = screenWidth < 390 ? 14 : screenWidth <= 430 ? 16 : 18;
+  const modalCardWidth = screenWidth - modalSideInset * 2;
+  const modalBodyWidth =
+    modalCardWidth - (isCompactPhone ? 40 : 48);
+  const creatorCardWidth = Math.floor((modalBodyWidth - 10) / 2);
 
   // Reset transient local state when the modal transitions from closed -> open
   // (not the other way around). Resetting on close would cause the visible
@@ -379,9 +386,15 @@ export function AddWorkoutModal({
           tint={theme.mode === "dark" ? "dark" : "light"}
         />
         <View pointerEvents="none" style={styles.backdropScrim} />
-        <View style={[styles.card, isCompactPhone ? styles.cardCompact : null]}>
+        <View
+          style={[
+            styles.card,
+            isCompactPhone ? styles.cardCompact : null,
+            { width: modalCardWidth, maxWidth: modalCardWidth },
+          ]}
+        >
           <Pressable onPress={onClose} style={styles.closeButton}>
-            <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+            <Ionicons color={theme.colors.textMuted} name="close" size={18} />
           </Pressable>
 
           <ScrollView
@@ -501,37 +514,6 @@ export function AddWorkoutModal({
                   Bring one in, or build from scratch.
                 </Text>
 
-                {onBuildCustomProgram ? (
-                  <View style={styles.segmentedControl}>
-                    <View style={styles.segmentTabActive}>
-                      <Text
-                        style={[
-                          styles.segmentTextActive,
-                          isCompactPhone ? styles.segmentTextCompact : null,
-                        ]}
-                      >
-                        Import a link
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={onBuildCustomProgram}
-                      style={({ pressed }) => [
-                        styles.segmentTab,
-                        pressed ? styles.segmentTabPressed : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.segmentText,
-                          isCompactPhone ? styles.segmentTextCompact : null,
-                        ]}
-                      >
-                        Build a program
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-
                 <View style={styles.formBlock}>
                   <View style={styles.inputShell}>
                     <Ionicons
@@ -545,7 +527,7 @@ export function AddWorkoutModal({
                       editable
                       keyboardType="url"
                       onChangeText={setUrl}
-                      placeholder="Paste link…"
+                      placeholder="Paste workout link..."
                       placeholderTextColor={theme.colors.textMuted}
                       style={styles.input}
                       value={url}
@@ -565,7 +547,7 @@ export function AddWorkoutModal({
                       <Ionicons
                         color="#FFFFFF"
                         name="flash"
-                        size={16}
+                        size={18}
                       />
                       <Text
                         style={[
@@ -579,46 +561,146 @@ export function AddWorkoutModal({
                   </Pressable>
                 </View>
 
-                <View style={styles.footerActions}>
-                  {onImportFromCsv ? (
-                    <>
+                {onBuildCustomProgram ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={onBuildCustomProgram}
+                    style={({ pressed }) => [
+                      styles.buildProgramButton,
+                      pressed ? styles.buildProgramButtonPressed : null,
+                    ]}
+                  >
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name="document-outline"
+                      size={18}
+                    />
+                    <Text style={styles.buildProgramButtonText}>Build program</Text>
+                  </Pressable>
+                ) : null}
+
+                <View style={styles.orDividerRow}>
+                  <View style={styles.orDividerLine} />
+                  <Text style={styles.orDividerText}>OR</Text>
+                  <View style={styles.orDividerLine} />
+                </View>
+
+                <View style={styles.creatorsSection}>
+                  <View style={styles.creatorsHeader}>
+                    <View style={styles.creatorsHeaderLeft}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="people-outline"
+                        size={18}
+                      />
+                      <Text style={styles.creatorsTitle}>From creators</Text>
+                    </View>
+                    <View style={styles.creatorsViewAll}>
+                      <Text style={styles.creatorsViewAllText}>View all</Text>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="chevron-forward"
+                        size={12}
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.creatorsSubtitle}>
+                    Use a workout shared by creators you follow.
+                  </Text>
+                  <View style={[styles.creatorCardsRow, { width: modalBodyWidth }]}>
+                    {FEATURED_CREATORS.map((creator) => (
                       <Pressable
-                        disabled={isImportingCsv}
-                        onPress={onImportFromCsv}
+                        key={creator.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${creator.name} on social media`}
+                        onPress={() => void openFeaturedCreatorProfile(creator)}
                         style={({ pressed }) => [
-                          styles.footerAction,
-                          isImportingCsv ? styles.footerActionDisabled : null,
-                          pressed ? styles.footerActionPressed : null,
+                          styles.creatorCard,
+                          { width: creatorCardWidth },
+                          pressed ? styles.creatorCardPressed : null,
                         ]}
                       >
+                        <Image
+                          source={creator.avatar}
+                          style={styles.creatorAvatar}
+                          resizeMode="cover"
+                        />
+                        <Text numberOfLines={1} style={styles.creatorName}>
+                          {creator.name}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.creatorSpecialty}>
+                          {creator.specialty}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={styles.footerSection}>
+                  <View style={styles.footerTopDivider} />
+                  <View style={styles.footerActions}>
+                    {onImportFromCsv ? (
+                      <>
+                        <Pressable
+                          disabled={isImportingCsv}
+                          onPress={onImportFromCsv}
+                          style={({ pressed }) => [
+                            styles.footerAction,
+                            isImportingCsv ? styles.footerActionDisabled : null,
+                            pressed ? styles.footerActionPressed : null,
+                          ]}
+                        >
+                          <MaterialCommunityIcons
+                            color={theme.colors.primary}
+                            name="file-delimited-outline"
+                            size={20}
+                            style={styles.footerActionIcon}
+                          />
+                          <View style={styles.footerActionCopy}>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.footerActionText,
+                                isCompactPhone ? styles.footerActionTextCompact : null,
+                              ]}
+                            >
+                              {isImportingCsv ? "Importing..." : "Import CSV"}
+                            </Text>
+                            <Text style={styles.footerActionSubtext}>
+                              Upload your file
+                            </Text>
+                          </View>
+                        </Pressable>
+                        <View style={styles.footerDivider} />
+                      </>
+                    ) : null}
+                    <Pressable
+                      onPress={onCreateManual}
+                      style={({ pressed }) => [
+                        styles.footerAction,
+                        pressed ? styles.footerActionPressed : null,
+                      ]}
+                    >
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="pencil-outline"
+                        size={20}
+                        style={styles.footerActionIcon}
+                      />
+                      <View style={styles.footerActionCopy}>
                         <Text
+                          numberOfLines={1}
                           style={[
                             styles.footerActionText,
                             isCompactPhone ? styles.footerActionTextCompact : null,
                           ]}
                         >
-                          {isImportingCsv ? "Importing CSV..." : "Import from CSV"}
+                          Create manually
                         </Text>
-                      </Pressable>
-                      <View style={styles.footerDivider} />
-                    </>
-                  ) : null}
-                  <Pressable
-                    onPress={onCreateManual}
-                    style={({ pressed }) => [
-                      styles.footerAction,
-                      pressed ? styles.footerActionPressed : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.footerActionText,
-                        isCompactPhone ? styles.footerActionTextCompact : null,
-                      ]}
-                    >
-                      Create manually
-                    </Text>
-                  </Pressable>
+                        <Text style={styles.footerActionSubtext}>Build your own</Text>
+                      </View>
+                    </Pressable>
+                  </View>
                 </View>
 
                 {csvImportStatus ? (
@@ -885,7 +967,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      padding: 24,
+      paddingVertical: 16,
     },
     backdropBlur: {
       ...StyleSheet.absoluteFillObject,
@@ -897,139 +979,127 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     card: {
       width: "100%",
-      maxWidth: 372,
-      maxHeight: "92%",
-      borderRadius: 34,
-      backgroundColor: theme.colors.surface,
+      maxHeight: "94%",
+      borderRadius: 24,
+      backgroundColor:
+        theme.mode === "dark" ? "#121212" : theme.colors.surface,
       borderWidth: 1,
       borderColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "transparent",
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "transparent",
+      overflow: "hidden",
       ...theme.shadows.card,
     },
     cardCompact: {
-      maxWidth: 336,
-      borderRadius: 30,
+      borderRadius: 22,
     },
     cardScroll: {
       width: "100%",
     },
     cardContent: {
-      paddingHorizontal: 28,
-      paddingTop: 40,
-      paddingBottom: 28,
+      paddingHorizontal: 24,
+      paddingTop: 28,
+      paddingBottom: 24,
     },
     cardContentCompact: {
-      paddingHorizontal: 22,
-      paddingTop: 38,
-      paddingBottom: 26,
+      paddingHorizontal: 20,
+      paddingTop: 26,
+      paddingBottom: 22,
     },
     closeButton: {
       position: "absolute",
-      top: 24,
-      right: 22,
+      top: 16,
+      right: 16,
       zIndex: 2,
       height: 32,
       width: 32,
+      borderRadius: 16,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : theme.colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 32,
-      lineHeight: 38,
+      fontSize: 26,
+      lineHeight: 32,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 0,
+      letterSpacing: -0.5,
+      paddingRight: 36,
     },
     titleCompact: {
-      fontSize: 30,
-      lineHeight: 36,
+      fontSize: 24,
+      lineHeight: 30,
     },
     subtitle: {
-      marginTop: 6,
-      color: theme.colors.textSecondary,
-      fontSize: 17,
-      fontFamily: "satoshi",
-      lineHeight: 24,
+      marginTop: 4,
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      paddingRight: 36,
     },
     subtitleCompact: {
-      fontSize: 16,
-      lineHeight: 23,
+      fontSize: 14,
+      lineHeight: 20,
     },
-    segmentedControl: {
-      marginTop: 30,
-      minHeight: 56,
-      borderRadius: 20,
-      backgroundColor: theme.colors.surfaceMuted,
+    buildProgramButton: {
+      marginTop: 12,
       flexDirection: "row",
-      padding: 6,
-    },
-    segmentTabActive: {
-      flex: 1,
-      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      minHeight: 44,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#FFFFFF",
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 8,
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
     },
-    segmentTab: {
-      flex: 1,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 8,
+    buildProgramButtonPressed: {
+      opacity: 0.82,
     },
-    segmentTabPressed: {
-      opacity: 0.74,
-    },
-    segmentTextActive: {
+    buildProgramButtonText: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
+      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      textAlign: "center",
-    },
-    segmentText: {
-      color: theme.colors.textMuted,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    segmentTextCompact: {
-      fontSize: 15,
-      lineHeight: 18,
     },
     formBlock: {
-      marginTop: 30,
-      gap: 20,
+      marginTop: 18,
+      gap: 12,
     },
     inputShell: {
-      minHeight: 58,
-      borderRadius: 28,
-      backgroundColor: theme.colors.surfaceMuted,
+      minHeight: 48,
+      borderRadius: 14,
+      backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
       borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 10,
       paddingHorizontal: 16,
     },
     input: {
       flex: 1,
       color: theme.colors.textPrimary,
-      fontSize: 18,
+      fontSize: 15,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
     primaryButton: {
-      minHeight: 60,
+      minHeight: 50,
       borderRadius: 999,
-      backgroundColor: theme.colors.primaryBright,
+      backgroundColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",
-      ...theme.shadows.primary,
     },
     primaryButtonDisabled: {
       opacity: 0.55,
@@ -1045,26 +1115,146 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     primaryButtonText: {
       color: "#FFFFFF",
-      fontSize: 18,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
     primaryButtonTextCompact: {
-      fontSize: 17,
+      fontSize: 15,
     },
-    footerActions: {
-      marginTop: 24,
-      minHeight: 32,
+    orDividerRow: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      gap: 10,
+      marginTop: 16,
+    },
+    orDividerLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+    },
+    orDividerText: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+    },
+    creatorsSection: {
+      marginTop: 14,
+    },
+    creatorsHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    creatorsHeaderLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      flex: 1,
+    },
+    creatorsTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+      flexShrink: 1,
+    },
+    creatorsViewAll: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+    },
+    creatorsViewAllText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    creatorsSubtitle: {
+      marginTop: 2,
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    creatorCardsRow: {
+      marginTop: 8,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: 10,
+      alignSelf: "center",
+    },
+    creatorCard: {
+      minWidth: 0,
+      borderRadius: 14,
+      backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+      alignItems: "center",
+      gap: 6,
+    },
+    creatorCardPressed: {
+      opacity: 0.88,
+    },
+    creatorAvatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    creatorName: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    creatorSpecialty: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    footerSection: {
+      marginTop: 16,
+    },
+    footerTopDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      marginBottom: 14,
+    },
+    footerActions: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: 8,
     },
     footerAction: {
       flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 4,
-      paddingHorizontal: 4,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "flex-start",
+      gap: 8,
+      paddingVertical: 2,
     },
     footerActionDisabled: {
       opacity: 0.58,
@@ -1074,17 +1264,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     footerActionText: {
       color: theme.colors.primary,
-      fontSize: 16,
+      fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      textAlign: "center",
+    },
+    footerActionSubtext: {
+      marginTop: 1,
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    footerActionCopy: {
+      flex: 1,
+      minWidth: 0,
+      alignItems: "flex-start",
+    },
+    footerActionIcon: {
+      marginTop: 1,
     },
     footerActionTextCompact: {
-      fontSize: 15,
-      lineHeight: 18,
+      fontSize: 13,
+      lineHeight: 16,
     },
     footerDivider: {
-      width: 1,
+      width: StyleSheet.hairlineWidth,
       height: 24,
       backgroundColor: theme.colors.borderSoft,
     },

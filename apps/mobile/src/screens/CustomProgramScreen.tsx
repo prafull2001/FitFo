@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import {
   CUSTOM_PROGRAM_GOAL_OPTIONS,
-  formatProgramWeekdayList,
+  formatProgramScheduleLabel,
   getProgramSplitLabel,
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
@@ -152,7 +152,7 @@ export function CustomProgramScreen({
         <SummaryRow
           label="Schedule"
           styles={styles}
-          value={formatProgramWeekdayList(program.config.weekdays)}
+          value={formatProgramScheduleLabel(program.config)}
         />
         <SummaryRow
           label="Current week"
@@ -364,11 +364,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     actionButton: {
       flex: 1,
-      minHeight: 54,
+      minWidth: 0,
+      paddingVertical: 12,
+      paddingHorizontal: 10,
       borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
+      gap: 8,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -380,8 +382,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     actionText: {
       color: theme.colors.textPrimary,
       fontSize: 13,
+      lineHeight: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",
+      textAlign: "center",
     },
     actionTextDestructive: {
       color: theme.colors.error,

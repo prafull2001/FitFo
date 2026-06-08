@@ -20,7 +20,7 @@ import Body, {
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
 import {
-  formatProgramWeekdayList,
+  formatProgramScheduleLabel,
   getProgramSplitLabel,
   isStoredProgramFeedbackDue,
   readStoredCustomProgramRecord,
@@ -374,7 +374,10 @@ export function RecoveryMapScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.title}>Recovery</Text>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.eyebrow, { color: accent }]}>YOUR BODY</Text>
+          <Text style={styles.title}>Recovery</Text>
+        </View>
         <View style={[
           styles.statusChip,
           { borderColor: isAllReady ? "#22C55E55" : "#F9731655", backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F" },
@@ -387,6 +390,17 @@ export function RecoveryMapScreen({
           </Text>
         </View>
       </View>
+
+      {isAllReady ? (
+        <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
+      ) : (
+        <NeedsAttentionCard
+          onMarkReady={markMuscleReady}
+          states={nonReadyStates}
+          themeMode={themeMode}
+          totalCount={RECOVERY_MUSCLES.length}
+        />
+      )}
 
       <View style={styles.bodyCard}>
         <View style={styles.bodyRow}>
@@ -430,17 +444,6 @@ export function RecoveryMapScreen({
           </View>
         </View>
       </View>
-
-      {isAllReady ? (
-        <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
-      ) : (
-        <NeedsAttentionCard
-          onMarkReady={markMuscleReady}
-          states={nonReadyStates}
-          themeMode={themeMode}
-          totalCount={RECOVERY_MUSCLES.length}
-        />
-      )}
 
       {readyStates.length > 0 ? (
         <ReadyToTrainCard states={readyStates} themeMode={themeMode} />
@@ -520,7 +523,7 @@ function ProgramBuilderCard({
           <Text style={styles.meta}>
             {formatScheduleDateLabel(record.startDateIso)} to{" "}
             {formatScheduleDateLabel(record.endDateIso)} •{" "}
-            {formatProgramWeekdayList(record.config.weekdays)}
+            {formatProgramScheduleLabel(record.config)}
           </Text>
         ) : null}
       </View>
@@ -704,13 +707,15 @@ function AllFreshCard({
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.freshIconCircle}>
-        <Ionicons color={FRESH_GREEN} name="checkmark" size={28} />
+      <View style={styles.allFreshHeader}>
+        <View style={styles.freshIconCircle}>
+          <Ionicons color={FRESH_GREEN} name="checkmark" size={22} />
+        </View>
+        <Text style={styles.allFreshTitle}>All muscles ready</Text>
+        <Text style={styles.allFreshSubtitle}>
+          No meaningful recovery demand is detected from your logged sets.
+        </Text>
       </View>
-      <Text style={styles.allFreshTitle}>All muscles ready</Text>
-      <Text style={styles.allFreshSubtitle}>
-        No meaningful recovery demand is detected from your logged sets.
-      </Text>
       {onOpenWorkouts ? (
         <Pressable onPress={onOpenWorkouts} style={styles.startWorkoutButton}>
           <Ionicons color={theme.colors.surface} name="add" size={18} />
@@ -897,11 +902,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     headerRow: {
       flexDirection: "row",
-      alignItems: "flex-end",
+      alignItems: "flex-start",
       justifyContent: "space-between",
+      gap: 12,
       paddingHorizontal: 2,
       marginTop: 4,
       marginBottom: 4,
+    },
+    titleBlock: {
+      gap: 2,
+      flex: 1,
+    },
+    eyebrow: {
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
@@ -909,7 +926,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 44,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -1,
+      letterSpacing: -1.6,
     },
     statusChip: {
       flexDirection: "row",
@@ -919,7 +936,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 12,
       borderRadius: 999,
       borderWidth: 1,
-      marginBottom: 6,
+      marginTop: 22,
     },
     statusDot: {
       width: 7,
@@ -989,42 +1006,49 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     allFreshCard: {
       borderRadius: 24,
       backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
-      padding: 22,
+      paddingVertical: 16,
+      paddingHorizontal: 18,
       alignItems: "center",
-      gap: 0,
+      gap: 14,
       overflow: "hidden",
       borderWidth: 1,
       borderColor: "#22C55E40",
       ...theme.shadows.card,
     },
+    allFreshHeader: {
+      width: "100%",
+      alignItems: "center",
+    },
     freshIconCircle: {
-      width: 56,
-      height: 56,
-      borderRadius: 18,
+      width: 44,
+      height: 44,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "#22C55E22",
-      marginBottom: 14,
+      marginBottom: 8,
     },
     allFreshTitle: {
-      fontSize: 22,
+      fontSize: 18,
+      lineHeight: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
-      letterSpacing: -0.4,
+      letterSpacing: -0.3,
       textAlign: "center",
     },
     allFreshSubtitle: {
-      marginTop: 6,
-      fontSize: 14.5,
-      lineHeight: 21,
+      marginTop: 4,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       color: theme.colors.textSecondary,
       textAlign: "center",
     },
     startWorkoutButton: {
-      marginTop: 18,
       width: "100%",
-      minHeight: 52,
+      minHeight: 48,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
       flexDirection: "row",
@@ -1078,6 +1102,8 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     summarySubtitle: {
       fontSize: 13,
       lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       color: theme.colors.textSecondary,
     },
     needsHeader: {
@@ -1123,6 +1149,8 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     readyConfidenceHint: {
       fontSize: 12,
       lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       color: theme.colors.textMuted,
     },
     chipRow: {
@@ -1213,6 +1241,8 @@ const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
     lastHit: {
       flex: 1,
       fontSize: 11,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       color: theme.colors.textMuted,
     },
     detailRow: {
@@ -1236,6 +1266,8 @@ const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
     confidenceBody: {
       fontSize: 11,
       lineHeight: 15,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       color: theme.colors.textMuted,
     },
     readyOverrideButton: {

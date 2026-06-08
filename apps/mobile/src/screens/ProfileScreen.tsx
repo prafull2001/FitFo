@@ -226,8 +226,9 @@ export function ProfileScreen({
             <Text style={styles.backButtonText}>Back</Text>
           </Pressable>
         ) : (
-          <View>
-            <Text style={styles.eyebrow}>Settings</Text>
+          <View style={styles.titleBlock}>
+            <Text style={styles.eyebrow}>YOUR ACCOUNT</Text>
+            <Text style={styles.title}>Profile</Text>
           </View>
         )}
       </View>
@@ -538,10 +539,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     header: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
+      marginTop: 4,
+      marginBottom: 4,
     },
     backButton: {
       flexDirection: "row",
@@ -557,21 +560,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
+    titleBlock: {
+      gap: 2,
+      flex: 1,
+    },
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.3,
+      letterSpacing: 1.4,
       textTransform: "uppercase",
     },
     title: {
-      marginTop: 6,
       color: theme.colors.textPrimary,
-      fontSize: 36,
-      lineHeight: 40,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
+      fontSize: 40,
+      lineHeight: 44,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
       letterSpacing: -1.6,
     },
     brandBadge: {

@@ -758,7 +758,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     topSection: {
       paddingHorizontal: 20,
       paddingTop: 20,
-      gap: 14,
+      gap: 20,
     },
     workoutListRoundCap: {
       borderTopLeftRadius: 28,

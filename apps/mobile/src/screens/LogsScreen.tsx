@@ -699,7 +699,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
     },
     recentSessionsSection: {
-      gap: 12,
+      gap: 8,
     },
     sectionTitle: {
       color: theme.colors.textMuted,
@@ -756,7 +756,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 1.1,
       textTransform: "uppercase",
-      marginBottom: -8,
+      marginBottom: 6
     },
     sessionCard: {
       flexDirection: "row",

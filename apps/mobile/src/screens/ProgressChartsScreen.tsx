@@ -2444,7 +2444,14 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
       borderWidth: 1, borderColor: theme.colors.borderSoft, alignItems: "center", gap: 6,
     },
     emptyTitle: { fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary },
-    emptyBody: { fontSize: 13, color: theme.colors.textSecondary, textAlign: "center", lineHeight: 19 },
+    emptyBody: {
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      color: theme.colors.textSecondary,
+      textAlign: "center",
+    },
     modalOuter: { flex: 1, justifyContent: "flex-end" },
     modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.5)" },
     modalSheet: {

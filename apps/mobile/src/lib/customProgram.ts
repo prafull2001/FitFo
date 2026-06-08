@@ -322,6 +322,15 @@ export function formatProgramWeekdayList(
     .join(" / ");
 }
 
+export function formatProgramScheduleLabel(
+  config: Pick<CustomProgramConfig, "scheduleMode" | "weekdays" | "frequency">,
+): string {
+  if (config.scheduleMode === "flexible") {
+    return `Flexible · ${config.frequency} days/week`;
+  }
+  return formatProgramWeekdayList(config.weekdays);
+}
+
 export function getProgramSplitLabel(frequency: CustomProgramFrequency): string {
   switch (frequency) {
     case 3:
@@ -366,6 +375,9 @@ export function validateCustomProgramConfig(
   }
   if (!config.goals.includes("build_muscle")) {
     return "Muscle Building is required for this program. Add it to continue, or check back soon for fat-loss-only programming.";
+  }
+  if (config.scheduleMode === "flexible") {
+    return null;
   }
   if (config.weekdays.length !== config.frequency) {
     return `Pick exactly ${config.frequency} training days.`;
@@ -432,6 +444,27 @@ function getNextProgramDates(
       dates.push(toIsoDate(cursor));
     }
     cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return dates;
+}
+
+function getFlexibleProgramDates(
+  frequency: CustomProgramFrequency,
+  count: number,
+  startDate: Date,
+): string[] {
+  const dates: string[] = [];
+  const cursor = new Date(startDate);
+  cursor.setHours(0, 0, 0, 0);
+  const interval = 7 / frequency;
+  let offset = 0;
+
+  while (dates.length < count) {
+    const next = new Date(cursor);
+    next.setDate(cursor.getDate() + Math.round(offset));
+    dates.push(toIsoDate(next));
+    offset += interval;
   }
 
   return dates;
@@ -595,7 +628,10 @@ export function buildCustomProgramScheduledWorkouts(
   const weeksToSchedule = CUSTOM_PROGRAM_TOTAL_WEEKS - startWeek + 1;
   const count = config.frequency * weeksToSchedule;
   const startDate = options?.startDate ?? new Date();
-  const dates = getNextProgramDates(config.weekdays, count, startDate);
+  const dates =
+    config.scheduleMode === "flexible"
+      ? getFlexibleProgramDates(config.frequency, count, startDate)
+      : getNextProgramDates(config.weekdays, count, startDate);
 
   return dates.map((scheduledFor, index) => {
     const template = templates[index % templates.length];

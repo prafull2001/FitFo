@@ -255,6 +255,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 15,
       lineHeight: 22,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
       textAlign: "center",
     },
     bodyParagraph: {
