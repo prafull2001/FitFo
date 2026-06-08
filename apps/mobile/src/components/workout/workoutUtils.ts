@@ -49,6 +49,91 @@ export function findPreviousFinishedCursor(
   return null;
 }
 
+/** Previous set in workout order — used for Back navigation even before anything is logged. */
+export function findPreviousSetCursor(
+  exercises: ActiveExercisePreview[],
+  cursor: Cursor | null,
+): Cursor | null {
+  if (!cursor) return null;
+
+  if (cursor.setIndex > 0) {
+    return { exerciseIndex: cursor.exerciseIndex, setIndex: cursor.setIndex - 1 };
+  }
+
+  if (cursor.exerciseIndex > 0) {
+    const previousExercise = exercises[cursor.exerciseIndex - 1];
+    if (!previousExercise || previousExercise.sets.length === 0) return null;
+    return {
+      exerciseIndex: cursor.exerciseIndex - 1,
+      setIndex: previousExercise.sets.length - 1,
+    };
+  }
+
+  return null;
+}
+
+/** Jump target when tapping an earlier exercise chip in the strip. */
+export function resolveExerciseJumpCursor(
+  exercises: ActiveExercisePreview[],
+  exerciseIndex: number,
+): Cursor | null {
+  const exercise = exercises[exerciseIndex];
+  if (!exercise || exercise.sets.length === 0) return null;
+  return { exerciseIndex, setIndex: 0 };
+}
+
+export function applyExerciseJumpNavigation(
+  exercises: ActiveExercisePreview[],
+  exerciseIndex: number,
+): ActiveExercisePreview[] {
+  const current = findCursor(exercises);
+  if (!current || exerciseIndex > current.exerciseIndex) return exercises;
+
+  const target = resolveExerciseJumpCursor(exercises, exerciseIndex);
+  if (!target) return exercises;
+
+  if (
+    target.exerciseIndex === current.exerciseIndex &&
+    target.setIndex === current.setIndex
+  ) {
+    return exercises;
+  }
+
+  return applySetNavigation(exercises, target);
+}
+
+export function applySetNavigation(
+  exercises: ActiveExercisePreview[],
+  target: Cursor,
+): ActiveExercisePreview[] {
+  const current = findCursor(exercises);
+  const next = deepCloneExercises(exercises);
+  const targetSet = next[target.exerciseIndex]?.sets[target.setIndex];
+  if (!targetSet) return exercises;
+
+  targetSet.completed = false;
+  targetSet.skipped = false;
+
+  if (current) {
+    for (let ei = target.exerciseIndex; ei <= current.exerciseIndex; ei++) {
+      const siStart = ei === target.exerciseIndex ? target.setIndex + 1 : 0;
+      const siEnd =
+        ei === current.exerciseIndex
+          ? current.setIndex
+          : (next[ei]?.sets.length ?? 0) - 1;
+
+      for (let si = siStart; si <= siEnd; si++) {
+        const set = next[ei]?.sets[si];
+        if (!set) continue;
+        set.completed = false;
+        set.skipped = false;
+      }
+    }
+  }
+
+  return next;
+}
+
 export function buildStack(
   exercises: ActiveExercisePreview[],
   cursor: Cursor | null,

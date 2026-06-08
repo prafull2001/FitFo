@@ -10,6 +10,7 @@ import {
   Animated,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { Ionicons } from "@expo/vector-icons";
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
@@ -152,7 +153,7 @@ export default function WorkoutOverviewSheet({
                 }}
                 style={styles.confirmRemoveBtn}
               >
-                <Text style={styles.confirmRemoveBtnText}>🗑</Text>
+                <Ionicons color="#FFFFFF" name="trash-outline" size={16} />
               </Pressable>
             </View>
           ) : (
@@ -174,8 +175,10 @@ export default function WorkoutOverviewSheet({
                 onPress={() => setConfirmRemoveId(ex.id)}
                 style={styles.trashBtn}
                 hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Remove exercise"
               >
-                <Text style={styles.trashBtnText}>🗑</Text>
+                <Ionicons color={C.error} name="trash-outline" size={16} />
               </Pressable>
             </>
           )}
@@ -487,13 +490,11 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: C.borderSoft,
+    borderColor: "rgba(232, 152, 144, 0.35)",
+    backgroundColor: "rgba(232, 152, 144, 0.08)",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-  },
-  trashBtnText: {
-    fontSize: 14,
   },
   confirmBtns: {
     flexDirection: "row",
@@ -520,9 +521,6 @@ const styles = StyleSheet.create({
     backgroundColor: C.error,
     alignItems: "center",
     justifyContent: "center",
-  },
-  confirmRemoveBtnText: {
-    fontSize: 14,
   },
   addRow: {
     flexDirection: "row",

@@ -1,11 +1,12 @@
 import React, { type RefObject } from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 
 const C = darkColors;
+const COACH_LOGO = require("../../../assets/coach.png");
 
 interface WorkoutTopBarProps {
   title: string;
@@ -98,14 +99,18 @@ export default function WorkoutTopBar({
           <Pressable
             ref={coachButtonRef as RefObject<View>}
             onPress={onCoach}
-            style={styles.iconBtn}
+            style={({ pressed }) => [
+              styles.coachBtn,
+              pressed ? styles.coachBtnPressed : null,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Open coach"
           >
-            <Ionicons
-              name="chatbubble-ellipses-outline"
-              size={17}
-              color={C.textMuted}
+            <Image
+              accessibilityIgnoresInvertColors
+              resizeMode="contain"
+              source={COACH_LOGO}
+              style={styles.coachLogo}
             />
           </Pressable>
 
@@ -163,7 +168,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    height: 36,
+    minHeight: 38,
   },
   leftButtons: {
     flexDirection: "row",
@@ -187,6 +192,29 @@ const styles = StyleSheet.create({
   iconBtnText: {
     fontSize: 14,
     color: C.textMuted,
+  },
+  coachBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: "rgba(249, 115, 22, 0.14)",
+    borderWidth: 1.5,
+    borderColor: C.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: C.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  coachBtnPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.97 }],
+  },
+  coachLogo: {
+    width: 22,
+    height: 22,
   },
   pauseIcon: {
     flexDirection: "row",

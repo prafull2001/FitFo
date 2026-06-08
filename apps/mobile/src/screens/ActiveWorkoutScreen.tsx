@@ -26,7 +26,9 @@ import {
   buildStack,
   countProgress,
   deepCloneExercises,
-  findPreviousFinishedCursor,
+  findPreviousSetCursor,
+  applyExerciseJumpNavigation,
+  applySetNavigation,
   formatClock,
   computeVolume,
 } from "../components/workout/workoutUtils";
@@ -507,27 +509,33 @@ export function ActiveWorkoutScreen({
     });
   }, [cursor]);
 
-  const previousSetCursor = useMemo(
-    () => findPreviousFinishedCursor(exercises, cursor),
-    [cursor, exercises],
-  );
-
-  const backToPreviousSet = useCallback(() => {
+  const handleWorkoutBack = useCallback(() => {
     setRestState(null);
     setShowFinish(false);
+
+    const current = findCursor(exercises);
+    const previous = findPreviousSetCursor(exercises, current);
+    if (!previous) {
+      onBack();
+      return;
+    }
+
     setExercises((prev) => {
-      const target = findPreviousFinishedCursor(prev, findCursor(prev));
+      const active = findCursor(prev);
+      const target = findPreviousSetCursor(prev, active);
       if (!target) return prev;
-
-      const next = deepCloneExercises(prev);
-      const previousSet = next[target.exerciseIndex]?.sets[target.setIndex];
-      if (!previousSet) return prev;
-
-      previousSet.completed = false;
-      previousSet.skipped = false;
-      return next;
+      return applySetNavigation(prev, target);
     });
-  }, []);
+  }, [exercises, onBack]);
+
+  const handleSelectExercise = useCallback(
+    (exerciseIndex: number) => {
+      setRestState(null);
+      setShowFinish(false);
+      setExercises((prev) => applyExerciseJumpNavigation(prev, exerciseIndex));
+    },
+    [],
+  );
 
   const handleFinish = useCallback(() => {
     const updatedSession: ActiveSessionPreview = {
@@ -586,6 +594,7 @@ export function ActiveWorkoutScreen({
             currentExerciseIndex={cursor?.exerciseIndex ?? exercises.length - 1}
             currentSetIndex={cursor?.setIndex ?? 0}
             onReorder={setExercises}
+            onSelectExercise={handleSelectExercise}
           />
         </View>
       ) : null}
@@ -613,8 +622,7 @@ export function ActiveWorkoutScreen({
                     scale={1 - stackIdx * 0.035}
                     onLog={isTop ? logCurrentSet : () => {}}
                     onSkip={isTop ? skipCurrentSet : () => {}}
-                    onBack={isTop ? backToPreviousSet : () => {}}
-                    canGoBack={isTop && previousSetCursor != null}
+                    onBack={isTop ? handleWorkoutBack : () => {}}
                     onWeightChange={
                       isTop
                         ? (v) =>

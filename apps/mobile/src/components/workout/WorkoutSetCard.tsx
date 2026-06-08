@@ -41,7 +41,6 @@ interface WorkoutSetCardProps {
   onLog: () => void;
   onSkip: () => void;
   onBack: () => void;
-  canGoBack: boolean;
   onWeightChange: (v: string) => void;
   onRepsChange: (v: string) => void;
   onRirChange: (v: string) => void;
@@ -72,7 +71,6 @@ export default function WorkoutSetCard({
   onLog,
   onSkip,
   onBack,
-  canGoBack,
   onWeightChange,
   onRepsChange,
   onRirChange,
@@ -186,7 +184,6 @@ export default function WorkoutSetCard({
   const prText = getPersonalRecordText(lastLiftLabel, personalRecordLabel);
 
   const handleBackPress = () => {
-    if (!canGoBack) return;
     Keyboard.dismiss();
     onBack();
   };
@@ -362,10 +359,9 @@ export default function WorkoutSetCard({
           <View style={styles.bottomRow}>
             <Pressable
               onPress={handleBackPress}
-              disabled={!canGoBack}
-              style={[styles.backBtn, !canGoBack && styles.backBtnDisabled]}
+              style={styles.backBtn}
             >
-              <Text style={[styles.backBtnText, !canGoBack && styles.backBtnTextDisabled]}>
+              <Text style={styles.backBtnText}>
                 ← Back
               </Text>
             </Pressable>

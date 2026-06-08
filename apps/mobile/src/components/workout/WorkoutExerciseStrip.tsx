@@ -16,6 +16,7 @@ interface WorkoutExerciseStripProps {
   currentExerciseIndex: number;
   currentSetIndex: number;
   onReorder: (exercises: ActiveExercisePreview[]) => void;
+  onSelectExercise?: (exerciseIndex: number) => void;
 }
 
 export default function WorkoutExerciseStrip({
@@ -23,6 +24,7 @@ export default function WorkoutExerciseStrip({
   currentExerciseIndex,
   currentSetIndex,
   onReorder,
+  onSelectExercise,
 }: WorkoutExerciseStripProps) {
   const listRef = useRef<FlatList<ActiveExercisePreview> | null>(null);
   const chipWidths = useRef<number[]>([]);
@@ -49,6 +51,7 @@ export default function WorkoutExerciseStrip({
     ({ item: ex, drag, getIndex, isActive }: RenderItemParams<ActiveExercisePreview>) => {
       const idx = getIndex() ?? exercises.findIndex((item) => item.id === ex.id);
       const isCurrent = idx === currentExerciseIndex;
+      const canJumpBack = Boolean(onSelectExercise) && idx <= currentExerciseIndex;
       const done = ex.sets.filter((s) => s.completed).length;
       const total = ex.sets.length;
       const allDone = done === total;
@@ -56,6 +59,11 @@ export default function WorkoutExerciseStrip({
       return (
         <Pressable
           key={ex.id}
+          onPress={
+            canJumpBack && !isActive
+              ? () => onSelectExercise?.(idx)
+              : undefined
+          }
           onLongPress={drag}
           delayLongPress={140}
           onLayout={(e) => {
@@ -64,6 +72,7 @@ export default function WorkoutExerciseStrip({
           style={[
             styles.chip,
             isCurrent && styles.chipCurrent,
+            canJumpBack && !isCurrent && styles.chipBackNav,
             isActive && styles.chipDragging,
           ]}
         >
@@ -91,7 +100,7 @@ export default function WorkoutExerciseStrip({
         </Pressable>
       );
     },
-    [currentExerciseIndex, currentSetIndex, exercises],
+    [currentExerciseIndex, currentSetIndex, exercises, onSelectExercise],
   );
 
   return (
@@ -132,6 +141,9 @@ const styles = StyleSheet.create({
   chipCurrent: {
     backgroundColor: C.surfaceStrong,
     borderColor: C.primary,
+  },
+  chipBackNav: {
+    backgroundColor: C.surfaceMuted,
   },
   chipDragging: {
     backgroundColor: C.surfaceStrong,
