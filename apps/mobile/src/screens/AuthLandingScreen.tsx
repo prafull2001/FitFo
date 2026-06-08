@@ -2951,6 +2951,7 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.text,
     fontFamily: F.black,
     fontSize: 18,
+    paddingVertical: 12,
   },
   statSuffix: {
     color: colors.textSecondary,

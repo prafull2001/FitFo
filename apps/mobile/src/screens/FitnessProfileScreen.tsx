@@ -1422,7 +1422,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 23,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      paddingVertical: 0,
+      paddingVertical: 8,
       minWidth: 0,
     },
     statSuffix: {
