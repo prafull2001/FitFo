@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -180,6 +181,10 @@ export function AddWorkoutModal({
   const wasVisibleRef = useRef(visible);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const { width: screenWidth } = useWindowDimensions();
+  const isCompactPhone = screenWidth <= 430;
+  const modalSideInset =
+    screenWidth >= 390 && screenWidth <= 430 ? 38 : screenWidth < 390 ? 28 : 24;
 
   // Reset transient local state when the modal transitions from closed -> open
   // (not the other way around). Resetting on close would cause the visible
@@ -366,7 +371,7 @@ export function AddWorkoutModal({
       transparent
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { paddingHorizontal: modalSideInset }]}>
         <BlurView
           intensity={theme.mode === "dark" ? 24 : 18}
           pointerEvents="none"
@@ -374,14 +379,17 @@ export function AddWorkoutModal({
           tint={theme.mode === "dark" ? "dark" : "light"}
         />
         <View pointerEvents="none" style={styles.backdropScrim} />
-        <View style={styles.card}>
+        <View style={[styles.card, isCompactPhone ? styles.cardCompact : null]}>
           <Pressable onPress={onClose} style={styles.closeButton}>
             <Ionicons color={theme.colors.textMuted} name="close" size={20} />
           </Pressable>
 
           <ScrollView
             bounces={false}
-            contentContainerStyle={styles.cardContent}
+            contentContainerStyle={[
+              styles.cardContent,
+              isCompactPhone ? styles.cardContentCompact : null,
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.cardScroll}
@@ -486,15 +494,24 @@ export function AddWorkoutModal({
               </View>
             ) : !hasImportedWorkout ? (
               <>
-                <Text style={styles.title}>Add a workout</Text>
-                <Text style={styles.subtitle}>
+                <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
+                  Add a workout
+                </Text>
+                <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
                   Bring one in, or build from scratch.
                 </Text>
 
                 {onBuildCustomProgram ? (
                   <View style={styles.segmentedControl}>
                     <View style={styles.segmentTabActive}>
-                      <Text style={styles.segmentTextActive}>Import a link</Text>
+                      <Text
+                        style={[
+                          styles.segmentTextActive,
+                          isCompactPhone ? styles.segmentTextCompact : null,
+                        ]}
+                      >
+                        Import a link
+                      </Text>
                     </View>
                     <Pressable
                       onPress={onBuildCustomProgram}
@@ -503,7 +520,14 @@ export function AddWorkoutModal({
                         pressed ? styles.segmentTabPressed : null,
                       ]}
                     >
-                      <Text style={styles.segmentText}>Build a program</Text>
+                      <Text
+                        style={[
+                          styles.segmentText,
+                          isCompactPhone ? styles.segmentTextCompact : null,
+                        ]}
+                      >
+                        Build a program
+                      </Text>
                     </Pressable>
                   </View>
                 ) : null}
@@ -543,7 +567,14 @@ export function AddWorkoutModal({
                         name="flash"
                         size={16}
                       />
-                      <Text style={styles.primaryButtonText}>Import workout</Text>
+                      <Text
+                        style={[
+                          styles.primaryButtonText,
+                          isCompactPhone ? styles.primaryButtonTextCompact : null,
+                        ]}
+                      >
+                        Import workout
+                      </Text>
                     </View>
                   </Pressable>
                 </View>
@@ -560,7 +591,12 @@ export function AddWorkoutModal({
                           pressed ? styles.footerActionPressed : null,
                         ]}
                       >
-                        <Text style={styles.footerActionText}>
+                        <Text
+                          style={[
+                            styles.footerActionText,
+                            isCompactPhone ? styles.footerActionTextCompact : null,
+                          ]}
+                        >
                           {isImportingCsv ? "Importing CSV..." : "Import from CSV"}
                         </Text>
                       </Pressable>
@@ -574,7 +610,14 @@ export function AddWorkoutModal({
                       pressed ? styles.footerActionPressed : null,
                     ]}
                   >
-                    <Text style={styles.footerActionText}>Create manually</Text>
+                    <Text
+                      style={[
+                        styles.footerActionText,
+                        isCompactPhone ? styles.footerActionTextCompact : null,
+                      ]}
+                    >
+                      Create manually
+                    </Text>
                   </Pressable>
                 </View>
 
@@ -863,6 +906,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
         theme.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "transparent",
       ...theme.shadows.card,
     },
+    cardCompact: {
+      maxWidth: 336,
+      borderRadius: 30,
+    },
     cardScroll: {
       width: "100%",
     },
@@ -870,6 +917,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingHorizontal: 28,
       paddingTop: 40,
       paddingBottom: 28,
+    },
+    cardContentCompact: {
+      paddingHorizontal: 22,
+      paddingTop: 38,
+      paddingBottom: 26,
     },
     closeButton: {
       position: "absolute",
@@ -889,12 +941,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontWeight: "800",
       letterSpacing: 0,
     },
+    titleCompact: {
+      fontSize: 30,
+      lineHeight: 36,
+    },
     subtitle: {
       marginTop: 6,
       color: theme.colors.textSecondary,
       fontSize: 17,
       fontFamily: "satoshi",
       lineHeight: 24,
+    },
+    subtitleCompact: {
+      fontSize: 16,
+      lineHeight: 23,
     },
     segmentedControl: {
       marginTop: 30,
@@ -936,6 +996,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       textAlign: "center",
+    },
+    segmentTextCompact: {
+      fontSize: 15,
+      lineHeight: 18,
     },
     formBlock: {
       marginTop: 30,
@@ -985,6 +1049,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
+    primaryButtonTextCompact: {
+      fontSize: 17,
+    },
     footerActions: {
       marginTop: 24,
       minHeight: 32,
@@ -1011,6 +1078,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       textAlign: "center",
+    },
+    footerActionTextCompact: {
+      fontSize: 15,
+      lineHeight: 18,
     },
     footerDivider: {
       width: 1,

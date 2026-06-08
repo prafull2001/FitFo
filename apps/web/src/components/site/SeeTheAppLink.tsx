@@ -1,19 +1,12 @@
 "use client";
 
-import {
-  type MouseEvent,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, useCallback, useRef } from "react";
 
 const TARGET_ID = "see";
 const STRIP_HIT_CLASS = "see-strip-hit";
 const ARROW_HIT_CLASS = "see-app-link-arrow-hit";
 
-/** Hero “live lifting” ticker — bumps over time to feel credible. */
-const LIVE_COUNT_TARGET = 1438;
+const LIVE_COUNT_LABEL = "5k+";
 
 interface SeeTheAppLinkProps {
   className?: string;
@@ -24,38 +17,6 @@ export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
   const rnHitRef = useRef<HTMLSpanElement | null>(null);
   const stripClearRef = useRef<number | undefined>(undefined);
   const rnHitClearRef = useRef<number | undefined>(undefined);
-
-  const [displayCount, setDisplayCount] = useState(LIVE_COUNT_TARGET);
-
-  useLayoutEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const reduceMotion =
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reduceMotion) return;
-
-    const start = LIVE_COUNT_TARGET - 162;
-    setDisplayCount(start);
-
-    let rafId = 0;
-    const durationMs = 2000;
-    const t0 = performance.now();
-
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - t0) / durationMs);
-      const eased = 1 - (1 - t) ** 3;
-      const v = Math.round(
-        start + (LIVE_COUNT_TARGET - start) * eased,
-      );
-      setDisplayCount(v);
-      if (t < 1) rafId = requestAnimationFrame(tick);
-      else setDisplayCount(LIVE_COUNT_TARGET);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
 
   const onClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
     const el =
@@ -99,8 +60,8 @@ export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
       href={`#${TARGET_ID}`}
       onClick={onClick}
       className={`inline-flex max-w-[100%] items-center gap-[0.42rem] underline-offset-4 ${className ?? ""}`}
-      title="Right now — scroll to preview the app"
-      aria-label={`Live: over ${LIVE_COUNT_TARGET}+ people lifting right now. Jump to preview the app.`}
+      title="5k+ right now — scroll to preview the app"
+      aria-label="Live: over 5k people lifting right now. Jump to preview the app."
     >
       <span className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center">
         <span
@@ -109,8 +70,7 @@ export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
         />
       </span>
       <span className="tabular-nums whitespace-nowrap">
-        <span className="font-semibold text-white/78">{displayCount}</span>
-        <span className="font-semibold text-white/78">+</span>
+        <span className="font-semibold text-white/78">{LIVE_COUNT_LABEL}</span>
       </span>
       <span
         ref={rnHitRef}
