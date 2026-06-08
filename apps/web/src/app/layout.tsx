@@ -51,7 +51,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: "Fitfo",
   title: {
-    default: "Fitfo — TikTok & Reels to real workouts · iPhone",
+    default: "Fitfo",
     template: "%s · Fitfo",
   },
   description: DESCRIPTION,

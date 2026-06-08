@@ -134,7 +134,8 @@ def _utc_now_iso() -> str:
 
 PROFILE_SELECT_FIELDS = (
     "id, full_name, username, phone, email, apple_user_id, avatar_url, "
-    "free_access_started_at, created_at, updated_at"
+    "free_access_started_at, creator_pass_code, creator_pass_redeemed_at, "
+    "created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -817,6 +818,30 @@ def mark_profile_free_access_started(profile_id: str) -> Dict[str, Any]:
     result = (
         supa.table("profiles")
         .update({"free_access_started_at": _utc_now_iso()})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def redeem_creator_pass(profile_id: str, *, code: str) -> Dict[str, Any]:
+    """Persist a creator pass redemption. Idempotent once redeemed."""
+    existing = get_profile_by_id(profile_id)
+    if existing is None:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    if existing.get("creator_pass_redeemed_at"):
+        return existing
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "creator_pass_code": code,
+                "creator_pass_redeemed_at": _utc_now_iso(),
+            }
+        )
         .eq("id", profile_id)
         .execute()
     )

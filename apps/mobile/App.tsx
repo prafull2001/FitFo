@@ -894,24 +894,13 @@ export default function App() {
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
 
-  const handleBackToTrialExplainer = useCallback(() => {
-    setHasSeenTrialExplainer(false);
-    if (!trialExplainerStorageKey) {
+  const handleCreatorPassRedeemed = useCallback(async () => {
+    if (!accessToken?.trim()) {
       return;
     }
-    void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
-  }, [trialExplainerStorageKey]);
-
-  const handleBackFromTrialExplainer = useCallback(() => {
-    setHasSeenTrialExplainer(false);
-    setInstagramError(null);
-    setIsOnboardingReviewVisible(false);
-    setPendingInstagramOnboarding(true);
-    if (!trialExplainerStorageKey) {
-      return;
-    }
-    void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
-  }, [trialExplainerStorageKey]);
+    const response = await getCurrentUser(accessToken);
+    setCurrentUser(response.profile);
+  }, [accessToken]);
 
   const openUpgradePrompt = useCallback((_message?: string) => {
     setIsUpgradePaywallVisible(true);
@@ -4856,7 +4845,6 @@ export default function App() {
           ) : !hasAppAccess ? (
             !hasSeenTrialExplainer ? (
               <TrialExplainerScreen
-                onBack={handleBackFromTrialExplainer}
                 onContinue={handleAcceptTrialExplainer}
                 themeMode={themeMode}
               />
@@ -4865,7 +4853,7 @@ export default function App() {
                 accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
-                onBackToOnboarding={handleBackToTrialExplainer}
+                onCreatorPassRedeemed={handleCreatorPassRedeemed}
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
                 onRestorePurchases={revenueCat.restorePurchases}
@@ -5092,6 +5080,7 @@ export default function App() {
             accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
+            onCreatorPassRedeemed={handleCreatorPassRedeemed}
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
             onRestorePurchases={revenueCat.restorePurchases}

@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.routers.deps import require_profile_id
-from app.services import creator_codes
+from app.services import creator_codes, creator_pass, supabase_db
+from app.services.supabase_db import ProfileNotFoundError
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -23,6 +24,16 @@ class CreatorCodeValidateResponse(BaseModel):
     reason: Optional[Literal["expired", "unknown", "not_configured"]] = None
 
 
+class CreatorPassRedeemRequest(BaseModel):
+    code: str
+
+
+class CreatorPassRedeemResponse(BaseModel):
+    ok: bool
+    code: str
+    reason: Optional[Literal["unknown", "not_configured"]] = None
+
+
 @router.post("/creator-code/validate", response_model=CreatorCodeValidateResponse)
 def validate_creator_code(
     body: CreatorCodeValidateRequest,
@@ -37,3 +48,22 @@ def validate_creator_code(
         expires_at=result.expires_at,
         reason=result.reason,
     )
+
+
+@router.post("/creator-pass/redeem", response_model=CreatorPassRedeemResponse)
+def redeem_creator_pass(
+    body: CreatorPassRedeemRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> CreatorPassRedeemResponse:
+    valid, normalized, reason = creator_pass.validate_creator_pass_redeem(body.code)
+    if not valid:
+        return CreatorPassRedeemResponse(ok=False, code=normalized, reason=reason)
+    try:
+        supabase_db.redeem_creator_pass(profile_id, code=normalized)
+    except ProfileNotFoundError:
+        return CreatorPassRedeemResponse(
+            ok=False,
+            code=normalized,
+            reason="unknown",
+        )
+    return CreatorPassRedeemResponse(ok=True, code=normalized)

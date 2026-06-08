@@ -14,9 +14,11 @@ import {
   Switch,
   Text,
   TextInput,
+  type StyleProp,
   type TextStyle,
   useWindowDimensions,
   View,
+  type ViewStyle,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
@@ -1400,6 +1402,7 @@ export function AuthLandingScreen({
       {onThemeModeChange ? (
         <ThemePreferenceModal
           onContinue={handleThemeModalContinue}
+          onDismiss={() => setIsThemeModalVisible(false)}
           onThemeModeChange={onThemeModeChange}
           themeMode={themeMode}
           visible={isThemeModalVisible}
@@ -1411,11 +1414,13 @@ export function AuthLandingScreen({
 
 function ThemePreferenceModal({
   onContinue,
+  onDismiss,
   onThemeModeChange,
   themeMode,
   visible,
 }: {
   onContinue: () => void;
+  onDismiss: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   themeMode: ThemeMode;
   visible: boolean;
@@ -1428,23 +1433,30 @@ function ThemePreferenceModal({
       animationType="fade"
       transparent
       visible={visible}
-      onRequestClose={() => {}}
+      onRequestClose={onDismiss}
     >
       <View style={styles.themeModalRoot} accessibilityViewIsModal>
-        <BlurView
-          intensity={Platform.OS === "ios" ? 48 : 72}
-          style={styles.themeModalBlur}
-          tint={colors.isDark ? "dark" : "light"}
-        />
-        <View
-          pointerEvents="none"
-          style={[
-            styles.themeModalTint,
-            colors.isDark
-              ? { backgroundColor: "rgba(0, 0, 0, 0.52)" }
-              : { backgroundColor: "rgba(18, 25, 48, 0.28)" },
-          ]}
-        />
+        <Pressable
+          accessibilityLabel="Close theme picker"
+          accessibilityRole="button"
+          onPress={onDismiss}
+          style={styles.themeModalBackdrop}
+        >
+          <BlurView
+            intensity={Platform.OS === "ios" ? 48 : 72}
+            style={styles.themeModalBlur}
+            tint={colors.isDark ? "dark" : "light"}
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              styles.themeModalTint,
+              colors.isDark
+                ? { backgroundColor: "rgba(0, 0, 0, 0.52)" }
+                : { backgroundColor: "rgba(18, 25, 48, 0.28)" },
+            ]}
+          />
+        </Pressable>
         <View style={styles.themeModalCard}>
           <Text accessibilityRole="header" style={styles.themeModalTitle}>
             Choose your look
@@ -1466,7 +1478,11 @@ function ThemePreferenceModal({
             title={isDarkModeSelected ? "Dark mode" : "Light mode"}
             value={isDarkModeSelected}
           />
-          <PrimaryButton label="Continue" onPress={onContinue} />
+          <PrimaryButton
+            label="Continue"
+            onPress={onContinue}
+            style={styles.themeModalContinueButton}
+          />
         </View>
       </View>
     </Modal>
@@ -1550,17 +1566,24 @@ function PrimaryButton({
   disabled,
   label,
   onPress,
+  style,
 }: {
   disabled?: boolean;
   label: string;
   onPress: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { colors, styles } = useAuthTheme();
   return (
     <Pressable
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.primaryButton, disabled && styles.primaryButtonDisabled, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.primaryButton,
+        style,
+        disabled && styles.primaryButtonDisabled,
+        pressed && styles.pressed,
+      ]}
     >
       <Text style={styles.primaryButtonText}>{label}</Text>
       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
@@ -2331,6 +2354,9 @@ function createAuthStyles(colors: AuthColors) {
     justifyContent: "center",
     paddingHorizontal: 24,
   },
+  themeModalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
   themeModalBlur: {
     ...StyleSheet.absoluteFillObject,
   },
@@ -2361,6 +2387,11 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.medium,
     fontSize: 15,
     lineHeight: 22,
+  },
+  themeModalContinueButton: {
+    alignSelf: "stretch",
+    flex: 0,
+    marginTop: 4,
   },
   welcomeTrust: {
     color: colors.textSecondary,

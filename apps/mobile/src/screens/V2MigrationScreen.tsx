@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -201,11 +202,6 @@ const V2_FEATURES: { desc: string; icon: React.ComponentProps<typeof Ionicons>["
     icon: "construct-outline",
     title: "Build Programs",
   },
-  {
-    desc: "A cleaner, faster experience across the whole app.",
-    icon: "sparkles-outline",
-    title: "All-new UI",
-  },
 ];
 
 function WelcomeStep({
@@ -218,8 +214,11 @@ function WelcomeStep({
 }: StepCommon & { onPrimary: () => void }) {
   const theme = getTheme(themeMode);
   const styles = createLocalStyles(theme);
+  const { height: windowHeight } = useWindowDimensions();
   return (
     <StepScaffold
+      cardStyle={[styles.welcomeCard, { minHeight: windowHeight * 0.72 }]}
+      contentContainerStyle={styles.welcomeContent}
       current={current}
       error={error}
       eyebrow="What's new"
@@ -228,26 +227,29 @@ function WelcomeStep({
       onPrimary={onPrimary}
       primaryLabel="Update my profile"
       subtitle="We've shipped a lot since you were last here. Take a quick look, then help us refresh your profile."
+      subtitleStyle={styles.welcomeSubtitle}
       themeMode={themeMode}
       title="Welcome to Fitfo v2"
       total={total}
     >
-      <View style={styles.featureList}>
-        {V2_FEATURES.map((feature) => (
-          <View key={feature.title} style={styles.featureRow}>
-            <View style={styles.featureBullet}>
-              <Ionicons color={theme.colors.primary} name={feature.icon} size={18} />
+      <View style={styles.welcomeBody}>
+        <View style={styles.featureList}>
+          {V2_FEATURES.map((feature) => (
+            <View key={feature.title} style={styles.featureRow}>
+              <View style={styles.featureBullet}>
+                <Ionicons color={theme.colors.primary} name={feature.icon} size={18} />
+              </View>
+              <View style={styles.featureCopy}>
+                <Text style={styles.featureTitle}>{feature.title}</Text>
+                <Text style={styles.featureDesc}>{feature.desc}</Text>
+              </View>
             </View>
-            <View style={styles.featureCopy}>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureDesc}>{feature.desc}</Text>
-            </View>
-          </View>
-        ))}
+          ))}
+        </View>
+        <Text style={styles.note}>
+          Got an idea for v3? You can suggest features anytime from your Profile.
+        </Text>
       </View>
-      <Text style={styles.note}>
-        Got an idea for v3? You can suggest features anytime from your Profile.
-      </Text>
     </StepScaffold>
   );
 }
@@ -692,6 +694,22 @@ function InstagramStep({
 
 const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
+    welcomeContent: {
+      flexGrow: 1,
+      justifyContent: "flex-start",
+      paddingVertical: 8,
+    },
+    welcomeCard: {
+      flex: 1,
+    },
+    welcomeSubtitle: {
+      marginTop: -6,
+      marginBottom: 14,
+    },
+    welcomeBody: {
+      flex: 1,
+      justifyContent: "space-between",
+    },
     featureList: {
       gap: 12,
     },

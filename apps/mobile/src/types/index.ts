@@ -153,6 +153,16 @@ export interface CreatorCodeValidateResponse {
   reason: "expired" | "unknown" | "not_configured" | null;
 }
 
+export interface CreatorPassRedeemRequest {
+  code: string;
+}
+
+export interface CreatorPassRedeemResponse {
+  ok: boolean;
+  code: string;
+  reason: "unknown" | "not_configured" | null;
+}
+
 export interface SendOtpRequest {
   phone: string;
   intent: OtpIntent;

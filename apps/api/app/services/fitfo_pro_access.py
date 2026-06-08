@@ -42,6 +42,9 @@ def _phone_variants(value: Any) -> set[str]:
 
 def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
     """True when this account should be treated as Pro on the backend."""
+    if profile.get("creator_pass_redeemed_at"):
+        return True
+
     user_id = str(profile.get("id") or "").strip()
     if user_id and user_id in _env_csv("FITFO_PRO_BYPASS_USER_IDS"):
         return True

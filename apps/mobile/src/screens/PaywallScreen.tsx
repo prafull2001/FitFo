@@ -16,6 +16,11 @@ import { usePostHog } from "posthog-react-native";
 import type { PurchasesPackage } from "react-native-purchases";
 
 import { validateCreatorCode } from "../lib/api";
+import {
+  isCreatorPassCode,
+  normalizeCreatorPassCode,
+  redeemCreatorPass,
+} from "../lib/creatorCodePass";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import {
   getPaywallPackages,
@@ -44,6 +49,7 @@ type CreatorCodeState =
   | { kind: "idle" }
   | { kind: "validating" }
   | { kind: "applied"; code: string; offeringId: string; expiresAt: string | null }
+  | { kind: "free_pass"; code: string }
   | { kind: "invalid"; code: string; message: string };
 
 interface PaywallScreenProps {
@@ -53,6 +59,8 @@ interface PaywallScreenProps {
   isLoading?: boolean;
   /** Optional: opens the native customer center for managing existing subs. */
   onManageSubscription?: () => Promise<boolean>;
+  /** Called after a hardcoded creator pass code unlocks free access. */
+  onCreatorPassRedeemed?: () => void | Promise<void>;
   /** Returns `true` when the user gains the `premium` entitlement after purchase. */
   onPurchasePackage: (packageToPurchase: PurchasesPackage) => Promise<boolean>;
   /** Returns `true` when restore promotes the current Apple ID to entitled. */
@@ -130,6 +138,7 @@ export function PaywallScreen({
   error,
   isLoading = false,
   onManageSubscription,
+  onCreatorPassRedeemed,
   onBackToOnboarding,
   onPurchasePackage,
   onRestorePurchases,
@@ -162,6 +171,8 @@ export function PaywallScreen({
   const nativeOk = isRevenueCatNativePaywallSupported();
   const appliedCreatorCode =
     creatorCodeState.kind === "applied" ? creatorCodeState : null;
+  const appliedFreePass =
+    creatorCodeState.kind === "free_pass" ? creatorCodeState : null;
   const creatorCodeBusy = creatorCodeState.kind === "validating";
 
   useEffect(() => {
@@ -244,10 +255,53 @@ export function PaywallScreen({
       handleClearCreatorCode();
       return;
     }
+
+    const normalizedCode = normalizeCreatorPassCode(code);
+    if (isCreatorPassCode(normalizedCode)) {
+      if (!accessToken?.trim()) {
+        setCreatorCodeState({
+          kind: "invalid",
+          code: normalizedCode,
+          message: "Sign in to redeem a creator pass.",
+        });
+        return;
+      }
+
+      setCreatorCodeState({ kind: "validating" });
+      try {
+        const result = await redeemCreatorPass(accessToken, normalizedCode);
+        if (!result.ok) {
+          setCreatorCodeState({
+            kind: "invalid",
+            code: result.code,
+            message:
+              result.reason === "not_configured"
+                ? "Creator passes are not active right now."
+                : "That creator pass was not found.",
+          });
+          return;
+        }
+        setCreatorCodeInput(result.code);
+        setCreatorCodeState({ kind: "free_pass", code: result.code });
+        posthog.capture("creator_pass_redeemed", {
+          creator_code: result.code,
+        });
+        await onCreatorPassRedeemed?.();
+        onUnlocked();
+      } catch {
+        setCreatorCodeState({
+          kind: "invalid",
+          code: normalizedCode,
+          message: "Could not redeem your creator pass. Try again.",
+        });
+      }
+      return;
+    }
+
     if (!accessToken?.trim()) {
       setCreatorCodeState({
         kind: "invalid",
-        code: code.toUpperCase(),
+        code: normalizedCode,
         message: "Sign in to apply a creator code.",
       });
       return;
@@ -286,7 +340,7 @@ export function PaywallScreen({
     } catch {
       setCreatorCodeState({
         kind: "invalid",
-        code: code.toUpperCase(),
+        code: normalizedCode,
         message: "Could not check that creator code. Try again.",
       });
       await loadPackages(null);
@@ -296,6 +350,8 @@ export function PaywallScreen({
     creatorCodeInput,
     handleClearCreatorCode,
     loadPackages,
+    onCreatorPassRedeemed,
+    onUnlocked,
     posthog,
   ]);
 
@@ -587,11 +643,11 @@ export function PaywallScreen({
             style={styles.creatorCodeInput}
             value={creatorCodeInput}
           />
-          {appliedCreatorCode ? (
+          {appliedCreatorCode || appliedFreePass ? (
             <Pressable
               accessibilityLabel="Remove creator code"
               accessibilityRole="button"
-              disabled={purchaseBusy}
+              disabled={purchaseBusy || Boolean(appliedFreePass)}
               onPress={handleClearCreatorCode}
               style={({ pressed }) => [
                 styles.creatorCodeIconButton,
@@ -627,7 +683,14 @@ export function PaywallScreen({
             </Pressable>
           )}
         </View>
-        {creatorCodeState.kind === "applied" ? (
+        <Text style={styles.creatorCodeHint}>
+          Have a creator pass? It's free for you — enter your code above.
+        </Text>
+        {creatorCodeState.kind === "free_pass" ? (
+          <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
+            {creatorCodeState.code} unlocked free access. Enjoy Fitfo on us.
+          </Text>
+        ) : creatorCodeState.kind === "applied" ? (
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
             {creatorCodeState.code} applied
             {creatorExpiryLabel ? ` until ${creatorExpiryLabel}` : ""}.
@@ -1052,6 +1115,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "900",
       textTransform: "uppercase",
       letterSpacing: 0.8,
+    },
+    creatorCodeHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     creatorCodeRow: {
       minHeight: 44,

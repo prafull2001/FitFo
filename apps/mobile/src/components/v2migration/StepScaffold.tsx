@@ -9,6 +9,9 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -116,7 +119,9 @@ export function StatField({
 }
 
 interface StepScaffoldProps {
+  cardStyle?: StyleProp<ViewStyle>;
   children?: ReactNode;
+  contentContainerStyle?: StyleProp<ViewStyle>;
   current: number;
   error?: string | null;
   eyebrow?: string;
@@ -129,6 +134,7 @@ interface StepScaffoldProps {
   primaryLabel?: string;
   skipLabel?: string;
   subtitle?: string;
+  subtitleStyle?: StyleProp<TextStyle>;
   themeMode?: ThemeMode;
   title: string;
   total: number;
@@ -136,7 +142,9 @@ interface StepScaffoldProps {
 
 /** Shared chrome for every wizard step: progress + back/skip + card + CTA. */
 export function StepScaffold({
+  cardStyle,
   children,
+  contentContainerStyle,
   current,
   error,
   eyebrow,
@@ -149,6 +157,7 @@ export function StepScaffold({
   primaryLabel = "Continue",
   skipLabel = "Skip",
   subtitle,
+  subtitleStyle,
   themeMode = "dark",
   title,
   total,
@@ -194,17 +203,17 @@ export function StepScaffold({
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
+        <View style={[styles.card, cardStyle]}>
           <View style={styles.iconShell}>
             <Ionicons color={theme.colors.primary} name={icon} size={28} />
           </View>
           {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
           <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {subtitle ? <Text style={[styles.subtitle, subtitleStyle]}>{subtitle}</Text> : null}
 
           {children}
 

@@ -9,6 +9,8 @@ import type {
   CompletedWorkoutRecord,
   CreatorCodeValidateRequest,
   CreatorCodeValidateResponse,
+  CreatorPassRedeemRequest,
+  CreatorPassRedeemResponse,
   CsvImportResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
@@ -267,6 +269,17 @@ export async function validateCreatorCode(
   body: CreatorCodeValidateRequest,
 ): Promise<CreatorCodeValidateResponse> {
   return request<CreatorCodeValidateResponse>("/billing/creator-code/validate", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function redeemCreatorPass(
+  accessToken: string,
+  body: CreatorPassRedeemRequest,
+): Promise<CreatorPassRedeemResponse> {
+  return request<CreatorPassRedeemResponse>("/billing/creator-pass/redeem", {
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
