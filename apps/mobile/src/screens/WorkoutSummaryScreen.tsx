@@ -111,11 +111,6 @@ function formatLoggedRepsOrTime(set: ActiveSetPreview) {
   return set.targetDurationSec != null ? `${reps}s` : `${reps} reps`;
 }
 
-function formatLoggedRir(set: ActiveSetPreview) {
-  const rir = String(set.rir ?? "").trim();
-  return rir ? `${rir} RIR` : "No RIR recorded";
-}
-
 function formatSourceUrl(sourceUrl: string) {
   try {
     const parsed = new URL(sourceUrl);
@@ -418,12 +413,6 @@ export function WorkoutSummaryScreen({
                                 <Text style={styles.setDetailLabel}>Target</Text>
                                 <Text style={styles.setDetailValue}>
                                   {formatSetTarget(set)}
-                                </Text>
-                              </View>
-                              <View style={styles.setDetailCell}>
-                                <Text style={styles.setDetailLabel}>RIR</Text>
-                                <Text style={styles.setDetailValue}>
-                                  {formatLoggedRir(set)}
                                 </Text>
                               </View>
                             </View>

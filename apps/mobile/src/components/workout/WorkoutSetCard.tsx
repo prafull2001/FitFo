@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Keyboard,
-  Modal,
   View,
   Text,
   TextInput,
@@ -41,7 +40,6 @@ interface WorkoutSetCardProps {
   onBack: () => void;
   onWeightChange: (v: string) => void;
   onRepsChange: (v: string) => void;
-  onRirChange: (v: string) => void;
   onNotesChange: (v: string) => void;
   onAddSet: () => void;
   onRemoveSet: () => void;
@@ -71,7 +69,6 @@ export default function WorkoutSetCard({
   onBack,
   onWeightChange,
   onRepsChange,
-  onRirChange,
   onNotesChange,
   onAddSet,
   onRemoveSet,
@@ -334,10 +331,6 @@ export default function WorkoutSetCard({
                 />
               </View>
             )}
-            <RirInput
-              value={set.rir ?? ""}
-              onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
-            />
             <NoteRow
               value={set.notes ?? ""}
               isOpen={noteEditorOpen}
@@ -473,89 +466,6 @@ function BigInput({
           {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
         </View>
       </Pressable>
-    </>
-  );
-}
-
-function RirInput({
-  value,
-  onChangeText,
-}: {
-  value: string;
-  onChangeText: (v: string) => void;
-}) {
-  const inputRef = useRef<TextInput | null>(null);
-  const [infoOpen, setInfoOpen] = useState(false);
-  return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Reps In Reserve input"
-        onPress={() => inputRef.current?.focus()}
-        style={styles.rirCard}
-      >
-        <View style={styles.rirHeader}>
-          <View style={styles.rirCopy}>
-            <Text style={styles.rirLabel}>Reps In Reserve (RIR)</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="What is Reps In Reserve?"
-              hitSlop={10}
-              onPress={() => setInfoOpen(true)}
-              style={styles.rirInfoBtn}
-            >
-              <Ionicons
-                name="information-circle-outline"
-                size={18}
-                color={C.primary}
-              />
-            </Pressable>
-          </View>
-          <TextInput
-            ref={inputRef}
-            value={value}
-            onChangeText={onChangeText}
-            placeholder="--"
-            placeholderTextColor={C.textMuted}
-            keyboardType="number-pad"
-            selectTextOnFocus
-            style={styles.rirInput}
-          />
-        </View>
-      </Pressable>
-      <Modal
-        visible={infoOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setInfoOpen(false)}
-      >
-        <Pressable
-          style={styles.rirPopoverBackdrop}
-          onPress={() => setInfoOpen(false)}
-        >
-          <Pressable style={styles.rirPopoverCard}>
-            <View style={styles.rirPopoverHeader}>
-              <Text style={styles.rirPopoverTitle}>Reps in Reserve</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                hitSlop={10}
-                onPress={() => setInfoOpen(false)}
-              >
-                <Ionicons name="close" size={20} color={C.textMuted} />
-              </Pressable>
-            </View>
-            <Text style={styles.rirPopoverBody}>
-              How many reps could you have completed before failure? Adding RIR
-              makes recovery predictions significantly more accurate.
-            </Text>
-            <Text style={styles.rirPopoverScale}>
-              0 = failure, 1 = one rep left, 2 = two reps left, 3 = three reps
-              left, 4+ = plenty left.
-            </Text>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </>
   );
 }
@@ -850,90 +760,6 @@ const styles = StyleSheet.create({
   bigInputUnit: {
     fontFamily: F.medium,
     fontSize: 13,
-    color: C.textMuted,
-  },
-  rirCard: {
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.025)",
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 6,
-  },
-  rirHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  rirCopy: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  rirLabel: {
-    fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 0.9,
-    color: C.primary,
-    textTransform: "uppercase",
-  },
-  rirInfoBtn: {
-    padding: 2,
-  },
-  rirInput: {
-    width: 54,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: C.surface,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    textAlign: "center",
-    fontFamily: F.black,
-    fontSize: 22,
-    color: C.textPrimary,
-    padding: 0,
-  },
-  rirPopoverBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.7)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-  },
-  rirPopoverCard: {
-    width: "100%",
-    maxWidth: 320,
-    backgroundColor: C.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    padding: 20,
-    gap: 12,
-  },
-  rirPopoverHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  rirPopoverTitle: {
-    fontFamily: F.bold,
-    fontSize: 17,
-    letterSpacing: -0.2,
-    color: C.primary,
-  },
-  rirPopoverBody: {
-    fontFamily: F.regular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: C.textSecondary,
-  },
-  rirPopoverScale: {
-    fontFamily: F.medium,
-    fontSize: 12,
-    lineHeight: 17,
     color: C.textMuted,
   },
   swipeHint: {
