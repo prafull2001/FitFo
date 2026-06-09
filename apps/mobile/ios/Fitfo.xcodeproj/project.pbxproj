@@ -275,7 +275,7 @@
 			);
 			name = Fonts;
 			sourceTree = "<group>";
-			path = FitFoLiveActivity/Fonts;
+			path = Fonts;
 		};
 /* End PBXGroup section */
 

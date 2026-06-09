@@ -61,6 +61,8 @@ interface ActiveWorkoutScreenProps {
   session: ActiveSessionPreview;
   onBack: () => void;
   onFinish: (session: ActiveSessionPreview) => void;
+  /** Keeps the parent `activeSession` in sync while logging sets. */
+  onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
   coachMessages: CoachChatMessage[];
   setCoachMessages: Dispatch<SetStateAction<CoachChatMessage[]>>;
   onCoachButtonMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
@@ -156,6 +158,7 @@ export function ActiveWorkoutScreen({
   session,
   onFinish,
   onBack,
+  onSessionUpdate,
   coachMessages,
   setCoachMessages,
   onCoachButtonMeasured,
@@ -210,7 +213,12 @@ export function ActiveWorkoutScreen({
     setIsPaused(false);
     setPausedAtWallMs(null);
     setPausedAccumulatorMs(0);
-  }, [session]);
+  }, [session.startedAt]);
+
+  // ── Persist logged sets to the parent session while the workout is open ─────
+  useEffect(() => {
+    onSessionUpdate?.(exercises);
+  }, [exercises, onSessionUpdate]);
 
   // ── Elapsed workout timer ───────────────────────────────────────────────────
   // While paused, freeze elapsed at the moment of the pause so the clock can

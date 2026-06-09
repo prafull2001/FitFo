@@ -278,7 +278,7 @@ function ensureWidgetFontResources(project, widgetGroup, targetUuid) {
     project,
     widgetGroup.uuid,
     WIDGET_FONTS_SUBDIR,
-    `${WIDGET_DIR_NAME}/${WIDGET_FONTS_SUBDIR}`,
+    WIDGET_FONTS_SUBDIR,
   );
 
   for (const fileName of WIDGET_FONTS) {

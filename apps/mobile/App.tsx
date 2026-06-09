@@ -52,6 +52,11 @@ import {
   useSharedIngestUrl,
 } from "./src/hooks/useSharedIngestUrl";
 import {
+  clearStoredActiveSession,
+  getStoredActiveSession,
+  storeActiveSession,
+} from "./src/lib/activeSessionStorage";
+import {
   clearAuthSession,
   getStoredAuthSession,
   storeAuthSession,
@@ -204,6 +209,7 @@ import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmation
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import type {
+  ActiveExercisePreview,
   ActiveSessionPreview,
   AppTab,
   AuthMode,
@@ -1012,6 +1018,20 @@ export default function App() {
       );
     }
   }, [activeSession, isActiveWorkoutVisible]);
+
+  // Persist in-progress workouts locally so force-quit / relaunch can resume.
+  useEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId || !activeSession) {
+      return;
+    }
+
+    const timeoutId = setTimeout(() => {
+      void storeActiveSession(userId, activeSession);
+    }, 400);
+
+    return () => clearTimeout(timeoutId);
+  }, [activeSession, currentUser?.id]);
 
   useEffect(() => {
     setActiveSession((current) => {
@@ -3160,6 +3180,10 @@ export default function App() {
         void markHubTourComplete();
       }
 
+      if (currentUser?.id) {
+        void clearStoredActiveSession(currentUser.id);
+      }
+
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
       setActiveTab("logs");
@@ -3257,6 +3281,17 @@ export default function App() {
       setAuthMode("signup");
       setIsOnboardingReviewVisible(false);
       resetPostLoginState();
+
+      void getStoredActiveSession(profile.id).then((restored) => {
+        if (!restored) {
+          return;
+        }
+        setActiveSession({
+          ...restored,
+          // Pause the hub timer until the athlete taps Resume after relaunch.
+          hubTimerFrozenWallMs: restored.hubTimerFrozenWallMs ?? Date.now(),
+        });
+      });
 
       // Mirror the Supabase ↔ RevenueCat mapping to the API. The RC SDK
       // is configured with appUserID = profile.id by useRevenueCat
@@ -3911,8 +3946,12 @@ export default function App() {
     }
     setIsDeletingAccount(true);
     try {
+      const userId = currentUser?.id;
       await deleteAccount(accessToken);
       try {
+        if (userId) {
+          await clearStoredActiveSession(userId);
+        }
         await clearAuthSession();
         await revenueCat.logOut();
       } catch {
@@ -3946,6 +3985,15 @@ export default function App() {
     resetAuthenticatedState,
     resetPostLoginState,
   ]);
+
+  const handleActiveSessionExercisesUpdate = useCallback(
+    (exercises: ActiveExercisePreview[]) => {
+      setActiveSession((current) =>
+        current ? { ...current, exercises } : current,
+      );
+    },
+    [],
+  );
 
   const handleResumeActiveWorkout = useCallback(() => {
     if (!activeSession) {
@@ -4302,6 +4350,7 @@ export default function App() {
             setIsActiveWorkoutVisible(false);
             setActiveTab("logs");
           }}
+          onSessionUpdate={handleActiveSessionExercisesUpdate}
           onFinish={handleFinishWorkout}
           onHubTourFinishButtonMeasured={(rect) => {
             if (hubTourStep === "finish_workout") {
