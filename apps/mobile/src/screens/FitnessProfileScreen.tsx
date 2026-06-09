@@ -879,7 +879,6 @@ export function FitnessProfileScreen({
         return (
           <View style={styles.editorStack}>
             <View style={styles.panel}>
-              <Text style={styles.fieldLabel}>Instagram handle</Text>
               <View style={styles.instagramInputShell}>
                 <Text style={styles.instagramAt}>@</Text>
                 <TextInput
@@ -896,6 +895,7 @@ export function FitnessProfileScreen({
                   returnKeyType="done"
                   selectionColor={theme.colors.primary}
                   style={styles.instagramInput}
+                  textAlignVertical="center"
                   value={instagramHandle}
                 />
               </View>
@@ -1654,18 +1654,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     instagramAt: {
       color: theme.colors.textMuted,
-      fontSize: 20,
+      fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
+      fontWeight: "800",
     },
     instagramInput: {
       flex: 1,
       minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      paddingVertical: 0,
+      fontSize: 19,
+      lineHeight: 24,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      paddingVertical: 12,
     },
     instagramHint: {
       color: theme.colors.textMuted,

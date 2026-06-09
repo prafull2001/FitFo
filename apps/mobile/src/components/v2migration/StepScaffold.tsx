@@ -125,7 +125,7 @@ interface StepScaffoldProps {
   current: number;
   error?: string | null;
   eyebrow?: string;
-  icon: IoniconName;
+  icon?: IoniconName;
   isSubmitting?: boolean;
   onBack?: () => void;
   onPrimary: () => void;
@@ -135,8 +135,10 @@ interface StepScaffoldProps {
   skipLabel?: string;
   subtitle?: string;
   subtitleStyle?: StyleProp<TextStyle>;
+  headerStyle?: StyleProp<ViewStyle>;
   themeMode?: ThemeMode;
   title: string;
+  titleStyle?: StyleProp<TextStyle>;
   total: number;
 }
 
@@ -158,8 +160,10 @@ export function StepScaffold({
   skipLabel = "Skip",
   subtitle,
   subtitleStyle,
+  headerStyle,
   themeMode = "dark",
   title,
+  titleStyle,
   total,
 }: StepScaffoldProps) {
   const theme = getTheme(themeMode);
@@ -208,12 +212,16 @@ export function StepScaffold({
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.card, cardStyle]}>
-          <View style={styles.iconShell}>
-            <Ionicons color={theme.colors.primary} name={icon} size={28} />
+          {icon ? (
+            <View style={styles.iconShell}>
+              <Ionicons color={theme.colors.primary} name={icon} size={28} />
+            </View>
+          ) : null}
+          <View style={[styles.headerCopy, headerStyle]}>
+            {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
+            <Text style={[styles.title, titleStyle]}>{title}</Text>
+            {subtitle ? <Text style={[styles.subtitle, subtitleStyle]}>{subtitle}</Text> : null}
           </View>
-          {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={[styles.subtitle, subtitleStyle]}>{subtitle}</Text> : null}
 
           {children}
 
@@ -317,8 +325,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
     },
+    headerCopy: {
+      gap: 8,
+    },
     eyebrow: {
-      marginTop: 4,
       color: theme.colors.primary,
       fontSize: 11,
       fontFamily: "Satoshi-Black",

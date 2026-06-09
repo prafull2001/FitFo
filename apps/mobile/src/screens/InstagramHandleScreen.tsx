@@ -130,6 +130,7 @@ export function InstagramHandleScreen({
             placeholderTextColor={theme.colors.textMuted}
             returnKeyType="done"
             style={styles.input}
+            textAlignVertical="center"
             value={handle}
           />
         </View>
@@ -260,13 +261,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     atSign: {
       color: theme.colors.textMuted,
       fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
     input: {
       flex: 1,
+      minWidth: 0,
       color: theme.colors.textPrimary,
       fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       paddingVertical: 12,

@@ -8,6 +8,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "setup:live-activity": "node scripts/setup-live-activity.js",
     "postinstall": "patch-package"
   },
@@ -51,7 +53,8 @@
   "devDependencies": {
     "@types/react": "~19.1.0",
     "patch-package": "^8.0.1",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.6"
   },
   "private": true
 }

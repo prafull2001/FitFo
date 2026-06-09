@@ -202,32 +202,32 @@ const V2_FEATURES: {
   title: string;
 }[] = [
   {
-    desc: "See exactly which muscles are recovered and ready to train.",
+    desc: "See which muscles are ready to train.",
     icon: "pulse-outline",
     title: "Recovery Map",
   },
   {
-    desc: "Ask for form cues, substitutions, and workout guidance while you train.",
+    desc: "Form cues and guidance while you train.",
     image: COACH_LOGO,
     title: "Enhanced Coach",
   },
   {
-    desc: "Log sets faster with cleaner controls for weight, reps, rest, and notes.",
+    desc: "Faster logging for weight, reps, and rest.",
     icon: "barbell-outline",
     title: "New Workout Logging",
   },
   {
-    desc: "Fitfo remembers your history for smarter defaults and training insights.",
+    desc: "Smarter defaults from your history.",
     icon: "sparkles-outline",
     title: "Smart Tracking",
   },
   {
-    desc: "Track PRs, weekly volume, body weight, and strength trends over time.",
+    desc: "Track PRs, body weight, and strength.",
     icon: "bar-chart-outline",
     title: "Charted Progress",
   },
   {
-    desc: "Build and customize your own multi-week training programs.",
+    desc: "Build your own multi-week programs.",
     icon: "construct-outline",
     title: "Build Programs",
   },
@@ -251,14 +251,15 @@ function WelcomeStep({
       current={current}
       error={error}
       eyebrow="What's new"
-      icon="rocket-outline"
+      headerStyle={styles.welcomeHeader}
       isSubmitting={isSubmitting}
       onPrimary={onPrimary}
       primaryLabel="Update my profile"
-      subtitle="We've shipped a lot since you were last here. Take a quick look, then help us refresh your profile."
+      subtitle="What's new in v2. Then refresh your profile."
       subtitleStyle={styles.welcomeSubtitle}
       themeMode={themeMode}
       title="Welcome to Fitfo v2"
+      titleStyle={styles.welcomeTitle}
       total={total}
     >
       <View style={styles.welcomeBody}>
@@ -271,7 +272,7 @@ function WelcomeStep({
                     accessibilityIgnoresInvertColors
                     resizeMode="contain"
                     source={feature.image}
-                    style={styles.featureImage}
+                    style={[styles.featureImage, { tintColor: theme.colors.primary }]}
                   />
                 ) : (
                   <Ionicons color={theme.colors.primary} name={feature.icon} size={18} />
@@ -285,7 +286,7 @@ function WelcomeStep({
           ))}
         </View>
         <Text style={styles.note}>
-          Got an idea for v3? You can suggest features anytime from your Profile.
+          Suggest features anytime from Profile.
         </Text>
       </View>
     </StepScaffold>
@@ -716,6 +717,7 @@ function InstagramStep({
           placeholder="yourhandle"
           placeholderTextColor={theme.colors.textMuted}
           style={styles.input}
+          textAlignVertical="center"
           value={handle}
         />
       </View>
@@ -739,27 +741,37 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     welcomeCard: {
       flex: 1,
+      gap: 12,
+    },
+    welcomeHeader: {
+      gap: 4,
+    },
+    welcomeTitle: {
+      lineHeight: 32,
     },
     welcomeSubtitle: {
-      marginTop: -6,
-      marginBottom: 14,
+      lineHeight: 20,
+      marginBottom: 28,
     },
     welcomeBody: {
       flex: 1,
       justifyContent: "space-between",
+      gap: 24,
+      marginTop: -4,
     },
     featureList: {
-      gap: 10,
+      gap: 18,
     },
     featureRow: {
       flexDirection: "row",
       alignItems: "flex-start",
-      gap: 12,
+      gap: 14,
+      paddingVertical: 2,
     },
     featureBullet: {
-      width: 36,
-      height: 36,
-      borderRadius: 11,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
@@ -771,27 +783,30 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
     featureCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
+      gap: 5,
+      paddingTop: 2,
     },
     featureTitle: {
       color: theme.colors.textPrimary,
       fontSize: 15,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
     featureDesc: {
       color: theme.colors.textSecondary,
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 19,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
     note: {
       color: theme.colors.textMuted,
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 19,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
+      paddingTop: 4,
     },
     inputShell: {
       minHeight: 58,
@@ -807,13 +822,16 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
     atSign: {
       color: theme.colors.textMuted,
       fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
     input: {
       flex: 1,
+      minWidth: 0,
       color: theme.colors.textPrimary,
       fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       paddingVertical: 12,

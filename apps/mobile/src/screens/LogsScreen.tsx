@@ -14,7 +14,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import {
   canReplayCompletedSession,
-  getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import {
@@ -23,6 +22,10 @@ import {
   getImportSourcePlatform,
   getImportSourceShortLabel,
 } from "../lib/importSource";
+import {
+  LOGS_PREVIEW_ENABLED,
+  LOGS_PREVIEW_WORKOUTS,
+} from "../lib/logsPreviewFixtures";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -81,145 +84,6 @@ function completedWorkoutDayShort(completedAt: string): string {
   });
 }
 
-interface WeeklyVolumeBucket {
-  detailLabel: string;
-  isCurrent: boolean;
-  key: string;
-  label: string;
-  sessionCount: number;
-  volume: number;
-}
-
-const WEEKLY_VOLUME_WEEKS = 3;
-const WEEKLY_VOLUME_TRACK_HEIGHT = 104;
-const WEEKLY_VOLUME_BASELINE_HEIGHT = 4;
-
-function formatLocalDateKey(date: Date) {
-  const month = `${date.getMonth() + 1}`.padStart(2, "0");
-  const day = `${date.getDate()}`.padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function startOfLocalWeek(date: Date) {
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const day = start.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  start.setDate(start.getDate() + diff);
-  return start;
-}
-
-function addDays(date: Date, days: number) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-function formatWeekLabel(date: Date) {
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "numeric",
-  });
-}
-
-function formatWeekDetailLabel(date: Date) {
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-  });
-}
-
-function formatVolume(value: number) {
-  return Math.round(value).toLocaleString();
-}
-
-function formatCompactVolume(value: number) {
-  const rounded = Math.round(value);
-  if (rounded >= 1_000_000) {
-    const millions = rounded / 1_000_000;
-    return `${millions >= 10 ? Math.round(millions) : millions.toFixed(1)}M`;
-  }
-  if (rounded >= 1_000) {
-    const thousands = rounded / 1_000;
-    return `${thousands >= 10 ? Math.round(thousands) : thousands.toFixed(1)}k`;
-  }
-  return `${rounded}`;
-}
-
-function buildWeeklyVolumeBuckets(
-  workouts: CompletedWorkoutRecord[],
-  activeWorkout: ActiveSessionPreview | null,
-  now = new Date(),
-): WeeklyVolumeBucket[] {
-  const currentWeekStart = startOfLocalWeek(now);
-  const currentWeekKey = formatLocalDateKey(currentWeekStart);
-  const weeks = Array.from({ length: WEEKLY_VOLUME_WEEKS }, (_, index) => {
-    return addDays(currentWeekStart, (index - WEEKLY_VOLUME_WEEKS + 1) * 7);
-  });
-  const volumeByWeek = new Map<string, number>(
-    weeks.map((weekStart): [string, number] => [
-      formatLocalDateKey(weekStart),
-      0,
-    ]),
-  );
-  const sessionsByWeek = new Map<string, number>(
-    weeks.map((weekStart): [string, number] => [
-      formatLocalDateKey(weekStart),
-      0,
-    ]),
-  );
-
-  const addVolume = (completedAt: Date, volume: number) => {
-    if (Number.isNaN(completedAt.getTime()) || volume <= 0) {
-      return;
-    }
-    const key = formatLocalDateKey(startOfLocalWeek(completedAt));
-    if (!volumeByWeek.has(key)) {
-      return;
-    }
-    volumeByWeek.set(key, (volumeByWeek.get(key) ?? 0) + volume);
-  };
-
-  const addSession = (completedAt: Date) => {
-    if (Number.isNaN(completedAt.getTime())) {
-      return;
-    }
-    const key = formatLocalDateKey(startOfLocalWeek(completedAt));
-    if (!sessionsByWeek.has(key)) {
-      return;
-    }
-    sessionsByWeek.set(key, (sessionsByWeek.get(key) ?? 0) + 1);
-  };
-
-  for (const workout of workouts) {
-    const completedAt = new Date(workout.completed_at);
-    addSession(completedAt);
-    addVolume(completedAt, getCompletedWorkoutVolume(workout.exercises));
-  }
-
-  if (activeWorkout) {
-    addVolume(
-      new Date(activeWorkout.startedAt),
-      getCompletedWorkoutVolume(activeWorkout.exercises),
-    );
-  }
-
-  return weeks.map((weekStart) => {
-    const key = formatLocalDateKey(weekStart);
-    const isCurrent = key === currentWeekKey;
-    return {
-      detailLabel: isCurrent
-        ? "This week"
-        : `Week of ${formatWeekDetailLabel(weekStart)}`,
-      isCurrent,
-      key,
-      label: isCurrent ? "This" : formatWeekLabel(weekStart),
-      sessionCount: sessionsByWeek.get(key) ?? 0,
-      volume: Math.round(volumeByWeek.get(key) ?? 0),
-    };
-  });
-}
-
 export function LogsScreen({
   activeWorkout,
   deletingCompletedWorkoutId = null,
@@ -237,9 +101,6 @@ export function LogsScreen({
 }: LogsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const [selectedWeeklyVolumeKey, setSelectedWeeklyVolumeKey] = useState<string | null>(
-    null,
-  );
   const headlineBreath = useRef(new Animated.Value(0)).current;
 
   const theme = getTheme(themeMode);
@@ -326,66 +187,9 @@ export function LogsScreen({
   const elapsedNowMs =
     activeWorkout?.hubTimerFrozenWallMs ?? nowTick;
   const isHubWorkoutPaused = activeWorkout?.hubTimerFrozenWallMs != null;
-
-  const weeklyVolumeBuckets = useMemo(
-    () => buildWeeklyVolumeBuckets(workouts, activeWorkout),
-    [workouts, activeWorkout],
-  );
-  const currentWeekIndex = weeklyVolumeBuckets.findIndex((bucket) => bucket.isCurrent);
-  const currentWeekBucket =
-    currentWeekIndex >= 0
-      ? weeklyVolumeBuckets[currentWeekIndex]
-      : weeklyVolumeBuckets[Math.floor(weeklyVolumeBuckets.length / 2)] ?? null;
-  const selectedWeeklyVolumeIndex = weeklyVolumeBuckets.findIndex(
-    (bucket) => bucket.key === selectedWeeklyVolumeKey,
-  );
-  const effectiveSelectedWeeklyVolumeIndex =
-    selectedWeeklyVolumeIndex >= 0 ? selectedWeeklyVolumeIndex : currentWeekIndex;
-  const selectedWeeklyVolumeBucket =
-    effectiveSelectedWeeklyVolumeIndex >= 0
-      ? weeklyVolumeBuckets[effectiveSelectedWeeklyVolumeIndex]
-      : currentWeekBucket;
-  const selectedWeeklyVolume =
-    selectedWeeklyVolumeBucket?.volume ?? 0;
-  const previousSelectedWeekVolume =
-    effectiveSelectedWeeklyVolumeIndex > 0
-      ? weeklyVolumeBuckets[effectiveSelectedWeeklyVolumeIndex - 1]?.volume ?? 0
-      : 0;
-  const maxWeeklyVolume = Math.max(
-    ...weeklyVolumeBuckets.map((bucket) => bucket.volume),
-    1,
-  );
-  const hasAnyWeeklyVolume = weeklyVolumeBuckets.some((bucket) => bucket.volume > 0);
-  const totalWeeklySessions = weeklyVolumeBuckets.reduce(
-    (sum, bucket) => sum + bucket.sessionCount,
-    0,
-  );
-  const weeklyDelta = selectedWeeklyVolume - previousSelectedWeekVolume;
-  let weeklyVolumePillText =
-    selectedWeeklyVolumeBucket?.detailLabel ?? "This week";
-  if (selectedWeeklyVolumeBucket?.isCurrent) {
-    if (previousSelectedWeekVolume > 0) {
-      weeklyVolumePillText = `${weeklyDelta >= 0 ? "+" : "-"}${formatCompactVolume(
-        Math.abs(weeklyDelta),
-      )} lb vs last week`;
-    } else if (selectedWeeklyVolume > 0) {
-      weeklyVolumePillText = "First logged week";
-    } else {
-      weeklyVolumePillText = "No volume this week";
-    }
-  }
-
-  useEffect(() => {
-    if (!currentWeekBucket) {
-      return;
-    }
-    setSelectedWeeklyVolumeKey((currentKey) => {
-      if (currentKey && weeklyVolumeBuckets.some((bucket) => bucket.key === currentKey)) {
-        return currentKey;
-      }
-      return currentWeekBucket.key;
-    });
-  }, [currentWeekBucket, weeklyVolumeBuckets]);
+  const usingPreviewCharts =
+    LOGS_PREVIEW_ENABLED && !isLoading && !error && workouts.length === 0;
+  const chartWorkouts = usingPreviewCharts ? LOGS_PREVIEW_WORKOUTS : workouts;
 
   return (
     <ScrollView
@@ -446,127 +250,16 @@ export function LogsScreen({
         </View>
       ) : null}
 
-      {!isLoading && !error ? (
-        <View style={styles.weeklyVolumeCard}>
-          <View style={styles.weeklyVolumeHeader}>
-            <View style={styles.weeklyVolumeCopy}>
-              <Text style={styles.weeklyVolumeEyebrow}>Weekly volume</Text>
-              <View style={styles.weeklyVolumeValueRow}>
-                <Text
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.64}
-                  numberOfLines={1}
-                  style={styles.weeklyVolumeValue}
-                >
-                  {formatVolume(selectedWeeklyVolume)}
-                </Text>
-                <Text style={styles.weeklyVolumeUnit}>lb</Text>
-              </View>
-            </View>
-            <View style={styles.weeklyVolumePill}>
-              <Text style={styles.weeklyVolumePillText}>{weeklyVolumePillText}</Text>
-            </View>
-          </View>
-
-          <View style={styles.weeklyVolumeChartSection}>
-            <View style={styles.weeklyVolumeChart}>
-            {weeklyVolumeBuckets.map((bucket) => {
-              const isSelected = bucket.key === selectedWeeklyVolumeBucket?.key;
-              const hasVolume = bucket.volume > 0;
-              const barHeight = hasVolume
-                ? Math.max(
-                    6,
-                    (bucket.volume / maxWeeklyVolume) * WEEKLY_VOLUME_TRACK_HEIGHT,
-                  )
-                : WEEKLY_VOLUME_BASELINE_HEIGHT;
-              const columnVolumeLabel = hasVolume
-                ? formatCompactVolume(bucket.volume)
-                : "0";
-              const columnSessionHint =
-                !hasVolume && bucket.sessionCount > 0
-                  ? `${bucket.sessionCount} session${bucket.sessionCount === 1 ? "" : "s"}`
-                  : null;
-              return (
-                <Pressable
-                  accessibilityLabel={`${bucket.detailLabel}: ${formatVolume(
-                    bucket.volume,
-                  )} pounds lifted${
-                    columnSessionHint ? `, ${columnSessionHint}` : ""
-                  }`}
-                  accessibilityRole="button"
-                  hitSlop={6}
-                  key={bucket.key}
-                  onPress={() => setSelectedWeeklyVolumeKey(bucket.key)}
-                  style={styles.weeklyVolumeColumn}
-                >
-                  <View
-                    style={[
-                      styles.weeklyVolumeBarTrack,
-                      bucket.isCurrent ? styles.weeklyVolumeBarTrackCurrent : null,
-                      isSelected ? styles.weeklyVolumeBarTrackSelected : null,
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.weeklyVolumeBarValue,
-                        isSelected ? styles.weeklyVolumeBarValueSelected : null,
-                        hasVolume ? null : styles.weeklyVolumeBarValueEmpty,
-                      ]}
-                    >
-                      {columnVolumeLabel}
-                    </Text>
-                    <View
-                      style={[
-                        hasVolume ? styles.weeklyVolumeBar : styles.weeklyVolumeBarBaseline,
-                        isSelected && hasVolume
-                          ? styles.weeklyVolumeBarSelected
-                          : null,
-                        isSelected && !hasVolume
-                          ? styles.weeklyVolumeBarBaselineSelected
-                          : null,
-                        { height: barHeight },
-                      ]}
-                    />
-                  </View>
-                  {columnSessionHint ? (
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.weeklyVolumeSessionHint,
-                        isSelected ? styles.weeklyVolumeSessionHintSelected : null,
-                      ]}
-                    >
-                      {columnSessionHint}
-                    </Text>
-                  ) : null}
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.weeklyVolumeLabel,
-                      bucket.isCurrent ? styles.weeklyVolumeLabelCurrent : null,
-                      isSelected ? styles.weeklyVolumeLabelSelected : null,
-                    ]}
-                  >
-                    {bucket.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {!hasAnyWeeklyVolume ? (
-            <Text style={styles.weeklyVolumeEmptyHint}>
-              {totalWeeklySessions > 0
-                ? "Log weight and reps on completed sets to track volume here."
-                : "Finish workouts with logged weight and reps to fill in these bars."}
-            </Text>
-          ) : null}
-          </View>
+      {usingPreviewCharts ? (
+        <View style={styles.previewBanner}>
+          <Text style={styles.previewBannerText}>
+            Preview data. Set EXPO_PUBLIC_LOGS_PREVIEW_DATA=0 to hide sample charts.
+          </Text>
         </View>
       ) : null}
 
       <StrengthProgressionSection
-        completedWorkouts={workouts}
+        completedWorkouts={chartWorkouts}
         themeMode={themeMode}
       />
 
@@ -773,6 +466,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 2,
       marginTop: 4,
     },
+    previewBanner: {
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(255, 111, 34, 0.08)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.18)",
+    },
+    previewBannerText: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+    },
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -928,195 +643,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-    },
-    weeklyVolumeCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 16,
-      gap: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
-    },
-    weeklyVolumeHeader: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 12,
-    },
-    weeklyVolumeCopy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 4,
-    },
-    weeklyVolumeEyebrow: {
-      color: theme.colors.primary,
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.1,
-      textTransform: "uppercase",
-    },
-    weeklyVolumeValueRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: 5,
-      minWidth: 0,
-      paddingTop: 2,
-    },
-    weeklyVolumeValue: {
-      flexShrink: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 42,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -0.7,
-    },
-    weeklyVolumeUnit: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      marginBottom: 6,
-    },
-    weeklyVolumePill: {
-      maxWidth: 142,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(49, 196, 141, 0.14)"
-          : "rgba(44, 182, 125, 0.12)",
-    },
-    weeklyVolumePillText: {
-      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
-      fontSize: 10,
-      lineHeight: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    weeklyVolumeChartSection: {
-      gap: 4,
-    },
-    weeklyVolumeChart: {
-      height: 132,
-      flexDirection: "row",
-      alignItems: "stretch",
-      justifyContent: "space-between",
-      gap: 14,
-    },
-    weeklyVolumeColumn: {
-      flex: 1,
-      minWidth: 0,
-      alignItems: "center",
-      gap: 4,
-    },
-    weeklyVolumeBarTrack: {
-      height: WEEKLY_VOLUME_TRACK_HEIGHT,
-      width: "100%",
-      borderRadius: 12,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.05)"
-          : "rgba(22, 40, 103, 0.06)",
-      borderWidth: 0.5,
-      borderColor: "transparent",
-      justifyContent: "flex-end",
-      overflow: "hidden",
-      paddingHorizontal: 6,
-      paddingTop: 8,
-      paddingBottom: 0,
-    },
-    weeklyVolumeBarTrackCurrent: {
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.26)"
-          : "rgba(255, 111, 34, 0.22)",
-    },
-    weeklyVolumeBarTrackSelected: {
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(49, 196, 141, 0.52)"
-          : "rgba(44, 182, 125, 0.46)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(49, 196, 141, 0.09)"
-          : "rgba(44, 182, 125, 0.08)",
-    },
-    weeklyVolumeBar: {
-      width: "100%",
-      borderTopLeftRadius: 12,
-      borderTopRightRadius: 12,
-      backgroundColor: theme.colors.primary,
-    },
-    weeklyVolumeBarBaseline: {
-      width: "100%",
-      borderRadius: 999,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.14)"
-          : "rgba(22, 40, 103, 0.14)",
-    },
-    weeklyVolumeBarBaselineSelected: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(49, 196, 141, 0.42)"
-          : "rgba(44, 182, 125, 0.36)",
-    },
-    weeklyVolumeBarSelected: {
-      backgroundColor: theme.mode === "dark" ? "#31C48D" : "#2CB67D",
-    },
-    weeklyVolumeBarValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 11,
-      lineHeight: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-      marginBottom: 6,
-    },
-    weeklyVolumeBarValueEmpty: {
-      color: theme.colors.textMuted,
-    },
-    weeklyVolumeBarValueSelected: {
-      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
-    },
-    weeklyVolumeSessionHint: {
-      color: theme.colors.textMuted,
-      fontSize: 8,
-      lineHeight: 10,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
-    },
-    weeklyVolumeSessionHintSelected: {
-      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
-    },
-    weeklyVolumeEmptyHint: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
-      marginTop: -4,
-    },
-    weeklyVolumeLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 9,
-      lineHeight: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    weeklyVolumeLabelCurrent: {
-      color: theme.colors.primary,
-    },
-    weeklyVolumeLabelSelected: {
-      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
     },
     statTile: {
       flex: 1,

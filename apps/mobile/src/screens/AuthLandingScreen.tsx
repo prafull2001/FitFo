@@ -696,7 +696,7 @@ export function AuthLandingScreen({
         keyboardShouldPersistTaps="handled"
         onMomentumScrollEnd={handleMomentumEnd}
         pagingEnabled
-        scrollEnabled={!isReviewMode}
+        scrollEnabled={false}
         scrollEventThrottle={16}
         showsHorizontalScrollIndicator={false}
         style={styles.carousel}
