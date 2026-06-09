@@ -40,6 +40,22 @@ import type {
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 
+export interface AppVersionRequirementsResponse {
+  minimum_supported_version: string;
+  update_required: boolean;
+}
+
+export async function fetchAppVersionRequirements(params: {
+  appVersion: string;
+  platform: "ios" | "android";
+}): Promise<AppVersionRequirementsResponse> {
+  const query = new URLSearchParams({
+    app_version: params.appVersion,
+    platform: params.platform,
+  });
+  return request<AppVersionRequirementsResponse>(`/app/version?${query}`);
+}
+
 // ─── Paywall / IAP policy (App Store Guideline 3.1.1) ──────────────────────
 //
 // Any future paywall in the iOS build MUST use StoreKit via Apple's In-App

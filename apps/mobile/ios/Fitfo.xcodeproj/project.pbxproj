@@ -26,6 +26,11 @@
 		477BE92D60724249BA5DE008 /* FitFoWorkoutAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5719AC47BB341D091E7C7BC /* FitFoWorkoutAttributes.swift */; };
 		82A0FE7139DF48D4A2F84F9E /* FitFoLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF05BABE67CE4CD98506810A /* FitFoLiveActivity.swift */; };
 		E9CA5BD959534BB48C40C12E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F28FD8C8318E4D77A4B8E0FF /* Assets.xcassets */; };
+		5DDF2354B0C1479C97A93727 /* FitFoSatoshiFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB46D3C28E64F5A9B299A06 /* FitFoSatoshiFont.swift */; };
+		2F4BB7B3D500497D9A829957 /* Satoshi-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C7349E006A58479F94734DB5 /* Satoshi-Regular.ttf */; };
+		CD9D51E18CCF416C97E8E306 /* Satoshi-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = DC3C486FAB804B24BAC123CC /* Satoshi-Medium.ttf */; };
+		62A0D1D6CDF243B0A307E137 /* Satoshi-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E0BDF2E29E2B4F7DA3B52B65 /* Satoshi-Bold.ttf */; };
+		6ABBE0765EBA40E4AFF7D3E1 /* Satoshi-Black.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D5F87F329A72407A9C1C9121 /* Satoshi-Black.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -98,6 +103,11 @@
 		BF05BABE67CE4CD98506810A /* FitFoLiveActivity.swift */ = {isa = PBXFileReference; name = "FitFoLiveActivity.swift"; path = "FitFoLiveActivity.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 		D3769D4062E04C9BAC717DEF /* Info.plist */ = {isa = PBXFileReference; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.xml; explicitFileType = undefined; includeInIndex = 0; };
 		F28FD8C8318E4D77A4B8E0FF /* Assets.xcassets */ = {isa = PBXFileReference; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = folder.assetcatalog; explicitFileType = undefined; includeInIndex = 0; };
+		0DB46D3C28E64F5A9B299A06 /* FitFoSatoshiFont.swift */ = {isa = PBXFileReference; name = "FitFoSatoshiFont.swift"; path = "FitFoSatoshiFont.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
+		C7349E006A58479F94734DB5 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; name = "Satoshi-Regular.ttf"; path = "Satoshi-Regular.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = file; explicitFileType = undefined; includeInIndex = 0; };
+		DC3C486FAB804B24BAC123CC /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; name = "Satoshi-Medium.ttf"; path = "Satoshi-Medium.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = file; explicitFileType = undefined; includeInIndex = 0; };
+		E0BDF2E29E2B4F7DA3B52B65 /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; name = "Satoshi-Bold.ttf"; path = "Satoshi-Bold.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = file; explicitFileType = undefined; includeInIndex = 0; };
+		D5F87F329A72407A9C1C9121 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; name = "Satoshi-Black.ttf"; path = "Satoshi-Black.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = file; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -248,10 +258,24 @@
 				BF05BABE67CE4CD98506810A /* FitFoLiveActivity.swift */,
 				D3769D4062E04C9BAC717DEF /* Info.plist */,
 				F28FD8C8318E4D77A4B8E0FF /* Assets.xcassets */,
+				0DB46D3C28E64F5A9B299A06 /* FitFoSatoshiFont.swift */,
+				C07B6230168240A0A8216F50 /* Fonts */,
 			);
 			name = FitFoLiveActivity;
 			sourceTree = "<group>";
 			path = FitFoLiveActivity;
+		};
+		C07B6230168240A0A8216F50 /* Fonts */ = {
+			isa = "PBXGroup";
+			children = (
+				C7349E006A58479F94734DB5 /* Satoshi-Regular.ttf */,
+				DC3C486FAB804B24BAC123CC /* Satoshi-Medium.ttf */,
+				E0BDF2E29E2B4F7DA3B52B65 /* Satoshi-Bold.ttf */,
+				D5F87F329A72407A9C1C9121 /* Satoshi-Black.ttf */,
+			);
+			name = Fonts;
+			sourceTree = "<group>";
+			path = FitFoLiveActivity/Fonts;
 		};
 /* End PBXGroup section */
 
@@ -376,6 +400,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				E9CA5BD959534BB48C40C12E /* Assets.xcassets in Resources */,
+				2F4BB7B3D500497D9A829957 /* Satoshi-Regular.ttf in Resources */,
+				CD9D51E18CCF416C97E8E306 /* Satoshi-Medium.ttf in Resources */,
+				62A0D1D6CDF243B0A307E137 /* Satoshi-Bold.ttf in Resources */,
+				6ABBE0765EBA40E4AFF7D3E1 /* Satoshi-Black.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -540,6 +568,7 @@
 			files = (
 				477BE92D60724249BA5DE008 /* FitFoWorkoutAttributes.swift in Sources */,
 				82A0FE7139DF48D4A2F84F9E /* FitFoLiveActivity.swift in Sources */,
+				5DDF2354B0C1479C97A93727 /* FitFoSatoshiFont.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -37,7 +37,20 @@ const HOST_MODULE_SOURCES = [
   "LiveWorkoutActivityModule.m",
 ];
 
-const WIDGET_SOURCES = ["FitFoWorkoutAttributes.swift", "FitFoLiveActivity.swift"];
+const APP_FONTS_DIR = path.resolve(__dirname, "..", "assets", "fonts");
+const WIDGET_FONTS_SUBDIR = "Fonts";
+const WIDGET_FONTS = [
+  "Satoshi-Regular.ttf",
+  "Satoshi-Medium.ttf",
+  "Satoshi-Bold.ttf",
+  "Satoshi-Black.ttf",
+];
+
+const WIDGET_SOURCES = [
+  "FitFoWorkoutAttributes.swift",
+  "FitFoSatoshiFont.swift",
+  "FitFoLiveActivity.swift",
+];
 const WIDGET_INFO_PLIST = "Info.plist";
 const WIDGET_RESOURCES = [
   { name: "Assets.xcassets", fileType: "folder.assetcatalog" },
@@ -235,13 +248,62 @@ function ensureWidgetResources(project, widgetGroup, targetUuid) {
   }
 }
 
+function copyWidgetFonts() {
+  const destDir = path.join(IOS_DIR, WIDGET_DIR_NAME, WIDGET_FONTS_SUBDIR);
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const fileName of WIDGET_FONTS) {
+    const src = path.join(APP_FONTS_DIR, fileName);
+    const dest = path.join(destDir, fileName);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Missing font file at ${src}`);
+    }
+    fs.copyFileSync(src, dest);
+    log(`Synced ${fileName} to ${WIDGET_DIR_NAME}/${WIDGET_FONTS_SUBDIR}/`);
+  }
+}
+
+function ensureWidgetSources(project, widgetGroup, targetUuid) {
+  for (const fileName of WIDGET_SOURCES) {
+    if (fileAlreadyInGroup(project, widgetGroup.uuid, fileName)) {
+      log(`Skip ${fileName} (already in widget group).`);
+      continue;
+    }
+    project.addSourceFile(fileName, { target: targetUuid }, widgetGroup.uuid);
+    log(`Added ${WIDGET_DIR_NAME}/${fileName} to ${WIDGET_TARGET_NAME}.`);
+  }
+}
+
+function ensureWidgetFontResources(project, widgetGroup, targetUuid) {
+  const fontsGroup = ensureChildGroup(
+    project,
+    widgetGroup.uuid,
+    WIDGET_FONTS_SUBDIR,
+    `${WIDGET_DIR_NAME}/${WIDGET_FONTS_SUBDIR}`,
+  );
+
+  for (const fileName of WIDGET_FONTS) {
+    if (fileAlreadyInGroup(project, fontsGroup.uuid, fileName)) {
+      log(`Skip ${fileName} (already in widget Fonts group).`);
+      continue;
+    }
+    addWidgetResource(project, fontsGroup, targetUuid, {
+      name: fileName,
+      fileType: "file",
+    });
+    log(`Added ${WIDGET_DIR_NAME}/${WIDGET_FONTS_SUBDIR}/${fileName} to ${WIDGET_TARGET_NAME}.`);
+  }
+}
+
 function ensureWidgetTarget(project, mainBundleId, devTeam, versions) {
   const existing = findTargetByName(project, WIDGET_TARGET_NAME);
   if (existing) {
     log(`Widget target already registered (${existing.uuid}).`);
     applyWidgetBuildSettings(project, existing.target, mainBundleId, devTeam, versions);
     const widgetGroup = ensureWidgetGroup(project);
+    copyWidgetFonts();
+    ensureWidgetSources(project, widgetGroup, existing.uuid);
     ensureWidgetResources(project, widgetGroup, existing.uuid);
+    ensureWidgetFontResources(project, widgetGroup, existing.uuid);
     return existing;
   }
 
@@ -260,14 +322,8 @@ function ensureWidgetTarget(project, mainBundleId, devTeam, versions) {
   project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", widgetTarget.uuid);
   project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", widgetTarget.uuid);
 
-  for (const fileName of WIDGET_SOURCES) {
-    if (fileAlreadyInGroup(project, widgetGroup.uuid, fileName)) continue;
-    project.addSourceFile(
-      fileName,
-      { target: widgetTarget.uuid },
-      widgetGroup.uuid,
-    );
-  }
+  copyWidgetFonts();
+  ensureWidgetSources(project, widgetGroup, widgetTarget.uuid);
 
   if (!fileAlreadyInGroup(project, widgetGroup.uuid, WIDGET_INFO_PLIST)) {
     project.addFile(WIDGET_INFO_PLIST, widgetGroup.uuid, {
@@ -276,6 +332,7 @@ function ensureWidgetTarget(project, mainBundleId, devTeam, versions) {
   }
 
   ensureWidgetResources(project, widgetGroup, widgetTarget.uuid);
+  ensureWidgetFontResources(project, widgetGroup, widgetTarget.uuid);
 
   applyWidgetBuildSettings(project, widgetTarget.target, mainBundleId, devTeam, versions);
 

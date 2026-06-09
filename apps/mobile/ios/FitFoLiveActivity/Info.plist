@@ -18,6 +18,13 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Satoshi-Regular.ttf</string>
+		<string>Satoshi-Medium.ttf</string>
+		<string>Satoshi-Bold.ttf</string>
+		<string>Satoshi-Black.ttf</string>
+	</array>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

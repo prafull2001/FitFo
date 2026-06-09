@@ -17,6 +17,9 @@ Island during an active workout.
   `apps/mobile/assets/vector-no-bg.png`; loaded in SwiftUI as
   `Image("FitFoLogo")`. The asset catalog is registered to the widget target by
   `scripts/setup-live-activity.js`.
+- `FitFoSatoshiFont.swift` — Satoshi font helpers (`.satoshiMedium`, `.satoshiBold`, etc.).
+  Widget extensions do not inherit Expo/React Native fonts, so Satoshi TTFs are
+  copied into `Fonts/` and registered in `Info.plist` via `UIAppFonts`.
 - `Info.plist` — `NSExtensionPointIdentifier = com.apple.widgetkit-extension`.
   The main app's `Fitfo/Info.plist` advertises `NSSupportsLiveActivities = YES`.
 

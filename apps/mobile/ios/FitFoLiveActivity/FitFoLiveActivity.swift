@@ -68,7 +68,7 @@ private struct LockScreenView: View {
       HStack(spacing: 8) {
         FitFoLogoMark(size: 16)
         Text(state.workoutName)
-          .font(.system(size: 13, weight: .semibold))
+          .font(.satoshiMedium(13))
           .foregroundColor(.white.opacity(0.85))
           .lineLimit(1)
         Spacer(minLength: 0)
@@ -76,7 +76,7 @@ private struct LockScreenView: View {
       }
 
       Text(state.exerciseName)
-        .font(.system(size: 20, weight: .bold))
+        .font(.satoshiBold(20))
         .foregroundColor(.white)
         .lineLimit(2)
         .minimumScaleFactor(0.85)
@@ -85,7 +85,7 @@ private struct LockScreenView: View {
         RestCountdownBlock(endsAt: endsAt, nextSet: state.nextSet, totalSets: state.totalSets)
       } else {
         Text(callout(for: state))
-          .font(.system(size: 13, weight: .medium))
+          .font(.satoshiMedium(13))
           .foregroundColor(.white.opacity(0.7))
       }
     }
@@ -103,12 +103,12 @@ private struct RestCountdownBlock: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
       Text("Rest")
-        .font(.system(size: 12, weight: .heavy))
+        .font(.satoshiBold(12))
         .foregroundColor(.orange)
         .textCase(.uppercase)
 
       Text(timerInterval: Date()...endsAt, countsDown: true)
-        .font(.system(size: 26, weight: .heavy, design: .rounded))
+        .font(.satoshiBold(26))
         .monospacedDigit()
         .foregroundColor(.white)
 
@@ -116,7 +116,7 @@ private struct RestCountdownBlock: View {
 
       if let next = nextSet {
         Text("Next: Set \(next)/\(totalSets)")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.satoshiMedium(12))
           .foregroundColor(.white.opacity(0.7))
       }
     }
@@ -130,7 +130,7 @@ private struct SetPill: View {
 
   var body: some View {
     Text("Set \(max(current, 1))/\(max(total, current, 1))")
-      .font(.system(size: 12, weight: .heavy))
+      .font(.satoshiBold(12))
       .foregroundColor(.black)
       .padding(.horizontal, 10)
       .padding(.vertical, 4)
@@ -150,10 +150,10 @@ private struct CompactTrailing: View {
         .monospacedDigit()
         .frame(width: 52)
         .foregroundColor(.orange)
-        .font(.system(size: 13, weight: .heavy, design: .rounded))
+        .font(.satoshiBold(13))
     } else {
       Text("Set \(max(state.currentSet, 1))")
-        .font(.system(size: 13, weight: .heavy))
+        .font(.satoshiBold(13))
         .foregroundColor(.orange)
     }
   }
@@ -166,11 +166,11 @@ private struct ExpandedLeading: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text("Exercise")
-        .font(.system(size: 10, weight: .heavy))
+        .font(.satoshiBold(10))
         .foregroundColor(.white.opacity(0.6))
         .textCase(.uppercase)
       Text(state.exerciseName)
-        .font(.system(size: 16, weight: .bold))
+        .font(.satoshiBold(16))
         .foregroundColor(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
@@ -186,11 +186,11 @@ private struct ExpandedTrailing: View {
   var body: some View {
     VStack(alignment: .trailing, spacing: 2) {
       Text("Set")
-        .font(.system(size: 10, weight: .heavy))
+        .font(.satoshiBold(10))
         .foregroundColor(.white.opacity(0.6))
         .textCase(.uppercase)
       Text("\(max(state.currentSet, 1))/\(max(state.totalSets, state.currentSet, 1))")
-        .font(.system(size: 18, weight: .heavy, design: .rounded))
+        .font(.satoshiBold(18))
         .foregroundColor(.orange)
         .monospacedDigit()
     }
@@ -206,17 +206,17 @@ private struct ExpandedBottom: View {
     if state.phase == "rest", let endsAt = state.restEndAt {
       HStack(spacing: 10) {
         Text("Rest")
-          .font(.system(size: 12, weight: .heavy))
+          .font(.satoshiBold(12))
           .foregroundColor(.orange)
           .textCase(.uppercase)
         Text(timerInterval: Date()...endsAt, countsDown: true)
-          .font(.system(size: 22, weight: .heavy, design: .rounded))
+          .font(.satoshiBold(22))
           .monospacedDigit()
           .foregroundColor(.white)
         Spacer()
         if let next = state.nextSet {
           Text("Next: Set \(next)")
-            .font(.system(size: 12, weight: .semibold))
+            .font(.satoshiMedium(12))
             .foregroundColor(.white.opacity(0.65))
         }
       }
@@ -226,7 +226,7 @@ private struct ExpandedBottom: View {
         Image(systemName: "arrow.up.right.circle.fill")
           .foregroundColor(.orange)
         Text("Log your set in Fitfo.")
-          .font(.system(size: 13, weight: .semibold))
+          .font(.satoshiMedium(13))
           .foregroundColor(.white.opacity(0.85))
       }
       .padding(.horizontal, 4)

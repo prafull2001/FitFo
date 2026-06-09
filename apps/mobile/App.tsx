@@ -46,6 +46,7 @@ import { ScheduleAgainModal } from "./src/components/ScheduleAgainModal";
 import { useShareIntent } from "expo-share-intent";
 import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
+import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
 import {
   extractIngestibleUrlFromSharePayload,
   useSharedIngestUrl,
@@ -185,6 +186,7 @@ import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
 import { FitnessProfileScreen } from "./src/screens/FitnessProfileScreen";
 import { V2MigrationScreen } from "./src/screens/V2MigrationScreen";
+import { UpdateRequiredScreen } from "./src/screens/UpdateRequiredScreen";
 import {
   getV2MigrationDoneKey,
   isV2MigrationNeeded,
@@ -445,6 +447,7 @@ export default function App() {
   >("unknown");
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isMinSplashDone, setIsMinSplashDone] = useState(false);
+  const appVersionGate = useAppVersionGate();
   useEffect(() => {
     // Keep the launch loading animation on screen for at least 2s so the
     // brand moment doesn't flash by even when auth restore is instant.
@@ -4758,7 +4761,10 @@ export default function App() {
       <SafeAreaView style={styles.safeArea}>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
-        {!isAuthReady ||
+        {appVersionGate === "blocked" ? (
+          <UpdateRequiredScreen themeMode={themeMode} />
+        ) : appVersionGate === "checking" ||
+        !isAuthReady ||
         !fontsLoaded ||
         !isMinSplashDone ||
         (userPastOnboarding && v2MigrationState === "unknown") ? (
@@ -4941,7 +4947,8 @@ export default function App() {
                   }
                 />
               </View>
-              {!isFitnessProfileVisible ? (
+              {!isFitnessProfileVisible &&
+              !(activeSession && isActiveWorkoutVisible) ? (
                 <BottomNav
                   activeTab={activeTab}
                   onChangeTab={(tab) => {
