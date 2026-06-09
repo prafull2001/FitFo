@@ -969,16 +969,42 @@ function formatExerciseSummary(exercise: WorkoutExercise): string {
   return "Follow coach notes";
 }
 
-const CARDIO_KEYWORDS = [
-  "cardio", "run", "running", "treadmill", "bike", "cycling", "cycle",
-  "row", "rowing", "elliptical", "stair", "stairs", "jump rope", "skipping",
-  "sprint", "jog", "jogging", "walk", "walking", "hiit", "interval",
-  "assault bike", "air bike", "ski erg", "sled", "conditioning",
+const CARDIO_PHRASE_KEYWORDS = [
+  "jump rope",
+  "assault bike",
+  "air bike",
+  "ski erg",
+  "stair climber",
+];
+
+const CARDIO_WORD_KEYWORDS = [
+  "cardio",
+  "running",
+  "treadmill",
+  "bike",
+  "cycling",
+  "cycle",
+  "rowing",
+  "rower",
+  "elliptical",
+  "stair",
+  "stairs",
+  "skipping",
+  "sprint",
+  "jogging",
+  "hiit",
+  "interval",
+  "conditioning",
+  "sled",
 ];
 
 function isCardioExercise(name: string): boolean {
   const normalized = name.toLowerCase();
-  return CARDIO_KEYWORDS.some((kw) => normalized.includes(kw));
+  if (CARDIO_PHRASE_KEYWORDS.some((kw) => normalized.includes(kw))) {
+    return true;
+  }
+  const tokens = normalized.split(/[^a-z0-9]+/).filter(Boolean);
+  return CARDIO_WORD_KEYWORDS.some((kw) => tokens.includes(kw));
 }
 
 function createSessionSets(exercise: WorkoutExercise, exerciseIndex: number) {
