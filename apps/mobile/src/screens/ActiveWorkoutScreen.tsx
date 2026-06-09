@@ -11,6 +11,7 @@ import { Linking, View, StyleSheet, Text, Pressable } from "react-native";
 
 import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
 import { F } from "../lib/fonts";
+import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { darkColors, type ThemeMode } from "../theme";
 import type {
@@ -175,7 +176,9 @@ export function ActiveWorkoutScreen({
     deepCloneExercises(session.exercises),
   );
   const [restState, setRestState] = useState<RestState | null>(null);
-  const [globalRestSeconds, setGlobalRestSeconds] = useState(150);
+  const [globalRestSeconds, setGlobalRestSeconds] = useState(
+    DEFAULT_REST_BETWEEN_SETS_SEC,
+  );
   const [showRestPicker, setShowRestPicker] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);

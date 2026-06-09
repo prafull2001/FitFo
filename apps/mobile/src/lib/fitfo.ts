@@ -1363,11 +1363,18 @@ export function getCompletedWorkoutVolume(exercises: ActiveExercisePreview[]): n
     return (
       total +
       exercise.sets.reduce((exerciseTotal, set) => {
-        const weight = parseNumber(set.loggedWeight);
-        const reps = parseNumber(set.loggedReps);
-        if (weight == null || reps == null) {
+        if (set.completed === false || set.skipped) {
           return exerciseTotal;
         }
+
+        const rawWeight = parseNumber(set.loggedWeight);
+        const reps = parseNumber(set.loggedReps);
+        if (rawWeight == null || reps == null) {
+          return exerciseTotal;
+        }
+
+        const weight =
+          set.weightUnit === "kg" ? rawWeight * 2.20462 : rawWeight;
         return exerciseTotal + weight * reps;
       }, 0)
     );

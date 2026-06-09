@@ -23,7 +23,10 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { getCompletedWorkoutSetCount } from "../lib/fitfo";
+import {
+  getCompletedWorkoutSetCount,
+  getCompletedWorkoutVolume,
+} from "../lib/fitfo";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -90,6 +93,11 @@ interface ChartsPalette {
   quoteDotActive: string;
   quoteOrb: string;
   tabInactive: string;
+  volumeFill: string;
+  volumeGrid: string;
+  volumeLine: string;
+  volumePill: string;
+  volumePillText: string;
   weightFill: string;
   weightGainPill: string;
   weightGainText: string;
@@ -125,6 +133,11 @@ const LIGHT_PALETTE: ChartsPalette = {
   quoteDotActive: "#FFFFFF",
   quoteOrb: "rgba(255, 255, 255, 0.08)",
   tabInactive: "#EEF1F8",
+  volumeFill: "rgba(44, 182, 125, 0.12)",
+  volumeGrid: "rgba(25, 130, 85, 0.12)",
+  volumeLine: "#2CB67D",
+  volumePill: "#E3F5EC",
+  volumePillText: "#16835A",
   weightFill: "rgba(22, 40, 103, 0.10)",
   weightGainPill: "#FCE8E8",
   weightGainText: "#C93535",
@@ -154,6 +167,11 @@ const DARK_PALETTE: ChartsPalette = {
   quoteDotActive: "#F8EDE6",
   quoteOrb: "rgba(255, 170, 120, 0.16)",
   tabInactive: "#1A1614",
+  volumeFill: "rgba(49, 196, 141, 0.16)",
+  volumeGrid: "rgba(49, 196, 141, 0.14)",
+  volumeLine: "#31C48D",
+  volumePill: "rgba(49, 196, 141, 0.14)",
+  volumePillText: "#A8E8CC",
   weightFill: "rgba(255, 125, 80, 0.14)",
   weightGainPill: "rgba(255, 105, 60, 0.14)",
   weightGainText: "#E8ACA5",
@@ -781,6 +799,27 @@ function formatWeight(value: number | null) {
   return Number.isInteger(value) ? `${value}` : value.toFixed(1);
 }
 
+function formatVolume(value: number | null) {
+  if (value == null || !Number.isFinite(value)) {
+    return "--";
+  }
+
+  return Math.round(value).toLocaleString();
+}
+
+function formatCompactVolume(value: number) {
+  const rounded = Math.round(value);
+  if (rounded >= 1_000_000) {
+    const millions = rounded / 1_000_000;
+    return `${millions >= 10 ? Math.round(millions) : millions.toFixed(1)}M`;
+  }
+  if (rounded >= 1_000) {
+    const thousands = rounded / 1_000;
+    return `${thousands >= 10 ? Math.round(thousands) : thousands.toFixed(1)}k`;
+  }
+  return `${rounded}`;
+}
+
 function parseWeight(value: string) {
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : null;
@@ -1080,6 +1119,103 @@ function buildWeightChange(entries: BodyWeightEntryRecord[]) {
   };
 }
 
+function formatLocalDateKey(date: Date) {
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function startOfLocalWeek(date: Date) {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  const day = start.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  start.setDate(start.getDate() + diff);
+  return start;
+}
+
+function addDays(date: Date, days: number) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function formatWeekLabel(date: Date) {
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function getVolumeMinimumStep(values: number[]) {
+  const max = Math.max(...values, 0);
+  if (max >= 100_000) {
+    return 25_000;
+  }
+  if (max >= 50_000) {
+    return 10_000;
+  }
+  if (max >= 10_000) {
+    return 5_000;
+  }
+  if (max >= 5_000) {
+    return 1_000;
+  }
+  if (max >= 1_000) {
+    return 500;
+  }
+  return 100;
+}
+
+function buildWeeklyVolumeSeries(
+  workouts: CompletedWorkoutRecord[],
+  now = new Date(),
+): ChartSeries {
+  const weekCount = 8;
+  const currentWeekStart = startOfLocalWeek(now);
+  const weeks = Array.from({ length: weekCount }, (_, index) => {
+    return addDays(currentWeekStart, (index - weekCount + 1) * 7);
+  });
+  const volumeByWeek = new Map<string, number>(
+    weeks.map((weekStart): [string, number] => [
+      formatLocalDateKey(weekStart),
+      0,
+    ]),
+  );
+
+  for (const workout of workouts) {
+    const completedAt = new Date(workout.completed_at);
+    if (Number.isNaN(completedAt.getTime())) {
+      continue;
+    }
+
+    const key = formatLocalDateKey(startOfLocalWeek(completedAt));
+    if (!volumeByWeek.has(key)) {
+      continue;
+    }
+
+    volumeByWeek.set(
+      key,
+      (volumeByWeek.get(key) ?? 0) + getCompletedWorkoutVolume(workout.exercises),
+    );
+  }
+
+  const values = weeks.map((weekStart) => {
+    const value = volumeByWeek.get(formatLocalDateKey(weekStart)) ?? 0;
+    return Math.round(value);
+  });
+
+  if (!values.some((value) => value > 0)) {
+    return { labels: [], values: [], yTicks: [] };
+  }
+
+  return {
+    labels: weeks.map(formatWeekLabel),
+    values,
+    yTicks: buildTicks(values, getVolumeMinimumStep(values)),
+  };
+}
+
 function buildDayStreak(workouts: CompletedWorkoutRecord[]) {
   if (!workouts.length) {
     return 0;
@@ -1234,6 +1370,7 @@ function AreaLineChart({
   emptyBody,
   emptyTitle,
   fillColor,
+  formatYAxisLabel = (value) => `${formatWeight(value)} lbs`,
   gridColor,
   height = 180,
   labels,
@@ -1246,6 +1383,7 @@ function AreaLineChart({
   emptyBody: string;
   emptyTitle: string;
   fillColor: string;
+  formatYAxisLabel?: (value: number) => string;
   gridColor: string;
   height?: number;
   labels: string[];
@@ -1277,7 +1415,7 @@ function AreaLineChart({
           const top = getTickPosition(height, tick, values, yTicks) - 8;
           return (
             <Text key={`tick-${tick}`} style={[styles.yAxisLabel, { top }]}>
-              {`${formatWeight(tick)} lbs`}
+              {formatYAxisLabel(tick)}
             </Text>
           );
         })}
@@ -1508,6 +1646,79 @@ function LiftProgressCard({
         labels={series.labels}
         lineColor={theme.colors.primaryBright}
         pointFill={theme.colors.primaryBright}
+        pointStroke={theme.colors.surface}
+        values={series.values}
+        yTicks={series.yTicks}
+      />
+    </ChartCard>
+  );
+}
+
+function WeeklyVolumeCard({
+  currentWeekVolume,
+  previousWeekVolume,
+  series,
+}: {
+  currentWeekVolume: number;
+  previousWeekVolume: number;
+  series: ChartSeries;
+}) {
+  const { palette, styles, theme } = useChartsTheme();
+  const delta = currentWeekVolume - previousWeekVolume;
+  let deltaText = "No volume this week";
+  if (previousWeekVolume > 0) {
+    deltaText = `${delta >= 0 ? "+" : "-"}${formatCompactVolume(Math.abs(delta))} lb vs last week`;
+  } else if (currentWeekVolume > 0) {
+    deltaText = "First logged week";
+  }
+
+  return (
+    <ChartCard>
+      <View style={styles.weightHeader}>
+        <View style={styles.weightCopy}>
+          <Text style={styles.weightLabel}>THIS WEEK</Text>
+          <View style={styles.weightValueRow}>
+            <Text
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+              numberOfLines={1}
+              style={styles.weightValue}
+            >
+              {formatVolume(currentWeekVolume)}
+            </Text>
+            <Text style={styles.weightUnit}>lb</Text>
+          </View>
+        </View>
+
+        <View style={styles.weightHeaderActions}>
+          <View
+            style={[
+              styles.weightPill,
+              { backgroundColor: palette.volumePill },
+            ]}
+          >
+            <Text
+              style={[
+                styles.weightPillText,
+                { color: palette.volumePillText },
+              ]}
+            >
+              {deltaText}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <AreaLineChart
+        emptyBody="Log completed sets with weight and reps to build your weekly volume."
+        emptyTitle="No weekly volume yet"
+        fillColor={palette.volumeFill}
+        formatYAxisLabel={(value) => `${formatCompactVolume(value)} lb`}
+        gridColor={palette.volumeGrid}
+        height={160}
+        labels={series.labels}
+        lineColor={palette.volumeLine}
+        pointFill={palette.volumeLine}
         pointStroke={theme.colors.surface}
         values={series.values}
         yTicks={series.yTicks}
@@ -2497,6 +2708,16 @@ export function ProgressChartsScreen({
   const liftPoints = buildLiftPoints(completedWorkouts);
   const personalRecords = buildPersonalRecords(liftPoints);
   const activeLiftSeries = buildLiftChartSeries(liftPoints[activeLift]);
+  const weeklyVolumeSeries = buildWeeklyVolumeSeries(completedWorkouts);
+  const weeklyVolumeValues = weeklyVolumeSeries.values;
+  const currentWeekVolume =
+    weeklyVolumeValues.length > 0
+      ? weeklyVolumeValues[weeklyVolumeValues.length - 1]
+      : 0;
+  const previousWeekVolume =
+    weeklyVolumeValues.length > 1
+      ? weeklyVolumeValues[weeklyVolumeValues.length - 2]
+      : 0;
   const resolvedWeightHistory = buildWeightHistory(weightEntries, profile);
   const weightSeries = buildWeightChartSeries(resolvedWeightHistory);
   const weightChange = buildWeightChange(resolvedWeightHistory);
@@ -2566,6 +2787,15 @@ export function ProgressChartsScreen({
               activeLift={activeLift}
               onChangeLift={setActiveLift}
               series={activeLiftSeries}
+            />
+          </View>
+
+          <View style={styles.section}>
+            <SectionHeader title="Weekly Volume" />
+            <WeeklyVolumeCard
+              currentWeekVolume={currentWeekVolume}
+              previousWeekVolume={previousWeekVolume}
+              series={weeklyVolumeSeries}
             />
           </View>
 

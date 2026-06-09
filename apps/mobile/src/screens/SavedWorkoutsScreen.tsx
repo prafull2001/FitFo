@@ -35,11 +35,13 @@ import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
+  ActiveSessionPreview,
   CompletedWorkoutRecord,
   SavedRoutinePreview,
 } from "../types";
 
 interface SavedWorkoutsScreenProps {
+  activeWorkout?: ActiveSessionPreview | null;
   completedWorkouts: CompletedWorkoutRecord[];
   completedWorkoutsError: string | null;
   completedWorkoutsLoading: boolean;
@@ -53,6 +55,7 @@ interface SavedWorkoutsScreenProps {
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onPullToRefresh?: () => void | Promise<void>;
   onRemoveWorkout: (savedWorkoutId: string) => void;
+  onResumeWorkout: () => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
@@ -64,6 +67,54 @@ interface SavedWorkoutsScreenProps {
   /** When true, re-measures the Saved Workouts bento for hub tour (layout already ran before the step existed). */
   tourSpotlightsSavedWorkoutsCard?: boolean;
   themeMode?: ThemeMode;
+}
+
+function ResumeWorkoutRow({
+  activeWorkout,
+  onPress,
+  theme,
+}: {
+  activeWorkout: ActiveSessionPreview;
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const totalSets = activeWorkout.exercises.reduce(
+    (count, exercise) => count + exercise.sets.length,
+    0,
+  );
+  const loggedSets = activeWorkout.exercises.reduce(
+    (count, exercise) =>
+      count + exercise.sets.filter((set) => set.completed).length,
+    0,
+  );
+  const progressLabel =
+    totalSets > 0 ? ` • ${loggedSets}/${totalSets} sets` : "";
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Resume current workout"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.listRow,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      <Ionicons color={accent} name="play-circle-outline" size={22} />
+      <View style={styles.listRowTextBlock}>
+        <Text numberOfLines={1} style={styles.listRowTitle}>
+          Resume Workout
+        </Text>
+        <Text numberOfLines={1} style={styles.listRowSub}>
+          {activeWorkout.title}
+          {progressLabel}
+        </Text>
+      </View>
+      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+    </Pressable>
+  );
 }
 
 function openScheduledWorkoutMenu(
@@ -425,6 +476,7 @@ function UpcomingWorkoutRow({
 }
 
 export function SavedWorkoutsScreen({
+  activeWorkout = null,
   completedWorkouts,
   completedWorkoutsError,
   completedWorkoutsLoading,
@@ -438,6 +490,7 @@ export function SavedWorkoutsScreen({
   onOpenWorkout,
   onPullToRefresh,
   onRemoveWorkout,
+  onResumeWorkout,
   onRetry,
   onScheduleWorkout,
   onRescheduleScheduledWorkout,
@@ -613,6 +666,16 @@ export function SavedWorkoutsScreen({
       </View>
 
       <View>
+        {activeWorkout ? (
+          <>
+            <ResumeWorkoutRow
+              activeWorkout={activeWorkout}
+              onPress={onResumeWorkout}
+              theme={theme}
+            />
+            <View style={styles.listRowDivider} />
+          </>
+        ) : null}
         <SavedLibraryBento
           onMeasured={onSavedWorkoutsCardMeasured}
           onPress={onOpenSavedList}
@@ -686,6 +749,7 @@ export function SavedWorkoutsScreen({
           {allCalendarDays.map((day) => {
             const iso = toIsoDate(day);
             const isSelected = selectedDate === iso;
+            const isToday = iso === todayIso;
             const hasWorkout =
               (scheduledByDate.get(iso) || []).length > 0 ||
               (completedByDate.get(iso) || []).length > 0;
@@ -702,6 +766,7 @@ export function SavedWorkoutsScreen({
                 <Text
                   style={[
                     styles.stripDayLetter,
+                    isToday && styles.stripDayLetterToday,
                     isSelected && styles.stripDayLetterSelected,
                   ]}
                 >
@@ -710,12 +775,14 @@ export function SavedWorkoutsScreen({
                 <View
                   style={[
                     styles.stripDayCircle,
+                    isToday && styles.stripDayCircleToday,
                     isSelected && { backgroundColor: accent },
                   ]}
                 >
                   <Text
                     style={[
                       styles.stripDayNumber,
+                      isToday && styles.stripDayNumberToday,
                       isSelected && styles.stripDayNumberSelected,
                     ]}
                   >
@@ -1128,6 +1195,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
       letterSpacing: 0.4,
     },
+    stripDayLetterToday: {
+      color: getBrandAccent(theme),
+    },
     stripDayLetterSelected: {
       color: theme.colors.textPrimary,
     },
@@ -1137,12 +1207,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    stripDayCircleToday: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.1)"
+          : "rgba(255, 111, 34, 0.12)",
+      borderColor: getBrandAccent(theme),
     },
     stripDayNumber: {
       color: theme.colors.textPrimary,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    stripDayNumberToday: {
+      color: getBrandAccent(theme),
     },
     stripDayNumberSelected: {
       color: "#FFFFFF",

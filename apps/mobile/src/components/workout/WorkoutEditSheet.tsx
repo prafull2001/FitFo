@@ -11,6 +11,7 @@ import {
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../../lib/fitfo";
 
 const C = darkColors;
 
@@ -201,7 +202,7 @@ export default function WorkoutEditSheet({
               <StepperRow
                 label="Rest between sets"
                 hint="seconds"
-                value={exercise.restSeconds ?? 0}
+                value={exercise.restSeconds ?? DEFAULT_REST_BETWEEN_SETS_SEC}
                 min={0}
                 max={600}
                 step={15}

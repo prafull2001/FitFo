@@ -20,13 +20,9 @@ import {
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
-import {
-  FEATURED_CREATORS,
-  openFeaturedCreatorProfile,
-} from "../lib/featuredCreators";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
-import { getTheme, lightColors, type ThemeMode } from "../theme";
+import { getTheme, type ThemeMode } from "../theme";
 import type { JobResponse, SavedRoutinePreview } from "../types";
 
 interface AddWorkoutModalProps {
@@ -189,9 +185,6 @@ export function AddWorkoutModal({
   const isCompactPhone = screenWidth <= 430;
   const modalSideInset = screenWidth < 390 ? 14 : screenWidth <= 430 ? 16 : 18;
   const modalCardWidth = screenWidth - modalSideInset * 2;
-  const modalBodyWidth =
-    modalCardWidth - (isCompactPhone ? 40 : 48);
-  const creatorCardWidth = Math.floor((modalBodyWidth - 10) / 2);
 
   // Reset transient local state when the modal transitions from closed -> open
   // (not the other way around). Resetting on close would cause the visible
@@ -412,6 +405,7 @@ export function AddWorkoutModal({
                 <FitfoLoadingAnimation
                   caption={info.label.toLowerCase()}
                   label="Compiling your workout"
+                  showBackground={false}
                   size={156}
                   themeMode={themeMode}
                 />
@@ -583,57 +577,6 @@ export function AddWorkoutModal({
                   <View style={styles.orDividerLine} />
                   <Text style={styles.orDividerText}>OR</Text>
                   <View style={styles.orDividerLine} />
-                </View>
-
-                <View style={styles.creatorsSection}>
-                  <View style={styles.creatorsHeader}>
-                    <View style={styles.creatorsHeaderLeft}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="people-outline"
-                        size={18}
-                      />
-                      <Text style={styles.creatorsTitle}>From creators</Text>
-                    </View>
-                    <View style={styles.creatorsViewAll}>
-                      <Text style={styles.creatorsViewAllText}>View all</Text>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="chevron-forward"
-                        size={12}
-                      />
-                    </View>
-                  </View>
-                  <Text style={styles.creatorsSubtitle}>
-                    Use a workout shared by creators you follow.
-                  </Text>
-                  <View style={[styles.creatorCardsRow, { width: modalBodyWidth }]}>
-                    {FEATURED_CREATORS.map((creator) => (
-                      <Pressable
-                        key={creator.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${creator.name} on social media`}
-                        onPress={() => void openFeaturedCreatorProfile(creator)}
-                        style={({ pressed }) => [
-                          styles.creatorCard,
-                          { width: creatorCardWidth },
-                          pressed ? styles.creatorCardPressed : null,
-                        ]}
-                      >
-                        <Image
-                          source={creator.avatar}
-                          style={styles.creatorAvatar}
-                          resizeMode="cover"
-                        />
-                        <Text numberOfLines={1} style={styles.creatorName}>
-                          {creator.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.creatorSpecialty}>
-                          {creator.specialty}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
                 </View>
 
                 <View style={styles.footerSection}>
@@ -949,18 +892,16 @@ export function AddWorkoutModal({
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) => {
-  const previewTextPrimary =
-    theme.mode === "dark" ? lightColors.textPrimary : theme.colors.textPrimary;
-  const previewTextSecondary =
-    theme.mode === "dark" ? lightColors.textSecondary : theme.colors.textSecondary;
-  const previewTextMuted =
-    theme.mode === "dark" ? lightColors.textMuted : theme.colors.textMuted;
-  const previewChipBg =
-    theme.mode === "dark" ? "#F2F2F2" : theme.colors.surfaceMuted;
-  const previewDaySurface =
-    theme.mode === "dark" ? lightColors.surface : theme.colors.surface;
-  const previewDayBorder =
-    theme.mode === "dark" ? lightColors.borderSoft : theme.colors.borderSoft;
+  const isDark = theme.mode === "dark";
+  const previewSurface = isDark ? "#000000" : theme.colors.surface;
+  const previewTextPrimary = theme.colors.textPrimary;
+  const previewTextSecondary = theme.colors.textSecondary;
+  const previewTextMuted = theme.colors.textMuted;
+  const previewChipBg = theme.colors.surfaceMuted;
+  const previewDaySurface = isDark
+    ? theme.colors.surfaceMuted
+    : theme.colors.surface;
+  const previewDayBorder = theme.colors.borderSoft;
 
   return StyleSheet.create({
     overlay: {
@@ -1142,93 +1083,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: 1.1,
-    },
-    creatorsSection: {
-      marginTop: 14,
-    },
-    creatorsHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-    },
-    creatorsHeaderLeft: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      flex: 1,
-    },
-    creatorsTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
-      flexShrink: 1,
-    },
-    creatorsViewAll: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 2,
-    },
-    creatorsViewAllText: {
-      color: theme.colors.primary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    creatorsSubtitle: {
-      marginTop: 2,
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    creatorCardsRow: {
-      marginTop: 8,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      gap: 10,
-      alignSelf: "center",
-    },
-    creatorCard: {
-      minWidth: 0,
-      borderRadius: 14,
-      backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : theme.colors.borderSoft,
-      paddingVertical: 12,
-      paddingHorizontal: 8,
-      alignItems: "center",
-      gap: 6,
-    },
-    creatorCardPressed: {
-      opacity: 0.88,
-    },
-    creatorAvatar: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    creatorName: {
-      color: theme.colors.textPrimary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    creatorSpecialty: {
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
     },
     footerSection: {
       marginTop: 16,
@@ -1472,9 +1326,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     previewCard: {
       marginTop: 18,
       borderRadius: 24,
-      backgroundColor: "#FFFFFF",
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: "rgba(0, 0, 0, 0.08)",
+      backgroundColor: previewSurface,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: isDark
+        ? "rgba(255, 255, 255, 0.1)"
+        : "rgba(0, 0, 0, 0.08)",
       padding: 16,
       gap: 8,
       ...theme.shadows.softCard,
@@ -1578,7 +1434,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "#FFFFFF",
+      backgroundColor: previewSurface,
     },
     tertiaryActionText: {
       color: theme.colors.primary,

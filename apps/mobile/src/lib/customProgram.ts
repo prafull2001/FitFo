@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
 import { DEFAULT_SCHEDULE_TIME_MINUTES } from "./scheduleTime";
 import type {
   ExperienceLevel,
@@ -104,7 +105,7 @@ export const CUSTOM_PROGRAM_GOAL_OPTIONS: ReadonlyArray<{
 }> = [
   { label: "Build Muscle", value: "build_muscle", supported: true },
   { label: "Lose Fat", value: "lose_fat", supported: true },
-  { label: "Athletic Ability", value: "athletic_ability", supported: false },
+  { label: "Running", value: "athletic_ability", supported: false },
   { label: "Increased Strength", value: "increased_strength", supported: false },
   { label: "Longevity", value: "longevity", supported: false },
   { label: "Mobility", value: "mobility", supported: false },
@@ -470,11 +471,8 @@ function getFlexibleProgramDates(
   return dates;
 }
 
-function restSecondsForExercise(spec: ProgramExerciseSpec): number {
-  if (spec.restKind === "compound") {
-    return 150;
-  }
-  return 75;
+function restSecondsForExercise(_spec: ProgramExerciseSpec): number {
+  return DEFAULT_REST_BETWEEN_SETS_SEC;
 }
 
 function strengthExercise(spec: ProgramExerciseSpec): WorkoutExercise {

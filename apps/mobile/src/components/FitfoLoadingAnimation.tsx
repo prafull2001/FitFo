@@ -87,6 +87,7 @@ interface FitfoLoadingAnimationProps {
   caption?: string | null;
   label?: string;
   size?: number;
+  showBackground?: boolean;
   style?: ViewStyle;
   themeMode?: ThemeMode;
 }
@@ -95,6 +96,7 @@ export function FitfoLoadingAnimation({
   caption = "loading",
   label = "Fitfo is loading",
   size = 144,
+  showBackground = true,
   style,
   themeMode = "dark",
 }: FitfoLoadingAnimationProps) {
@@ -149,7 +151,9 @@ export function FitfoLoadingAnimation({
             </ClipPath>
           </Defs>
           <G clipPath={`url(#${clipId})`}>
-            <Rect x={0} y={0} width={1024} height={1024} fill={markBackground} />
+            {showBackground ? (
+              <Rect x={0} y={0} width={1024} height={1024} fill={markBackground} />
+            ) : null}
             <Path
               d={fullPath}
               fill="none"

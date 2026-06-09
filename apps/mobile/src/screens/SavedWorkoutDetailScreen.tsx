@@ -12,7 +12,11 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { InlineEditableText } from "../components/InlineEditableText";
-import { getCreatorDisplayLabel, titleCase } from "../lib/fitfo";
+import {
+  DEFAULT_REST_BETWEEN_SETS_SEC,
+  getCreatorDisplayLabel,
+  titleCase,
+} from "../lib/fitfo";
 import {
   MUSCLE_GROUP_LABELS,
   getMuscleGroupsForPlan,
@@ -199,7 +203,7 @@ function createExerciseDraft(): WorkoutExercise {
     sets: 3,
     reps: DEFAULT_TARGET_REPS,
     duration_sec: null,
-    rest_sec: null,
+    rest_sec: DEFAULT_REST_BETWEEN_SETS_SEC,
     notes: null,
   };
 }
@@ -966,8 +970,12 @@ function ExerciseTargetRow({
     } else if (exercise.duration_sec != null) {
       parts.push(`${exercise.duration_sec}s`);
     }
-    if (exercise.rest_sec != null) {
-      parts.push(`${exercise.rest_sec}s rest`);
+    const restSeconds =
+      exercise.sets != null
+        ? exercise.rest_sec ?? DEFAULT_REST_BETWEEN_SETS_SEC
+        : exercise.rest_sec;
+    if (restSeconds != null) {
+      parts.push(`${restSeconds}s rest`);
     }
     if (parts.length === 0) {
       return null;
@@ -1043,6 +1051,9 @@ function ExerciseTargetRow({
         <TargetField
           label="Rest"
           value={exercise.rest_sec}
+          fallbackValue={
+            exercise.sets != null ? DEFAULT_REST_BETWEEN_SETS_SEC : undefined
+          }
           unit="s"
           onSave={onSaveField("rest_sec")}
           themeMode={themeMode}
@@ -1056,6 +1067,7 @@ function ExerciseTargetRow({
 function TargetField({
   label,
   value,
+  fallbackValue,
   unit,
   onSave,
   themeMode,
@@ -1063,12 +1075,14 @@ function TargetField({
 }: {
   label: string;
   value: number | null;
+  fallbackValue?: number;
   unit?: string;
   onSave: (raw: string) => void;
   themeMode: ThemeMode;
   styles: ReturnType<typeof createStyles>;
 }) {
-  const displayValue = value == null ? "" : String(value);
+  const displayValue =
+    value == null && fallbackValue == null ? "" : String(value ?? fallbackValue);
   return (
     <View style={styles.targetField}>
       <Text style={styles.targetLabel}>{label}</Text>

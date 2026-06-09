@@ -66,7 +66,7 @@ export const RECOVERY_MUSCLE_TO_BODY_SLUGS: Record<RecoveryMuscle, string[]> = {
   abs: ["abs", "obliques"],
   quads: ["quadriceps"],
   hamstrings: ["hamstring"],
-  glutes: ["gluteal"],
+  glutes: ["gluteal", "abductors"],
   calves: ["calves"],
 };
 
@@ -104,6 +104,32 @@ export const RECOVERY_STAGE_META: Record<RecoveryStage, RecoveryStageMeta> = {
     body: "Give this muscle more recovery.",
   },
 };
+
+/** Most-recovered → least-recovered. Used to render manual status pickers. */
+export const RECOVERY_STAGE_ORDER: readonly RecoveryStage[] = [
+  "ready",
+  "trainable",
+  "recovering",
+  "highlyFatigued",
+] as const;
+
+/**
+ * Representative fatigue score (0-100) for a manually selected stage, set to
+ * the middle of each stage's `classifyStageFromFatigue` band so the body map
+ * color and progress bar read correctly for a user-set status.
+ */
+export function representativeFatigueForStage(stage: RecoveryStage): number {
+  switch (stage) {
+    case "ready":
+      return 0;
+    case "trainable":
+      return 37;
+    case "recovering":
+      return 65;
+    case "highlyFatigued":
+      return 90;
+  }
+}
 
 export type RecoveryConfidence = "high" | "medium" | "low" | "unknown";
 
@@ -665,7 +691,7 @@ export function computeRecoveryMap(
 
 export function formatLastHit(state: MuscleRecoveryState): string {
   if (state.overrideAt) {
-    return "Marked ready by you";
+    return "Set by you";
   }
   if (state.msSinceLastHit == null) {
     return "No meaningful set data";

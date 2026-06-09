@@ -6,6 +6,7 @@ import {
   Alert,
   AppState,
   InteractionManager,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -257,6 +258,14 @@ interface ScheduledConfirmationState {
 const AUTH_LANDING_AUTH_INDEX = 9;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 const STORE_REVIEW_COMPLETION_RATIO_THRESHOLD = 0.7;
+
+function isLiveWorkoutDeepLink(rawUrl: string | null | undefined): boolean {
+  const normalized = (rawUrl || "").trim().toLowerCase();
+  return (
+    normalized.startsWith("fitfo://workout/live") ||
+    normalized.startsWith("fitfo:///workout/live")
+  );
+}
 
 function getOnboardingReviewPayload(
   profile: UserProfile | null,
@@ -3946,6 +3955,28 @@ export default function App() {
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
 
+  useEffect(() => {
+    const maybeOpenActiveWorkout = (url: string | null | undefined) => {
+      if (!activeSession || !isLiveWorkoutDeepLink(url)) {
+        return;
+      }
+      posthog.capture("live_activity_opened", { source: "deep_link" });
+      handleResumeActiveWorkout();
+    };
+
+    void Linking.getInitialURL()
+      .then(maybeOpenActiveWorkout)
+      .catch(() => undefined);
+
+    const subscription = Linking.addEventListener("url", (event) => {
+      maybeOpenActiveWorkout(event.url);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [activeSession, handleResumeActiveWorkout]);
+
 
   const handleUpdateFullName = useCallback(
     async (fullName: string) => {
@@ -4462,6 +4493,7 @@ export default function App() {
       }
       return (
         <SavedWorkoutsScreen
+          activeWorkout={activeSession}
           completedWorkouts={completedWorkouts}
           completedWorkoutsError={completedWorkoutsError}
           completedWorkoutsLoading={completedWorkoutsLoading}
@@ -4483,6 +4515,7 @@ export default function App() {
           onPullToRefresh={refreshHubWorkoutData}
           onRemoveWorkout={handleRemoveSavedWorkout}
           onOpenCompletedSession={handleOpenCompletedWorkout}
+          onResumeWorkout={handleResumeActiveWorkout}
           onRetry={() => {
             if (accessToken) {
               void loadSavedWorkouts(accessToken);

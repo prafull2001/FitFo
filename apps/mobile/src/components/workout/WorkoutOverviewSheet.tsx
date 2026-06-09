@@ -17,6 +17,7 @@ import DraggableFlatList, {
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../../lib/fitfo";
 
 const C = darkColors;
 
@@ -86,6 +87,7 @@ export default function WorkoutOverviewSheet({
       const done = ex.sets.filter((s) => s.completed).length;
       const skippedCount = ex.sets.filter((s) => s.skipped).length;
       const total = ex.sets.length;
+      const restSeconds = ex.restSeconds ?? DEFAULT_REST_BETWEEN_SETS_SEC;
       const allDone = done + skippedCount === total;
       const isConfirming = confirmRemoveId === ex.id;
 
@@ -119,7 +121,7 @@ export default function WorkoutOverviewSheet({
                 {ex.name}
               </Text>
               <Text style={styles.exerciseMeta}>
-                {done}/{total} sets · {ex.restSeconds ?? 0}s rest
+                {done}/{total} sets · {restSeconds}s rest
                 {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
               </Text>
             </View>

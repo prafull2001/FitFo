@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  type ImageSourcePropType,
   StyleSheet,
   Text,
   TextInput,
@@ -32,6 +34,8 @@ import { getTheme, type ThemeMode } from "../theme";
 import type { SaveOnboardingRequest, UserProfile } from "../types";
 
 type StepKey = "welcome" | "username" | "birthday" | "measurements" | "instagram";
+
+const COACH_LOGO = require("../../assets/coach.png") as ImageSourcePropType;
 
 interface V2MigrationScreenProps {
   accessToken?: string | null;
@@ -191,11 +195,36 @@ interface StepCommon {
 
 /* ---------------------------------------------------------------- Welcome */
 
-const V2_FEATURES: { desc: string; icon: React.ComponentProps<typeof Ionicons>["name"]; title: string }[] = [
+const V2_FEATURES: {
+  desc: string;
+  icon?: React.ComponentProps<typeof Ionicons>["name"];
+  image?: ImageSourcePropType;
+  title: string;
+}[] = [
   {
     desc: "See exactly which muscles are recovered and ready to train.",
     icon: "pulse-outline",
     title: "Recovery Map",
+  },
+  {
+    desc: "Ask for form cues, substitutions, and workout guidance while you train.",
+    image: COACH_LOGO,
+    title: "Enhanced Coach",
+  },
+  {
+    desc: "Log sets faster with cleaner controls for weight, reps, rest, and notes.",
+    icon: "barbell-outline",
+    title: "New Workout Logging",
+  },
+  {
+    desc: "Fitfo remembers your history for smarter defaults and training insights.",
+    icon: "sparkles-outline",
+    title: "Smart Tracking",
+  },
+  {
+    desc: "Track PRs, weekly volume, body weight, and strength trends over time.",
+    icon: "bar-chart-outline",
+    title: "Charted Progress",
   },
   {
     desc: "Build and customize your own multi-week training programs.",
@@ -237,7 +266,16 @@ function WelcomeStep({
           {V2_FEATURES.map((feature) => (
             <View key={feature.title} style={styles.featureRow}>
               <View style={styles.featureBullet}>
-                <Ionicons color={theme.colors.primary} name={feature.icon} size={18} />
+                {feature.image ? (
+                  <Image
+                    accessibilityIgnoresInvertColors
+                    resizeMode="contain"
+                    source={feature.image}
+                    style={styles.featureImage}
+                  />
+                ) : (
+                  <Ionicons color={theme.colors.primary} name={feature.icon} size={18} />
+                )}
               </View>
               <View style={styles.featureCopy}>
                 <Text style={styles.featureTitle}>{feature.title}</Text>
@@ -711,7 +749,7 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
     },
     featureList: {
-      gap: 12,
+      gap: 10,
     },
     featureRow: {
       flexDirection: "row",
@@ -719,12 +757,16 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     featureBullet: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
+      width: 36,
+      height: 36,
+      borderRadius: 11,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
+    },
+    featureImage: {
+      width: 21,
+      height: 21,
     },
     featureCopy: {
       flex: 1,
@@ -733,7 +775,7 @@ const createLocalStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     featureTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },

@@ -24,6 +24,7 @@ const pbxFile = require("xcode/lib/pbxFile");
 
 const IOS_DIR = path.resolve(__dirname, "..", "ios");
 const PROJECT_PATH = path.join(IOS_DIR, "Fitfo.xcodeproj", "project.pbxproj");
+const HOST_INFO_PLIST_PATH = path.join(IOS_DIR, "Fitfo", "Info.plist");
 const MAIN_TARGET_NAME = "Fitfo";
 const WIDGET_TARGET_NAME = "FitFoLiveActivity";
 const WIDGET_DIR_NAME = "FitFoLiveActivity";
@@ -75,6 +76,17 @@ function getDevelopmentTeam(project) {
     }
   }
   return null;
+}
+
+function readHostInfoPlistString(key, fallback) {
+  if (!fs.existsSync(HOST_INFO_PLIST_PATH)) {
+    return fallback;
+  }
+  const xml = fs.readFileSync(HOST_INFO_PLIST_PATH, "utf8");
+  const match = xml.match(
+    new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`, "m"),
+  );
+  return match?.[1] || fallback;
 }
 
 function findTargetByName(project, name) {
@@ -149,7 +161,7 @@ function addHostModuleSources(project) {
       continue;
     }
     project.addSourceFile(
-      `Fitfo/${HOST_MODULE_DIR}/${fileName}`,
+      fileName,
       { target: mainTarget.uuid },
       subGroup.uuid,
     );
@@ -162,7 +174,7 @@ function ensureWidgetGroup(project) {
   return ensureChildGroup(project, mainGroupUuid, WIDGET_GROUP_PATH, WIDGET_GROUP_PATH);
 }
 
-function applyWidgetBuildSettings(project, target, mainBundleId, devTeam) {
+function applyWidgetBuildSettings(project, target, mainBundleId, devTeam, versions) {
   const lookup = project.pbxXCConfigurationList();
   const configList = lookup[target.buildConfigurationList];
   const configIds = (configList && configList.buildConfigurations) || [];
@@ -179,8 +191,8 @@ function applyWidgetBuildSettings(project, target, mainBundleId, devTeam) {
     cfg.buildSettings.GENERATE_INFOPLIST_FILE = "NO";
     cfg.buildSettings.CODE_SIGN_STYLE = "Automatic";
     cfg.buildSettings.SKIP_INSTALL = "YES";
-    cfg.buildSettings.MARKETING_VERSION = "1.0";
-    cfg.buildSettings.CURRENT_PROJECT_VERSION = "1";
+    cfg.buildSettings.MARKETING_VERSION = versions.marketingVersion;
+    cfg.buildSettings.CURRENT_PROJECT_VERSION = versions.buildNumber;
     cfg.buildSettings.CLANG_ENABLE_MODULES = "YES";
     cfg.buildSettings.SWIFT_EMIT_LOC_STRINGS = "YES";
     if (devTeam) {
@@ -198,7 +210,7 @@ function applyWidgetBuildSettings(project, target, mainBundleId, devTeam) {
  * by Expo don't have that group, so we wire up the file by hand instead.
  */
 function addWidgetResource(project, widgetGroup, targetUuid, resource) {
-  const file = new pbxFile(`${WIDGET_DIR_NAME}/${resource.name}`, {
+  const file = new pbxFile(resource.name, {
     lastKnownFileType: resource.fileType,
     target: targetUuid,
   });
@@ -223,11 +235,11 @@ function ensureWidgetResources(project, widgetGroup, targetUuid) {
   }
 }
 
-function ensureWidgetTarget(project, mainBundleId, devTeam) {
+function ensureWidgetTarget(project, mainBundleId, devTeam, versions) {
   const existing = findTargetByName(project, WIDGET_TARGET_NAME);
   if (existing) {
     log(`Widget target already registered (${existing.uuid}).`);
-    applyWidgetBuildSettings(project, existing.target, mainBundleId, devTeam);
+    applyWidgetBuildSettings(project, existing.target, mainBundleId, devTeam, versions);
     const widgetGroup = ensureWidgetGroup(project);
     ensureWidgetResources(project, widgetGroup, existing.uuid);
     return existing;
@@ -251,21 +263,21 @@ function ensureWidgetTarget(project, mainBundleId, devTeam) {
   for (const fileName of WIDGET_SOURCES) {
     if (fileAlreadyInGroup(project, widgetGroup.uuid, fileName)) continue;
     project.addSourceFile(
-      `${WIDGET_DIR_NAME}/${fileName}`,
+      fileName,
       { target: widgetTarget.uuid },
       widgetGroup.uuid,
     );
   }
 
   if (!fileAlreadyInGroup(project, widgetGroup.uuid, WIDGET_INFO_PLIST)) {
-    project.addFile(`${WIDGET_DIR_NAME}/${WIDGET_INFO_PLIST}`, widgetGroup.uuid, {
+    project.addFile(WIDGET_INFO_PLIST, widgetGroup.uuid, {
       lastKnownFileType: "text.plist.xml",
     });
   }
 
   ensureWidgetResources(project, widgetGroup, widgetTarget.uuid);
 
-  applyWidgetBuildSettings(project, widgetTarget.target, mainBundleId, devTeam);
+  applyWidgetBuildSettings(project, widgetTarget.target, mainBundleId, devTeam, versions);
 
   log(`Registered widget target ${WIDGET_TARGET_NAME} (${widgetTarget.uuid}).`);
   return widgetTarget;
@@ -282,11 +294,16 @@ function main() {
 
   const mainBundleId = getMainBundleIdentifier(project);
   const devTeam = getDevelopmentTeam(project);
+  const versions = {
+    marketingVersion: readHostInfoPlistString("CFBundleShortVersionString", "1.0"),
+    buildNumber: readHostInfoPlistString("CFBundleVersion", "1"),
+  };
   log(`Main bundle id: ${mainBundleId}`);
+  log(`Host app version: ${versions.marketingVersion} (${versions.buildNumber})`);
   if (devTeam) log(`Development team: ${devTeam}`);
 
   addHostModuleSources(project);
-  ensureWidgetTarget(project, mainBundleId, devTeam);
+  ensureWidgetTarget(project, mainBundleId, devTeam, versions);
 
   fs.writeFileSync(PROJECT_PATH, project.writeSync());
   log("Updated project.pbxproj. Run `cd apps/mobile/ios && pod install` next.");
