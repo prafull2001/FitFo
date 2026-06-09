@@ -133,9 +133,9 @@ def _utc_now_iso() -> str:
 
 
 PROFILE_SELECT_FIELDS = (
-    "id, full_name, username, phone, email, apple_user_id, avatar_url, "
-    "free_access_started_at, creator_pass_code, creator_pass_redeemed_at, "
-    "created_at, updated_at"
+    "id, full_name, username, instagram_handle, phone, email, apple_user_id, "
+    "avatar_url, free_access_started_at, creator_pass_code, "
+    "creator_pass_redeemed_at, created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -983,6 +983,7 @@ def update_profile_instagram_handle(
         supa.table("profiles")
         .update({"instagram_handle": clean})
         .eq("id", profile_id)
+        .select(PROFILE_SELECT_FIELDS)
         .execute()
     )
     if not result.data:

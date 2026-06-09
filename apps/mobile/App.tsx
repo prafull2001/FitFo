@@ -3391,8 +3391,12 @@ export default function App() {
         const response = await saveInstagramHandle(accessToken, {
           instagram_handle: handle,
         });
-        await storeAuthSession(accessToken, response.profile);
-        setCurrentUser(response.profile);
+        const nextProfile = {
+          ...response.profile,
+          instagram_handle: response.profile.instagram_handle ?? handle,
+        };
+        await storeAuthSession(accessToken, nextProfile);
+        setCurrentUser(nextProfile);
         posthog.capture("instagram_handle_updated", {
           user_id: response.profile.id,
           instagram_handle: handle,
@@ -3547,11 +3551,15 @@ export default function App() {
         const response = await saveInstagramHandle(accessToken, {
           instagram_handle: handle,
         });
+        const nextProfile = {
+          ...response.profile,
+          instagram_handle: response.profile.instagram_handle ?? handle,
+        };
         posthog.capture("instagram_handle_added", {
-          user_id: response.profile.id,
+          user_id: nextProfile.id,
           instagram_handle: handle,
         });
-        await completeSignupOnboardingAfterInstagram(response.profile);
+        await completeSignupOnboardingAfterInstagram(nextProfile);
       } catch (error) {
         if (isRejectedAuthSessionError(error)) {
           handleRejectedAuthSession();
