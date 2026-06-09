@@ -7,7 +7,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Linking, View, StyleSheet, Text, Pressable } from "react-native";
+import { Keyboard, Linking, View, StyleSheet, Text, Pressable } from "react-native";
 
 import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
 import { F } from "../lib/fonts";
@@ -40,7 +40,6 @@ import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
-import RestTimerPickerModal from "../components/workout/RestTimerPickerModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -179,7 +178,6 @@ export function ActiveWorkoutScreen({
   const [globalRestSeconds, setGlobalRestSeconds] = useState(
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
-  const [showRestPicker, setShowRestPicker] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
@@ -466,13 +464,6 @@ export function ActiveWorkoutScreen({
     }
   }, [cursor, exercises, globalRestSeconds]);
 
-  // "Set rest" is the global default applied to every exercise. Individual
-  // exercises can still be given a different rest afterward via the edit sheet.
-  const handleSetGlobalRest = useCallback((seconds: number) => {
-    setGlobalRestSeconds(seconds);
-    setExercises((prev) => prev.map((e) => ({ ...e, restSeconds: seconds })));
-  }, []);
-
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
     setExercises((prev) => {
@@ -569,7 +560,7 @@ export function ActiveWorkoutScreen({
   const C = darkColors;
 
   return (
-    <View style={styles.screen}>
+    <Pressable style={styles.screen} onPress={Keyboard.dismiss}>
       {/* Top bar */}
       <WorkoutTopBar
         title={session.title}
@@ -583,9 +574,6 @@ export function ActiveWorkoutScreen({
         onOpenSource={handleOpenSource}
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
-        onFinish={() => setShowFinish(true)}
-        onSetRestTime={() => setShowRestPicker(true)}
-        restSeconds={globalRestSeconds}
         coachButtonRef={coachButtonRef}
       />
 
@@ -787,13 +775,6 @@ export function ActiveWorkoutScreen({
         />
       ) : null}
 
-      <RestTimerPickerModal
-        visible={showRestPicker}
-        currentSeconds={globalRestSeconds}
-        onConfirm={handleSetGlobalRest}
-        onClose={() => setShowRestPicker(false)}
-      />
-
       {/* Coach sheet */}
       <CoachSheet
         messages={coachMessages}
@@ -806,7 +787,7 @@ export function ActiveWorkoutScreen({
         accessToken={accessToken}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
       />
-    </View>
+    </Pressable>
   );
 }
 
@@ -898,7 +879,8 @@ const styles = StyleSheet.create({
     backgroundColor: darkColors.background,
   },
   strip: {
-    marginTop: 8,
+    marginTop: 4,
+    marginBottom: 6,
   },
   stackArea: {
     flex: 1,

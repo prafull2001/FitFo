@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  InputAccessoryView,
   Keyboard,
   Modal,
-  Platform,
   View,
   Text,
   TextInput,
@@ -217,7 +215,7 @@ export default function WorkoutSetCard({
           cardAnimStyle,
         ]}
       >
-        <View style={styles.card}>
+        <Pressable style={styles.card} onPress={dismissKeyboard}>
           {/* SKIP hint (fades in on left swipe) */}
           <Animated.View style={[styles.skipHint, skipHintStyle]} pointerEvents="none">
             <Text style={styles.skipHintText}>SKIP</Text>
@@ -321,7 +319,6 @@ export default function WorkoutSetCard({
                   value={set.loggedWeight}
                   placeholder="0"
                   onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
-                  onSubmitEditing={() => repsInputRef.current?.focus()}
                   flex={1.2}
                 />
                 <View style={{ width: 8 }} />
@@ -375,7 +372,7 @@ export default function WorkoutSetCard({
               </Text>
             </Pressable>
           </View>
-        </View>
+        </Pressable>
       </Animated.View>
     </GestureDetector>
   );
@@ -401,6 +398,14 @@ function normalizeLiftLabel(label?: string | null) {
     .trim();
 }
 
+function isNumericKeyboard(keyboardType: KeyboardTypeOptions) {
+  return (
+    keyboardType === "decimal-pad" ||
+    keyboardType === "number-pad" ||
+    keyboardType === "numeric"
+  );
+}
+
 function BigInput({
   inputRef,
   keyboardType = "decimal-pad",
@@ -409,7 +414,6 @@ function BigInput({
   value,
   placeholder,
   onChangeText,
-  onSubmitEditing,
   flex,
 }: {
   inputRef?: React.RefObject<TextInput | null>;
@@ -419,28 +423,19 @@ function BigInput({
   value: string;
   placeholder: string;
   onChangeText: (v: string) => void;
-  onSubmitEditing?: () => void;
   flex?: number;
 }) {
   const [focused, setFocused] = useState(false);
   const fallbackInputRef = useRef<TextInput | null>(null);
   const resolvedInputRef = inputRef ?? fallbackInputRef;
-  const inputAccessoryViewID = useRef(
-    `workout-set-input-${Math.random().toString(36).slice(2)}`,
-  ).current;
-  const accessoryActionLabel = onSubmitEditing ? "Next" : "Done";
-  const returnKeyType = onSubmitEditing ? "next" : "done";
   const focusInput = () => {
     resolvedInputRef.current?.focus();
   };
-  const submitInput = () => {
-    if (onSubmitEditing) {
-      onSubmitEditing();
-      return;
-    }
+  const dismissInput = () => {
     resolvedInputRef.current?.blur();
     Keyboard.dismiss();
   };
+  const useReturnKey = !isNumericKeyboard(keyboardType);
   return (
     <>
       <Pressable
@@ -463,37 +458,21 @@ function BigInput({
             placeholder={placeholder}
             placeholderTextColor={C.textMuted}
             keyboardType={keyboardType}
-            returnKeyType={returnKeyType}
-            blurOnSubmit={!onSubmitEditing}
-            onSubmitEditing={submitInput}
+            {...(useReturnKey
+              ? {
+                  returnKeyType: "done" as const,
+                  blurOnSubmit: true,
+                  onSubmitEditing: dismissInput,
+                }
+              : {})}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             rejectResponderTermination={false}
             selectTextOnFocus
-            inputAccessoryViewID={
-              Platform.OS === "ios" ? inputAccessoryViewID : undefined
-            }
           />
           {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
         </View>
       </Pressable>
-      {Platform.OS === "ios" ? (
-        <InputAccessoryView nativeID={inputAccessoryViewID}>
-          <View style={styles.keyboardAccessory}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={accessoryActionLabel}
-              hitSlop={8}
-              onPress={submitInput}
-              style={styles.keyboardAccessoryButton}
-            >
-              <Text style={styles.keyboardAccessoryButtonText}>
-                {accessoryActionLabel}
-              </Text>
-            </Pressable>
-          </View>
-        </InputAccessoryView>
-      ) : null}
     </>
   );
 }
@@ -507,14 +486,6 @@ function RirInput({
 }) {
   const inputRef = useRef<TextInput | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
-  const inputAccessoryViewID = useRef(
-    `workout-rir-input-${Math.random().toString(36).slice(2)}`,
-  ).current;
-  const dismiss = () => {
-    inputRef.current?.blur();
-    Keyboard.dismiss();
-  };
-
   return (
     <>
       <Pressable
@@ -547,13 +518,7 @@ function RirInput({
             placeholder="--"
             placeholderTextColor={C.textMuted}
             keyboardType="number-pad"
-            returnKeyType="done"
-            blurOnSubmit
-            onSubmitEditing={dismiss}
             selectTextOnFocus
-            inputAccessoryViewID={
-              Platform.OS === "ios" ? inputAccessoryViewID : undefined
-            }
             style={styles.rirInput}
           />
         </View>
@@ -591,21 +556,6 @@ function RirInput({
           </Pressable>
         </Pressable>
       </Modal>
-      {Platform.OS === "ios" ? (
-        <InputAccessoryView nativeID={inputAccessoryViewID}>
-          <View style={styles.keyboardAccessory}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Done"
-              hitSlop={8}
-              onPress={dismiss}
-              style={styles.keyboardAccessoryButton}
-            >
-              <Text style={styles.keyboardAccessoryButtonText}>Done</Text>
-            </Pressable>
-          </View>
-        </InputAccessoryView>
-      ) : null}
     </>
   );
 }
@@ -985,30 +935,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     color: C.textMuted,
-  },
-  keyboardAccessory: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    backgroundColor: "#14110f",
-    borderTopWidth: 1,
-    borderTopColor: C.borderSoft,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  keyboardAccessoryButton: {
-    minWidth: 72,
-    height: 34,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: C.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  keyboardAccessoryButtonText: {
-    fontFamily: F.bold,
-    fontSize: 14,
-    color: "#fff",
   },
   swipeHint: {
     flexDirection: "row",

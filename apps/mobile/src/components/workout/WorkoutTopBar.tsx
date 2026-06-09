@@ -1,6 +1,11 @@
 import React, { type RefObject } from "react";
 import { View, Text, Pressable, StyleSheet, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import {
+  getImportSourceIconColor,
+  getImportSourceLinkIconName,
+  getImportSourcePlatform,
+} from "../../lib/importSource";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
@@ -22,9 +27,6 @@ interface WorkoutTopBarProps {
   onOpenSource?: () => void;
   onCoach: () => void;
   onOverview: () => void;
-  onFinish: () => void;
-  onSetRestTime: () => void;
-  restSeconds: number;
   coachButtonRef?: RefObject<View | null>;
 }
 
@@ -40,20 +42,18 @@ export default function WorkoutTopBar({
   onOpenSource,
   onCoach,
   onOverview,
-  onFinish,
-  onSetRestTime,
-  restSeconds,
   coachButtonRef,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
-  const finishActive = done > 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
+  const sourcePlatform = getImportSourcePlatform(sourceUrl);
+  const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
+  const sourceIconColor = getImportSourceIconColor(sourcePlatform, C.textPrimary);
 
   return (
     <View style={styles.container}>
-      {/* Row 1: pause | coach + overview + finish */}
-      <View style={styles.row1}>
-        <View style={styles.leftButtons}>
+      <View style={styles.toolbarRow}>
+        <View style={styles.toolbarLeftGroup}>
           {onExit ? (
             <Pressable
               onPress={onExit}
@@ -62,12 +62,13 @@ export default function WorkoutTopBar({
               accessibilityRole="button"
               accessibilityLabel="Leave workout and keep it running"
             >
-              <Ionicons name="chevron-back" size={20} color={C.textMuted} />
+              <Ionicons name="chevron-back" size={17} color={C.textPrimary} />
             </Pressable>
           ) : null}
+
           <Pressable
             onPress={onTogglePause}
-            style={[styles.iconBtn, isPaused && styles.iconBtnActive]}
+            style={styles.iconBtn}
             hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel={isPaused ? "Resume workout" : "Pause workout"}
@@ -81,6 +82,18 @@ export default function WorkoutTopBar({
               </View>
             )}
           </Pressable>
+        </View>
+
+        <View style={styles.toolbarRightGroup}>
+          <Pressable
+            onPress={onOverview}
+            style={styles.iconBtn}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Workout overview"
+          >
+            <Ionicons color={C.textPrimary} name="ellipsis-horizontal" size={17} />
+          </Pressable>
 
           {showSourceButton ? (
             <Pressable
@@ -90,18 +103,17 @@ export default function WorkoutTopBar({
               accessibilityRole="button"
               accessibilityLabel="Open original source video"
             >
-              <Text style={styles.iconBtnText}>🎬</Text>
+              <Ionicons color={sourceIconColor} name={sourceIconName} size={16} />
             </Pressable>
           ) : null}
-        </View>
 
-        <View style={styles.rightButtons}>
           <Pressable
             ref={coachButtonRef as RefObject<View>}
             onPress={onCoach}
             style={({ pressed }) => [
+              styles.iconBtn,
               styles.coachBtn,
-              pressed ? styles.coachBtnPressed : null,
+              pressed ? styles.btnPressed : null,
             ]}
             accessibilityRole="button"
             accessibilityLabel="Open coach"
@@ -113,29 +125,9 @@ export default function WorkoutTopBar({
               style={styles.coachLogo}
             />
           </Pressable>
-
-          <Pressable onPress={onOverview} style={styles.iconBtn}>
-            <Text style={styles.iconBtnText}>≡</Text>
-          </Pressable>
-
-          <Pressable onPress={onSetRestTime} style={styles.restBtn} accessibilityLabel="Set rest time">
-            <Text style={styles.restBtnText}>SET REST</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={onFinish}
-            style={[styles.finishBtn, finishActive && styles.finishBtnActive]}
-          >
-            <Text
-              style={[styles.finishBtnText, finishActive && styles.finishBtnTextActive]}
-            >
-              FINISH
-            </Text>
-          </Pressable>
         </View>
       </View>
 
-      {/* Row 2: timer + title | sets counter */}
       <View style={styles.row2}>
         <View style={styles.row2Left}>
           <Text style={[styles.eyebrow, isPaused && styles.eyebrowPaused]}>
@@ -150,7 +142,6 @@ export default function WorkoutTopBar({
         </Text>
       </View>
 
-      {/* Progress bar */}
       <View style={styles.progressTrack}>
         <View style={[styles.progressFill, { width: `${Math.max(0, progress * 100)}%` }]} />
       </View>
@@ -158,63 +149,61 @@ export default function WorkoutTopBar({
   );
 }
 
+const ICON_SIZE = 34;
+const TOOLBAR_BTN_HEIGHT = 34;
+const TOOLBAR_GAP = 8;
+
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingTop: 10,
+    paddingBottom: 4,
     gap: 8,
   },
-  row1: {
+  toolbarRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 38,
+    gap: 8,
+    minHeight: TOOLBAR_BTN_HEIGHT,
+    width: "100%",
   },
-  leftButtons: {
+  toolbarLeftGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: TOOLBAR_GAP,
+    flexShrink: 0,
+  },
+  toolbarRightGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: TOOLBAR_GAP,
+    flexShrink: 0,
+    marginLeft: "auto",
   },
   iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+    width: ICON_SIZE,
+    height: ICON_SIZE,
+    borderRadius: ICON_SIZE / 2,
     backgroundColor: C.surfaceMuted,
     borderWidth: 1,
     borderColor: C.borderSoft,
     alignItems: "center",
     justifyContent: "center",
-  },
-  iconBtnActive: {
-    backgroundColor: C.primary,
-    borderColor: C.primary,
-  },
-  iconBtnText: {
-    fontSize: 14,
-    color: C.textMuted,
+    flexShrink: 0,
   },
   coachBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
-    backgroundColor: "rgba(249, 115, 22, 0.14)",
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: C.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: C.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: "rgba(255, 111, 34, 0.1)",
   },
-  coachBtnPressed: {
+  btnPressed: {
     opacity: 0.88,
     transform: [{ scale: 0.97 }],
   },
   coachLogo: {
-    width: 22,
-    height: 22,
+    width: 18,
+    height: 18,
   },
   pauseIcon: {
     flexDirection: "row",
@@ -225,7 +214,7 @@ const styles = StyleSheet.create({
     width: 3,
     height: 11,
     borderRadius: 2,
-    backgroundColor: C.textMuted,
+    backgroundColor: C.textPrimary,
   },
   playIcon: {
     width: 0,
@@ -235,57 +224,15 @@ const styles = StyleSheet.create({
     borderLeftWidth: 10,
     borderTopColor: "transparent",
     borderBottomColor: "transparent",
-    borderLeftColor: "#fff",
+    borderLeftColor: C.textPrimary,
     marginLeft: 2,
-  },
-  rightButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  restBtn: {
-    paddingHorizontal: 10,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    alignItems: "center",
-    justifyContent: "center",
-    minWidth: 44,
-  },
-  restBtnText: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    letterSpacing: 0.4,
-    color: C.textPrimary,
-  },
-  finishBtn: {
-    paddingHorizontal: 14,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: C.surfaceMuted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  finishBtnActive: {
-    backgroundColor: C.primary,
-  },
-  finishBtnText: {
-    fontFamily: F.bold,
-    fontSize: 12,
-    letterSpacing: 0.3,
-    color: C.textMuted,
-  },
-  finishBtnTextActive: {
-    color: "#fff",
   },
   row2: {
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
     gap: 10,
-    marginTop: 2,
+    marginTop: 10,
   },
   row2Left: {
     flex: 1,
@@ -318,7 +265,6 @@ const styles = StyleSheet.create({
     backgroundColor: C.surfaceMuted,
     borderRadius: 999,
     overflow: "hidden",
-    marginTop: 2,
   },
   progressFill: {
     height: 3,

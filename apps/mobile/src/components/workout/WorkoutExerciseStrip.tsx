@@ -123,7 +123,8 @@ export default function WorkoutExerciseStrip({
 const styles = StyleSheet.create({
   strip: {
     paddingHorizontal: 14,
-    paddingVertical: 4,
+    paddingTop: 4,
+    paddingBottom: 10,
     gap: 6,
     flexDirection: "row",
   },

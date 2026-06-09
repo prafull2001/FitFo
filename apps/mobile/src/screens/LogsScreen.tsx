@@ -17,6 +17,12 @@ import {
   getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
+import {
+  getImportSourceIconColor,
+  getImportSourceIconName,
+  getImportSourcePlatform,
+  getImportSourceShortLabel,
+} from "../lib/importSource";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -44,22 +50,7 @@ interface LogsScreenProps {
 function completedWorkoutSourceLabel(
   url: string | null | undefined,
 ): string | null {
-  const raw = (url || "").trim();
-  if (!raw) {
-    return null;
-  }
-  try {
-    const host = new URL(raw).host.toLowerCase();
-    if (host.includes("tiktok")) {
-      return "TikTok";
-    }
-    if (host.includes("instagram")) {
-      return "Instagram";
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return getImportSourceShortLabel(getImportSourcePlatform(url));
 }
 
 function formatElapsed(startedAt: number, nowTick: number) {
@@ -95,11 +86,13 @@ interface WeeklyVolumeBucket {
   isCurrent: boolean;
   key: string;
   label: string;
+  sessionCount: number;
   volume: number;
 }
 
 const WEEKLY_VOLUME_WEEKS = 3;
 const WEEKLY_VOLUME_TRACK_HEIGHT = 104;
+const WEEKLY_VOLUME_BASELINE_HEIGHT = 4;
 
 function formatLocalDateKey(date: Date) {
   const month = `${date.getMonth() + 1}`.padStart(2, "0");
@@ -169,6 +162,12 @@ function buildWeeklyVolumeBuckets(
       0,
     ]),
   );
+  const sessionsByWeek = new Map<string, number>(
+    weeks.map((weekStart): [string, number] => [
+      formatLocalDateKey(weekStart),
+      0,
+    ]),
+  );
 
   const addVolume = (completedAt: Date, volume: number) => {
     if (Number.isNaN(completedAt.getTime()) || volume <= 0) {
@@ -181,11 +180,21 @@ function buildWeeklyVolumeBuckets(
     volumeByWeek.set(key, (volumeByWeek.get(key) ?? 0) + volume);
   };
 
+  const addSession = (completedAt: Date) => {
+    if (Number.isNaN(completedAt.getTime())) {
+      return;
+    }
+    const key = formatLocalDateKey(startOfLocalWeek(completedAt));
+    if (!sessionsByWeek.has(key)) {
+      return;
+    }
+    sessionsByWeek.set(key, (sessionsByWeek.get(key) ?? 0) + 1);
+  };
+
   for (const workout of workouts) {
-    addVolume(
-      new Date(workout.completed_at),
-      getCompletedWorkoutVolume(workout.exercises),
-    );
+    const completedAt = new Date(workout.completed_at);
+    addSession(completedAt);
+    addVolume(completedAt, getCompletedWorkoutVolume(workout.exercises));
   }
 
   if (activeWorkout) {
@@ -205,6 +214,7 @@ function buildWeeklyVolumeBuckets(
       isCurrent,
       key,
       label: isCurrent ? "This" : formatWeekLabel(weekStart),
+      sessionCount: sessionsByWeek.get(key) ?? 0,
       volume: Math.round(volumeByWeek.get(key) ?? 0),
     };
   });
@@ -345,6 +355,11 @@ export function LogsScreen({
     ...weeklyVolumeBuckets.map((bucket) => bucket.volume),
     1,
   );
+  const hasAnyWeeklyVolume = weeklyVolumeBuckets.some((bucket) => bucket.volume > 0);
+  const totalWeeklySessions = weeklyVolumeBuckets.reduce(
+    (sum, bucket) => sum + bucket.sessionCount,
+    0,
+  );
   const weeklyDelta = selectedWeeklyVolume - previousSelectedWeekVolume;
   let weeklyVolumePillText =
     selectedWeeklyVolumeBucket?.detailLabel ?? "This week";
@@ -401,9 +416,6 @@ export function LogsScreen({
             </Text>
               <Text style={styles.activeWorkoutTitle}>{activeWorkout.title}</Text>
             </View>
-            <View style={styles.activeWorkoutPulse}>
-              <Ionicons color={theme.colors.surface} name="radio-button-on" size={10} />
-            </View>
           </View>
 
           <Text style={styles.activeWorkoutBody}>
@@ -456,18 +468,31 @@ export function LogsScreen({
             </View>
           </View>
 
-          <View style={styles.weeklyVolumeChart}>
+          <View style={styles.weeklyVolumeChartSection}>
+            <View style={styles.weeklyVolumeChart}>
             {weeklyVolumeBuckets.map((bucket) => {
               const isSelected = bucket.key === selectedWeeklyVolumeBucket?.key;
-              const barHeight = Math.max(
-                bucket.volume > 0 ? 6 : 0,
-                (bucket.volume / maxWeeklyVolume) * WEEKLY_VOLUME_TRACK_HEIGHT,
-              );
+              const hasVolume = bucket.volume > 0;
+              const barHeight = hasVolume
+                ? Math.max(
+                    6,
+                    (bucket.volume / maxWeeklyVolume) * WEEKLY_VOLUME_TRACK_HEIGHT,
+                  )
+                : WEEKLY_VOLUME_BASELINE_HEIGHT;
+              const columnVolumeLabel = hasVolume
+                ? formatCompactVolume(bucket.volume)
+                : "0";
+              const columnSessionHint =
+                !hasVolume && bucket.sessionCount > 0
+                  ? `${bucket.sessionCount} session${bucket.sessionCount === 1 ? "" : "s"}`
+                  : null;
               return (
                 <Pressable
                   accessibilityLabel={`${bucket.detailLabel}: ${formatVolume(
                     bucket.volume,
-                  )} pounds lifted`}
+                  )} pounds lifted${
+                    columnSessionHint ? `, ${columnSessionHint}` : ""
+                  }`}
                   accessibilityRole="button"
                   hitSlop={6}
                   key={bucket.key}
@@ -481,16 +506,40 @@ export function LogsScreen({
                       isSelected ? styles.weeklyVolumeBarTrackSelected : null,
                     ]}
                   >
-                    {bucket.volume > 0 ? (
-                      <View
-                        style={[
-                          styles.weeklyVolumeBar,
-                          isSelected ? styles.weeklyVolumeBarSelected : null,
-                          { height: barHeight },
-                        ]}
-                      />
-                    ) : null}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.weeklyVolumeBarValue,
+                        isSelected ? styles.weeklyVolumeBarValueSelected : null,
+                        hasVolume ? null : styles.weeklyVolumeBarValueEmpty,
+                      ]}
+                    >
+                      {columnVolumeLabel}
+                    </Text>
+                    <View
+                      style={[
+                        hasVolume ? styles.weeklyVolumeBar : styles.weeklyVolumeBarBaseline,
+                        isSelected && hasVolume
+                          ? styles.weeklyVolumeBarSelected
+                          : null,
+                        isSelected && !hasVolume
+                          ? styles.weeklyVolumeBarBaselineSelected
+                          : null,
+                        { height: barHeight },
+                      ]}
+                    />
                   </View>
+                  {columnSessionHint ? (
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.weeklyVolumeSessionHint,
+                        isSelected ? styles.weeklyVolumeSessionHintSelected : null,
+                      ]}
+                    >
+                      {columnSessionHint}
+                    </Text>
+                  ) : null}
                   <Text
                     numberOfLines={1}
                     style={[
@@ -504,6 +553,14 @@ export function LogsScreen({
                 </Pressable>
               );
             })}
+          </View>
+          {!hasAnyWeeklyVolume ? (
+            <Text style={styles.weeklyVolumeEmptyHint}>
+              {totalWeeklySessions > 0
+                ? "Log weight and reps on completed sets to track volume here."
+                : "Finish workouts with logged weight and reps to fill in these bars."}
+            </Text>
+          ) : null}
           </View>
         </View>
       ) : null}
@@ -569,9 +626,15 @@ export function LogsScreen({
               };
 
               const isSchedulingThis = schedulingWorkoutId === item.id;
+              const sourcePlatform = getImportSourcePlatform(item.source_url);
               const sourceTag = completedWorkoutSourceLabel(item.source_url);
               const dayShort = completedWorkoutDayShort(item.completed_at);
               const metaLine = [dayShort, sourceTag].filter(Boolean).join(" · ");
+              const sessionIconName = getImportSourceIconName(sourcePlatform);
+              const sessionIconColor = getImportSourceIconColor(
+                sourcePlatform,
+                theme.colors.primary,
+              );
 
               return (
                 <Pressable
@@ -581,7 +644,7 @@ export function LogsScreen({
                 >
                   {/* Icon */}
                   <View style={styles.sessionIcon}>
-                    <Ionicons color={theme.colors.primary} name="barbell-outline" size={17} />
+                    <Ionicons color={sessionIconColor} name={sessionIconName} size={17} />
                   </View>
 
                   {/* Title + date */}
@@ -820,14 +883,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.8,
     },
-    activeWorkoutPulse: {
-      width: 28,
-      height: 28,
-      borderRadius: 999,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "rgba(255, 255, 255, 0.18)",
-    },
     activeWorkoutBody: {
       color: theme.colors.surface,
       fontFamily: "satoshi",
@@ -907,12 +962,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "flex-end",
       gap: 5,
       minWidth: 0,
+      paddingTop: 2,
     },
     weeklyVolumeValue: {
       flexShrink: 1,
       color: theme.colors.textPrimary,
       fontSize: 34,
-      lineHeight: 38,
+      lineHeight: 42,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -0.7,
@@ -942,6 +998,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       textAlign: "center",
     },
+    weeklyVolumeChartSection: {
+      gap: 4,
+    },
     weeklyVolumeChart: {
       height: 132,
       flexDirection: "row",
@@ -953,7 +1012,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       minWidth: 0,
       alignItems: "center",
-      gap: 8,
+      gap: 4,
     },
     weeklyVolumeBarTrack: {
       height: WEEKLY_VOLUME_TRACK_HEIGHT,
@@ -963,10 +1022,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.05)"
           : "rgba(22, 40, 103, 0.06)",
-      borderWidth: 1,
+      borderWidth: 0.5,
       borderColor: "transparent",
       justifyContent: "flex-end",
       overflow: "hidden",
+      paddingHorizontal: 6,
+      paddingTop: 8,
+      paddingBottom: 0,
     },
     weeklyVolumeBarTrackCurrent: {
       borderColor:
@@ -990,8 +1052,57 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopRightRadius: 12,
       backgroundColor: theme.colors.primary,
     },
+    weeklyVolumeBarBaseline: {
+      width: "100%",
+      borderRadius: 999,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(22, 40, 103, 0.14)",
+    },
+    weeklyVolumeBarBaselineSelected: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(49, 196, 141, 0.42)"
+          : "rgba(44, 182, 125, 0.36)",
+    },
     weeklyVolumeBarSelected: {
       backgroundColor: theme.mode === "dark" ? "#31C48D" : "#2CB67D",
+    },
+    weeklyVolumeBarValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 11,
+      lineHeight: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+      marginBottom: 6,
+    },
+    weeklyVolumeBarValueEmpty: {
+      color: theme.colors.textMuted,
+    },
+    weeklyVolumeBarValueSelected: {
+      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
+    },
+    weeklyVolumeSessionHint: {
+      color: theme.colors.textMuted,
+      fontSize: 8,
+      lineHeight: 10,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    weeklyVolumeSessionHintSelected: {
+      color: theme.mode === "dark" ? "#A8E8CC" : "#16835A",
+    },
+    weeklyVolumeEmptyHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+      marginTop: -4,
     },
     weeklyVolumeLabel: {
       color: theme.colors.textMuted,
@@ -1206,7 +1317,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1.5,
+      borderWidth: 1,
       borderColor: theme.colors.primary,
       flexShrink: 0,
     },

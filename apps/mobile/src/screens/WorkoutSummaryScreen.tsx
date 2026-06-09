@@ -20,6 +20,11 @@ import {
   canReplayCompletedSession,
   titleCase,
 } from "../lib/fitfo";
+import {
+  getImportSourceIconColor,
+  getImportSourceLinkIconName,
+  getImportSourcePlatform,
+} from "../lib/importSource";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ActiveSetPreview, CompletedWorkoutRecord } from "../types";
 
@@ -139,6 +144,12 @@ export function WorkoutSummaryScreen({
     workoutPlan: workout.workout_plan,
   });
   const canReplaySession = canReplayCompletedSession(workout);
+  const sourcePlatform = getImportSourcePlatform(workout.source_url);
+  const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
+  const sourceIconColor = getImportSourceIconColor(
+    sourcePlatform,
+    theme.colors.primary,
+  );
   const detailChips = [
     workout.difficulty ? `Difficulty: ${workout.difficulty}` : null,
     workout.calories != null ? `${workout.calories} cal` : null,
@@ -286,8 +297,8 @@ export function WorkoutSummaryScreen({
               ]}
             >
               <Ionicons
-                color={theme.colors.primary}
-                name="logo-tiktok"
+                color={sourceIconColor}
+                name={sourceIconName}
                 size={16}
               />
               <Text style={styles.sourceButtonText}>

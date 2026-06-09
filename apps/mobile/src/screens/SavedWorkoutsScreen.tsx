@@ -69,6 +69,23 @@ interface SavedWorkoutsScreenProps {
   themeMode?: ThemeMode;
 }
 
+function formatWorkoutElapsed(startedAt: number, nowTick: number) {
+  const elapsedSeconds = Math.max(0, Math.floor((nowTick - startedAt) / 1000));
+  const hours = Math.floor(elapsedSeconds / 3600);
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+  const seconds = elapsedSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+
+  return `${seconds}s`;
+}
+
 function ResumeWorkoutRow({
   activeWorkout,
   onPress,
@@ -80,6 +97,10 @@ function ResumeWorkoutRow({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const isPaused = activeWorkout.hubTimerFrozenWallMs != null;
+  const elapsedNowMs = activeWorkout.hubTimerFrozenWallMs ?? nowTick;
+
   const totalSets = activeWorkout.exercises.reduce(
     (count, exercise) => count + exercise.sets.length,
     0,
@@ -89,8 +110,20 @@ function ResumeWorkoutRow({
       count + exercise.sets.filter((set) => set.completed).length,
     0,
   );
-  const progressLabel =
-    totalSets > 0 ? ` • ${loggedSets}/${totalSets} sets` : "";
+  const progressRatio = totalSets > 0 ? loggedSets / totalSets : 0;
+
+  useEffect(() => {
+    if (isPaused) {
+      setNowTick(activeWorkout.hubTimerFrozenWallMs ?? Date.now());
+      return undefined;
+    }
+
+    const intervalId = setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+
+    return () => clearInterval(intervalId);
+  }, [activeWorkout.hubTimerFrozenWallMs, isPaused]);
 
   return (
     <Pressable
@@ -98,21 +131,52 @@ function ResumeWorkoutRow({
       accessibilityLabel="Resume current workout"
       onPress={onPress}
       style={({ pressed }) => [
-        styles.listRow,
+        styles.resumeWorkoutCard,
+        { borderColor: accent, shadowColor: accent },
         pressed ? styles.bentoPressed : null,
       ]}
     >
-      <Ionicons color={accent} name="play-circle-outline" size={22} />
-      <View style={styles.listRowTextBlock}>
-        <Text numberOfLines={1} style={styles.listRowTitle}>
-          Resume Workout
-        </Text>
-        <Text numberOfLines={1} style={styles.listRowSub}>
-          {activeWorkout.title}
-          {progressLabel}
+      <View style={styles.resumeWorkoutTopRow}>
+        <View style={[styles.resumeWorkoutBadge, { backgroundColor: accent }]}>
+          <View style={styles.resumeWorkoutLiveDot} />
+          <Text style={styles.resumeWorkoutBadgeText}>
+            {isPaused ? "Paused" : "In progress"}
+          </Text>
+        </View>
+        <Text style={styles.resumeWorkoutElapsed}>
+          {formatWorkoutElapsed(activeWorkout.startedAt, elapsedNowMs)}
         </Text>
       </View>
-      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+
+      <View style={styles.resumeWorkoutMainRow}>
+        <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
+          <Ionicons color="#FFFFFF" name="play" size={18} />
+        </View>
+        <View style={styles.resumeWorkoutCopy}>
+          <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
+            {activeWorkout.title}
+          </Text>
+          <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
+            {loggedSets}/{totalSets} sets logged
+          </Text>
+        </View>
+        <View style={[styles.resumeWorkoutCta, { backgroundColor: accent }]}>
+          <Text style={styles.resumeWorkoutCtaText}>Resume</Text>
+          <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
+        </View>
+      </View>
+
+      <View style={styles.resumeWorkoutProgressTrack}>
+        <View
+          style={[
+            styles.resumeWorkoutProgressFill,
+            {
+              backgroundColor: accent,
+              width: `${Math.max(progressRatio * 100, progressRatio > 0 ? 8 : 0)}%`,
+            },
+          ]}
+        />
+      </View>
     </Pressable>
   );
 }
@@ -599,6 +663,25 @@ export function SavedWorkoutsScreen({
     return () => clearTimeout(id);
   }, [calendarStripItemWidth]);
 
+  const scrollCalendarToIso = useCallback(
+    (iso: string, animated: boolean) => {
+      const dayIndex = allCalendarDays.findIndex((day) => toIsoDate(day) === iso);
+      if (dayIndex < 0) {
+        return;
+      }
+      const x = Math.max(0, (dayIndex - 3) * calendarStripItemWidth);
+      calendarStripRef.current?.scrollTo({ x, animated });
+    },
+    [allCalendarDays, calendarStripItemWidth],
+  );
+
+  const isViewingToday = selectedDate === todayIso;
+
+  const handleGoToToday = useCallback(() => {
+    setSelectedDate(todayIso);
+    scrollCalendarToIso(todayIso, true);
+  }, [scrollCalendarToIso, todayIso]);
+
   const selectedDateObject = useMemo(() => {
     const [year, month, day] = selectedDate.split("-").map(Number);
     return new Date(year, (month || 1) - 1, day || 1);
@@ -665,17 +748,15 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
+      {activeWorkout ? (
+        <ResumeWorkoutRow
+          activeWorkout={activeWorkout}
+          onPress={onResumeWorkout}
+          theme={theme}
+        />
+      ) : null}
+
       <View>
-        {activeWorkout ? (
-          <>
-            <ResumeWorkoutRow
-              activeWorkout={activeWorkout}
-              onPress={onResumeWorkout}
-              theme={theme}
-            />
-            <View style={styles.listRowDivider} />
-          </>
-        ) : null}
         <SavedLibraryBento
           onMeasured={onSavedWorkoutsCardMeasured}
           onPress={onOpenSavedList}
@@ -720,9 +801,11 @@ export function SavedWorkoutsScreen({
 
       <View style={styles.section} onLayout={handleScheduledSectionLayout}>
         <View style={styles.dateHeaderRow}>
-          <Text style={[styles.dateHeaderNumber, { color: accent }]}>
-            {selectedDateObject.getDate()}
-          </Text>
+          <View style={styles.dateHeaderNumberWrap}>
+            <Text style={[styles.dateHeaderNumber, { color: accent }]}>
+              {selectedDateObject.getDate()}
+            </Text>
+          </View>
           <View style={styles.dateHeaderInfo}>
             <Text style={styles.dateHeaderWeekday}>
               {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
@@ -737,6 +820,23 @@ export function SavedWorkoutsScreen({
                   : "nothing scheduled"}
             </Text>
           </View>
+          {!isViewingToday ? (
+            <Pressable
+              accessibilityLabel="Go to today"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={handleGoToToday}
+              style={({ pressed }) => [
+                styles.todayButton,
+                { borderColor: accent },
+                pressed && styles.bentoPressed,
+              ]}
+            >
+              <Text style={[styles.todayButtonText, { color: accent }]}>
+                Today
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <ScrollView
@@ -1114,6 +1214,112 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       transform: [{ scale: 0.99 }],
     },
 
+    resumeWorkoutCard: {
+      borderRadius: 22,
+      padding: 16,
+      gap: 14,
+      borderWidth: 1.5,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
+      ...theme.shadows.primary,
+    },
+    resumeWorkoutTopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    resumeWorkoutBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    resumeWorkoutLiveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 999,
+      backgroundColor: "#FFFFFF",
+    },
+    resumeWorkoutBadgeText: {
+      color: "#FFFFFF",
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    resumeWorkoutElapsed: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    resumeWorkoutMainRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    resumeWorkoutPlayButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    resumeWorkoutCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    resumeWorkoutTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.4,
+    },
+    resumeWorkoutMeta: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    resumeWorkoutCta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      flexShrink: 0,
+    },
+    resumeWorkoutCtaText: {
+      color: "#FFFFFF",
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    resumeWorkoutProgressTrack: {
+      height: 6,
+      borderRadius: 999,
+      overflow: "hidden",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.1)"
+          : "rgba(22, 40, 103, 0.08)",
+    },
+    resumeWorkoutProgressFill: {
+      height: "100%",
+      borderRadius: 999,
+      minWidth: 0,
+    },
+
     listRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1149,13 +1355,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 14,
       paddingHorizontal: 2,
+      overflow: "visible",
+    },
+    dateHeaderNumberWrap: {
+      flexShrink: 0,
+      overflow: "visible",
+      paddingRight: 6,
+      paddingTop: 4,
     },
     dateHeaderNumber: {
       fontSize: 80,
-      lineHeight: 84,
+      lineHeight: 88,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: -4,
+      letterSpacing: -3,
     },
     dateHeaderInfo: {
       flex: 1,
@@ -1174,6 +1387,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    todayButton: {
+      alignSelf: "flex-start",
+      marginTop: 6,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderWidth: 1,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : theme.colors.surfaceMuted,
+    },
+    todayButtonText: {
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
 
     calendarStrip: {

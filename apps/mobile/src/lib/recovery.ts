@@ -90,7 +90,7 @@ export const RECOVERY_STAGE_META: Record<RecoveryStage, RecoveryStageMeta> = {
   },
   trainable: {
     label: "Trainable",
-    color: "#FACC15",
+    color: "#22C55E",
     body: "Trainable, but not fully recovered.",
   },
   recovering: {

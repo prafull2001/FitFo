@@ -11,6 +11,11 @@ import {
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
+import {
+  getImportSourceIconColor,
+  getImportSourceLinkIconName,
+  getImportSourcePlatform,
+} from "../../lib/importSource";
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
@@ -48,6 +53,9 @@ export default function WorkoutOverviewSheet({
 }: WorkoutOverviewSheetProps) {
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const sourcePlatform = getImportSourcePlatform(sourceUrl);
+  const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
+  const sourceIconColor = getImportSourceIconColor(sourcePlatform, C.primary);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const inputRef = useRef<TextInput>(null);
@@ -270,7 +278,7 @@ export default function WorkoutOverviewSheet({
                       accessibilityRole="link"
                       accessibilityLabel="Open original source video"
                     >
-                      <Text style={styles.sourceLinkIcon}>🎬</Text>
+                      <Ionicons color={sourceIconColor} name={sourceIconName} size={14} />
                       <Text style={styles.sourceLinkText}>View original</Text>
                     </Pressable>
                   ) : null}
@@ -355,9 +363,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.borderSoft,
     backgroundColor: C.surfaceMuted,
-  },
-  sourceLinkIcon: {
-    fontSize: 12,
   },
   sourceLinkText: {
     fontFamily: F.bold,

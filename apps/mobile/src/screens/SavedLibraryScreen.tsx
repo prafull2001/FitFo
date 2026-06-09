@@ -582,15 +582,22 @@ export function SavedLibraryScreen({
             size={18}
             style={styles.searchIcon}
           />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search saved workouts..."
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.searchInput}
-            returnKeyType="search"
-            autoCorrect={false}
-          />
+          <View style={styles.searchInputWrap}>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search saved workouts..."
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.searchInput}
+              returnKeyType="search"
+              autoCorrect={false}
+            />
+            {!searchQuery ? (
+              <Text pointerEvents="none" style={styles.searchPlaceholder}>
+                Search saved workouts...
+              </Text>
+            ) : null}
+          </View>
           <Pressable
             onPress={() => setShowFilters((current) => !current)}
             hitSlop={6}
@@ -679,9 +686,6 @@ export function SavedLibraryScreen({
         />
       ) : importedWorkouts.length === 0 ? (
         <View style={styles.emptyStateCard}>
-          <View style={styles.emptyStateIcon}>
-            <Ionicons color={accent} name="barbell-outline" size={20} />
-          </View>
           <Text style={styles.emptyStateTitle}>No saved workouts yet</Text>
           <Text style={styles.emptyStateBody}>
             Your imported routines and manual drafts will live here once you
@@ -902,6 +906,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     searchIcon: {},
+    searchInputWrap: {
+      flex: 1,
+      position: "relative",
+      justifyContent: "center",
+    },
     searchInput: {
       flex: 1,
       color: theme.colors.textPrimary,
@@ -909,6 +918,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       paddingVertical: 0,
+      minHeight: 20,
+    },
+    searchPlaceholder: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     searchFilterButton: {
       width: 28,
@@ -1202,6 +1221,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       textAlign: "center",
     },
     emptyCta: {

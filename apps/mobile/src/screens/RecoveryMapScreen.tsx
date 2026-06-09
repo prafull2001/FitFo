@@ -36,7 +36,6 @@ import {
   RECOVERY_MUSCLES,
   RECOVERY_MUSCLE_LABELS,
   RECOVERY_MUSCLE_TO_BODY_SLUGS,
-  RECOVERY_CONFIDENCE_META,
   RECOVERY_STAGE_META,
   RECOVERY_STAGE_ORDER,
   representativeFatigueForStage,
@@ -44,7 +43,6 @@ import {
   type RecoveryMuscle,
   type RecoveryStage,
   computeRecoveryMap,
-  formatLastHit,
 } from "../lib/recovery";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord, UserProfile } from "../types";
@@ -86,6 +84,17 @@ function percentToRecoveryColor(pct: number): string {
   return "#22C55E";
 }
 
+function isGoodToTrainStage(stage: RecoveryStage) {
+  return stage === "ready" || stage === "trainable";
+}
+
+function recoveryColorForState(state: MuscleRecoveryState) {
+  if (isGoodToTrainStage(state.stage)) {
+    return RECOVERY_STAGE_META.ready.color;
+  }
+  return percentToRecoveryColor(state.percent);
+}
+
 const RECOVERY_GRADIENT_COLORS = ["#DC2626", "#F97316", "#FACC15", "#22C55E"] as const;
 
 type RecoveryOverrideEvent = {
@@ -124,6 +133,7 @@ export function RecoveryMapScreen({
   const [feedbackChangeNext, setFeedbackChangeNext] = useState("");
   const [recoveryOverrides, setRecoveryOverrides] = useState<RecoveryOverrideEvent[]>([]);
   const [statePickerMuscle, setStatePickerMuscle] = useState<RecoveryMuscle | null>(null);
+  const [isDemandStatusModalOpen, setIsDemandStatusModalOpen] = useState(false);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -239,16 +249,7 @@ export function RecoveryMapScreen({
       : "rgba(255, 255, 255, 0.78)";
     for (const muscle of RECOVERY_MUSCLES) {
       const state = recoveryMap[muscle];
-      // Naturally ready muscles render in the body's default fill so the
-      // figure doesn't become a sea of green on first load. Manual ready
-      // overrides stay green so the user's correction is visible.
-      if (state.stage === "ready" && !state.overrideAt) {
-        continue;
-      }
-      const color =
-        state.stage === "ready"
-          ? RECOVERY_STAGE_META.ready.color
-          : percentToRecoveryColor(state.percent);
+      const color = recoveryColorForState(state);
       for (const slug of RECOVERY_MUSCLE_TO_BODY_SLUGS[muscle]) {
         parts.push({
           slug: slug as Slug,
@@ -269,11 +270,15 @@ export function RecoveryMapScreen({
     [recoveryMap],
   );
   const nonReadyStates = useMemo(
-    () => recoveryStates.filter((state) => state.stage !== "ready"),
+    () =>
+      recoveryStates.filter(
+        (state) =>
+          state.stage === "recovering" || state.stage === "highlyFatigued",
+      ),
     [recoveryStates],
   );
   const readyStates = useMemo(
-    () => recoveryStates.filter((state) => state.stage === "ready"),
+    () => recoveryStates.filter((state) => isGoodToTrainStage(state.stage)),
     [recoveryStates],
   );
   const isAllReady = nonReadyStates.length === 0;
@@ -415,10 +420,9 @@ export function RecoveryMapScreen({
         <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
       ) : (
         <NeedsAttentionCard
-          onSelectMuscle={setStatePickerMuscle}
+          onOpenStatusModal={() => setIsDemandStatusModalOpen(true)}
           states={nonReadyStates}
           themeMode={themeMode}
-          totalCount={RECOVERY_MUSCLES.length}
         />
       )}
 
@@ -504,6 +508,14 @@ export function RecoveryMapScreen({
         themeMode={themeMode}
         visible={isFeedbackVisible}
         wentWell={feedbackWentWell}
+      />
+
+      <RecoveryDemandStatusModal
+        onClose={() => setIsDemandStatusModalOpen(false)}
+        onSelect={(muscle, stage) => applyStageOverride(muscle, stage)}
+        states={nonReadyStates}
+        themeMode={themeMode}
+        visible={isDemandStatusModalOpen}
       />
 
       <RecoveryStatePickerModal
@@ -765,15 +777,13 @@ function AllFreshCard({
 }
 
 function NeedsAttentionCard({
-  onSelectMuscle,
+  onOpenStatusModal,
   states,
   themeMode,
-  totalCount,
 }: {
-  onSelectMuscle: (muscle: RecoveryMuscle) => void;
+  onOpenStatusModal: () => void;
   states: MuscleRecoveryState[];
   themeMode: ThemeMode;
-  totalCount: number;
 }) {
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
@@ -787,15 +797,23 @@ function NeedsAttentionCard({
             Fatigue is based on logged weight, reps, RIR, rest, and muscle attribution.
           </Text>
         </View>
-        <Text style={styles.countText}>
-          {states.length} of {totalCount}
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Change recovery status for demand muscles"
+          onPress={onOpenStatusModal}
+          style={({ pressed }) => [
+            styles.changeStatusHeaderButton,
+            pressed ? styles.changeStatusHeaderButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.primary} name="options-outline" size={15} />
+          <Text style={styles.changeStatusHeaderText}>Change status</Text>
+        </Pressable>
       </View>
       <View style={styles.bars}>
         {states.map((state) => (
           <RecoveryBar
             key={state.muscle}
-            onSelectMuscle={onSelectMuscle}
             state={state}
             themeMode={themeMode}
           />
@@ -816,9 +834,6 @@ function ReadyToTrainCard({
 }) {
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
-  const hasUnknownConfidence = states.some(
-    (state) => state.confidence === "unknown",
-  );
 
   return (
     <View style={styles.readyCard}>
@@ -849,47 +864,41 @@ function ReadyToTrainCard({
             <Text
               style={[
                 styles.muscleChipConfidence,
-                { color: RECOVERY_STAGE_META.ready.color },
+                { color: RECOVERY_STAGE_META[state.stage].color },
               ]}
             >
-              {state.overrideAt ? "Marked ready" : "Ready"}
+              {state.stage === "trainable"
+                ? "Trainable"
+                : state.overrideAt
+                  ? "Marked ready"
+                  : "Ready"}
             </Text>
           </Pressable>
         ))}
       </View>
       <Text style={styles.readyConfidenceHint}>
-        {hasUnknownConfidence
-          ? "Tap a group to set its status. Add weight, reps, and RIR for more accurate recovery predictions."
-          : "Tap a group to set its status."}
+        Tap a group to set its status.
       </Text>
     </View>
   );
 }
 
 function RecoveryBar({
-  onSelectMuscle,
   state,
   themeMode,
 }: {
-  onSelectMuscle: (muscle: RecoveryMuscle) => void;
   state: MuscleRecoveryState;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
   const styles = createBarStyles(theme);
   const meta = RECOVERY_STAGE_META[state.stage];
-  const confidenceMeta = RECOVERY_CONFIDENCE_META[state.confidence];
   const label = RECOVERY_MUSCLE_LABELS[state.muscle];
   const percent = Math.round(state.percent);
-  const barColor = percentToRecoveryColor(percent);
+  const barColor = recoveryColorForState(state);
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Change recovery status for ${label}`}
-      onPress={() => onSelectMuscle(state.muscle)}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-    >
+    <View style={styles.row}>
       <View style={styles.rowHeader}>
         <Text style={styles.muscle}>{label}</Text>
         <View style={styles.stagePill}>
@@ -897,42 +906,153 @@ function RecoveryBar({
           <Text style={[styles.stageLabel, { color: barColor }]}>
             {meta.label}
           </Text>
-          <Text style={styles.percent}>{percent}%</Text>
         </View>
       </View>
 
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${percent}%`, backgroundColor: barColor }]} />
       </View>
-
-      <View style={styles.detailRow}>
-        <Text style={styles.lastHit}>{getRecoveryBarDetail(state)}</Text>
-        <View
-          style={[
-            styles.confidencePill,
-            {
-              borderColor: `${confidenceMeta.color}55`,
-              backgroundColor: `${confidenceMeta.color}1F`,
-            },
-          ]}
-        >
-          <Text style={[styles.confidenceText, { color: confidenceMeta.color }]}>
-            {confidenceMeta.label}
-          </Text>
-        </View>
-      </View>
-      <Text style={styles.confidenceBody}>{confidenceMeta.body}</Text>
-      <View style={styles.readyOverrideButton}>
-        <Ionicons color={theme.colors.primary} name="options-outline" size={15} />
-        <Text style={styles.readyOverrideText}>Change status</Text>
-      </View>
-    </Pressable>
+    </View>
   );
 }
 
-function getRecoveryBarDetail(state: MuscleRecoveryState) {
-  const fatigue = `Fatigue ${state.fatigueScore}`;
-  return `${formatLastHit(state)} - ${fatigue}`;
+function RecoveryDemandStatusModal({
+  onClose,
+  onSelect,
+  states,
+  themeMode,
+  visible,
+}: {
+  onClose: () => void;
+  onSelect: (muscle: RecoveryMuscle, stage: RecoveryStage) => void;
+  states: MuscleRecoveryState[];
+  themeMode: ThemeMode;
+  visible: boolean;
+}) {
+  const theme = getTheme(themeMode);
+  const styles = createDemandStatusModalStyles(theme);
+  const [expandedMuscle, setExpandedMuscle] = useState<RecoveryMuscle | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      setExpandedMuscle(null);
+    }
+  }, [visible]);
+
+  return (
+    <Modal
+      animationType="fade"
+      transparent
+      visible={visible}
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable style={styles.card} onPress={() => undefined}>
+          <Pressable onPress={onClose} style={styles.closeButton} hitSlop={8}>
+            <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+          </Pressable>
+          <Text style={styles.eyebrow}>Recovery demand</Text>
+          <Text style={styles.title}>Change muscle status</Text>
+          <Text style={styles.subtitle}>
+            Tap a muscle group below to update how recovered it feels.
+          </Text>
+          <ScrollView
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            style={styles.list}
+          >
+            {states.map((state) => {
+              const label = RECOVERY_MUSCLE_LABELS[state.muscle];
+              const meta = RECOVERY_STAGE_META[state.stage];
+              const barColor = percentToRecoveryColor(Math.round(state.percent));
+              const expanded = expandedMuscle === state.muscle;
+
+              return (
+                <View key={state.muscle} style={styles.muscleBlock}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() =>
+                      setExpandedMuscle((current) =>
+                        current === state.muscle ? null : state.muscle,
+                      )
+                    }
+                    style={({ pressed }) => [
+                      styles.muscleRow,
+                      expanded ? styles.muscleRowExpanded : null,
+                      pressed ? styles.muscleRowPressed : null,
+                    ]}
+                  >
+                    <View style={styles.muscleRowCopy}>
+                      <Text style={styles.muscleRowLabel}>{label}</Text>
+                      <View style={styles.stagePill}>
+                        <View
+                          style={[styles.stageDot, { backgroundColor: barColor }]}
+                        />
+                        <Text style={[styles.stageLabel, { color: barColor }]}>
+                          {meta.label}
+                        </Text>
+                      </View>
+                    </View>
+                    <Ionicons
+                      color={theme.colors.textMuted}
+                      name={expanded ? "chevron-up" : "chevron-down"}
+                      size={18}
+                    />
+                  </Pressable>
+                  {expanded ? (
+                    <View style={styles.stageOptions}>
+                      {RECOVERY_STAGE_ORDER.map((stage) => {
+                        const stageMeta = RECOVERY_STAGE_META[stage];
+                        const active = stage === state.stage;
+                        return (
+                          <Pressable
+                            key={stage}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            onPress={() => {
+                              onSelect(state.muscle, stage);
+                              setExpandedMuscle(null);
+                            }}
+                            style={[
+                              styles.stageOption,
+                              active ? styles.stageOptionActive : null,
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.stageOptionDot,
+                                { backgroundColor: stageMeta.color },
+                              ]}
+                            />
+                            <View style={styles.stageOptionCopy}>
+                              <Text style={styles.stageOptionLabel}>
+                                {stageMeta.label}
+                              </Text>
+                              <Text style={styles.stageOptionBody}>
+                                {stageMeta.body}
+                              </Text>
+                            </View>
+                            {active ? (
+                              <Ionicons
+                                color={theme.colors.primary}
+                                name="checkmark-circle"
+                                size={20}
+                              />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
 }
 
 function RecoveryStatePickerModal({
@@ -1213,8 +1333,8 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     summaryTitle: {
       fontSize: 18,
       lineHeight: 22,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
       color: theme.colors.textPrimary,
     },
     summarySubtitle: {
@@ -1231,7 +1351,29 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     bars: {
-      gap: 16,
+      gap: 12,
+    },
+    changeStatusHeaderButton: {
+      minHeight: 36,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      flexShrink: 0,
+    },
+    changeStatusHeaderButtonPressed: {
+      opacity: 0.7,
+    },
+    changeStatusHeaderText: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     readyHeader: {
       flexDirection: "row",
@@ -1310,10 +1452,16 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
 const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     row: {
-      gap: 6,
-    },
-    rowPressed: {
-      opacity: 0.6,
+      gap: 12,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark"
+          ? theme.colors.surfaceMuted
+          : theme.colors.background,
     },
     rowHeader: {
       flexDirection: "row",
@@ -1344,15 +1492,6 @@ const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.4,
       textTransform: "uppercase",
     },
-    percent: {
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      color: theme.colors.textSecondary,
-      marginLeft: 4,
-      minWidth: 36,
-      textAlign: "right",
-    },
     track: {
       height: 8,
       borderRadius: 999,
@@ -1363,56 +1502,167 @@ const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
       height: "100%",
       borderRadius: 999,
     },
-    lastHit: {
+  });
+
+const createDemandStatusModalStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    overlay: {
       flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.overlay,
+      padding: 22,
+    },
+    card: {
+      width: "100%",
+      maxWidth: 390,
+      maxHeight: "86%",
+      borderRadius: 26,
+      backgroundColor: theme.colors.surface,
+      padding: 20,
+      gap: 10,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.card,
+    },
+    closeButton: {
+      position: "absolute",
+      right: 14,
+      top: 14,
+      zIndex: 2,
+      width: 34,
+      height: 34,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    eyebrow: {
+      color: theme.colors.primary,
       fontSize: 11,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.3,
+      textTransform: "uppercase",
+      paddingRight: 34,
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      fontSize: 24,
+      lineHeight: 29,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      paddingRight: 28,
+    },
+    subtitle: {
+      fontSize: 13,
+      lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      color: theme.colors.textMuted,
+      color: theme.colors.textSecondary,
+      marginBottom: 4,
     },
-    detailRow: {
-      flexDirection: "row",
-      alignItems: "center",
+    list: {
+      flexGrow: 0,
+    },
+    listContent: {
+      gap: 10,
+      paddingBottom: 4,
+    },
+    muscleBlock: {
       gap: 8,
     },
-    confidencePill: {
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-    },
-    confidenceText: {
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
-      letterSpacing: 0.5,
-      textTransform: "uppercase",
-    },
-    confidenceBody: {
-      fontSize: 11,
-      lineHeight: 15,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      color: theme.colors.textMuted,
-    },
-    readyOverrideButton: {
-      alignSelf: "flex-start",
-      minHeight: 34,
-      borderRadius: 999,
+    muscleRow: {
+      minHeight: 54,
+      borderRadius: 16,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 11,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+    },
+    muscleRowExpanded: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark" ? theme.colors.surface : theme.colors.background,
+    },
+    muscleRowPressed: {
+      opacity: 0.7,
+    },
+    muscleRowCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 6,
+    },
+    muscleRowLabel: {
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textPrimary,
+    },
+    stagePill: {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      marginTop: 2,
     },
-    readyOverrideText: {
-      color: theme.colors.primary,
-      fontSize: 12,
+    stageDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    stageLabel: {
+      fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
+    stageOptions: {
+      gap: 8,
+      paddingLeft: 4,
+    },
+    stageOption: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      minHeight: 58,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    stageOptionActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark" ? theme.colors.surface : theme.colors.background,
+    },
+    stageOptionDot: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+    },
+    stageOptionCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    stageOptionLabel: {
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textPrimary,
+    },
+    stageOptionBody: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      color: theme.colors.textSecondary,
     },
   });
 
