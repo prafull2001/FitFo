@@ -250,14 +250,6 @@ export function LogsScreen({
         </View>
       ) : null}
 
-      {usingPreviewCharts ? (
-        <View style={styles.previewBanner}>
-          <Text style={styles.previewBannerText}>
-            Preview data. Set EXPO_PUBLIC_LOGS_PREVIEW_DATA=0 to hide sample charts.
-          </Text>
-        </View>
-      ) : null}
-
       <StrengthProgressionSection
         completedWorkouts={chartWorkouts}
         themeMode={themeMode}
@@ -465,28 +457,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 4,
       paddingHorizontal: 2,
       marginTop: 4,
-    },
-    previewBanner: {
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(255, 111, 34, 0.08)",
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.28)"
-          : "rgba(255, 111, 34, 0.18)",
-    },
-    previewBannerText: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
     },
     titleRow: {
       flexDirection: "row",
