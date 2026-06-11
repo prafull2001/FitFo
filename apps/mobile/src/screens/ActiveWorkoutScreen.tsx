@@ -581,6 +581,7 @@ export function ActiveWorkoutScreen({
         onOpenSource={handleOpenSource}
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
+        onFinish={() => setShowFinish(true)}
         coachButtonRef={coachButtonRef}
       />
 

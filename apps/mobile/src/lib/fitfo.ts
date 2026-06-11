@@ -1164,6 +1164,63 @@ export function canReplayCompletedSession(record: CompletedWorkoutRecord): boole
   );
 }
 
+function workoutPlanFromCompletedExercises(
+  title: string,
+  exercises: ActiveExercisePreview[],
+): WorkoutPlan {
+  const workoutExercises: WorkoutExercise[] = exercises.map((exercise) => ({
+    name: exercise.name,
+    sets: exercise.sets.length > 0 ? exercise.sets.length : null,
+    reps: exercise.sets[0]?.targetReps ?? null,
+    duration_sec: exercise.sets[0]?.targetDurationSec ?? null,
+    rest_sec: exercise.restSeconds,
+    notes: exercise.notes,
+  }));
+
+  return {
+    title,
+    workout_type: "custom",
+    muscle_groups: [],
+    equipment: [],
+    blocks: [{ name: null, exercises: workoutExercises }],
+    notes: null,
+  };
+}
+
+/** Read-only preview payload for restarting a logged session. */
+export function createRoutinePreviewFromCompletedWorkout(
+  record: CompletedWorkoutRecord,
+): SavedRoutinePreview {
+  const title = getRoutineDisplayTitle({
+    sourceUrl: record.source_url,
+    title: record.title,
+    workoutPlan: record.workout_plan,
+  });
+  const meta = getCompletedWorkoutMeta(record);
+  const plan =
+    record.workout_plan && record.workout_plan.blocks.length > 0
+      ? record.workout_plan
+      : record.exercises.length > 0
+        ? workoutPlanFromCompletedExercises(title, record.exercises)
+        : undefined;
+
+  return {
+    id: `replay-${record.id}`,
+    workoutId: record.workout_id,
+    jobId: record.job_id,
+    sourceUrl: record.source_url,
+    title,
+    description:
+      sanitizeRoutineDescription(record.description) ||
+      sanitizeCompletedWorkoutSummary(record.summary) ||
+      "Restart this session from your log.",
+    metaLeft: meta.metaLeft,
+    metaRight: meta.metaRight,
+    badgeLabel: "Logged",
+    workoutPlan: plan,
+  };
+}
+
 export function createImportedRoutinePreview(
   workout: WorkoutRow,
   options?: {
@@ -1448,6 +1505,34 @@ export function formatCompletedWorkoutDate(value: string): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+export function createOptimisticCompletedWorkoutRecord(
+  session: ActiveSessionPreview,
+  userId: string,
+): CompletedWorkoutRecord {
+  const request = buildCompletedWorkoutRequest(session);
+  return {
+    id: `optimistic-${session.startedAt}`,
+    user_id: userId,
+    workout_id: request.workout_id ?? null,
+    job_id: request.job_id ?? null,
+    source_url: request.source_url ?? null,
+    title: request.title,
+    description: request.description ?? null,
+    summary: request.summary ?? null,
+    exercises: request.exercises,
+    workout_plan: request.workout_plan ?? null,
+    notes: request.notes ?? null,
+    calories: request.calories ?? null,
+    difficulty: request.difficulty ?? null,
+    tags: request.tags ?? [],
+    average_rest_seconds: request.average_rest_seconds ?? null,
+    started_at: request.started_at ?? null,
+    completed_at: request.completed_at ?? new Date().toISOString(),
+    created_at: null,
+    updated_at: null,
+  };
 }
 
 export function buildCompletedWorkoutRequest(

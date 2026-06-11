@@ -141,6 +141,10 @@ export function RecoveryMapScreen({
   }, []);
 
   useEffect(() => {
+    setNow(Date.now());
+  }, [completedWorkouts]);
+
+  useEffect(() => {
     const userId = profile?.id;
     if (!userId) {
       setStoredProgram(null);

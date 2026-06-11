@@ -301,21 +301,25 @@ export function ScheduleAgainModal({
               ]}
             >
               {isScheduling ? (
-                <View style={styles.buttonRow}>
+                <>
                   <ActivityIndicator color={theme.colors.surface} size="small" />
                   <Text style={styles.primaryButtonText}>Scheduling...</Text>
-                </View>
+                </>
               ) : (
-                <View style={styles.buttonRow}>
+                <>
                   <Ionicons
                     color={theme.colors.surface}
                     name="calendar"
                     size={16}
                   />
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    numberOfLines={2}
+                    style={styles.primaryButtonText}
+                    textAlign="center"
+                  >
                     {scheduleConfirmLabel}
                   </Text>
-                </View>
+                </>
               )}
             </Pressable>
 
@@ -389,7 +393,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     subtitle: {
       color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
       fontSize: 14,
+      fontWeight: "500",
       lineHeight: 20,
     },
     schedulerBlock: {
@@ -477,11 +483,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     primaryButton: {
-      minHeight: 52,
-      borderRadius: 18,
-      backgroundColor: theme.colors.primary,
       alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 8,
       justifyContent: "center",
+      minHeight: 50,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
       ...theme.shadows.primary,
     },
     primaryButtonDisabled: {
@@ -489,15 +499,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     primaryButtonText: {
       color: theme.colors.surface,
-      fontSize: 16,
+      flexShrink: 1,
       fontFamily: "Satoshi-Bold",
+      fontSize: 15,
       fontWeight: "800",
-    },
-    buttonRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
+      lineHeight: 20,
     },
     cancelButton: {
       alignItems: "center",

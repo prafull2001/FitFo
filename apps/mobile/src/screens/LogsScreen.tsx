@@ -322,65 +322,93 @@ export function LogsScreen({
               );
 
               return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => onOpenWorkout(item)}
-                  style={styles.sessionCard}
-                >
-                  {/* Icon */}
-                  <View style={styles.sessionIcon}>
-                    <Ionicons color={sessionIconColor} name={sessionIconName} size={17} />
-                  </View>
+                <View key={item.id} style={styles.sessionCard}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open workout log: ${displayTitle}`}
+                    onPress={() => onOpenWorkout(item)}
+                    style={({ pressed }) => [
+                      styles.sessionMainPressable,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.sessionIcon}>
+                      <Ionicons color={sessionIconColor} name={sessionIconName} size={17} />
+                    </View>
+                    <View style={styles.sessionCopy}>
+                      <Text numberOfLines={1} style={styles.sessionTitle}>
+                        {displayTitle}
+                      </Text>
+                      {metaLine ? (
+                        <Text style={styles.sessionMeta}>{metaLine}</Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
 
-                  {/* Title + date */}
-                  <View style={styles.sessionCopy}>
-                    <Text numberOfLines={1} style={styles.sessionTitle}>{displayTitle}</Text>
-                    {metaLine ? <Text style={styles.sessionMeta}>{metaLine}</Text> : null}
-                  </View>
-
-                  {/* Start */}
                   {onStartFromCompleted ? (
                     <Pressable
                       disabled={!canReplayCompletedSession(item)}
-                      onPress={(e) => { e.stopPropagation?.(); onStartFromCompleted(item); }}
+                      onPress={() => onStartFromCompleted(item)}
                       style={({ pressed }) => [
                         styles.startBtn,
                         !canReplayCompletedSession(item) && styles.startBtnMuted,
                         pressed && canReplayCompletedSession(item) && styles.pressed,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Start ${displayTitle}`}
                     >
                       <Ionicons color="#fff" name="play" size={11} />
                       <Text style={styles.startBtnText}>Start</Text>
                     </Pressable>
                   ) : null}
 
-                  {/* Schedule */}
                   {onScheduleAgain ? (
                     <Pressable
                       disabled={isSchedulingThis}
-                      onPress={(e) => { e.stopPropagation?.(); onScheduleAgain(item); }}
-                      style={({ pressed }) => [styles.iconCircleBtn, pressed && styles.pressed]}
+                      onPress={() => onScheduleAgain(item)}
+                      style={({ pressed }) => [
+                        styles.iconCircleBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Schedule ${displayTitle} again`}
                     >
-                      {isSchedulingThis
-                        ? <ActivityIndicator color={theme.colors.primary} size="small" />
-                        : <Ionicons color={theme.colors.primary} name="calendar-outline" size={15} />}
+                      {isSchedulingThis ? (
+                        <ActivityIndicator color={theme.colors.primary} size="small" />
+                      ) : (
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name="calendar-outline"
+                          size={15}
+                        />
+                      )}
                     </Pressable>
                   ) : null}
 
-                  {/* Delete */}
                   {onDeleteCompletedSession ? (
                     <Pressable
                       disabled={deletingCompletedWorkoutId === item.id}
                       hitSlop={8}
-                      onPress={(e) => { e.stopPropagation?.(); confirmDeletePastSession(); }}
-                      style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+                      onPress={confirmDeletePastSession}
+                      style={({ pressed }) => [
+                        styles.closeBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${displayTitle}`}
                     >
-                      {deletingCompletedWorkoutId === item.id
-                        ? <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                        : <Ionicons color={theme.colors.textMuted} name="close" size={16} />}
+                      {deletingCompletedWorkoutId === item.id ? (
+                        <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                      ) : (
+                        <Ionicons
+                          color={theme.colors.textMuted}
+                          name="close"
+                          size={16}
+                        />
+                      )}
                     </Pressable>
                   ) : null}
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -752,6 +780,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       ...theme.shadows.softCard,
+    },
+    sessionMainPressable: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
     },
     sessionIcon: {
       width: 40,

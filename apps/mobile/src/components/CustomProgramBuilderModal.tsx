@@ -755,9 +755,6 @@ function ProgramReadySummary({
           <Ionicons color={theme.colors.surface} name="barbell" size={17} />
           <Text style={styles.primaryButtonText}>Go to Workouts</Text>
         </Pressable>
-        <Pressable onPress={onClose} style={styles.secondaryButton}>
-          <Text style={styles.secondaryButtonText}>Stay in Coach</Text>
-        </Pressable>
       </View>
     </View>
   );
@@ -954,19 +951,6 @@ const createReadyStyles = (theme: ReturnType<typeof getTheme>) =>
     primaryButtonText: {
       color: theme.colors.surface,
       fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    secondaryButton: {
-      minHeight: 48,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    secondaryButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },

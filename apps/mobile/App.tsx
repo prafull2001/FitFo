@@ -127,10 +127,13 @@ import {
 } from "./src/lib/customProgram";
 import {
   buildCompletedWorkoutRequest,
+  createOptimisticCompletedWorkoutRecord,
+  canReplayCompletedSession,
   createActiveSessionFromCompletedWorkout,
   createActiveSessionFromPlan,
   createDefaultActiveSession,
   createImportedRoutinePreview,
+  createRoutinePreviewFromCompletedWorkout,
   createSavedRoutinePreviewFromRecord,
   createScheduledRoutinePreview,
   getCompletedWorkoutMeta,
@@ -199,6 +202,7 @@ import {
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
+import { WorkoutPreviewScreen } from "./src/screens/WorkoutPreviewScreen";
 import {
   SavedWorkoutDetailScreen,
   type SavedRoutineUpdate,
@@ -579,6 +583,10 @@ export default function App() {
     useState<CompletedWorkoutRecord | null>(null);
   const [selectedSavedRoutine, setSelectedSavedRoutine] =
     useState<SavedRoutinePreview | null>(null);
+  const [workoutPreviewRoutine, setWorkoutPreviewRoutine] =
+    useState<SavedRoutinePreview | null>(null);
+  const [workoutPreviewReplayRecord, setWorkoutPreviewReplayRecord] =
+    useState<CompletedWorkoutRecord | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [isExtractSubmitting, setIsExtractSubmitting] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -990,6 +998,8 @@ export default function App() {
     void LiveWorkoutActivity.end();
     setSelectedCompletedWorkout(null);
     setSelectedSavedRoutine(null);
+    setWorkoutPreviewRoutine(null);
+    setWorkoutPreviewReplayRecord(null);
   }, []);
 
   useEffect(() => {
@@ -1514,11 +1524,13 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    const cameBackToHub =
-      activeTab === "saved" && hubPreviousTabRef.current !== "saved";
+    const previousTab = hubPreviousTabRef.current;
     hubPreviousTabRef.current = activeTab;
 
-    if (!accessToken || !currentUser || !cameBackToHub) {
+    const cameBackToHub = activeTab === "saved" && previousTab !== "saved";
+    const openedRecoveryTab = activeTab === "coach" && previousTab !== "coach";
+
+    if (!accessToken || !currentUser || (!cameBackToHub && !openedRecoveryTab)) {
       return;
     }
     void loadCompletedWorkouts(accessToken);
@@ -1740,24 +1752,35 @@ export default function App() {
   }, [hubTourStep, isSavedLibraryVisible]);
 
   useEffect(() => {
-    if (hubTourStep !== "library_demo" || !selectedSavedRoutine) {
+    if (hubTourStep !== "library_demo" || !workoutPreviewRoutine) {
       return;
     }
-    if (isStarterDemoWorkoutTitle(selectedSavedRoutine.title, onboardingSex)) {
+    if (
+      isStarterDemoWorkoutTitle(workoutPreviewRoutine.title, onboardingSex)
+    ) {
       setHubTourStep("start_session");
       setHubTourCoachRect(null);
     }
-  }, [hubTourStep, selectedSavedRoutine, onboardingSex]);
+  }, [hubTourStep, workoutPreviewRoutine, onboardingSex]);
 
   useEffect(() => {
     if (hubTourStep !== "library_demo") {
       return;
     }
-    if (!isSavedLibraryVisible && !selectedSavedRoutine) {
+    if (
+      !isSavedLibraryVisible &&
+      !selectedSavedRoutine &&
+      !workoutPreviewRoutine
+    ) {
       setHubTourStep("saved_card");
       setHubTourCoachRect(null);
     }
-  }, [hubTourStep, isSavedLibraryVisible, selectedSavedRoutine]);
+  }, [
+    hubTourStep,
+    isSavedLibraryVisible,
+    selectedSavedRoutine,
+    workoutPreviewRoutine,
+  ]);
 
   const handleHubTourFinishButtonVisible = useCallback(
     () => {
@@ -1922,12 +1945,26 @@ export default function App() {
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
       setSelectedSavedRoutine(null);
+      setWorkoutPreviewRoutine(null);
+      setWorkoutPreviewReplayRecord(null);
       setIsAddWorkoutVisible(false);
       setSharedIngestUrl(null);
       setIsShareDrivenIngest(false);
       resetImportFlow();
     },
     [resetImportFlow],
+  );
+
+  const handleReplayCompletedWorkoutWithPreview = useCallback(
+    (record: CompletedWorkoutRecord) => {
+      if (!canReplayCompletedSession(record)) {
+        return;
+      }
+      setSelectedCompletedWorkout(null);
+      setWorkoutPreviewReplayRecord(record);
+      setWorkoutPreviewRoutine(createRoutinePreviewFromCompletedWorkout(record));
+    },
+    [],
   );
 
   const handleStartSession = useCallback(
@@ -1975,6 +2012,8 @@ export default function App() {
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
       setSelectedSavedRoutine(null);
+      setWorkoutPreviewRoutine(null);
+      setWorkoutPreviewReplayRecord(null);
       setIsAddWorkoutVisible(false);
       // Clear the share-driven state too so the auto-replay effect below
       // doesn't re-open the modal and kick off a second ingestion job.
@@ -1992,6 +2031,20 @@ export default function App() {
       onboardingSex,
       resetImportFlow,
     ],
+  );
+
+  /** Quick-start buttons open a read-only preview; Begin starts the session. */
+  const handleStartSessionWithPreview = useCallback(
+    (routine?: SavedRoutinePreview) => {
+      if (routine) {
+        setSelectedCompletedWorkout(null);
+        setWorkoutPreviewReplayRecord(null);
+        setWorkoutPreviewRoutine(routine);
+        return;
+      }
+      handleStartSession();
+    },
+    [handleStartSession],
   );
 
   const handleScheduleImportedWorkout = useCallback(
@@ -3203,13 +3256,27 @@ export default function App() {
         return;
       }
 
+      const optimisticId = `optimistic-${session.startedAt}`;
+      if (currentUser?.id) {
+        const optimistic = createOptimisticCompletedWorkoutRecord(session, currentUser.id);
+        setCompletedWorkouts((current) => [
+          optimistic,
+          ...current.filter((record) => record.id !== optimisticId),
+        ]);
+      }
+
       try {
         // Persist the finished session to the current authenticated account before showing it in history.
         const completed = await createCompletedWorkout(
           accessToken,
           buildCompletedWorkoutRequest(session),
         );
-        setCompletedWorkouts((current) => [completed, ...current]);
+        setCompletedWorkouts((current) => [
+          completed,
+          ...current.filter(
+            (record) => record.id !== optimisticId && record.id !== completed.id,
+          ),
+        ]);
         setCompletedWorkoutsLoaded(true);
         setCompletedWorkoutsError(null);
         void loadLatestLiftSnapshots(accessToken);
@@ -4010,6 +4077,8 @@ export default function App() {
 
     setSelectedCompletedWorkout(null);
     setSelectedSavedRoutine(null);
+    setWorkoutPreviewRoutine(null);
+    setWorkoutPreviewReplayRecord(null);
     setActiveTab("logs");
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
@@ -4382,13 +4451,46 @@ export default function App() {
       );
     }
 
+    if (workoutPreviewRoutine) {
+      const routine = workoutPreviewRoutine;
+      const replayRecord = workoutPreviewReplayRecord;
+      return (
+        <WorkoutPreviewScreen
+          routine={routine}
+          onBack={() => {
+            setWorkoutPreviewRoutine(null);
+            setWorkoutPreviewReplayRecord(null);
+            if (hubTourStep === "start_session") {
+              setHubTourStep("library_demo");
+              setHubTourCoachRect(null);
+            }
+          }}
+          onBegin={() => {
+            setWorkoutPreviewRoutine(null);
+            setWorkoutPreviewReplayRecord(null);
+            if (replayRecord) {
+              handleReplayCompletedWorkout(replayRecord);
+              return;
+            }
+            handleStartSession(routine);
+          }}
+          onBeginMeasured={(rect) => {
+            if (hubTourStep === "start_session") {
+              setHubTourCoachRect(rect);
+            }
+          }}
+          themeMode={themeMode}
+        />
+      );
+    }
+
     if (selectedCompletedWorkout) {
       return (
         <WorkoutSummaryScreen
           workout={selectedCompletedWorkout}
           onBack={() => setSelectedCompletedWorkout(null)}
           onRepeatWorkout={() =>
-            handleReplayCompletedWorkout(selectedCompletedWorkout)
+            handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
           }
           onScheduleAgain={() =>
             handleRequestScheduleAgainForCompleted(selectedCompletedWorkout)
@@ -4469,7 +4571,7 @@ export default function App() {
           onRestartProgram={() => openCustomProgramBuilder("restart")}
           onStartSession={(routine) => {
             setIsCustomProgramVisible(false);
-            handleStartSession(routine);
+            handleStartSessionWithPreview(routine);
           }}
           program={storedCustomProgram}
           scheduledWorkouts={customProgramScheduledRoutines}
@@ -4537,7 +4639,7 @@ export default function App() {
               }
             }}
             onScheduleWorkout={handleRequestScheduleSavedWorkout}
-            onStartSession={handleStartSession}
+            onStartSession={handleStartSessionWithPreview}
             onStarterDemoCardMeasured={(rect) => {
               if (hubTourStep === "library_demo") {
                 setHubTourCoachRect(rect);
@@ -4585,7 +4687,7 @@ export default function App() {
           }}
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
-          onStartSession={handleStartSession}
+          onStartSession={handleStartSessionWithPreview}
           onUnschedule={handleUnscheduleWorkout}
           scheduledError={scheduledWorkoutsError}
           scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
@@ -4610,7 +4712,7 @@ export default function App() {
             }
           }}
           onScheduleAgain={handleRequestScheduleAgainForCompleted}
-          onStartFromCompleted={handleReplayCompletedWorkout}
+          onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
           schedulingWorkoutId={
             isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
           }
@@ -4734,17 +4836,22 @@ export default function App() {
           activeTab === "saved" &&
           !isSavedLibraryVisible &&
           !selectedSavedRoutine &&
+          !workoutPreviewRoutine &&
           !selectedCompletedWorkout &&
           !isProfileVisible &&
           !(activeSession && isActiveWorkoutVisible) &&
           hubTourCoachRect != null
         );
       case "library_demo":
-        return isSavedLibraryVisible && !selectedSavedRoutine;
+        return (
+          isSavedLibraryVisible &&
+          !selectedSavedRoutine &&
+          !workoutPreviewRoutine
+        );
       case "start_session":
         return (
-          selectedSavedRoutine != null &&
-          isStarterDemoWorkoutTitle(selectedSavedRoutine.title, onboardingSex)
+          workoutPreviewRoutine != null &&
+          isStarterDemoWorkoutTitle(workoutPreviewRoutine.title, onboardingSex)
         );
       case "active_scroll":
       case "finish_workout":
@@ -4767,6 +4874,7 @@ export default function App() {
     onboardingSex,
     selectedCompletedWorkout,
     selectedSavedRoutine,
+    workoutPreviewRoutine,
   ]);
 
   const handleHubTourTargetPress = useCallback(() => {
@@ -4779,14 +4887,16 @@ export default function App() {
           isStarterDemoWorkoutTitle(routine.title, onboardingSex),
         );
         if (starterRoutine) {
-          handleStartSession(starterRoutine);
+          // Open the preview first; the tour advances to "start_session" there.
+          handleStartSessionWithPreview(starterRoutine);
         }
         return;
       }
       case "start_session":
-        if (selectedSavedRoutine) {
-          setSelectedSavedRoutine(null);
-          handleStartSession(selectedSavedRoutine);
+        if (workoutPreviewRoutine) {
+          const routine = workoutPreviewRoutine;
+          setWorkoutPreviewRoutine(null);
+          handleStartSession(routine);
         }
         return;
       default:
@@ -4794,10 +4904,12 @@ export default function App() {
     }
   }, [
     handleStartSession,
+    handleStartSessionWithPreview,
     hubTourStep,
     onboardingSex,
     savedWorkouts,
     selectedSavedRoutine,
+    workoutPreviewRoutine,
   ]);
 
   const hubTourCoachmarkTargetPress =
@@ -5005,12 +5117,15 @@ export default function App() {
                 />
               </View>
               {!isFitnessProfileVisible &&
-              !(activeSession && isActiveWorkoutVisible) ? (
+              !(activeSession && isActiveWorkoutVisible) &&
+              !workoutPreviewRoutine ? (
                 <BottomNav
                   activeTab={activeTab}
                   onChangeTab={(tab) => {
                     setIsActiveWorkoutVisible(false);
                     setSelectedCompletedWorkout(null);
+                    setWorkoutPreviewRoutine(null);
+                    setWorkoutPreviewReplayRecord(null);
                     setIsFitnessProfileVisible(false);
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
@@ -5098,7 +5213,13 @@ export default function App() {
         onImportFromCsv={handleImportFromCsv}
         onSaveImported={handleSaveImportedWorkout}
         onScheduleImported={handleScheduleImportedWorkout}
-        onStartImported={() => handleStartSession()}
+        onStartImported={() => {
+          if (latestImportedRoutine) {
+            handleStartSessionWithPreview(latestImportedRoutine);
+            return;
+          }
+          handleStartSession();
+        }}
         onSubmit={handleExtractWorkout}
         routine={latestImportedRoutine}
         themeMode={themeMode}

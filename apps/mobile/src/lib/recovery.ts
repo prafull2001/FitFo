@@ -479,7 +479,10 @@ function formatIsoFromMs(ms: number | null): string | null {
 }
 
 function isMeaningfulSet(set: ActiveSetPreview): boolean {
-  return parsePositiveNumber(set.loggedReps) != null || parsePositiveNumber(set.loggedWeight) != null;
+  if (parsePositiveNumber(set.loggedReps) != null || parsePositiveNumber(set.loggedWeight) != null) {
+    return true;
+  }
+  return Boolean(set.completed && !set.skipped);
 }
 
 function getEffectiveRir(
@@ -504,8 +507,19 @@ function getExerciseAverageEnteredRir(exercise: ActiveExercisePreview): number |
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+function effectiveSetReps(set: ActiveSetPreview): number | null {
+  const logged = parsePositiveNumber(set.loggedReps);
+  if (logged != null) {
+    return logged;
+  }
+  if (set.completed && !set.skipped) {
+    return parsePositiveNumber(set.targetReps);
+  }
+  return null;
+}
+
 function computeSetVolume(set: ActiveSetPreview): number {
-  const reps = parsePositiveNumber(set.loggedReps);
+  const reps = effectiveSetReps(set);
   const rawWeight = parsePositiveNumber(set.loggedWeight);
   const weight =
     rawWeight != null && set.weightUnit === "kg" ? rawWeight * 2.20462 : rawWeight;
@@ -543,7 +557,7 @@ function computeSetRawFatigue(
 
 function setConfidence(set: ActiveSetPreview, rirEntered: boolean): RecoveryConfidence {
   const hasWeight = parsePositiveNumber(set.loggedWeight) != null;
-  const hasReps = parsePositiveNumber(set.loggedReps) != null;
+  const hasReps = effectiveSetReps(set) != null;
   if (hasWeight && hasReps && rirEntered) {
     return "high";
   }

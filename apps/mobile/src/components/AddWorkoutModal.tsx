@@ -515,17 +515,25 @@ export function AddWorkoutModal({
                       name="link-outline"
                       size={18}
                     />
-                    <TextInput
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      editable
-                      keyboardType="url"
-                      onChangeText={setUrl}
-                      placeholder="Paste workout link..."
-                      placeholderTextColor={theme.colors.textMuted}
-                      style={styles.input}
-                      value={url}
-                    />
+                    <View style={styles.inputField}>
+                      {!url ? (
+                        <Text pointerEvents="none" style={styles.inputPlaceholder}>
+                          Paste TikTok or Instagram link...
+                        </Text>
+                      ) : null}
+                      <TextInput
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        editable
+                        keyboardType="url"
+                        onChangeText={setUrl}
+                        placeholder=""
+                        placeholderTextColor="transparent"
+                        style={styles.input}
+                        textAlignVertical="center"
+                        value={url}
+                      />
+                    </View>
                   </View>
 
                   <Pressable
@@ -857,17 +865,28 @@ export function AddWorkoutModal({
                         ]}
                       >
                         {isScheduling ? (
-                          <View style={styles.buttonRow}>
+                          <>
                             <ActivityIndicator
                               color={theme.colors.surface}
                               size="small"
                             />
                             <Text style={styles.secondaryActionText}>Scheduling...</Text>
-                          </View>
+                          </>
                         ) : (
-                          <Text style={styles.secondaryActionText}>
-                            {scheduleConfirmLabel}
-                          </Text>
+                          <>
+                            <Ionicons
+                              color={theme.colors.surface}
+                              name="calendar"
+                              size={16}
+                            />
+                            <Text
+                              numberOfLines={2}
+                              style={styles.secondaryActionText}
+                              textAlign="center"
+                            >
+                              {scheduleConfirmLabel}
+                            </Text>
+                          </>
                         )}
                       </Pressable>
 
@@ -1028,12 +1047,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       gap: 10,
       paddingHorizontal: 16,
     },
-    input: {
+    inputField: {
       flex: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 15,
+      justifyContent: "center",
+      minHeight: 20,
+      position: "relative",
+    },
+    inputPlaceholder: {
+      color: theme.colors.textMuted,
       fontFamily: "Satoshi-Medium",
+      fontSize: 15,
       fontWeight: "500",
+      left: 0,
+      position: "absolute",
+      right: 0,
+    },
+    input: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 15,
+      fontWeight: "500",
+      minHeight: 20,
+      paddingVertical: 0,
     },
     primaryButton: {
       minHeight: 50,
@@ -1415,17 +1451,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       marginTop: 4,
     },
     secondaryAction: {
-      minHeight: 50,
-      borderRadius: 18,
-      backgroundColor: theme.colors.primary,
       alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 8,
       justifyContent: "center",
+      minHeight: 50,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
     },
     secondaryActionText: {
       color: theme.colors.surface,
-      fontSize: 17,
+      flexShrink: 1,
       fontFamily: "Satoshi-Bold",
+      fontSize: 15,
       fontWeight: "800",
+      lineHeight: 20,
     },
     tertiaryAction: {
       minHeight: 46,
@@ -1543,9 +1585,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderColor: "rgba(220, 38, 38, 0.35)",
     },
     csvStatusText: {
+      fontFamily: "Satoshi-Medium",
       fontSize: 14,
+      fontWeight: "500",
       lineHeight: 20,
-      fontFamily: "satoshi",
     },
     csvStatusTextSuccess: {
       color: theme.colors.textPrimary,

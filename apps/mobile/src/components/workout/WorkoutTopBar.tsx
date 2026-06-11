@@ -27,6 +27,8 @@ interface WorkoutTopBarProps {
   onOpenSource?: () => void;
   onCoach: () => void;
   onOverview: () => void;
+  /** Opens the finish-workout flow. */
+  onFinish?: () => void;
   coachButtonRef?: RefObject<View | null>;
 }
 
@@ -42,6 +44,7 @@ export default function WorkoutTopBar({
   onOpenSource,
   onCoach,
   onOverview,
+  onFinish,
   coachButtonRef,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
@@ -125,6 +128,21 @@ export default function WorkoutTopBar({
               style={styles.coachLogo}
             />
           </Pressable>
+
+          {onFinish ? (
+            <Pressable
+              onPress={onFinish}
+              style={({ pressed }) => [
+                styles.finishBtn,
+                pressed ? styles.btnPressed : null,
+              ]}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Finish workout"
+            >
+              <Text style={styles.finishBtnText}>Finish</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -196,6 +214,21 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: C.primary,
     backgroundColor: "rgba(255, 111, 34, 0.1)",
+  },
+  finishBtn: {
+    height: ICON_SIZE,
+    borderRadius: ICON_SIZE / 2,
+    paddingHorizontal: 14,
+    backgroundColor: C.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  finishBtnText: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 0.2,
+    color: "#FFFFFF",
   },
   btnPressed: {
     opacity: 0.88,

@@ -7,7 +7,6 @@ import {
   useState,
 } from "react";
 import {
-  Alert,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -181,17 +180,63 @@ function ResumeWorkoutRow({
   );
 }
 
-function openScheduledWorkoutMenu(
-  routine: SavedRoutinePreview,
-  onReschedule: (routine: SavedRoutinePreview) => void,
-) {
-  Alert.alert("Scheduled workout", routine.title, [
-    {
-      text: "Move to another day",
-      onPress: () => onReschedule(routine),
-    },
-    { text: "Cancel", style: "cancel" },
-  ]);
+function StartTodayWorkoutRow({
+  onPress,
+  routine,
+  theme,
+}: {
+  onPress: () => void;
+  routine: SavedRoutinePreview;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const timeLabel =
+    typeof routine.scheduledTimeMinutes === "number"
+      ? formatScheduleTimeMinutes(routine.scheduledTimeMinutes)
+      : null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Start today's workout: ${routine.title}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.todayWorkoutCard,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      <View style={styles.resumeWorkoutTopRow}>
+        <View style={styles.todayWorkoutBadge}>
+          <View style={[styles.todayWorkoutBadgeDot, { backgroundColor: accent }]} />
+          <Text style={[styles.todayWorkoutBadgeText, { color: accent }]}>
+            Today
+          </Text>
+        </View>
+        {timeLabel ? (
+          <Text style={styles.resumeWorkoutElapsed}>{timeLabel}</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.resumeWorkoutMainRow}>
+        <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
+          <Ionicons color="#FFFFFF" name="play" size={18} />
+        </View>
+        <View style={styles.resumeWorkoutCopy}>
+          <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
+            {routine.title}
+          </Text>
+          <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
+            {routine.metaLeft} • {routine.metaRight}
+          </Text>
+        </View>
+        <View style={[styles.resumeWorkoutCta, { backgroundColor: accent }]}>
+          <Text style={styles.resumeWorkoutCtaText}>Start</Text>
+          <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
+        </View>
+      </View>
+    </Pressable>
+  );
 }
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -424,14 +469,14 @@ function StatTile({
 }
 
 function UpcomingWorkoutRow({
-  onMore,
   onOpen,
+  onReschedule,
   onStart,
   routine,
   theme,
 }: {
-  onMore: () => void;
   onOpen: () => void;
+  onReschedule: () => void;
   onStart: () => void;
   routine: SavedRoutinePreview;
   theme: ReturnType<typeof getTheme>;
@@ -506,18 +551,18 @@ function UpcomingWorkoutRow({
       </View>
       <View style={styles.upcomingActionRow}>
         <Pressable
-          onPress={onMore}
+          onPress={onReschedule}
           hitSlop={6}
           style={({ pressed }) => [
-            styles.upcomingMoreButton,
+            styles.upcomingCalendarButton,
             pressed ? styles.bentoPressed : null,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="More actions"
+          accessibilityLabel="Change workout date"
         >
           <Ionicons
-            color={theme.colors.textMuted}
-            name="ellipsis-horizontal"
+            color={theme.colors.textPrimary}
+            name="calendar-outline"
             size={16}
           />
         </Pressable>
@@ -647,6 +692,11 @@ export function SavedWorkoutsScreen({
     return map;
   }, [completedWorkouts]);
 
+  const todayScheduledWorkout = useMemo(() => {
+    const list = scheduledByDate.get(todayIso) || [];
+    return list[0] ?? null;
+  }, [scheduledByDate, todayIso]);
+
   const calendarStripItemWidth = Math.floor((screenWidth - 40) / 7);
 
   const allCalendarDays = useMemo(() => {
@@ -752,6 +802,12 @@ export function SavedWorkoutsScreen({
         <ResumeWorkoutRow
           activeWorkout={activeWorkout}
           onPress={onResumeWorkout}
+          theme={theme}
+        />
+      ) : todayScheduledWorkout ? (
+        <StartTodayWorkoutRow
+          onPress={() => onStartSession(todayScheduledWorkout)}
+          routine={todayScheduledWorkout}
           theme={theme}
         />
       ) : null}
@@ -964,7 +1020,7 @@ export function SavedWorkoutsScreen({
           <>
             {selectionHasLogs ? (
               <View style={styles.loggedSessionsBlock}>
-                <Text style={[styles.sectionEyebrow, { color: accent }]}>
+                <Text style={[styles.loggedSessionsEyebrow, { color: accent }]}>
                   Logged
                 </Text>
                 <View style={styles.completedDayCardList}>
@@ -1038,11 +1094,7 @@ export function SavedWorkoutsScreen({
                     }
                     onReschedule={
                       routine.scheduledWorkoutId
-                        ? () =>
-                            openScheduledWorkoutMenu(
-                              routine,
-                              onRescheduleScheduledWorkout,
-                            )
+                        ? () => onRescheduleScheduledWorkout(routine)
                         : undefined
                     }
                     onStart={() => onStartSession(routine)}
@@ -1154,9 +1206,7 @@ export function SavedWorkoutsScreen({
             {upcomingWorkouts.map((routine) => (
               <UpcomingWorkoutRow
                 key={`upcoming-${routine.id}`}
-                onMore={() =>
-                  openScheduledWorkoutMenu(routine, onRescheduleScheduledWorkout)
-                }
+                onReschedule={() => onRescheduleScheduledWorkout(routine)}
                 onOpen={() => onOpenWorkout(routine)}
                 onStart={() => onStartSession(routine)}
                 routine={routine}
@@ -1318,6 +1368,40 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       height: "100%",
       borderRadius: 999,
       minWidth: 0,
+    },
+
+    todayWorkoutCard: {
+      borderRadius: 22,
+      padding: 16,
+      gap: 14,
+      borderWidth: theme.mode === "dark" ? 1 : 0,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
+    todayWorkoutBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(255, 111, 34, 0.12)",
+    },
+    todayWorkoutBadgeDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 999,
+    },
+    todayWorkoutBadgeText: {
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
     },
 
     listRow: {
@@ -1845,7 +1929,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingRight: 4,
     },
     loggedSessionsBlock: {
-      gap: 10,
+      marginTop: 20,
+      gap: 12,
+    },
+    loggedSessionsEyebrow: {
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
+      marginBottom: 2,
     },
     calendarScheduledEyebrow: {
       marginTop: 16,
@@ -1857,14 +1950,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
     },
     completedDayCardList: {
-      gap: 10,
+      gap: 12,
     },
     loggedSessionCard: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 14,
-      paddingHorizontal: 14,
+      gap: 14,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surface,
       borderWidth: theme.mode === "dark" ? 1 : 0,
@@ -2108,7 +2201,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 6,
       flexShrink: 0,
     },
-    upcomingMoreButton: {
+    upcomingCalendarButton: {
       width: 38,
       height: 38,
       borderRadius: 10,

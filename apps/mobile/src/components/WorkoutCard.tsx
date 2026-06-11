@@ -334,12 +334,12 @@ export function WorkoutCard({
               pressed ? styles.iconButtonPressed : null,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="More scheduled workout actions"
+            accessibilityLabel="Change workout date"
             hitSlop={6}
           >
             <Ionicons
               color={theme.colors.textPrimary}
-              name="ellipsis-horizontal"
+              name="calendar-outline"
               size={20}
             />
           </Pressable>

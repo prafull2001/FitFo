@@ -369,75 +369,75 @@ function LibraryWorkoutCard({
             </Pressable>
           ) : (
             <MeasuredTarget onMeasured={onStartButtonMeasured}>
-              <View style={styles.startActionRow}>
-                <Pressable
-                  onPress={onStart}
-                  style={({ pressed }) => [
-                    styles.startButton,
-                    { backgroundColor: accent },
-                    pressed ? styles.actionPressed : null,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Start session"
-                >
-                  <Text style={styles.startButtonText}>Start Session</Text>
-                  <Ionicons color="#FFFFFF" name="play" size={12} />
-                </Pressable>
-                {onMore ? (
-                  <Pressable
-                    onPress={onMore}
-                    hitSlop={4}
-                    style={({ pressed }) => [
-                      styles.smallIconButton,
-                      pressed ? styles.actionPressed : null,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={scheduleLabel ? "Reschedule" : "Schedule"}
-                  >
-                    <Ionicons
-                      color={theme.colors.textPrimary}
-                      name="calendar-outline"
-                      size={16}
-                    />
-                  </Pressable>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={onStart}
+                style={({ pressed }) => [
+                  styles.startButton,
+                  { backgroundColor: accent },
+                  pressed ? styles.actionPressed : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Start session"
+              >
+                <Text style={styles.startButtonText}>Start Session</Text>
+                <Ionicons color="#FFFFFF" name="play" size={12} />
+              </Pressable>
             </MeasuredTarget>
           )}
-          <Pressable
-            onPress={onEdit}
-            hitSlop={4}
-            style={({ pressed }) => [
-              styles.smallIconButton,
-              pressed ? styles.actionPressed : null,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Edit"
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name="pencil-outline"
-              size={16}
-            />
-          </Pressable>
-          {onRemove ? (
+          <View style={styles.cardIconActions}>
+            {onMore ? (
+              <Pressable
+                onPress={onMore}
+                hitSlop={4}
+                style={({ pressed }) => [
+                  styles.smallIconButton,
+                  pressed ? styles.actionPressed : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={scheduleLabel ? "Reschedule" : "Schedule"}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="calendar-outline"
+                  size={16}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
-              onPress={onRemove}
+              onPress={onEdit}
               hitSlop={4}
               style={({ pressed }) => [
                 styles.smallIconButton,
                 pressed ? styles.actionPressed : null,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Remove"
+              accessibilityLabel="Edit"
             >
               <Ionicons
                 color={theme.colors.textPrimary}
-                name="close"
+                name="pencil-outline"
                 size={16}
               />
             </Pressable>
-          ) : null}
+            {onRemove ? (
+              <Pressable
+                onPress={onRemove}
+                hitSlop={4}
+                style={({ pressed }) => [
+                  styles.smallIconButton,
+                  pressed ? styles.actionPressed : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Remove"
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="close"
+                  size={16}
+                />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       </View>
     </Pressable>
@@ -575,86 +575,86 @@ export function SavedLibraryScreen({
           </Text>
         </View>
 
-        <View style={styles.searchBar}>
-          <Ionicons
-            color={theme.colors.textMuted}
-            name="search"
-            size={18}
-            style={styles.searchIcon}
-          />
-          <View style={styles.searchInputWrap}>
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search saved workouts..."
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.searchInput}
-              returnKeyType="search"
-              autoCorrect={false}
-            />
-            {!searchQuery ? (
-              <Text pointerEvents="none" style={styles.searchPlaceholder}>
-                Search saved workouts...
-              </Text>
-            ) : null}
-          </View>
-          <Pressable
-            onPress={() => setShowFilters((current) => !current)}
-            hitSlop={6}
-            style={({ pressed }) => [
-              styles.searchFilterButton,
-              pressed ? styles.actionPressed : null,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Toggle filters"
-          >
-            <MaterialCommunityIcons
-              color={
-                showFilters || selectedMuscleFilter !== "all"
-                  ? accent
-                  : theme.colors.textMuted
-              }
-              name="tune-variant"
+        <View style={styles.searchFilterBlock}>
+          <View style={styles.searchBar}>
+            <Ionicons
+              color={theme.colors.textMuted}
+              name="search"
               size={18}
+              style={styles.searchIcon}
             />
-          </Pressable>
-        </View>
+            <View style={styles.searchInputWrap}>
+              {!searchQuery ? (
+                <Text pointerEvents="none" style={styles.searchPlaceholder}>
+                  Search saved workouts...
+                </Text>
+              ) : null}
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder=""
+                placeholderTextColor="transparent"
+                style={styles.searchInput}
+                returnKeyType="search"
+                autoCorrect={false}
+                textAlignVertical="center"
+              />
+            </View>
+            <Pressable
+              onPress={() => setShowFilters((current) => !current)}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.searchFilterButton,
+                pressed ? styles.actionPressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Toggle filters"
+            >
+              <MaterialCommunityIcons
+                color={
+                  showFilters || selectedMuscleFilter !== "all"
+                    ? accent
+                    : theme.colors.textMuted
+                }
+                name="tune-variant"
+                size={18}
+              />
+            </Pressable>
+          </View>
 
-      {showFilters && filterChips.length > 1 ? (
-        <View style={styles.filterBento}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterStripContent}
-          >
-            {filterChips.map((filterValue) => {
-              const isSelected = selectedMuscleFilter === filterValue;
-              const label = formatMuscleGroupLabel(filterValue);
-              return (
-                <Pressable
-                  key={filterValue}
-                  onPress={() => setSelectedMuscleFilter(filterValue)}
-                  style={[
-                    styles.filterChip,
-                    isSelected
-                      ? { backgroundColor: accent, borderColor: accent }
-                      : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      isSelected ? styles.filterChipTextSelected : null,
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          {showFilters && filterChips.length > 1 ? (
+            <View style={styles.filterBento}>
+              <View style={styles.filterStripContent}>
+                {filterChips.map((filterValue) => {
+                  const isSelected = selectedMuscleFilter === filterValue;
+                  const label = formatMuscleGroupLabel(filterValue);
+                  return (
+                    <Pressable
+                      key={filterValue}
+                      onPress={() => setSelectedMuscleFilter(filterValue)}
+                      style={[
+                        styles.filterChip,
+                        isSelected
+                          ? { backgroundColor: accent, borderColor: accent }
+                          : null,
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.filterChipText,
+                          isSelected ? styles.filterChipTextSelected : null,
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
         </View>
-      ) : null}
       </View>
 
       <View style={styles.workoutListRoundCap}>
@@ -777,7 +777,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexGrow: 1,
       gap: 14,
       paddingHorizontal: 20,
-      paddingTop: 14,
+      paddingTop: 24,
     },
     headerNav: {
       flexDirection: "row",
@@ -892,42 +892,50 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: "rgba(255, 255, 255, 0.55)",
     },
 
+    searchFilterBlock: {
+      gap: 8,
+    },
     searchBar: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
+      gap: 12,
       borderRadius: 999,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 10,
-      paddingHorizontal: 14,
-      marginBottom: 12,
+      minHeight: 48,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       ...theme.shadows.softCard,
     },
-    searchIcon: {},
+    searchIcon: {
+      marginRight: 2,
+    },
     searchInputWrap: {
       flex: 1,
-      position: "relative",
       justifyContent: "center",
-    },
-    searchInput: {
-      flex: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      paddingVertical: 0,
-      minHeight: 20,
+      minHeight: 22,
+      position: "relative",
     },
     searchPlaceholder: {
-      position: "absolute",
-      left: 0,
-      right: 0,
       color: theme.colors.textMuted,
-      fontSize: 14,
       fontFamily: "Satoshi-Medium",
+      fontSize: 14,
       fontWeight: "500",
+      left: 0,
+      lineHeight: 20,
+      position: "absolute",
+      right: 0,
+    },
+    searchInput: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 14,
+      fontWeight: "500",
+      lineHeight: 20,
+      minHeight: 22,
+      paddingVertical: 0,
     },
     searchFilterButton: {
       width: 28,
@@ -938,32 +946,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     filterBento: {
-      borderRadius: 28,
+      borderRadius: 999,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 8,
-      paddingHorizontal: 10,
+      padding: 4,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       ...theme.shadows.softCard,
     },
     filterStripContent: {
-      gap: 4,
-      paddingVertical: 2,
-      paddingHorizontal: 2,
       alignItems: "center",
+      flexDirection: "row",
+      width: "100%",
     },
     filterChip: {
-      borderRadius: 999,
-      paddingHorizontal: 16,
-      paddingVertical: 9,
+      alignItems: "center",
       backgroundColor: "transparent",
+      borderRadius: 999,
       borderWidth: 0,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      minWidth: 0,
+      paddingHorizontal: 8,
+      paddingVertical: 10,
     },
     filterChipText: {
       color: theme.colors.textPrimary,
-      fontSize: 14,
       fontFamily: "Satoshi-Bold",
+      fontSize: 14,
       fontWeight: "700",
+      textAlign: "center",
     },
     filterChipTextSelected: {
       color: "#FFFFFF",
@@ -1106,19 +1118,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     cardBottomRow: {
-      flexDirection: "row",
+      alignSelf: "stretch",
       alignItems: "center",
-      justifyContent: "space-between",
+      flexDirection: "row",
       gap: 10,
+      justifyContent: "space-between",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
       paddingTop: 12,
+      width: "100%",
     },
     cardScheduleBlock: {
       flexDirection: "row",
       alignItems: "center",
+      flexShrink: 1,
       gap: 8,
-      flex: 1,
       minWidth: 0,
     },
     cardScheduleIcon: {
@@ -1142,15 +1156,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginTop: 1,
     },
     cardActionRow: {
-      flexDirection: "row",
       alignItems: "center",
-      gap: 6,
-    },
-    startActionRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
+      alignSelf: "stretch",
       flex: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minWidth: 0,
+      width: "100%",
+    },
+    cardIconActions: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 6,
     },
     startButton: {
       flexDirection: "row",
