@@ -52,7 +52,6 @@ export default function LandingPage() {
         <Hero />
         <VisualStrip />
         <Team />
-        <Closer />
       </main>
       <Reveal when="load" delay={920} variant="up" className="w-full shrink-0">
         <Footer />
@@ -378,53 +377,5 @@ function TikTokIcon({ className }: { className?: string }) {
     >
       <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.27 6.27 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.18 8.18 0 004.78 1.52V6.76a4.85 4.85 0 01-1.01-.07z" />
     </svg>
-  );
-}
-
-function Closer() {
-  return (
-    <section id="download" className="scroll-mt-20 pb-12 pt-8 sm:pb-14">
-      <div className={`mx-auto ${LANDING_CONTENT_MAX} px-4 sm:px-6`}>
-        <Reveal when="load" delay={960} variant="scale">
-          <div className="relative overflow-hidden rounded-[28px] border border-white/[0.08] px-8 pb-8 pt-9 sm:px-11 sm:pb-9 sm:pt-10 lg:px-14 lg:pb-10 lg:pt-11">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[rgba(255,90,20,0.12)] via-transparent to-black/80"
-            />
-            <div
-              aria-hidden
-              className="bg-orange-glow glow-breathe pointer-events-none absolute -bottom-20 left-1/2 h-[280px] w-[min(520px,90vw)] -translate-x-1/2 opacity-60 blur-3xl"
-            />
-            <div className="relative mx-auto max-w-[520px] text-center">
-              <h2
-                className="text-[clamp(1.5rem,4vw,2.25rem)] font-semibold leading-tight tracking-[-0.03em] text-white"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Already saw the TikTok?
-                <br />
-                Open{" "}
-                <span className="text-[var(--primary-bright)]">Fitfo</span>.
-              </h2>
-              <p className="mt-4 text-[15px] leading-relaxed text-white/68">
-                Takes a second to install. Your next workout might already be
-                in your FYP.
-              </p>
-              <a
-                href={APP_STORE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="group glass-cta-primary mt-8 inline-flex min-h-[52px] w-full max-w-[320px] items-center justify-center gap-2 rounded-full px-8 text-[16px] font-bold sm:mx-auto"
-              >
-                Get the app
-                <ArrowRight
-                  className="h-4 w-4 transition-transform group-hover:translate-x-1"
-                  strokeWidth={2.5}
-                />
-              </a>
-            </div>
-          </div>
-        </Reveal>
-      </div>
-    </section>
   );
 }
