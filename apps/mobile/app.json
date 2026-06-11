@@ -2,7 +2,7 @@
   "expo": {
     "name": "Fitfo",
     "slug": "fitfo-mobile",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "fitfo",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fitfo.mobile",
-      "buildNumber": "20",
+      "buildNumber": "34",
       "icon": "./assets/icon.png",
       "usesAppleSignIn": true,
       "infoPlist": {
