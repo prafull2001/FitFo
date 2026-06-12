@@ -1452,6 +1452,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     compilingDescription: {
       color: theme.colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 15,
       lineHeight: 21,
       textAlign: "center",
@@ -1481,6 +1482,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     slowImportBody: {
       color: theme.colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 20,
     },
@@ -1590,6 +1592,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     statusText: {
       color: theme.colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 20,
     },
@@ -1610,6 +1613,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     errorText: {
       color: theme.colors.error,
+      fontFamily: F.medium,
       fontSize: 15,
       lineHeight: 23,
     },
@@ -1669,6 +1673,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     previewDescription: {
       color: previewTextSecondary,
+      fontFamily: F.medium,
       fontSize: 15,
       lineHeight: 21,
     },

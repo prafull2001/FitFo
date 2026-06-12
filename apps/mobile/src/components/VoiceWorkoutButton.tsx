@@ -408,11 +408,12 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     },
     sheetTitle: {
       color: colors.textPrimary,
+      fontFamily: F.bold,
       fontSize: 20,
-      fontWeight: "700",
     },
     sheetSubtitle: {
       color: colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 14,
       textAlign: "center",
       lineHeight: 20,
@@ -430,15 +431,15 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     },
     recordingLabel: {
       color: colors.error,
+      fontFamily: F.bold,
       fontSize: 14,
-      fontWeight: "700",
       textTransform: "uppercase",
       letterSpacing: 1,
     },
     timer: {
       color: colors.textPrimary,
+      fontFamily: F.black,
       fontSize: 44,
-      fontWeight: "800",
       fontVariant: ["tabular-nums"],
     },
     actionRow: {
@@ -463,7 +464,15 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       borderWidth: 1,
       borderColor: colors.borderSoft,
     },
-    primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-    secondaryBtnText: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
+    primaryBtnText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    secondaryBtnText: {
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 16,
+    },
   });
 }
