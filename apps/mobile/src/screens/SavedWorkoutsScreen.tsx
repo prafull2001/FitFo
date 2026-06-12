@@ -591,10 +591,6 @@ function UpcomingWorkoutRow({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const upcomingExercises = routine.workoutPlan?.blocks?.flatMap(
-    (b) => b.exercises.map((e) => e.name),
-  );
-  const upcomingThumb = getWorkoutImage(routine.title, upcomingExercises);
 
   const scheduledDate = useMemo(() => {
     if (!routine.scheduledFor) {
@@ -638,17 +634,11 @@ function UpcomingWorkoutRow({
         pressed ? styles.upcomingRowPressed : null,
       ]}
     >
-      {upcomingThumb ? (
-        <View style={styles.workoutThumb}>
-          <Image source={upcomingThumb} style={styles.workoutThumbImage} />
-        </View>
-      ) : (
-        <View style={styles.upcomingDatePill}>
-          <Text style={styles.upcomingDateLabel}>{dayLabel}</Text>
-          <Text style={styles.upcomingDateNumber}>{dayNumber}</Text>
-          <Text style={styles.upcomingDateMonth}>{monthLabel}</Text>
-        </View>
-      )}
+      <View style={styles.upcomingDatePill}>
+        <Text style={styles.upcomingDateLabel}>{dayLabel}</Text>
+        <Text style={styles.upcomingDateNumber}>{dayNumber}</Text>
+        <Text style={styles.upcomingDateMonth}>{monthLabel}</Text>
+      </View>
       <View style={styles.upcomingContent}>
         <Text numberOfLines={1} style={styles.upcomingTitle}>
           {routine.title}
