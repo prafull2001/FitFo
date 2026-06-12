@@ -21,6 +21,7 @@ import {
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
+import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
@@ -738,6 +739,7 @@ export function AddWorkoutModal({
                       themeMode={themeMode}
                       variant="pill"
                       label="Voice"
+                      labelStyle={styles.methodChipText}
                       style={[
                         styles.methodChip,
                         shouldWrapMethodChips ? styles.methodChipWrapped : null,
@@ -1325,9 +1327,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     orDividerText: {
       color: theme.colors.textMuted,
+      fontFamily: F.bold,
       fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
       letterSpacing: 1.1,
       textTransform: "uppercase",
     },
@@ -1369,9 +1370,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     methodChipText: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: F.bold,
       fontSize: 14,
-      fontWeight: "800",
       textAlign: "center",
     },
     footerSection: {

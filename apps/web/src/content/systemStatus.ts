@@ -48,38 +48,38 @@ export const SYSTEM_COMPONENTS: SystemComponent[] = [
     id: "mobile-app",
     name: "Fitfo iOS app",
     description: "Workout logging, scheduling, and in-app coach on iPhone.",
-    status: "degraded",
+    status: "operational",
   },
   {
     id: "api",
     name: "Fitfo API",
     description: "Syncs workouts, accounts, imports, and subscriptions.",
-    status: "degraded",
+    status: "operational",
     probeKey: "api",
   },
   {
     id: "video-import",
     name: "TikTok & Reel imports",
     description: "Turning shared videos into structured workout plans.",
-    status: "degraded",
+    status: "operational",
   },
   {
     id: "sms-auth",
     name: "SMS sign-in",
     description: "Phone verification codes for login and signup.",
-    status: "outage",
+    status: "operational",
   },
   {
     id: "subscriptions",
     name: "Subscriptions & billing",
     description: "Free trial, Fitfo Pro, and purchase restore.",
-    status: "outage",
+    status: "operational",
   },
   {
     id: "ai-coach",
     name: "AI workout coach",
     description: "In-session coaching and chat during workouts.",
-    status: "degraded",
+    status: "operational",
   },
 ];
 
@@ -91,9 +91,10 @@ export const STATUS_INCIDENTS: StatusIncident[] = [
   {
     id: "2026-06-12-v2-rollout",
     title: "Fitfo v2 rollout: auth & billing fixes in progress",
-    status: "identified",
+    status: "resolved",
     impact: "outage",
     startedAt: "2026-06-12T00:00:00.000Z",
+    resolvedAt: "2026-06-12T22:00:00.000Z",
     affectedComponents: [
       "mobile-app",
       "api",
@@ -103,6 +104,11 @@ export const STATUS_INCIDENTS: StatusIncident[] = [
       "ai-coach",
     ],
     updates: [
+      {
+        at: "2026-06-12T22:00:00.000Z",
+        message:
+          "All systems are operational. SMS sign-in, subscriptions, imports, and the iOS app are back to normal.",
+      },
       {
         at: "2026-06-12T18:00:00.000Z",
         message:
@@ -118,6 +124,6 @@ export const STATUS_INCIDENTS: StatusIncident[] = [
 ];
 
 export const STATUS_PAGE_META = {
-  lastReviewedAt: "2026-06-12T18:00:00.000Z",
+  lastReviewedAt: "2026-06-12T22:00:00.000Z",
   supportEmail: "nirv@fitfo.app",
 } as const;

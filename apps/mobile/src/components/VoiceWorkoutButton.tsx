@@ -7,6 +7,7 @@ import {
   Text,
   View,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,6 +20,7 @@ import {
   useAudioRecorderState,
 } from "expo-audio";
 
+import { F } from "../lib/fonts";
 import { createVoiceWorkoutDraft } from "../lib/voiceWorkout";
 import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -35,6 +37,7 @@ export type VoiceWorkoutButtonProps = {
   /** Compact icon-only button, or a wider labeled pill. */
   variant?: "icon" | "pill";
   label?: string;
+  labelStyle?: StyleProp<TextStyle>;
   disabled?: boolean;
   /** Override styling on the trigger button (e.g. full-width inside a modal). */
   style?: StyleProp<ViewStyle>;
@@ -61,6 +64,7 @@ export function VoiceWorkoutButton({
   themeMode = "dark",
   variant = "icon",
   label = "Speak workout",
+  labelStyle,
   disabled = false,
   style,
 }: VoiceWorkoutButtonProps) {
@@ -311,7 +315,7 @@ export function VoiceWorkoutButton({
           ]}
         >
           <Ionicons name="mic" size={18} color={theme.colors.primary} />
-          <Text style={styles.pillLabel}>{label}</Text>
+          <Text style={[styles.pillLabel, labelStyle]}>{label}</Text>
         </Pressable>
       ) : (
         <Pressable
@@ -376,8 +380,8 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     },
     pillLabel: {
       color: colors.textPrimary,
+      fontFamily: F.bold,
       fontSize: 15,
-      fontWeight: "600",
     },
     pressed: { opacity: 0.7 },
     disabled: { opacity: 0.4 },

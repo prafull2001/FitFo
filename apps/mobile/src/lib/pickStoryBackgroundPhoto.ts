@@ -1,5 +1,7 @@
-import { ActionSheetIOS, Alert, Platform } from "react-native";
+import { Alert } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+
+export type StoryPhotoSource = "camera" | "library";
 
 const STORY_PHOTO_OPTIONS: ImagePicker.ImagePickerOptions = {
   allowsEditing: true,
@@ -8,45 +10,9 @@ const STORY_PHOTO_OPTIONS: ImagePicker.ImagePickerOptions = {
   quality: 0.92,
 };
 
-async function promptPhotoSource(): Promise<"camera" | "library" | null> {
-  if (Platform.OS === "ios") {
-    return new Promise((resolve) => {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          cancelButtonIndex: 0,
-          options: ["Cancel", "Take photo", "Choose from library"],
-          title: "Add your pump pic",
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 1) {
-            resolve("camera");
-            return;
-          }
-          if (buttonIndex === 2) {
-            resolve("library");
-            return;
-          }
-          resolve(null);
-        },
-      );
-    });
-  }
-
-  return new Promise((resolve) => {
-    Alert.alert("Add your pump pic", undefined, [
-      { style: "cancel", text: "Cancel", onPress: () => resolve(null) },
-      { text: "Take photo", onPress: () => resolve("camera") },
-      { text: "Choose from library", onPress: () => resolve("library") },
-    ]);
-  });
-}
-
-export async function pickStoryBackgroundPhoto(): Promise<string | null> {
-  const source = await promptPhotoSource();
-  if (!source) {
-    return null;
-  }
-
+export async function pickStoryPhotoFromSource(
+  source: StoryPhotoSource,
+): Promise<string | null> {
   if (source === "camera") {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {

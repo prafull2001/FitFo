@@ -983,7 +983,6 @@ def update_profile_instagram_handle(
         supa.table("profiles")
         .update({"instagram_handle": clean})
         .eq("id", profile_id)
-        .select(PROFILE_SELECT_FIELDS)
         .execute()
     )
     if not result.data:

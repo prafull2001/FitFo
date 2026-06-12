@@ -11,8 +11,8 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
+import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
 import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
-import { pickStoryBackgroundPhoto } from "../lib/pickStoryBackgroundPhoto";
 import { shareStickerViewToInstagramStories } from "../lib/shareToInstagramStories";
 import { APP_STORE_URL } from "../lib/storeUrls";
 import {
@@ -43,6 +43,7 @@ export function WorkoutCelebrationScreen({
   const styles = createStyles(theme);
   const stickerCaptureRef = useRef<View>(null);
   const [isSharing, setIsSharing] = useState(false);
+  const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
 
   const stats: WorkoutShareStats = useMemo(
     () => buildWorkoutShareStats(workout, durationSec, liftSnapshots),
@@ -57,18 +58,8 @@ export function WorkoutCelebrationScreen({
     });
   }, [posthog, stats.hasPersonalRecord, stats.topLift, workout.id]);
 
-  const handleShare = async () => {
-    if (isSharing) {
-      return;
-    }
-
+  const completeShare = async (backgroundImageUri: string) => {
     setIsSharing(true);
-
-    const backgroundImageUri = await pickStoryBackgroundPhoto();
-    if (!backgroundImageUri) {
-      setIsSharing(false);
-      return;
-    }
 
     posthog.capture("workout_share_started", {
       workout_id: workout.id,
@@ -97,6 +88,13 @@ export function WorkoutCelebrationScreen({
     });
 
     Alert.alert("Could not share", result.message);
+  };
+
+  const handleShare = () => {
+    if (isSharing) {
+      return;
+    }
+    setPhotoSourceModalVisible(true);
   };
 
   return (
@@ -210,6 +208,16 @@ export function WorkoutCelebrationScreen({
       <View pointerEvents="none" style={styles.offscreenSticker}>
         <WorkoutShareSticker ref={stickerCaptureRef} stats={stats} />
       </View>
+
+      <StoryPhotoSourceModal
+        onClose={() => setPhotoSourceModalVisible(false)}
+        onPhotoPicked={(uri) => {
+          setPhotoSourceModalVisible(false);
+          void completeShare(uri);
+        }}
+        themeMode={themeMode}
+        visible={photoSourceModalVisible}
+      />
     </View>
   );
 }
