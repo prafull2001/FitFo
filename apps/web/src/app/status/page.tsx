@@ -238,7 +238,7 @@ function getOverallCopy(status: ServiceStatus): {
     case "degraded":
       return {
         headline: "Some systems degraded",
-        body: "Core features work but one or more services are slow, partial, or rolling out. Please be patient while we fix things. See details below.",
+        body: "Core features work but one or more services are slow or partial. See details below.",
         panelClass:
           "border-amber-500/25 bg-amber-500/[0.08]",
       };

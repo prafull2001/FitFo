@@ -34,13 +34,6 @@ async function probeApiHealth(): Promise<ProbeResult> {
   }
 }
 
-function degradeStatus(current: ServiceStatus): ServiceStatus {
-  if (current === "outage" || current === "maintenance") {
-    return current;
-  }
-  return "degraded";
-}
-
 export async function resolveSystemComponents(): Promise<{
   components: ResolvedComponent[];
   apiProbe: ProbeResult;
@@ -53,14 +46,12 @@ export async function resolveSystemComponents(): Promise<{
     }
 
     if (apiProbe === "ok") {
-      return { ...component, source: "probe" as const };
+      return { ...component, status: "operational", source: "probe" as const };
     }
 
-    return {
-      ...component,
-      status: degradeStatus(component.status),
-      source: "probe" as const,
-    };
+    // Keep the manual row when the live probe fails (e.g. env not wired on
+    // the web host). Do not auto-downgrade to degraded.
+    return { ...component, source: "manual" as const };
   });
 
   return { components, apiProbe };
