@@ -315,7 +315,6 @@ export function ScheduleAgainModal({
                   <Text
                     numberOfLines={2}
                     style={styles.primaryButtonText}
-                    textAlign="center"
                   >
                     {scheduleConfirmLabel}
                   </Text>
@@ -504,6 +503,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       fontWeight: "800",
       lineHeight: 20,
+      textAlign: "center",
     },
     cancelButton: {
       alignItems: "center",

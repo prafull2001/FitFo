@@ -2,7 +2,8 @@
  * Creator pass codes that unlock Fitfo Pro without a subscription.
  * Must match API CREATOR_PASS_CODES / EXPO_PUBLIC_CREATOR_PASS_CODES.
  */
-const PASS_CODES_RAW = process.env.EXPO_PUBLIC_CREATOR_PASS_CODES ?? "FREEFORYOU";
+const PASS_CODES_RAW: string =
+  process.env.EXPO_PUBLIC_CREATOR_PASS_CODES ?? "FREEFORYOU";
 
 function passCodeSet(): Set<string> {
   return new Set(

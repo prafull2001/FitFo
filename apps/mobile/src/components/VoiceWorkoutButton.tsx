@@ -74,6 +74,8 @@ export function VoiceWorkoutButton({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Guards against a stopped recording resolving after the user cancelled.
   const cancelledRef = useRef(false);
+  const pendingDraftRef = useRef<VoiceWorkoutDraft | null>(null);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const elapsed = (recorderState.durationMillis ?? 0) / 1000;
 
@@ -85,6 +87,45 @@ export function VoiceWorkoutButton({
     },
     [onError],
   );
+
+  const clearSuccessTimer = useCallback(() => {
+    if (successTimerRef.current) {
+      clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+  }, []);
+
+  const deliverPendingDraft = useCallback(() => {
+    clearSuccessTimer();
+    const draft = pendingDraftRef.current;
+    pendingDraftRef.current = null;
+    if (!draft || cancelledRef.current) {
+      return;
+    }
+    onWorkoutDraftCreated(draft);
+  }, [clearSuccessTimer, onWorkoutDraftCreated]);
+
+  const finishWithDraft = useCallback(
+    (draft: VoiceWorkoutDraft) => {
+      pendingDraftRef.current = draft;
+      setPhase("idle");
+      setSheetVisible(false);
+
+      // iOS can leave a transparent Modal layer intercepting touches if the
+      // parent navigates away before the dismissal finishes. Prefer onDismiss,
+      // with a small timer fallback for platforms where it is not fired.
+      clearSuccessTimer();
+      successTimerRef.current = setTimeout(deliverPendingDraft, 360);
+    },
+    [clearSuccessTimer, deliverPendingDraft],
+  );
+
+  useEffect(() => {
+    return () => {
+      clearSuccessTimer();
+      pendingDraftRef.current = null;
+    };
+  }, [clearSuccessTimer]);
 
   const beginRecording = useCallback(async () => {
     try {
@@ -127,9 +168,7 @@ export function VoiceWorkoutButton({
           return;
         }
         if (result.kind === "draft") {
-          setSheetVisible(false);
-          setPhase("idle");
-          onWorkoutDraftCreated(result.draft);
+          finishWithDraft(result.draft);
         } else {
           setFollowUpMessage(result.message);
           setPhase("followup");
@@ -143,7 +182,7 @@ export function VoiceWorkoutButton({
         reportError(message);
       }
     },
-    [accessToken, existingPlan, onWorkoutDraftCreated, reportError, source],
+    [accessToken, existingPlan, finishWithDraft, reportError, source],
   );
 
   const stopAndUpload = useCallback(async () => {
@@ -170,6 +209,8 @@ export function VoiceWorkoutButton({
 
   const cancelEverything = useCallback(() => {
     cancelledRef.current = true;
+    clearSuccessTimer();
+    pendingDraftRef.current = null;
     if (recorderState.isRecording) {
       void recorder.stop().catch(() => undefined);
     }
@@ -177,7 +218,7 @@ export function VoiceWorkoutButton({
     setPhase("idle");
     setFollowUpMessage(null);
     setErrorMessage(null);
-  }, [recorder, recorderState.isRecording]);
+  }, [clearSuccessTimer, recorder, recorderState.isRecording]);
 
   const styles = makeStyles(theme);
 
@@ -293,6 +334,7 @@ export function VoiceWorkoutButton({
         visible={sheetVisible}
         transparent
         animationType="fade"
+        onDismiss={deliverPendingDraft}
         onRequestClose={cancelEverything}
       >
         <Pressable

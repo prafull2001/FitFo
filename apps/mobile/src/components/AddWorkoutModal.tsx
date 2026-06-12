@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
+import * as Clipboard from "expo-clipboard";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
 import {
@@ -88,6 +89,8 @@ const PREDICTED_SLOW_DURATION_SEC = 30;
 // `parsing` the work is almost done so prompting the user to leave is
 // counter-productive.
 const SLOW_IMPORT_STATUSES = new Set(["pending", "fetching", "transcribing"]);
+const SOCIAL_CLIPBOARD_URL_PATTERN =
+  /(?:https?:\/\/)?(?:(?:www|m|vm|vt)\.)?(?:tiktok\.com|instagram\.com|instagr\.am)\/[^\s"'<>]+/i;
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_LABELS = [
@@ -141,6 +144,22 @@ function formatReadableDate(date: Date): string {
   return `${DAY_LABELS[reference.getDay()]}, ${MONTH_LABELS[reference.getMonth()]} ${reference.getDate()}`;
 }
 
+function extractSupportedClipboardUrl(text: string): string | null {
+  const match = text.trim().match(SOCIAL_CLIPBOARD_URL_PATTERN);
+  if (!match) {
+    return null;
+  }
+  const cleanUrl = match[0].replace(/[),.;!?]+$/g, "");
+  if (/^https?:\/\//i.test(cleanUrl)) {
+    return cleanUrl;
+  }
+  return `https://${cleanUrl}`;
+}
+
+function formatClipboardUrl(url: string): string {
+  return url.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+}
+
 export function AddWorkoutModal({
   visible,
   isSubmitting,
@@ -170,6 +189,9 @@ export function AddWorkoutModal({
   themeMode = "light",
 }: AddWorkoutModalProps) {
   const [url, setUrl] = useState("");
+  const [clipboardUrl, setClipboardUrl] = useState<string | null>(null);
+  const [hasDismissedClipboardSuggestion, setHasDismissedClipboardSuggestion] =
+    useState(false);
   const [isPickingDate, setIsPickingDate] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const defaultScheduleTimeMinutes = useDefaultScheduleTimeMinutes();
@@ -195,6 +217,14 @@ export function AddWorkoutModal({
   const isCompactPhone = screenWidth <= 430;
   const modalSideInset = screenWidth < 390 ? 14 : screenWidth <= 430 ? 16 : 18;
   const modalCardWidth = screenWidth - modalSideInset * 2;
+  const readClipboardSuggestion = useCallback(async () => {
+    try {
+      const clipboardText = await Clipboard.getStringAsync();
+      setClipboardUrl(extractSupportedClipboardUrl(clipboardText));
+    } catch {
+      setClipboardUrl(null);
+    }
+  }, []);
 
   // Reset transient local state when the modal transitions from closed -> open
   // (not the other way around). Resetting on close would cause the visible
@@ -209,12 +239,15 @@ export function AddWorkoutModal({
       if (!initialUrl) {
         setUrl("");
       }
+      setClipboardUrl(null);
+      setHasDismissedClipboardSuggestion(false);
+      void readClipboardSuggestion();
       setIsPickingDate(false);
       setSelectedDate(null);
       autoSubmittedRef.current = null;
     }
     wasVisibleRef.current = visible;
-  }, [initialUrl, visible]);
+  }, [initialUrl, readClipboardSuggestion, visible]);
 
   useEffect(() => {
     if (!visible || !initialUrl) {
@@ -237,6 +270,47 @@ export function AddWorkoutModal({
   }, [autoSubmit, initialUrl, onSubmit, visible]);
 
   const trimmedUrl = useMemo(() => url.trim(), [url]);
+  const showClipboardCard =
+    !initialUrl &&
+    !trimmedUrl &&
+    !hasDismissedClipboardSuggestion &&
+    clipboardUrl != null;
+  const clipboardUrlDisplay = clipboardUrl ? formatClipboardUrl(clipboardUrl) : "";
+  const shouldShowProgramChip = hasCustomProgram && onBuildCustomProgram != null;
+  const availableMethodCount =
+    (accessToken && onVoiceWorkoutDraft ? 1 : 0) +
+    1 +
+    (onImportFromCsv ? 1 : 0) +
+    (shouldShowProgramChip ? 1 : 0);
+  const shouldWrapMethodChips = availableMethodCount > 3;
+  const handleImportClipboardUrl = useCallback(() => {
+    if (!clipboardUrl || isImportingCsv) {
+      return;
+    }
+    setUrl(clipboardUrl);
+    onSubmit(clipboardUrl);
+  }, [clipboardUrl, isImportingCsv, onSubmit]);
+  const handlePasteFromClipboard = useCallback(async () => {
+    try {
+      const clipboardText = (await Clipboard.getStringAsync()).trim();
+      const supportedUrl = extractSupportedClipboardUrl(clipboardText);
+      setClipboardUrl(supportedUrl);
+      if (supportedUrl) {
+        setHasDismissedClipboardSuggestion(true);
+        setUrl(supportedUrl);
+        return;
+      }
+      if (clipboardText) {
+        setUrl(clipboardText);
+      }
+    } catch {
+      // Leave the current input alone if the OS denies clipboard access.
+    }
+  }, []);
+  const handlePasteDifferentLink = useCallback(() => {
+    setHasDismissedClipboardSuggestion(true);
+    setUrl("");
+  }, []);
 
   const effectiveJob =
     ingestionJobId != null && job != null && job.id === ingestionJobId
@@ -514,173 +588,218 @@ export function AddWorkoutModal({
                 <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
                   Add a workout
                 </Text>
-                <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
-                  Bring one in, or build from scratch.
-                </Text>
-
-                <View style={styles.formBlock}>
-                  <View style={styles.inputShell}>
-                    <Ionicons
-                      color={theme.colors.textMuted}
-                      name="link-outline"
-                      size={18}
-                    />
-                    <View style={styles.inputField}>
-                      {!url ? (
-                        <Text pointerEvents="none" style={styles.inputPlaceholder}>
-                          Paste TikTok or Instagram link...
-                        </Text>
-                      ) : null}
-                      <TextInput
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        editable
-                        keyboardType="url"
-                        onChangeText={setUrl}
-                        placeholder=""
-                        placeholderTextColor="transparent"
-                        style={styles.input}
-                        textAlignVertical="center"
-                        value={url}
-                      />
-                    </View>
-                  </View>
-
-                  <Pressable
-                    disabled={!trimmedUrl || isImportingCsv}
-                    onPress={() => onSubmit(trimmedUrl)}
-                    style={({ pressed }) => [
-                      styles.primaryButton,
-                      (!trimmedUrl || isImportingCsv) && styles.primaryButtonDisabled,
-                      pressed ? styles.primaryButtonPressed : null,
-                    ]}
-                  >
-                    <View style={styles.buttonRow}>
-                      <Ionicons
-                        color="#FFFFFF"
-                        name="flash"
-                        size={18}
-                      />
-                      <Text
-                        style={[
-                          styles.primaryButtonText,
-                          isCompactPhone ? styles.primaryButtonTextCompact : null,
-                        ]}
-                      >
-                        Import workout
-                      </Text>
-                    </View>
-                  </Pressable>
-                </View>
-
-                {accessToken && onVoiceWorkoutDraft ? (
-                  <VoiceWorkoutButton
-                    source="create_modal"
-                    accessToken={accessToken}
-                    onWorkoutDraftCreated={onVoiceWorkoutDraft}
-                    themeMode={themeMode}
-                    variant="pill"
-                    label="Speak your workout"
-                    style={styles.voiceButton}
-                  />
+                {!showClipboardCard ? (
+                  <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
+                    Bring one in, or build from scratch.
+                  </Text>
                 ) : null}
 
-                {onBuildCustomProgram ? (
+                {showClipboardCard ? (
+                  <View style={styles.clipboardCard}>
+                    <View style={styles.clipboardSourceRow}>
+                      <View style={styles.clipboardIconBox}>
+                        <Ionicons color="#111111" name="link-outline" size={22} />
+                      </View>
+                      <View style={styles.clipboardCopy}>
+                        <Text style={styles.clipboardEyebrow}>From your clipboard</Text>
+                        <Text
+                          ellipsizeMode="middle"
+                          numberOfLines={1}
+                          style={styles.clipboardUrl}
+                        >
+                          {clipboardUrlDisplay}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Pressable
+                      disabled={isImportingCsv}
+                      onPress={handleImportClipboardUrl}
+                      style={({ pressed }) => [
+                        styles.primaryButton,
+                        styles.clipboardImportButton,
+                        isImportingCsv ? styles.primaryButtonDisabled : null,
+                        pressed ? styles.primaryButtonPressed : null,
+                      ]}
+                    >
+                      <View style={styles.buttonRow}>
+                        <Ionicons color="#111111" name="flash" size={18} />
+                        <Text
+                          style={[
+                            styles.primaryButtonText,
+                            styles.clipboardImportButtonText,
+                            isCompactPhone ? styles.primaryButtonTextCompact : null,
+                          ]}
+                        >
+                          Import this workout
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handlePasteDifferentLink}
+                      style={({ pressed }) => [
+                        styles.pasteDifferentButton,
+                        pressed ? styles.footerActionPressed : null,
+                      ]}
+                    >
+                      <Text style={styles.pasteDifferentText}>Paste a different link</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.formBlock}>
+                    <View style={styles.inputShell}>
+                      <Ionicons
+                        color={theme.colors.textMuted}
+                        name="link-outline"
+                        size={18}
+                      />
+                      <View style={styles.inputField}>
+                        {!url ? (
+                          <Text pointerEvents="none" style={styles.inputPlaceholder}>
+                            Paste TikTok or Instagram link...
+                          </Text>
+                        ) : null}
+                        <TextInput
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          editable
+                          keyboardType="url"
+                          onChangeText={setUrl}
+                          placeholder=""
+                          placeholderTextColor="transparent"
+                          style={styles.input}
+                          textAlignVertical="center"
+                          value={url}
+                        />
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={handlePasteFromClipboard}
+                        style={({ pressed }) => [
+                          styles.inlinePasteButton,
+                          pressed ? styles.inlinePasteButtonPressed : null,
+                        ]}
+                      >
+                        <Text style={styles.inlinePasteText}>Paste</Text>
+                      </Pressable>
+                    </View>
+
+                    <Pressable
+                      disabled={!trimmedUrl || isImportingCsv}
+                      onPress={() => onSubmit(trimmedUrl)}
+                      style={({ pressed }) => [
+                        styles.primaryButton,
+                        (!trimmedUrl || isImportingCsv) && styles.primaryButtonDisabled,
+                        pressed ? styles.primaryButtonPressed : null,
+                      ]}
+                    >
+                      <View style={styles.buttonRow}>
+                        <Ionicons
+                          color="#111111"
+                          name="flash"
+                          size={18}
+                        />
+                        <Text
+                          style={[
+                            styles.primaryButtonText,
+                            isCompactPhone ? styles.primaryButtonTextCompact : null,
+                          ]}
+                        >
+                          Import workout
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                )}
+
+                <View style={styles.orDividerRow}>
+                  <View style={styles.orDividerLine} />
+                  <Text style={styles.orDividerText}>Or start from</Text>
+                  <View style={styles.orDividerLine} />
+                </View>
+
+                <View
+                  style={[
+                    styles.methodGrid,
+                    shouldWrapMethodChips ? styles.methodGridWrapped : null,
+                  ]}
+                >
+                  {accessToken && onVoiceWorkoutDraft ? (
+                    <VoiceWorkoutButton
+                      source="create_modal"
+                      accessToken={accessToken}
+                      onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                      themeMode={themeMode}
+                      variant="pill"
+                      label="Voice"
+                      style={[
+                        styles.methodChip,
+                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
+                      ]}
+                    />
+                  ) : null}
+
                   <Pressable
-                    accessibilityLabel={
-                      hasCustomProgram
-                        ? "View custom workout program"
-                        : "Build custom workout program"
-                    }
                     accessibilityRole="button"
-                    onPress={onBuildCustomProgram}
+                    onPress={onCreateManual}
                     style={({ pressed }) => [
-                      styles.buildProgramButton,
-                      pressed ? styles.buildProgramButtonPressed : null,
+                      styles.methodChip,
+                      shouldWrapMethodChips ? styles.methodChipWrapped : null,
+                      pressed ? styles.methodChipPressed : null,
                     ]}
                   >
                     <Ionicons
                       color={theme.colors.primary}
-                      name={hasCustomProgram ? "barbell-outline" : "document-outline"}
-                      size={18}
+                      name="pencil-outline"
+                      size={22}
                     />
-                    <Text style={styles.buildProgramButtonText}>
-                      {hasCustomProgram ? "View Program" : "Build program"}
-                    </Text>
+                    <Text style={styles.methodChipText}>Manual</Text>
                   </Pressable>
-                ) : null}
 
-                <View style={styles.orDividerRow}>
-                  <View style={styles.orDividerLine} />
-                  <Text style={styles.orDividerText}>OR</Text>
-                  <View style={styles.orDividerLine} />
-                </View>
-
-                <View style={styles.footerSection}>
-                  <View style={styles.footerTopDivider} />
-                  <View style={styles.footerActions}>
-                    {onImportFromCsv ? (
-                      <>
-                        <Pressable
-                          disabled={isImportingCsv}
-                          onPress={onImportFromCsv}
-                          style={({ pressed }) => [
-                            styles.footerAction,
-                            isImportingCsv ? styles.footerActionDisabled : null,
-                            pressed ? styles.footerActionPressed : null,
-                          ]}
-                        >
-                          <MaterialCommunityIcons
-                            color={theme.colors.primary}
-                            name="file-delimited-outline"
-                            size={20}
-                            style={styles.footerActionIcon}
-                          />
-                          <View style={styles.footerActionCopy}>
-                            <Text
-                              numberOfLines={1}
-                              style={[
-                                styles.footerActionText,
-                                isCompactPhone ? styles.footerActionTextCompact : null,
-                              ]}
-                            >
-                              {isImportingCsv ? "Importing..." : "Import CSV"}
-                            </Text>
-                            <Text style={styles.footerActionSubtext}>
-                              Upload your file
-                            </Text>
-                          </View>
-                        </Pressable>
-                        <View style={styles.footerDivider} />
-                      </>
-                    ) : null}
+                  {onImportFromCsv ? (
                     <Pressable
-                      onPress={onCreateManual}
+                      accessibilityRole="button"
+                      disabled={isImportingCsv}
+                      onPress={onImportFromCsv}
                       style={({ pressed }) => [
-                        styles.footerAction,
-                        pressed ? styles.footerActionPressed : null,
+                        styles.methodChip,
+                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
+                        isImportingCsv ? styles.methodChipDisabled : null,
+                        pressed ? styles.methodChipPressed : null,
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        color={theme.colors.primary}
+                        name="file-delimited-outline"
+                        size={23}
+                      />
+                      <Text style={styles.methodChipText}>
+                        {isImportingCsv ? "Importing" : "CSV"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  {shouldShowProgramChip ? (
+                    <Pressable
+                      accessibilityLabel="View custom workout program"
+                      accessibilityRole="button"
+                      onPress={onBuildCustomProgram}
+                      style={({ pressed }) => [
+                        styles.methodChip,
+                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
+                        pressed ? styles.methodChipPressed : null,
                       ]}
                     >
                       <Ionicons
                         color={theme.colors.primary}
-                        name="pencil-outline"
-                        size={20}
-                        style={styles.footerActionIcon}
+                        name="barbell-outline"
+                        size={22}
                       />
-                      <View style={styles.footerActionCopy}>
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.footerActionText,
-                            isCompactPhone ? styles.footerActionTextCompact : null,
-                          ]}
-                        >
-                          Create manually
-                        </Text>
-                        <Text style={styles.footerActionSubtext}>Build your own</Text>
-                      </View>
+                      <Text style={styles.methodChipText}>Program</Text>
                     </Pressable>
-                  </View>
+                  ) : null}
                 </View>
 
                 {csvImportStatus ? (
@@ -911,7 +1030,6 @@ export function AddWorkoutModal({
                             <Text
                               numberOfLines={2}
                               style={styles.secondaryActionText}
-                              textAlign="center"
                             >
                               {scheduleConfirmLabel}
                             </Text>
@@ -1035,45 +1153,77 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 14,
       lineHeight: 20,
     },
-    buildProgramButton: {
-      marginTop: 12,
+    clipboardCard: {
+      marginTop: 28,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.24)"
+          : "rgba(255, 111, 34, 0.28)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.11)"
+          : "rgba(255, 111, 34, 0.1)",
+      padding: 18,
+      gap: 16,
+    },
+    clipboardSourceRow: {
       flexDirection: "row",
       alignItems: "center",
+      gap: 14,
+    },
+    clipboardIconBox: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      backgroundColor: theme.colors.primary,
+      alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      minHeight: 44,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.primary,
-      backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
     },
-    voiceButton: {
-      marginTop: 12,
-      alignSelf: "stretch",
-      justifyContent: "center",
-      minHeight: 44,
-      borderRadius: 14,
-      borderColor: theme.colors.primary,
-      backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+    clipboardCopy: {
+      flex: 1,
+      minWidth: 0,
     },
-    buildProgramButtonPressed: {
-      opacity: 0.82,
-    },
-    buildProgramButtonText: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
+    clipboardEyebrow: {
+      color: theme.colors.primary,
       fontFamily: "Satoshi-Bold",
+      fontSize: 13,
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+    },
+    clipboardUrl: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 15,
+      fontWeight: "800",
+      lineHeight: 20,
+    },
+    clipboardImportButton: {
+      minHeight: 58,
+    },
+    clipboardImportButtonText: {
+      color: "#111111",
+    },
+    pasteDifferentButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 28,
+    },
+    pasteDifferentText: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 13,
       fontWeight: "800",
     },
     formBlock: {
-      marginTop: 18,
-      gap: 12,
+      marginTop: 22,
+      gap: 14,
     },
     inputShell: {
-      minHeight: 48,
-      borderRadius: 14,
+      minHeight: 62,
+      borderRadius: 18,
       backgroundColor:
         theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
       borderWidth: 1,
@@ -1095,7 +1245,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     inputPlaceholder: {
       color: theme.colors.textMuted,
       fontFamily: "Satoshi-Medium",
-      fontSize: 15,
+      fontSize: 16,
       fontWeight: "500",
       left: 0,
       position: "absolute",
@@ -1105,17 +1255,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       color: theme.colors.textPrimary,
       flex: 1,
       fontFamily: "Satoshi-Medium",
-      fontSize: 15,
+      fontSize: 16,
       fontWeight: "500",
       minHeight: 20,
       paddingVertical: 0,
     },
+    inlinePasteButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 38,
+      paddingHorizontal: 4,
+    },
+    inlinePasteButtonPressed: {
+      opacity: 0.7,
+    },
+    inlinePasteText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 14,
+      fontWeight: "800",
+    },
     primaryButton: {
-      minHeight: 50,
+      minHeight: 58,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",
+      paddingHorizontal: 18,
     },
     primaryButtonDisabled: {
       opacity: 0.55,
@@ -1130,7 +1296,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       gap: 8,
     },
     primaryButtonText: {
-      color: "#FFFFFF",
+      color: "#111111",
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -1142,7 +1308,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flexDirection: "row",
       alignItems: "center",
       gap: 10,
-      marginTop: 16,
+      marginTop: 28,
     },
     orDividerLine: {
       flex: 1,
@@ -1158,6 +1324,50 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    methodGrid: {
+      flexDirection: "row",
+      gap: 12,
+      marginTop: 20,
+    },
+    methodGridWrapped: {
+      flexWrap: "wrap",
+    },
+    methodChip: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 100,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.07)"
+          : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "column",
+      gap: 10,
+      paddingHorizontal: 8,
+      paddingVertical: 14,
+    },
+    methodChipWrapped: {
+      flexBasis: "47%",
+    },
+    methodChipPressed: {
+      opacity: 0.78,
+    },
+    methodChipDisabled: {
+      opacity: 0.55,
+    },
+    methodChipText: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 14,
+      fontWeight: "800",
+      textAlign: "center",
     },
     footerSection: {
       marginTop: 16,
@@ -1507,6 +1717,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 15,
       fontWeight: "800",
       lineHeight: 20,
+      textAlign: "center",
     },
     tertiaryAction: {
       minHeight: 46,

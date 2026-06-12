@@ -269,8 +269,15 @@ interface ScheduledConfirmationState {
 }
 
 const AUTH_LANDING_AUTH_INDEX = 9;
+const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 const STORE_REVIEW_COMPLETION_RATIO_THRESHOLD = 0.7;
+
+function waitForAddWorkoutModalDismissal() {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS);
+  });
+}
 
 function isLiveWorkoutDeepLink(rawUrl: string | null | undefined): boolean {
   const normalized = (rawUrl || "").trim().toLowerCase();
@@ -2972,10 +2979,11 @@ export default function App() {
       }
       setSubmitError(null);
       setIsAddWorkoutVisible(false);
-      resetImportFlow();
+      scheduleAddWorkoutCleanup();
 
       void (async () => {
         try {
+          await waitForAddWorkoutModalDismissal();
           const plan = draft.plan;
           const title = (plan.title && plan.title.trim()) || "Voice Workout";
           const difficultyLabel = draft.difficulty
@@ -3014,7 +3022,7 @@ export default function App() {
         }
       })();
     },
-    [accessToken, resetImportFlow],
+    [accessToken, scheduleAddWorkoutCleanup],
   );
 
   const handleBuildCustomProgram = useCallback(
