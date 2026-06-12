@@ -21,7 +21,7 @@ const HERO_DEMO_MP4 = "/assets/my-workout.mp4";
 const STRIP_LOGO = "/assets/logo.png";
 
 /** 50k + 1.4M + 500k across Jacob, Nirv, and Nuno */
-const TEAM_COMBINED_FOLLOWERS = "1.95M+";
+const TEAM_COMBINED_FOLLOWERS = "2M+";
 
 const TEAM = [
   {

@@ -60,7 +60,7 @@ export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
       href={`#${TARGET_ID}`}
       onClick={onClick}
       className={`inline-flex max-w-[100%] items-center gap-[0.42rem] underline-offset-4 ${className ?? ""}`}
-      title="6k+ right now — scroll to preview the app"
+      title="6k+ right now: scroll to preview the app"
       aria-label="Live: over 6k people lifting right now. Jump to preview the app."
     >
       <span className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center">

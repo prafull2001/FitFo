@@ -5,7 +5,7 @@ import type { CSSProperties, ElementType, ReactNode } from "react";
 
 type RevealVariant = "up" | "scale";
 
-/** `viewport` — animate when scrolled into view (default). `load` — animate on first paint after hydrate (stagger with `delay`). */
+/** `viewport`: animate when scrolled into view (default). `load`: animate on first paint after hydrate (stagger with `delay`). */
 type RevealWhen = "viewport" | "load";
 
 interface RevealProps {

@@ -184,7 +184,7 @@ export default function AppHealthDashboardPage() {
             </h1>
             <p className="mt-2 max-w-xl text-sm text-text-secondary">
               Product analytics (PostHog) and your Shot workspace side by side.
-              Embeds use public share links only—never paste private API keys
+              Embeds use public share links only. Never paste private API keys
               here.
             </p>
           </div>
@@ -283,7 +283,7 @@ export default function AppHealthDashboardPage() {
           Quick links
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Opens in a new tab. Does not authenticate you—stay signed into each
+          Opens in a new tab. Does not authenticate you. Stay signed into each
           product in your browser.
         </p>
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

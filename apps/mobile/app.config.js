@@ -26,7 +26,7 @@ export default {
       infoPlist: {
         CFBundleDisplayName: "Fitfo",
         CFBundleName: "Fitfo",
-        LSApplicationQueriesSchemes: ["instagram", "tiktok", "snssdk1180"],
+        LSApplicationQueriesSchemes: ["instagram", "instagram-stories", "tiktok", "snssdk1180"],
       },
     },
     android: {
@@ -89,6 +89,7 @@ export default {
         },
       ],
       "./plugins/withIosShareExtensionManualInfoPlist.js",
+      "./plugins/withInstagramStoriesShare.js",
       "./plugins/withFitFoLiveActivity.js",
     ],
     extra: {

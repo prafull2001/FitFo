@@ -9,6 +9,7 @@ const routes: {
 }[] = [
   { path: "/", changeFrequency: "weekly", priority: 1 },
   { path: "/support", changeFrequency: "monthly", priority: 0.75 },
+  { path: "/status", changeFrequency: "daily", priority: 0.6 },
   { path: "/marketing", changeFrequency: "monthly", priority: 0.7 },
   { path: "/privacy", changeFrequency: "yearly", priority: 0.35 },
   { path: "/terms", changeFrequency: "yearly", priority: 0.35 },

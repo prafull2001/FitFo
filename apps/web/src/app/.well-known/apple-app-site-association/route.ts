@@ -7,7 +7,7 @@ import {
 } from "@/lib/siteUrls";
 
 /**
- * Apple Universal Links association file — must stay `application/json` and MUST
+ * Apple Universal Links association file. Must stay `application/json` and MUST
  * not redirect. Host this on the exact origin you list in Xcode `applinks:`.
  *
  * https://developer.apple.com/documentation/xcode/supporting-associated-domains

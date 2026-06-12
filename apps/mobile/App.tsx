@@ -212,6 +212,7 @@ import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmationScreen";
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
+import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import type {
   ActiveExercisePreview,
@@ -589,6 +590,10 @@ export default function App() {
   >({});
   const [selectedCompletedWorkout, setSelectedCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
+  const [workoutCelebration, setWorkoutCelebration] = useState<{
+    workout: CompletedWorkoutRecord;
+    durationSec: number;
+  } | null>(null);
   const [selectedSavedRoutine, setSelectedSavedRoutine] =
     useState<SavedRoutinePreview | null>(null);
   const [workoutPreviewRoutine, setWorkoutPreviewRoutine] =
@@ -1005,6 +1010,7 @@ export default function App() {
     setCoachMessagesByStartedAt({});
     void LiveWorkoutActivity.end();
     setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
     setSelectedSavedRoutine(null);
     setWorkoutPreviewRoutine(null);
     setWorkoutPreviewReplayRecord(null);
@@ -1952,6 +1958,7 @@ export default function App() {
       setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
       setSelectedSavedRoutine(null);
       setWorkoutPreviewRoutine(null);
       setWorkoutPreviewReplayRecord(null);
@@ -1969,6 +1976,7 @@ export default function App() {
         return;
       }
       setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
       setWorkoutPreviewReplayRecord(record);
       setWorkoutPreviewRoutine(createRoutinePreviewFromCompletedWorkout(record));
     },
@@ -2019,6 +2027,7 @@ export default function App() {
       setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
       setSelectedSavedRoutine(null);
       setWorkoutPreviewRoutine(null);
       setWorkoutPreviewReplayRecord(null);
@@ -2046,6 +2055,7 @@ export default function App() {
     (routine?: SavedRoutinePreview) => {
       if (routine) {
         setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
         setWorkoutPreviewReplayRecord(null);
         setWorkoutPreviewRoutine(routine);
         return;
@@ -3285,6 +3295,9 @@ export default function App() {
   const handleFinishWorkout = useCallback(
     async (finishedSession?: ActiveSessionPreview) => {
       const session = finishedSession ?? activeSession;
+      const durationSec = session
+        ? Math.round((Date.now() - session.startedAt) / 1000)
+        : 0;
       const scheduledWorkoutIdToComplete = session?.scheduledWorkoutId ?? null;
       const finishedCoachKey = session ? String(session.startedAt) : null;
       const shouldCompleteHubTour = hubTourStepRef.current === "finish_workout";
@@ -3347,10 +3360,12 @@ export default function App() {
         posthog.capture("workout_completed", {
           workout_id: completed.id,
           title: completed.title ?? null,
-          duration_seconds: session
-            ? Math.round((Date.now() - session.startedAt) / 1000)
-            : null,
+          duration_seconds: durationSec > 0 ? durationSec : null,
           exercise_count: completed.exercises?.length ?? null,
+        });
+        setWorkoutCelebration({
+          workout: completed,
+          durationSec,
         });
         if (shouldPromptForReview && currentUser?.id) {
           void maybeRequestStoreReviewAfterFirstWorkout(currentUser.id);
@@ -4140,6 +4155,7 @@ export default function App() {
     }
 
     setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
     setSelectedSavedRoutine(null);
     setWorkoutPreviewRoutine(null);
     setWorkoutPreviewReplayRecord(null);
@@ -5141,6 +5157,15 @@ export default function App() {
             <>
               <View style={styles.screenArea}>
                 {renderAuthenticatedScreen()}
+                {workoutCelebration ? (
+                  <WorkoutCelebrationScreen
+                    durationSec={workoutCelebration.durationSec}
+                    liftSnapshots={latestLiftSnapshots}
+                    onDone={() => setWorkoutCelebration(null)}
+                    themeMode={themeMode}
+                    workout={workoutCelebration.workout}
+                  />
+                ) : null}
                 <SavedWorkoutsCoachmark
                   blockOutside={false}
                   body="Tap here for cues, weight guidance, and substitutions during your workout."
@@ -5183,12 +5208,14 @@ export default function App() {
               </View>
               {!isFitnessProfileVisible &&
               !(activeSession && isActiveWorkoutVisible) &&
-              !workoutPreviewRoutine ? (
+              !workoutPreviewRoutine &&
+              !workoutCelebration ? (
                 <BottomNav
                   activeTab={activeTab}
                   onChangeTab={(tab) => {
                     setIsActiveWorkoutVisible(false);
                     setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
                     setWorkoutPreviewRoutine(null);
                     setWorkoutPreviewReplayRecord(null);
                     setIsFitnessProfileVisible(false);
@@ -5314,6 +5341,7 @@ export default function App() {
             setIsActiveWorkoutVisible(false);
             setSelectedSavedRoutine(null);
             setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
             setIsProfileVisible(false);
             setIsSavedLibraryVisible(false);
             setActiveTab("saved");

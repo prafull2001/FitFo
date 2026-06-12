@@ -60,7 +60,7 @@ export default function OpenAppLanding() {
         <p className="text-pretty text-text-secondary">
           If Fitfo doesn&apos;t open automatically, tap the button below. On
           TikTok-style browsers, HTTPS links behave more reliably than custom
-          URL schemes—that&apos;s why you landed here before the App&nbsp;Store.
+          URL schemes. That&apos;s why you landed here before the App&nbsp;Store.
         </p>
       </div>
 

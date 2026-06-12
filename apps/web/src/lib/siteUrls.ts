@@ -5,7 +5,7 @@ export const SITE_LOGO_SRC = "/vector-no-bg.png";
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.fitfo.app";
 
-/** Public App Store numeric id — also used in OG / schema metadata. */
+/** Public App Store numeric id, also used in OG / schema metadata. */
 export const APP_STORE_ID = "6762418380";
 
 export const APP_STORE_URL =

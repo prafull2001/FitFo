@@ -40,6 +40,7 @@ export function Footer() {
               title="Support"
               links={[
                 { label: "Help center", href: "/support" },
+                { label: "System status", href: "/status" },
                 { label: "FAQ", href: "/support#faq" },
                 { label: "Contact", href: "mailto:nirv@fitfo.app" },
               ]}

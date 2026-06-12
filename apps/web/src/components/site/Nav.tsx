@@ -48,6 +48,12 @@ export function Nav() {
 
         <div className="flex items-center gap-5 sm:gap-7">
           <Link
+            href="/status"
+            className="hidden text-[13px] font-medium text-white/55 transition-colors hover:text-white/85 sm:block"
+          >
+            Status
+          </Link>
+          <Link
             href="/support"
             className="hidden text-[13px] font-medium text-white/55 transition-colors hover:text-white/85 sm:block"
           >

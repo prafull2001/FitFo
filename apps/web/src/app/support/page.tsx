@@ -220,12 +220,18 @@ export default function SupportPage() {
               .
             </p>
 
-            <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <ContactCard
                 title="Email support"
                 body="Best for account issues, takedowns, and anything that needs a reply."
                 cta="nirv@fitfo.app"
                 href="mailto:nirv@fitfo.app"
+              />
+              <ContactCard
+                title="System status"
+                body="Check if Fitfo is down, degraded, or if we are shipping a fix."
+                cta="fitfo.app/status"
+                href="/status"
               />
               <ContactCard
                 title="Report a workout"

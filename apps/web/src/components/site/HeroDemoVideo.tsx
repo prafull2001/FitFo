@@ -10,7 +10,7 @@ interface HeroDemoVideoProps {
   label: string;
 }
 
-/** Looping muted hero demo — gentle object-cover (~110%) so reels aren’t sheared off top/bottom. */
+/** Looping muted hero demo: gentle object-cover (~110%) so reels aren’t sheared off top/bottom. */
 export function HeroDemoVideo({ poster, src, label }: HeroDemoVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
 
@@ -26,7 +26,7 @@ export function HeroDemoVideo({ poster, src, label }: HeroDemoVideoProps) {
       } else {
         el.muted = true;
         void el.play().catch(() => {
-          /* autoplay denied — keep poster / black */
+          /* autoplay denied: keep poster / black */
         });
       }
     };
