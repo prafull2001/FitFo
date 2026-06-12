@@ -4,7 +4,7 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { F } from "../../lib/fonts";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 
-const STICKER_WIDTH = 400;
+const STICKER_WIDTH = 360;
 
 interface WorkoutShareStickerProps {
   stats: WorkoutShareStats;
@@ -16,90 +16,86 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
 
     return (
       <View ref={ref} collapsable={false} style={styles.canvas}>
-        <View style={styles.overlay}>
-          <View style={styles.overlayScrim} />
+        <View style={styles.content}>
+          <Image
+            resizeMode="contain"
+            source={require("../../../assets/vector-no-bg.png")}
+            style={styles.logo}
+          />
 
-          <View style={styles.overlayContent}>
-            <Image
-              resizeMode="contain"
-              source={require("../../../assets/vector-no-bg.png")}
-              style={styles.logo}
-            />
+          <Text style={styles.trackedWith}>tracked with fitfo</Text>
 
-            <Text numberOfLines={2} style={styles.liftName}>
-              {stats.title}
-            </Text>
+          <Text style={styles.statValue}>{volumeValue}</Text>
+          {stats.volumeLabel ? (
+            <Text style={styles.statLabel}>volume lifted</Text>
+          ) : null}
 
-            <View style={styles.volumeBlock}>
-              <Text style={styles.volumeEyebrow}>TOTAL VOLUME LIFTED</Text>
-              <Text style={styles.volumeValue}>{volumeValue}</Text>
-            </View>
-
-            <Text style={styles.trackedWith}>tracked with fitfo</Text>
-          </View>
+          <Text numberOfLines={2} style={styles.workoutName}>
+            {stats.title}
+          </Text>
         </View>
       </View>
     );
   },
 );
 
+const stickerTextShadow = {
+  textShadowColor: "rgba(0, 0, 0, 0.55)",
+  textShadowOffset: { width: 0, height: 1 },
+  textShadowRadius: 4,
+};
+
 const styles = StyleSheet.create({
   canvas: {
     width: STICKER_WIDTH,
     backgroundColor: "transparent",
-    padding: 8,
   },
-  overlay: {
-    borderRadius: 20,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255, 111, 34, 0.4)",
-  },
-  overlayScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(8, 8, 8, 0.82)",
-  },
-  overlayContent: {
-    paddingHorizontal: 20,
-    paddingVertical: 18,
-    gap: 10,
-    alignItems: "flex-start",
+  content: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   logo: {
-    width: 88,
-    height: 28,
-  },
-  liftName: {
-    fontFamily: F.display,
-    fontSize: 22,
-    lineHeight: 26,
-    color: "#FFF8F5",
-    letterSpacing: -0.4,
-    maxWidth: 340,
-  },
-  volumeBlock: {
-    gap: 2,
-    marginTop: 2,
-  },
-  volumeEyebrow: {
-    fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.3,
-    color: "#FF8238",
-  },
-  volumeValue: {
-    fontFamily: F.black,
-    fontSize: 36,
-    lineHeight: 40,
-    color: "#FFF8F5",
-    letterSpacing: -0.8,
+    width: 96,
+    height: 30,
   },
   trackedWith: {
     fontFamily: F.medium,
-    fontSize: 11,
-    color: "rgba(196, 184, 178, 0.9)",
-    letterSpacing: 0.3,
-    marginTop: 2,
+    fontSize: 12,
+    color: "rgba(255, 248, 245, 0.92)",
+    letterSpacing: 0.4,
+    textAlign: "center",
+    ...stickerTextShadow,
+  },
+  statValue: {
+    fontFamily: F.black,
+    fontSize: 40,
+    lineHeight: 44,
+    color: "#FFF8F5",
+    letterSpacing: -0.8,
+    textAlign: "center",
+    ...stickerTextShadow,
+  },
+  statLabel: {
+    fontFamily: F.bold,
+    fontSize: 9,
+    letterSpacing: 1.2,
+    color: "#FF8238",
+    textAlign: "center",
+    textTransform: "uppercase",
+    ...stickerTextShadow,
+  },
+  workoutName: {
+    fontFamily: F.display,
+    fontSize: 20,
+    lineHeight: 24,
+    color: "#FFF8F5",
+    letterSpacing: -0.4,
+    maxWidth: 320,
+    textAlign: "center",
+    ...stickerTextShadow,
   },
 });
 

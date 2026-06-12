@@ -49,8 +49,6 @@ export async function shareStickerViewToInstagramStories(
       social: Social.InstagramStories,
       appId: FITFO_SOURCE_APPLICATION,
       stickerImage: normalizeFileUri(stickerUri),
-      backgroundTopColor: "#080808",
-      backgroundBottomColor: "#1E1E1E",
       attributionURL: FITFO_ATTRIBUTION_URL,
     });
     return { ok: true };

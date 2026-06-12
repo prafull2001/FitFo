@@ -140,9 +140,9 @@ export function WorkoutCelebrationScreen({
         ) : null}
 
         <Text style={styles.shareHint}>
-          tag{" "}
+          take your pic first, then add the fitfo sticker. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
-          {" "}on your story if you feel like it. might repost.
+          {" "}if you feel like it. might repost.
         </Text>
 
         <Pressable
@@ -341,9 +341,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
     },
     offscreenSticker: {
+      left: -4000,
       position: "absolute",
-      top: -2000,
-      left: 0,
-      opacity: 0,
+      top: 0,
     },
   });
