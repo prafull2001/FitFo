@@ -618,6 +618,7 @@ export function SavedWorkoutsScreen({
   const scrollViewRef = useRef<ScrollView | null>(null);
   const [scheduledSectionY, setScheduledSectionY] = useState(0);
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [isUpcomingExpanded, setIsUpcomingExpanded] = useState(false);
 
   const historyLoadBlocked =
     Boolean(completedWorkoutsError) && completedWorkouts.length === 0;
@@ -753,12 +754,15 @@ export function SavedWorkoutsScreen({
     return sorted.map((entry) => entry.routine);
   }, [scheduledWorkouts, selectedDate]);
 
-  const upcomingWorkouts = useMemo(
-    () => upcomingAfterSelected.slice(0, UPCOMING_PREVIEW_LIMIT),
-    [upcomingAfterSelected],
-  );
-  const hasMoreUpcoming =
+  const hasExpandableUpcoming =
     upcomingAfterSelected.length > UPCOMING_PREVIEW_LIMIT;
+  const upcomingWorkouts = useMemo(
+    () =>
+      isUpcomingExpanded
+        ? upcomingAfterSelected
+        : upcomingAfterSelected.slice(0, UPCOMING_PREVIEW_LIMIT),
+    [isUpcomingExpanded, upcomingAfterSelected],
+  );
 
   const handleScheduledSectionLayout = (event: LayoutChangeEvent) => {
     setScheduledSectionY(event.nativeEvent.layout.y);
@@ -1185,21 +1189,29 @@ export function SavedWorkoutsScreen({
             <View style={styles.upcomingSectionDivider} />
             <View style={styles.scheduledSubHeader}>
               <Text style={styles.scheduledSubHeaderTitle}>Upcoming</Text>
-              {hasMoreUpcoming ? (
+              {hasExpandableUpcoming ? (
                 <Pressable
-                  onPress={onAddWorkout}
+                  onPress={() => setIsUpcomingExpanded((current) => !current)}
                   hitSlop={6}
                   style={({ pressed }) => [
                     styles.viewAllButton,
                     pressed ? styles.bentoPressed : null,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="View all scheduled workouts"
+                  accessibilityLabel={
+                    isUpcomingExpanded
+                      ? "Show fewer scheduled workouts"
+                      : "View all scheduled workouts"
+                  }
                 >
                   <Text style={[styles.viewAllButtonText, { color: accent }]}>
-                    View all
+                    {isUpcomingExpanded ? "Show less" : "View all"}
                   </Text>
-                  <Ionicons color={accent} name="chevron-forward" size={12} />
+                  <Ionicons
+                    color={accent}
+                    name={isUpcomingExpanded ? "chevron-up" : "chevron-forward"}
+                    size={12}
+                  />
                 </Pressable>
               ) : null}
             </View>

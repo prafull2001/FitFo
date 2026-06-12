@@ -59,6 +59,13 @@ export default {
     plugins: [
       "expo-video",
       [
+        "expo-audio",
+        {
+          microphonePermission:
+            "Fitfo uses the microphone so you can speak a workout and have it created for you.",
+        },
+      ],
+      [
         "expo-image-picker",
         {
           photosPermission:

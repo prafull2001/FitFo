@@ -12,6 +12,8 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { InlineEditableText } from "../components/InlineEditableText";
+import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
+import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
   DEFAULT_REST_BETWEEN_SETS_SEC,
   getCreatorDisplayLabel,
@@ -65,6 +67,8 @@ interface SavedWorkoutDetailScreenProps {
   onUpdate?: (updates: SavedRoutineUpdate) => void;
   removeLabel?: string;
   routine: SavedRoutinePreview;
+  /** Auth token for the voice-to-workout endpoint. When omitted, the mic is hidden. */
+  accessToken?: string | null;
   themeMode?: ThemeMode;
 }
 
@@ -276,6 +280,7 @@ export function SavedWorkoutDetailScreen({
   onUpdate,
   removeLabel = "Unsave",
   routine,
+  accessToken = null,
   themeMode = "light",
 }: SavedWorkoutDetailScreenProps) {
   const theme = getTheme(themeMode);
@@ -350,6 +355,13 @@ export function SavedWorkoutDetailScreen({
 
     const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
     onUpdate?.({ workoutPlan: appendExerciseToPlan(basePlan) });
+  };
+
+  // Voice merge: the backend already merged the spoken request into the plan we
+  // sent, so `draft.plan` is the full updated plan. Persist it through the same
+  // path inline edits use, leaving the user free to keep editing afterward.
+  const handleVoiceDraft = (draft: VoiceWorkoutDraft) => {
+    onUpdate?.({ workoutPlan: draft.plan });
   };
 
   const handleReportWorkout = () => {
@@ -911,6 +923,18 @@ export function SavedWorkoutDetailScreen({
             <Ionicons color={theme.colors.surface} name="add" size={18} />
             <Text style={styles.addExerciseButtonText}>Add Exercise</Text>
           </Pressable>
+        ) : null}
+        {canEdit && accessToken ? (
+          <VoiceWorkoutButton
+            source="manual_workout_page"
+            accessToken={accessToken}
+            existingPlan={plan}
+            onWorkoutDraftCreated={handleVoiceDraft}
+            themeMode={themeMode}
+            variant="pill"
+            label="Add by voice"
+            style={styles.voiceButton}
+          />
         ) : null}
       </View>
 
@@ -1562,6 +1586,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: 0.2,
+    },
+    voiceButton: {
+      marginTop: 10,
+      alignSelf: "stretch",
+      justifyContent: "center",
+      minHeight: 50,
+      borderRadius: 18,
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.surface,
     },
     targetRow: {
       flexDirection: "row",

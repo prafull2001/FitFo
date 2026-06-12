@@ -1,0 +1,423 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import {
+  RecordingPresets,
+  getRecordingPermissionsAsync,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
+
+import { createVoiceWorkoutDraft } from "../lib/voiceWorkout";
+import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
+import { getTheme, type ThemeMode } from "../theme";
+import type { WorkoutPlan } from "../types";
+
+export type VoiceWorkoutButtonProps = {
+  source: VoiceWorkoutSource;
+  accessToken: string;
+  /** Current plan to merge into. Only used when source is manual_workout_page. */
+  existingPlan?: WorkoutPlan | null;
+  onWorkoutDraftCreated: (draft: VoiceWorkoutDraft) => void;
+  onError?: (error: string) => void;
+  themeMode?: ThemeMode;
+  /** Compact icon-only button, or a wider labeled pill. */
+  variant?: "icon" | "pill";
+  label?: string;
+  disabled?: boolean;
+  /** Override styling on the trigger button (e.g. full-width inside a modal). */
+  style?: StyleProp<ViewStyle>;
+};
+
+type Phase = "idle" | "recording" | "uploading" | "followup" | "error";
+
+// Hard cap so a forgotten recording can't balloon the upload / cost.
+const MAX_RECORDING_SECONDS = 120;
+
+function formatTimer(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const mm = Math.floor(total / 60);
+  const ss = total % 60;
+  return `${mm}:${ss.toString().padStart(2, "0")}`;
+}
+
+export function VoiceWorkoutButton({
+  source,
+  accessToken,
+  existingPlan,
+  onWorkoutDraftCreated,
+  onError,
+  themeMode = "dark",
+  variant = "icon",
+  label = "Speak workout",
+  disabled = false,
+  style,
+}: VoiceWorkoutButtonProps) {
+  const theme = getTheme(themeMode);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(recorder, 250);
+
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [followUpMessage, setFollowUpMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Guards against a stopped recording resolving after the user cancelled.
+  const cancelledRef = useRef(false);
+
+  const elapsed = (recorderState.durationMillis ?? 0) / 1000;
+
+  const reportError = useCallback(
+    (message: string) => {
+      setErrorMessage(message);
+      setPhase("error");
+      onError?.(message);
+    },
+    [onError],
+  );
+
+  const beginRecording = useCallback(async () => {
+    try {
+      let permission = await getRecordingPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain) {
+        permission = await requestRecordingPermissionsAsync();
+      }
+      if (!permission.granted) {
+        const msg =
+          "Microphone access is off. Enable it in Settings to create a workout by voice.";
+        setSheetVisible(true);
+        reportError(msg);
+        return;
+      }
+
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      cancelledRef.current = false;
+      setFollowUpMessage(null);
+      setErrorMessage(null);
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setPhase("recording");
+      setSheetVisible(true);
+    } catch {
+      setSheetVisible(true);
+      reportError("Couldn't start recording. Please try again.");
+    }
+  }, [recorder, reportError]);
+
+  const uploadRecording = useCallback(
+    async (uri: string) => {
+      setPhase("uploading");
+      try {
+        const result = await createVoiceWorkoutDraft(accessToken, {
+          audioUri: uri,
+          source,
+          existingPlan: source === "manual_workout_page" ? existingPlan ?? null : null,
+        });
+        if (cancelledRef.current) {
+          return;
+        }
+        if (result.kind === "draft") {
+          setSheetVisible(false);
+          setPhase("idle");
+          onWorkoutDraftCreated(result.draft);
+        } else {
+          setFollowUpMessage(result.message);
+          setPhase("followup");
+        }
+      } catch (error) {
+        if (cancelledRef.current) {
+          return;
+        }
+        const message =
+          error instanceof Error ? error.message : "Couldn't create that workout.";
+        reportError(message);
+      }
+    },
+    [accessToken, existingPlan, onWorkoutDraftCreated, reportError, source],
+  );
+
+  const stopAndUpload = useCallback(async () => {
+    try {
+      await recorder.stop();
+    } catch {
+      reportError("Couldn't save that recording. Please try again.");
+      return;
+    }
+    const uri = recorder.uri;
+    if (!uri) {
+      reportError("That recording was empty. Please try again.");
+      return;
+    }
+    await uploadRecording(uri);
+  }, [recorder, reportError, uploadRecording]);
+
+  // Auto-stop once we hit the cap so recordings can't run away.
+  useEffect(() => {
+    if (phase === "recording" && elapsed >= MAX_RECORDING_SECONDS) {
+      void stopAndUpload();
+    }
+  }, [phase, elapsed, stopAndUpload]);
+
+  const cancelEverything = useCallback(() => {
+    cancelledRef.current = true;
+    if (recorderState.isRecording) {
+      void recorder.stop().catch(() => undefined);
+    }
+    setSheetVisible(false);
+    setPhase("idle");
+    setFollowUpMessage(null);
+    setErrorMessage(null);
+  }, [recorder, recorderState.isRecording]);
+
+  const styles = makeStyles(theme);
+
+  const renderSheetBody = () => {
+    if (phase === "uploading") {
+      return (
+        <View style={styles.sheetBody}>
+          <ActivityIndicator size="large" color={theme.colors.primary} />
+          <Text style={styles.sheetTitle}>Creating workout…</Text>
+          <Text style={styles.sheetSubtitle}>
+            Transcribing what you said and building a draft.
+          </Text>
+        </View>
+      );
+    }
+
+    if (phase === "followup") {
+      return (
+        <View style={styles.sheetBody}>
+          <Ionicons name="help-circle-outline" size={36} color={theme.colors.primary} />
+          <Text style={styles.sheetTitle}>One more thing</Text>
+          <Text style={styles.sheetSubtitle}>{followUpMessage}</Text>
+          <View style={styles.actionRow}>
+            <Pressable style={[styles.actionBtn, styles.secondaryBtn]} onPress={cancelEverything}>
+              <Text style={styles.secondaryBtnText}>Close</Text>
+            </Pressable>
+            <Pressable style={[styles.actionBtn, styles.primaryBtn]} onPress={() => void beginRecording()}>
+              <Text style={styles.primaryBtnText}>Try again</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
+    if (phase === "error") {
+      return (
+        <View style={styles.sheetBody}>
+          <Ionicons name="alert-circle-outline" size={36} color={theme.colors.error} />
+          <Text style={styles.sheetTitle}>Didn't work</Text>
+          <Text style={styles.sheetSubtitle}>{errorMessage}</Text>
+          <View style={styles.actionRow}>
+            <Pressable style={[styles.actionBtn, styles.secondaryBtn]} onPress={cancelEverything}>
+              <Text style={styles.secondaryBtnText}>Close</Text>
+            </Pressable>
+            <Pressable style={[styles.actionBtn, styles.primaryBtn]} onPress={() => void beginRecording()}>
+              <Text style={styles.primaryBtnText}>Try again</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
+    // recording
+    return (
+      <View style={styles.sheetBody}>
+        <View style={styles.recordingDotRow}>
+          <View style={styles.recordingDot} />
+          <Text style={styles.recordingLabel}>Recording</Text>
+        </View>
+        <Text style={styles.timer}>{formatTimer(elapsed)}</Text>
+        <Text style={styles.sheetSubtitle}>
+          Say what you want — e.g. “a 45 minute chest and triceps workout with dumbbells.”
+        </Text>
+        <View style={styles.actionRow}>
+          <Pressable style={[styles.actionBtn, styles.secondaryBtn]} onPress={cancelEverything}>
+            <Text style={styles.secondaryBtnText}>Cancel</Text>
+          </Pressable>
+          <Pressable style={[styles.actionBtn, styles.stopBtn]} onPress={() => void stopAndUpload()}>
+            <Ionicons name="stop" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryBtnText}>Stop</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <>
+      {variant === "pill" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          disabled={disabled}
+          onPress={() => void beginRecording()}
+          style={({ pressed }) => [
+            styles.pill,
+            disabled && styles.disabled,
+            pressed && styles.pressed,
+            style,
+          ]}
+        >
+          <Ionicons name="mic" size={18} color={theme.colors.primary} />
+          <Text style={styles.pillLabel}>{label}</Text>
+        </Pressable>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          disabled={disabled}
+          onPress={() => void beginRecording()}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            disabled && styles.disabled,
+            pressed && styles.pressed,
+            style,
+          ]}
+        >
+          <Ionicons name="mic" size={22} color={theme.colors.primary} />
+        </Pressable>
+      )}
+
+      <Modal
+        visible={sheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={cancelEverything}
+      >
+        <Pressable
+          style={styles.backdrop}
+          onPress={phase === "recording" || phase === "uploading" ? undefined : cancelEverything}
+        >
+          <Pressable style={styles.sheet} onPress={() => undefined}>
+            {renderSheetBody()}
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+
+function makeStyles(theme: ReturnType<typeof getTheme>) {
+  const { colors } = theme;
+  return StyleSheet.create({
+    iconBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.borderSoft,
+    },
+    pill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.borderSoft,
+    },
+    pillLabel: {
+      color: colors.textPrimary,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    pressed: { opacity: 0.7 },
+    disabled: { opacity: 0.4 },
+
+    backdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.55)",
+      justifyContent: "flex-end",
+    },
+    sheet: {
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      paddingHorizontal: 24,
+      paddingTop: 20,
+      paddingBottom: 40,
+      borderWidth: 1,
+      borderColor: colors.borderSoft,
+    },
+    sheetBody: {
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+    },
+    sheetTitle: {
+      color: colors.textPrimary,
+      fontSize: 20,
+      fontWeight: "700",
+    },
+    sheetSubtitle: {
+      color: colors.textSecondary,
+      fontSize: 14,
+      textAlign: "center",
+      lineHeight: 20,
+    },
+    recordingDotRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    recordingDot: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: colors.error,
+    },
+    recordingLabel: {
+      color: colors.error,
+      fontSize: 14,
+      fontWeight: "700",
+      textTransform: "uppercase",
+      letterSpacing: 1,
+    },
+    timer: {
+      color: colors.textPrimary,
+      fontSize: 44,
+      fontWeight: "800",
+      fontVariant: ["tabular-nums"],
+    },
+    actionRow: {
+      flexDirection: "row",
+      gap: 12,
+      marginTop: 8,
+      width: "100%",
+    },
+    actionBtn: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 14,
+      borderRadius: 14,
+    },
+    primaryBtn: { backgroundColor: colors.primary },
+    stopBtn: { backgroundColor: colors.error },
+    secondaryBtn: {
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.borderSoft,
+    },
+    primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+    secondaryBtnText: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
+  });
+}

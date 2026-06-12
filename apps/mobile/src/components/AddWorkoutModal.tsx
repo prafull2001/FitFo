@@ -19,9 +19,11 @@ import {
   ScheduleTimePicker,
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
+import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
+import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { JobResponse, SavedRoutinePreview } from "../types";
 
@@ -41,6 +43,7 @@ interface AddWorkoutModalProps {
   error: string | null;
   initialUrl?: string | null;
   autoSubmit?: boolean;
+  hasCustomProgram?: boolean;
   // When the user opts to "be notified when this is ready", we close the
   // modal but keep the polling alive in the background. `remember=true` means
   // the user checked "always notify me" so future slow imports still show this
@@ -63,6 +66,10 @@ interface AddWorkoutModalProps {
     scheduledTimeMinutes: number,
   ) => void;
   onStartImported: () => void;
+  /** Auth token for the voice-workout endpoint. When omitted, the mic is hidden. */
+  accessToken?: string | null;
+  /** Fired when a spoken request produces a full workout draft. */
+  onVoiceWorkoutDraft?: (draft: VoiceWorkoutDraft) => void;
   themeMode?: ThemeMode;
 }
 
@@ -156,7 +163,10 @@ export function AddWorkoutModal({
   autoNotifyImports = false,
   initialUrl = null,
   autoSubmit = false,
+  hasCustomProgram = false,
   ingestionJobId = null,
+  accessToken = null,
+  onVoiceWorkoutDraft,
   themeMode = "light",
 }: AddWorkoutModalProps) {
   const [url, setUrl] = useState("");
@@ -563,8 +573,25 @@ export function AddWorkoutModal({
                   </Pressable>
                 </View>
 
+                {accessToken && onVoiceWorkoutDraft ? (
+                  <VoiceWorkoutButton
+                    source="create_modal"
+                    accessToken={accessToken}
+                    onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                    themeMode={themeMode}
+                    variant="pill"
+                    label="Speak your workout"
+                    style={styles.voiceButton}
+                  />
+                ) : null}
+
                 {onBuildCustomProgram ? (
                   <Pressable
+                    accessibilityLabel={
+                      hasCustomProgram
+                        ? "View custom workout program"
+                        : "Build custom workout program"
+                    }
                     accessibilityRole="button"
                     onPress={onBuildCustomProgram}
                     style={({ pressed }) => [
@@ -574,10 +601,12 @@ export function AddWorkoutModal({
                   >
                     <Ionicons
                       color={theme.colors.primary}
-                      name="document-outline"
+                      name={hasCustomProgram ? "barbell-outline" : "document-outline"}
                       size={18}
                     />
-                    <Text style={styles.buildProgramButtonText}>Build program</Text>
+                    <Text style={styles.buildProgramButtonText}>
+                      {hasCustomProgram ? "View Program" : "Build program"}
+                    </Text>
                   </Pressable>
                 ) : null}
 
@@ -1015,6 +1044,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       minHeight: 44,
       borderRadius: 14,
       borderWidth: 1,
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+    },
+    voiceButton: {
+      marginTop: 12,
+      alignSelf: "stretch",
+      justifyContent: "center",
+      minHeight: 44,
+      borderRadius: 14,
       borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,

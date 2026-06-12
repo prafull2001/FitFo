@@ -25,6 +25,7 @@ from app.routers import (
     revenuecat,
     saved_workouts,
     scheduled_workouts,
+    voice_workouts,
     webhooks,
 )
 from app.services import notification_scheduler
@@ -65,6 +66,7 @@ app.include_router(billing.router)
 app.include_router(ingest.router)
 app.include_router(jobs.router)
 app.include_router(saved_workouts.router)
+app.include_router(voice_workouts.router)
 app.include_router(csv_imports.router)
 app.include_router(completed_workouts.router)
 app.include_router(lift_history.router)

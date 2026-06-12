@@ -1,13 +1,26 @@
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle } from "react-native-svg";
 
 import {
+  CUSTOM_PROGRAM_TOTAL_WEEKS,
+  CUSTOM_PROGRAM_WEEKDAY_LABELS,
   CUSTOM_PROGRAM_GOAL_OPTIONS,
-  formatProgramScheduleLabel,
+  getProgramCurrentWeek,
   getProgramSplitLabel,
+  sortProgramWeekdays,
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import {
+  DEFAULT_SCHEDULE_TIME_MINUTES,
   formatScheduleDateLabel,
   formatScheduleTimeMinutes,
 } from "../lib/scheduleTime";
@@ -37,8 +50,119 @@ function formatGoals(record: StoredCustomProgramRecord): string {
     .join(" + ");
 }
 
-function formatExperience(value: StoredCustomProgramRecord["config"]["experienceLevel"]) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const PROGRESS_RING_SIZE = 92;
+const PROGRESS_RING_STROKE = 10;
+const PROGRESS_RING_RADIUS = (PROGRESS_RING_SIZE - PROGRESS_RING_STROKE) / 2;
+const PROGRESS_RING_CENTER = PROGRESS_RING_SIZE / 2;
+const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
+
+function clampProgramWeek(value: number): number {
+  return Math.max(1, Math.min(CUSTOM_PROGRAM_TOTAL_WEEKS, value));
+}
+
+function parseIsoDate(value: string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day] = match;
+  return new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    0,
+    0,
+    0,
+    0,
+  );
+}
+
+function addDays(date: Date, offset: number): Date {
+  const next = new Date(date);
+  next.setDate(date.getDate() + offset);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+function formatMonthDay(date: Date): string {
+  return `${MONTH_LABELS[date.getMonth()]} ${date.getDate()}`;
+}
+
+function formatMonthDayRange(start: Date, end: Date): string {
+  if (start.getTime() === end.getTime()) {
+    return formatMonthDay(start);
+  }
+  if (start.getMonth() === end.getMonth()) {
+    return `${MONTH_LABELS[start.getMonth()]} ${start.getDate()}-${end.getDate()}`;
+  }
+  return `${formatMonthDay(start)}-${formatMonthDay(end)}`;
+}
+
+function formatProgramEndDate(value: string): string {
+  const parsed = parseIsoDate(value);
+  return parsed ? formatMonthDay(parsed) : formatScheduleDateLabel(value);
+}
+
+function cleanProgramWorkoutTitle(title: string): string {
+  return title.replace(/^Fitfo\s+/i, "");
+}
+
+function extractProgramWeek(
+  routine: SavedRoutinePreview,
+  program: StoredCustomProgramRecord,
+  index: number,
+): number {
+  const metaMatch = /week\s+(\d+)/i.exec(routine.metaRight ?? "");
+  if (metaMatch) {
+    return clampProgramWeek(Number.parseInt(metaMatch[1], 10));
+  }
+
+  const scheduledDate = parseIsoDate(routine.scheduledFor);
+  const startDate = parseIsoDate(program.startDateIso);
+  if (scheduledDate && startDate) {
+    const elapsedDays = Math.max(
+      0,
+      Math.floor(
+        (scheduledDate.getTime() - startDate.getTime()) /
+          (1000 * 60 * 60 * 24),
+      ),
+    );
+    return clampProgramWeek(Math.floor(elapsedDays / 7) + 1);
+  }
+
+  return clampProgramWeek(
+    Math.floor(index / program.config.frequency) + program.startWeek,
+  );
+}
+
+function formatRoutineScheduleMeta(routine: SavedRoutinePreview): string {
+  const scheduledDate = parseIsoDate(routine.scheduledFor);
+  const dayLabel = scheduledDate
+    ? WEEKDAY_LABELS[scheduledDate.getDay()]
+    : "Scheduled";
+  const timeLabel =
+    routine.scheduledTimeMinutes != null
+      ? formatScheduleTimeMinutes(routine.scheduledTimeMinutes)
+      : null;
+  return timeLabel ? `${dayLabel} · ${timeLabel}` : dayLabel;
 }
 
 export function CustomProgramScreen({
@@ -55,12 +179,98 @@ export function CustomProgramScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
-  const upcoming = scheduledWorkouts.slice(0, 6);
-  const completedCount = Math.max(0, program.scheduledCount - scheduledWorkouts.length);
+  const sortedScheduledWorkouts = useMemo(
+    () =>
+      [...scheduledWorkouts].sort((left, right) => {
+        const dateCompare = (left.scheduledFor ?? "").localeCompare(
+          right.scheduledFor ?? "",
+        );
+        if (dateCompare !== 0) {
+          return dateCompare;
+        }
+        return (
+          (left.scheduledTimeMinutes ?? 0) - (right.scheduledTimeMinutes ?? 0)
+        );
+      }),
+    [scheduledWorkouts],
+  );
+  const totalSessionCount = program.config.frequency * CUSTOM_PROGRAM_TOTAL_WEEKS;
+  const completedCount = Math.max(
+    0,
+    Math.min(totalSessionCount, totalSessionCount - scheduledWorkouts.length),
+  );
   const progressRatio =
-    program.scheduledCount > 0
-      ? Math.min(1, completedCount / program.scheduledCount)
+    totalSessionCount > 0
+      ? Math.min(1, completedCount / totalSessionCount)
       : 0;
+  const currentWeek = getProgramCurrentWeek(program);
+  const workoutsByWeek = useMemo(() => {
+    const map = new Map<number, SavedRoutinePreview[]>();
+    sortedScheduledWorkouts.forEach((routine, index) => {
+      const week = extractProgramWeek(routine, program, index);
+      const list = map.get(week) ?? [];
+      list.push(routine);
+      map.set(week, list);
+    });
+    return map;
+  }, [program, sortedScheduledWorkouts]);
+  const firstUpcomingWeek =
+    Array.from(workoutsByWeek.keys()).sort((left, right) => left - right)[0] ??
+    currentWeek;
+  const [selectedWeek, setSelectedWeek] = useState(() =>
+    clampProgramWeek(firstUpcomingWeek),
+  );
+
+  useEffect(() => {
+    setSelectedWeek(clampProgramWeek(firstUpcomingWeek));
+  }, [firstUpcomingWeek, program.builtAt]);
+
+  const selectedWeekWorkouts = workoutsByWeek.get(selectedWeek) ?? [];
+  const selectedWeekDoneCount = Math.max(
+    0,
+    Math.min(
+      program.config.frequency,
+      program.config.frequency - selectedWeekWorkouts.length,
+    ),
+  );
+  const weekSummaries = useMemo(
+    () =>
+      Array.from({ length: CUSTOM_PROGRAM_TOTAL_WEEKS }, (_, index) => {
+        const week = index + 1;
+        const workouts = workoutsByWeek.get(week) ?? [];
+        return {
+          hasWorkouts: workouts.length > 0,
+          week,
+        };
+      }),
+    [workoutsByWeek],
+  );
+  const selectedWeekDateRange = useMemo(() => {
+    const firstWorkoutDate = parseIsoDate(selectedWeekWorkouts[0]?.scheduledFor);
+    const lastWorkoutDate = parseIsoDate(
+      selectedWeekWorkouts[selectedWeekWorkouts.length - 1]?.scheduledFor,
+    );
+    if (firstWorkoutDate && lastWorkoutDate) {
+      return formatMonthDayRange(firstWorkoutDate, lastWorkoutDate);
+    }
+    const startDate = parseIsoDate(program.startDateIso);
+    if (!startDate) {
+      return "";
+    }
+    const weekStart = addDays(startDate, (selectedWeek - 1) * 7);
+    return formatMonthDayRange(weekStart, addDays(weekStart, 6));
+  }, [program.startDateIso, selectedWeek, selectedWeekWorkouts]);
+  const primaryScheduleTime =
+    sortedScheduledWorkouts.find(
+      (routine) => routine.scheduledTimeMinutes != null,
+    )?.scheduledTimeMinutes ?? DEFAULT_SCHEDULE_TIME_MINUTES;
+  const scheduleLine =
+    program.config.scheduleMode === "fixed"
+      ? `${sortProgramWeekdays(program.config.weekdays)
+          .map((day) => CUSTOM_PROGRAM_WEEKDAY_LABELS[day].short)
+          .join(" · ")} at ${formatScheduleTimeMinutes(primaryScheduleTime)}`
+      : `Flexible at ${formatScheduleTimeMinutes(primaryScheduleTime)}`;
+  const progressWeekLabel = clampProgramWeek(firstUpcomingWeek);
 
   const confirmDelete = () => {
     Alert.alert(
@@ -88,28 +298,55 @@ export function CustomProgramScreen({
     >
       <View style={styles.header}>
         <Pressable hitSlop={10} onPress={onBack} style={styles.backButton}>
-          <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
+          <Ionicons
+            color={theme.colors.textPrimary}
+            name="chevron-back"
+            size={22}
+          />
           <Text style={styles.backButtonText}>Back</Text>
         </Pressable>
       </View>
 
       <View style={styles.hero}>
-        <View style={styles.heroIcon}>
-          <Ionicons color={theme.colors.surface} name="barbell-outline" size={24} />
-        </View>
         <Text style={styles.eyebrow}>Multi-month program</Text>
-        <Text style={styles.title}>{getProgramSplitLabel(program.config.frequency)}</Text>
-        <Text style={styles.subtitle}>
-          {program.config.frequency} days/week from{" "}
-          {formatScheduleDateLabel(program.startDateIso)} to{" "}
-          {formatScheduleDateLabel(program.endDateIso)}
+        <Text style={styles.title}>
+          {getProgramSplitLabel(program.config.frequency)}
         </Text>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
+        <View style={styles.heroProgressRow}>
+          <ProgramProgressRing
+            progressRatio={progressRatio}
+            styles={styles}
+            theme={theme}
+            week={progressWeekLabel}
+          />
+          <View style={styles.heroStats}>
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatValue}>
+                {completedCount}
+                <Text style={styles.heroStatUnit}>
+                  {" "}
+                  / {totalSessionCount} sessions
+                </Text>
+              </Text>
+              <Text style={styles.heroStatLabel}>completed or cleared</Text>
+            </View>
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatValue}>
+                {program.config.frequency}
+                <Text style={styles.heroStatUnit}> days/week</Text>
+              </Text>
+              <Text style={styles.heroStatLabel}>{scheduleLine}</Text>
+            </View>
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatValue}>
+                {formatProgramEndDate(program.endDateIso)}
+              </Text>
+              <Text style={styles.heroStatLabel}>
+                program ends · {formatGoals(program)}
+              </Text>
+            </View>
+          </View>
         </View>
-        <Text style={styles.progressText}>
-          {completedCount} of {program.scheduledCount} sessions completed or cleared
-        </Text>
       </View>
 
       <View style={styles.actionsGrid}>
@@ -137,81 +374,121 @@ export function CustomProgramScreen({
         />
       </View>
 
-      <View style={styles.summaryPanel}>
-        <SummaryRow
-          label="Frequency"
-          styles={styles}
-          value={`${program.config.frequency} days/week`}
-        />
-        <SummaryRow label="Goals" styles={styles} value={formatGoals(program)} />
-        <SummaryRow
-          label="Experience"
-          styles={styles}
-          value={formatExperience(program.config.experienceLevel)}
-        />
-        <SummaryRow
-          label="Schedule"
-          styles={styles}
-          value={formatProgramScheduleLabel(program.config)}
-        />
-        <SummaryRow
-          label="Current week"
-          styles={styles}
-          value={`Week ${program.startWeek} of 10`}
-        />
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.weekStrip}
+        contentContainerStyle={styles.weekStripContent}
+      >
+        {weekSummaries.map((item) => {
+          const isSelected = item.week === selectedWeek;
+          const isPast = item.week < firstUpcomingWeek && !item.hasWorkouts;
+          return (
+            <Pressable
+              key={item.week}
+              onPress={() => setSelectedWeek(item.week)}
+              style={({ pressed }) => [
+                styles.weekChip,
+                isSelected ? styles.weekChipSelected : null,
+                isPast ? styles.weekChipPast : null,
+                pressed ? styles.rowPressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`View week ${item.week}`}
+            >
+              <Text
+                style={[
+                  styles.weekChipLabel,
+                  isSelected ? styles.weekChipLabelSelected : null,
+                ]}
+              >
+                Week
+              </Text>
+              <Text
+                style={[
+                  styles.weekChipNumber,
+                  isSelected ? styles.weekChipNumberSelected : null,
+                ]}
+              >
+                {item.week}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Upcoming program workouts</Text>
+        <Text numberOfLines={1} style={styles.sectionTitle}>
+          Week {selectedWeek}
+          {selectedWeekDateRange ? ` · ${selectedWeekDateRange}` : ""}
+        </Text>
         <Text style={styles.sectionMeta}>
-          {scheduledWorkouts.length} remaining
+          {selectedWeekDoneCount} / {program.config.frequency} done
         </Text>
       </View>
 
       <View style={styles.workoutList}>
-        {upcoming.length > 0 ? (
-          upcoming.map((routine) => (
+        {selectedWeekWorkouts.length > 0 ? (
+          selectedWeekWorkouts.map((routine, index) => (
             <Pressable
               key={routine.id}
               onPress={() => onOpenWorkout(routine)}
               style={({ pressed }) => [
                 styles.workoutRow,
+                index === 0 ? styles.workoutRowNext : null,
                 pressed ? styles.rowPressed : null,
               ]}
             >
+              <View
+                style={[
+                  styles.workoutStatusDot,
+                  index === 0 ? styles.workoutStatusDotNext : null,
+                ]}
+              />
               <View style={styles.workoutCopy}>
                 <Text numberOfLines={1} style={styles.workoutTitle}>
-                  {routine.title}
+                  {cleanProgramWorkoutTitle(routine.title)}
                 </Text>
                 <Text numberOfLines={1} style={styles.workoutMeta}>
-                  {routine.scheduledFor
-                    ? formatScheduleDateLabel(routine.scheduledFor)
-                    : "Scheduled"}
-                  {routine.scheduledTimeMinutes != null
-                    ? ` at ${formatScheduleTimeMinutes(routine.scheduledTimeMinutes)}`
-                    : ""}
-                  {" • "}
-                  {routine.metaRight}
+                  {formatRoutineScheduleMeta(routine)}
                 </Text>
               </View>
-              <Pressable
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onStartSession(routine);
-                }}
-                style={styles.startButton}
-              >
-                <Ionicons color={theme.colors.surface} name="play" size={15} />
-              </Pressable>
+              {index === 0 ? (
+                <Pressable
+                  hitSlop={8}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    onStartSession(routine);
+                  }}
+                  style={styles.startButton}
+                >
+                  <Ionicons
+                    color={theme.colors.background}
+                    name="play"
+                    size={13}
+                  />
+                  <Text style={styles.startButtonText}>Start</Text>
+                </Pressable>
+              ) : (
+                <Ionicons
+                  color={theme.colors.textMuted}
+                  name="chevron-forward"
+                  size={22}
+                />
+              )}
             </Pressable>
           ))
         ) : (
           <View style={styles.emptyPanel}>
-            <Ionicons color={theme.colors.primary} name="checkmark-circle" size={24} />
-            <Text style={styles.emptyTitle}>No upcoming program workouts</Text>
+            <Ionicons
+              color={theme.colors.primary}
+              name="checkmark-circle"
+              size={24}
+            />
+            <Text style={styles.emptyTitle}>Week {selectedWeek} is clear</Text>
             <Text style={styles.emptyBody}>
-              Restart or edit your program whenever you want a fresh block.
+              Pick another week above, or restart your program whenever you want
+              a fresh block.
             </Text>
           </View>
         )}
@@ -246,26 +523,63 @@ function ProgramAction({
       ]}
     >
       <Ionicons color={color} name={icon} size={19} />
-      <Text style={[styles.actionText, destructive ? styles.actionTextDestructive : null]}>
+      <Text
+        style={[
+          styles.actionText,
+          destructive ? styles.actionTextDestructive : null,
+        ]}
+      >
         {label}
       </Text>
     </Pressable>
   );
 }
 
-function SummaryRow({
-  label,
+function ProgramProgressRing({
+  progressRatio,
   styles,
-  value,
+  theme,
+  week,
 }: {
-  label: string;
+  progressRatio: number;
   styles: ReturnType<typeof createStyles>;
-  value: string;
+  theme: ReturnType<typeof getTheme>;
+  week: number;
 }) {
+  const dashOffset =
+    PROGRESS_RING_CIRCUMFERENCE *
+    (1 - Math.max(0, Math.min(1, progressRatio)));
+
   return (
-    <View style={styles.summaryRow}>
-      <Text style={styles.summaryLabel}>{label}</Text>
-      <Text style={styles.summaryValue}>{value}</Text>
+    <View style={styles.progressRingWrap}>
+      <Svg width={PROGRESS_RING_SIZE} height={PROGRESS_RING_SIZE}>
+        <Circle
+          cx={PROGRESS_RING_CENTER}
+          cy={PROGRESS_RING_CENTER}
+          r={PROGRESS_RING_RADIUS}
+          fill="none"
+          stroke={theme.colors.surfaceMuted}
+          strokeWidth={PROGRESS_RING_STROKE}
+        />
+        <Circle
+          cx={PROGRESS_RING_CENTER}
+          cy={PROGRESS_RING_CENTER}
+          r={PROGRESS_RING_RADIUS}
+          fill="none"
+          stroke={theme.colors.primary}
+          strokeDasharray={PROGRESS_RING_CIRCUMFERENCE}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+          strokeWidth={PROGRESS_RING_STROKE}
+          transform={`rotate(-90 ${PROGRESS_RING_CENTER} ${PROGRESS_RING_CENTER})`}
+        />
+      </Svg>
+      <View style={styles.progressRingCenter}>
+        <Text style={styles.progressRingWeek}>W{week}</Text>
+        <Text style={styles.progressRingTotal}>
+          of {CUSTOM_PROGRAM_TOTAL_WEEKS}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -278,11 +592,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
-      gap: 18,
+      paddingTop: 22,
+      gap: 14,
     },
     header: {
-      minHeight: 38,
+      minHeight: 36,
       flexDirection: "row",
       alignItems: "center",
     },
@@ -301,22 +615,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     hero: {
-      borderRadius: 26,
-      padding: 22,
-      gap: 10,
+      borderRadius: 24,
+      paddingHorizontal: 22,
+      paddingVertical: 24,
+      gap: 14,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
-    },
-    heroIcon: {
-      width: 46,
-      height: 46,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      marginBottom: 4,
     },
     eyebrow: {
       color: theme.colors.primary,
@@ -328,55 +634,95 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 32,
-      lineHeight: 37,
+      fontSize: 30,
+      lineHeight: 35,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
     },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+    heroProgressRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 20,
+      marginTop: 16,
     },
-    progressTrack: {
-      height: 8,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      overflow: "hidden",
-      marginTop: 6,
+    progressRingWrap: {
+      width: PROGRESS_RING_SIZE,
+      height: PROGRESS_RING_SIZE,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
     },
-    progressFill: {
-      height: "100%",
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
+    progressRingCenter: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    progressText: {
+    progressRingWeek: {
+      color: theme.colors.textPrimary,
+      fontSize: 27,
+      lineHeight: 31,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    progressRingTotal: {
       color: theme.colors.textMuted,
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
+    heroStats: {
+      flex: 1,
+      minWidth: 0,
+      gap: 16,
+    },
+    heroStatBlock: {
+      gap: 3,
+    },
+    heroStatValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 27,
+      lineHeight: 30,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+    },
+    heroStatUnit: {
+      color: theme.colors.textMuted,
+      fontSize: 15,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
+    },
+    heroStatLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     actionsGrid: {
       flexDirection: "row",
-      gap: 10,
+      gap: 12,
+      marginTop: 10,
     },
     actionButton: {
       flex: 1,
       minWidth: 0,
-      paddingVertical: 12,
+      minHeight: 62,
+      paddingVertical: 13,
       paddingHorizontal: 10,
-      borderRadius: 18,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
+      gap: 6,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
     },
     actionButtonDestructive: {
-      backgroundColor: theme.mode === "dark" ? "rgba(232, 152, 144, 0.08)" : theme.colors.errorSoft,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(232, 152, 144, 0.08)"
+          : theme.colors.errorSoft,
       borderColor: theme.colors.error,
     },
     actionText: {
@@ -394,32 +740,52 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.78,
       transform: [{ scale: 0.99 }],
     },
-    summaryPanel: {
-      borderRadius: 24,
-      padding: 20,
-      gap: 18,
+    weekStrip: {
+      marginHorizontal: -20,
+      marginTop: 8,
+    },
+    weekStripContent: {
+      paddingHorizontal: 20,
+      gap: 8,
+    },
+    weekChip: {
+      width: 78,
+      height: 52,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      borderColor: theme.colors.borderSoft,
     },
-    summaryRow: {
-      gap: 5,
+    weekChipSelected: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
     },
-    summaryLabel: {
+    weekChipPast: {
+      opacity: 0.62,
+    },
+    weekChipLabel: {
       color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
+      fontSize: 11,
+      lineHeight: 13,
+      fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: 0.8,
       textTransform: "uppercase",
     },
-    summaryValue: {
+    weekChipLabelSelected: {
+      color: theme.colors.background,
+    },
+    weekChipNumber: {
       color: theme.colors.textPrimary,
-      fontSize: 18,
-      lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
+      fontSize: 19,
+      lineHeight: 22,
+      fontFamily: "Satoshi-Black",
       fontWeight: "900",
+    },
+    weekChipNumberSelected: {
+      color: theme.colors.background,
     },
     sectionHeader: {
       flexDirection: "row",
@@ -427,11 +793,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
-      marginTop: 4,
+      marginTop: 14,
     },
     sectionTitle: {
+      flex: 1,
+      minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 18,
+      fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",
     },
@@ -442,19 +811,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     workoutList: {
-      gap: 10,
+      gap: 12,
     },
     workoutRow: {
-      minHeight: 76,
+      minHeight: 88,
       borderRadius: 20,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingHorizontal: 20,
+      paddingVertical: 16,
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 16,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+    },
+    workoutRowNext: {
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.42)"
+          : theme.colors.primary,
+    },
+    workoutStatusDot: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: theme.colors.borderSoft,
+      flexShrink: 0,
+    },
+    workoutStatusDotNext: {
+      backgroundColor: theme.colors.primary,
     },
     workoutCopy: {
       flex: 1,
@@ -463,27 +848,40 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
+      fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",
     },
     workoutMeta: {
       color: theme.colors.textSecondary,
-      fontSize: 13,
+      fontSize: 15,
+      lineHeight: 20,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
     startButton: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
+      minWidth: 100,
+      height: 48,
+      borderRadius: 24,
       alignItems: "center",
       justifyContent: "center",
+      flexDirection: "row",
+      gap: 6,
       backgroundColor: theme.colors.primary,
+      paddingHorizontal: 18,
+      flexShrink: 0,
+    },
+    startButtonText: {
+      color: theme.colors.background,
+      fontSize: 15,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "900",
     },
     emptyPanel: {
       borderRadius: 22,
-      padding: 20,
+      padding: 24,
       alignItems: "center",
       gap: 8,
       backgroundColor: theme.colors.surface,

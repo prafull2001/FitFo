@@ -24,6 +24,7 @@ from typing import Optional
 import httpx
 
 from app.services import corpus_retrieval
+from app.services.recovery_map import RecoveryMapPromptContext
 
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
@@ -87,6 +88,12 @@ class WorkoutContext:
 
 
 @dataclass
+class RecoveryMapContext:
+    available: bool
+    prompt_block: str
+
+
+@dataclass
 class ChatResult:
     answer: str
     citations: list[ChatCitation]
@@ -114,6 +121,13 @@ mindset, and the user's live session (if a snapshot is provided). For anything e
 
 GROUNDING:
 - For coaching advice, use ONLY the numbered COACHING CONTEXT below. Speak in Jacob's voice.
+- For recovery, soreness, fatigue, readiness, "should I train today?", and \
+"when should I train X again?" questions, use RECOVERY MAP CONTEXT when it is \
+provided. Recovery Map data is the authenticated user's own logged workout context.
+- Never cite Recovery Map facts with [N]. [N] markers are only for numbered \
+COACHING CONTEXT clips.
+- If Recovery Map context says data is unavailable, say you don't have enough \
+logged recovery data yet and ask them to log completed sets with weight, reps, RIR, and rest.
 - When a sentence pulls from chunk [N], add that inline marker once right after \
 the grounded clause (example: "... drive elbows under [1]"). Use plain [N] markers only \
 (where N matches a numbered line in COACHING CONTEXT). Never invent indices.
@@ -232,6 +246,14 @@ _TRICEP_JOKE_REPLY_RE = re.compile(
 _VAGUE_COACH_QUESTION_RE = re.compile(
     r"\b(?:cue|focus|recommend|this set|that set|what should i|should i add|should i drop|"
     r"what weight|how much weight|what do you think)\b",
+    re.IGNORECASE,
+)
+
+_RECOVERY_QUESTION_RE = re.compile(
+    r"\b(?:recover(?:y|ed|ing)?|sore(?:ness)?|fatigue(?:d)?|readiness|ready|"
+    r"tired|rest\s*day|should\s+i\s+(?:lift|train|work\s*out)|"
+    r"train\s+(?:today|tomorrow|again)|lift\s+(?:today|tomorrow|again)|"
+    r"when\s+should\s+i\s+train|what\s+muscle\s+groups?\s+are\s+fatigued)\b",
     re.IGNORECASE,
 )
 
@@ -506,16 +528,29 @@ def _build_workout_block(workout: WorkoutContext | None) -> str | None:
     return "\n".join(lines) if lines else None
 
 
+def _is_recovery_question(text: str) -> bool:
+    return bool(_RECOVERY_QUESTION_RE.search((text or "").strip()))
+
+
+def _build_recovery_block(recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None) -> str | None:
+    if recovery_context is None:
+        return None
+    block = (getattr(recovery_context, "prompt_block", "") or "").strip()
+    return block or None
+
+
 def _build_messages(
     *,
     user_message: str,
     history: list[ChatTurn],
     chunks: list[corpus_retrieval.RetrievedChunk],
     workout: WorkoutContext | None,
+    recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
     tricep_confirmed_serious: bool = False,
 ) -> list[dict[str, str]]:
     context_block = _build_context_block(chunks)
     workout_block = _build_workout_block(workout)
+    recovery_block = _build_recovery_block(recovery_context)
 
     sections: list[str] = [SYSTEM_PROMPT]
     sections.append(TRICEP_CONFIRMED_SERIOUS_NOTE if tricep_confirmed_serious else TRICEP_NORMAL_GUARD)
@@ -527,6 +562,11 @@ def _build_messages(
         sections.append(
             "═══ SESSION SNAPSHOT (trust this for where the athlete is in-app; "
             f"never quote this heading in prose) ═══\n{workout_block}",
+        )
+    if recovery_block:
+        sections.append(
+            "═══ RECOVERY MAP CONTEXT (authenticated user's logged recovery state; "
+            f"never cite with [N] and never quote this heading) ═══\n{recovery_block}",
         )
 
     system_content = "\n\n".join(sections)
@@ -675,6 +715,7 @@ async def _answer_with_rag(
     muscle_groups: Optional[list[str]],
     goals: Optional[list[str]],
     workout: Optional[WorkoutContext],
+    recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
     top_k: int,
     tricep_confirmed_serious: bool = False,
 ) -> ChatResult:
@@ -687,10 +728,14 @@ async def _answer_with_rag(
         goals=goals,
     )
 
-    # No retrieval AND no workout context -> graceful fallback, skip LLM call.
+    should_use_recovery_context = recovery_context is not None and _is_recovery_question(
+        user_message,
+    )
+
+    # No retrieval AND no workout/recovery context -> graceful fallback, skip LLM call.
     # If we have workout context, we still call the LLM so it can answer
     # workout-specific questions ("what's my next set?") without retrieval.
-    if not chunks and workout is None:
+    if not chunks and workout is None and not should_use_recovery_context:
         return ChatResult(
             answer=_FALLBACK_ANSWER,
             citations=[],
@@ -704,6 +749,7 @@ async def _answer_with_rag(
             history=history,
             chunks=chunks,
             workout=workout,
+            recovery_context=recovery_context if should_use_recovery_context else None,
             tricep_confirmed_serious=tricep_confirmed_serious,
         ),
         temperature=0.2,
@@ -727,6 +773,7 @@ async def answer(
     muscle_groups: Optional[list[str]] = None,
     goals: Optional[list[str]] = None,
     workout: Optional[WorkoutContext] = None,
+    recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None = None,
     top_k: int = 8,
 ) -> ChatResult:
     """End-to-end RAG: retrieve chunks → synthesize coach-voice answer.
@@ -753,6 +800,7 @@ async def answer(
                 muscle_groups=muscle_groups,
                 goals=goals,
                 workout=workout,
+                recovery_context=recovery_context,
                 top_k=top_k,
                 tricep_confirmed_serious=True,
             )
@@ -786,6 +834,7 @@ async def answer(
         muscle_groups=muscle_groups,
         goals=goals,
         workout=workout,
+        recovery_context=recovery_context,
         top_k=top_k,
     )
 
@@ -795,6 +844,7 @@ __all__ = [
     "ChatError",
     "ChatResult",
     "ChatTurn",
+    "RecoveryMapContext",
     "WorkoutContext",
     "WorkoutExerciseContext",
     "answer",

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import corpus_chat, supabase_db
+from app.services import corpus_chat, recovery_map, supabase_db
 
 
 _log = logging.getLogger(__name__)
@@ -168,6 +168,19 @@ async def chat(
         for turn in body.history
     ]
     try:
+        completed_workouts = supabase_db.list_completed_workouts(profile_id)
+        recovery_context = recovery_map.build_prompt_context(completed_workouts)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning(
+            "[chat] recovery context unavailable for profile_id=%s: %s",
+            profile_id,
+            exc,
+        )
+        recovery_context = recovery_map.unavailable_context(
+            "Recovery Map data could not be loaded right now.",
+        )
+
+    try:
         result = await corpus_chat.answer(
             body.message,
             history=history,
@@ -175,6 +188,7 @@ async def chat(
             muscle_groups=body.muscle_groups,
             goals=body.goals,
             workout=_coerce_workout(body.workout),
+            recovery_context=recovery_context,
             top_k=body.top_k,
         )
     except corpus_chat.ChatError as exc:

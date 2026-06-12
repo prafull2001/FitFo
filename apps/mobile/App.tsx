@@ -105,6 +105,7 @@ import {
   uploadProfileAvatar,
   verifyOtp,
 } from "./src/lib/api";
+import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback } from "./src/lib/cancelFeedback";
@@ -2961,6 +2962,61 @@ export default function App() {
     })();
   }, [accessToken, resetImportFlow]);
 
+  // Voice flow from the create modal: persist the spoken draft as a fresh saved
+  // workout and drop the user into the same editor as "Create manually", so the
+  // generated plan is always reviewed/edited before it counts as final.
+  const handleVoiceWorkoutDraft = useCallback(
+    (draft: VoiceWorkoutDraft) => {
+      if (!accessToken) {
+        return;
+      }
+      setSubmitError(null);
+      setIsAddWorkoutVisible(false);
+      resetImportFlow();
+
+      void (async () => {
+        try {
+          const plan = draft.plan;
+          const title = (plan.title && plan.title.trim()) || "Voice Workout";
+          const difficultyLabel = draft.difficulty
+            ? draft.difficulty.charAt(0).toUpperCase() + draft.difficulty.slice(1)
+            : "Editable";
+          const saved = await saveWorkoutForLater(accessToken, {
+            title,
+            description:
+              "Created from a voice request. Review and edit before saving.",
+            meta_left: draft.estimatedDurationMinutes
+              ? `${draft.estimatedDurationMinutes} min`
+              : "Draft",
+            meta_right: difficultyLabel,
+            badge_label: "Voice",
+            workout_plan: plan,
+          });
+          const preview = createSavedRoutinePreviewFromRecord(saved);
+          setSavedWorkouts((current) => {
+            const withoutDuplicate = current.filter((item) => item.id !== preview.id);
+            return [preview, ...withoutDuplicate];
+          });
+          setSelectedSavedRoutine(preview);
+          setActiveTab("saved");
+          setIsSavedLibraryVisible(false);
+          setSavedWorkoutsError(null);
+          if (draft.warnings.length > 0) {
+            Alert.alert("Workout created", draft.warnings.join("\n"));
+          }
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Unable to create that workout right now.";
+          setSavedWorkoutsError(message);
+          Alert.alert("Couldn't create workout", message);
+        }
+      })();
+    },
+    [accessToken, resetImportFlow],
+  );
+
   const handleBuildCustomProgram = useCallback(
     async (
       config: CustomProgramConfig,
@@ -4513,6 +4569,7 @@ export default function App() {
       return (
         <SavedWorkoutDetailScreen
           routine={routine}
+          accessToken={accessToken}
           onBack={() => {
             setSelectedSavedRoutine(null);
             if (hubTourStep === "start_session") {
@@ -5199,6 +5256,7 @@ export default function App() {
         autoSubmit={isShareDrivenIngest}
         csvImportStatus={csvImportStatus}
         error={importError}
+        hasCustomProgram={Boolean(storedCustomProgram)}
         initialUrl={sharedIngestUrl}
         isImportingCsv={isImportingCsv}
         isSaving={isSavingImportedWorkout}
@@ -5207,6 +5265,8 @@ export default function App() {
         job={job}
         ingestionJobId={jobId}
         onClose={handleCloseAddWorkout}
+        accessToken={accessToken}
+        onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleCreateManualWorkout}

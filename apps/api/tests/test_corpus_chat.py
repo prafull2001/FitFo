@@ -623,6 +623,154 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(llm_called)
         self.assertIn("don't have coverage", result.answer)
 
+    async def test_recovery_question_uses_recovery_context_without_retrieval(self) -> None:
+        llm_response = _FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                "Your chest is still recovering, train legs today."
+                            )
+                        }
+                    }
+                ]
+            }
+        )
+        capture: dict = {}
+        recovery_context = corpus_chat.RecoveryMapContext(
+            available=True,
+            prompt_block=(
+                "Recovery Map Context for authenticated user only.\n"
+                "Muscles, most fatigued first:\n"
+                "- Chest: recovering, 42% recovered, fatigue 58/100."
+            ),
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer(
+                "When should I train chest again?",
+                recovery_context=recovery_context,
+            )
+
+        self.assertEqual(result.answer, "Your chest is still recovering, train legs today.")
+        self.assertEqual(result.citations, [])
+        self.assertEqual(result.retrieval, [])
+        system_content = capture["json"]["messages"][0]["content"]
+        self.assertIn("RECOVERY MAP CONTEXT", system_content)
+        self.assertIn("Chest: recovering", system_content)
+        self.assertIn("Never cite Recovery Map facts", system_content)
+
+    async def test_recovery_question_with_unavailable_context_gets_llm_fallback(self) -> None:
+        llm_response = _FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "I don't have enough logged recovery data yet."
+                        }
+                    }
+                ]
+            }
+        )
+        capture: dict = {}
+        recovery_context = corpus_chat.RecoveryMapContext(
+            available=False,
+            prompt_block="Recovery Map data unavailable: no meaningful logged set data.",
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer(
+                "Should I lift today?",
+                recovery_context=recovery_context,
+            )
+
+        self.assertIn("don't have enough logged recovery data", result.answer)
+        self.assertIn("Recovery Map data unavailable", capture["json"]["messages"][0]["content"])
+
+    async def test_unavailable_recovery_context_does_not_disable_normal_fallback(self) -> None:
+        llm_called = False
+
+        class _ShouldNotBeCalledClient:
+            def __init__(self, *args, **kwargs) -> None:
+                nonlocal llm_called
+                llm_called = True
+
+        recovery_context = corpus_chat.RecoveryMapContext(
+            available=False,
+            prompt_block="Recovery Map data unavailable: no meaningful logged set data.",
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                _ShouldNotBeCalledClient,
+            ),
+        ):
+            result = await corpus_chat.answer(
+                "how do hamstrings grow?",
+                recovery_context=recovery_context,
+            )
+
+        self.assertFalse(llm_called)
+        self.assertIn("don't have coverage", result.answer)
+
+    async def test_available_recovery_context_does_not_disable_normal_fallback(self) -> None:
+        llm_called = False
+
+        class _ShouldNotBeCalledClient:
+            def __init__(self, *args, **kwargs) -> None:
+                nonlocal llm_called
+                llm_called = True
+
+        recovery_context = corpus_chat.RecoveryMapContext(
+            available=True,
+            prompt_block=(
+                "Recovery Map Context for authenticated user only.\n"
+                "- Chest: recovering, 42% recovered."
+            ),
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                _ShouldNotBeCalledClient,
+            ),
+        ):
+            result = await corpus_chat.answer(
+                "how do hamstrings grow?",
+                recovery_context=recovery_context,
+            )
+
+        self.assertFalse(llm_called)
+        self.assertIn("don't have coverage", result.answer)
+
     async def test_system_prompt_carries_scope_guard(self) -> None:
         """Off-topic refusal is enforced in the system prompt itself."""
         self.assertIn("SCOPE", corpus_chat.SYSTEM_PROMPT)
