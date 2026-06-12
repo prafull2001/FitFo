@@ -26,8 +26,11 @@ import {
   WorkoutCard,
   getBrandAccent,
 } from "../components/WorkoutCard";
+import { formatClock } from "../components/workout/workoutUtils";
 import {
   formatCompletedWorkoutDate,
+  getCompletedWorkoutSetCount,
+  getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
@@ -175,6 +178,99 @@ function ResumeWorkoutRow({
             },
           ]}
         />
+      </View>
+    </Pressable>
+  );
+}
+
+function getCompletedDurationSec(record: CompletedWorkoutRecord): number | null {
+  if (!record.started_at) {
+    return null;
+  }
+
+  const startMs = new Date(record.started_at).getTime();
+  const endMs = new Date(record.completed_at).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return null;
+  }
+
+  return Math.floor((endMs - startMs) / 1000);
+}
+
+function CompletedTodayWorkoutRow({
+  onPress,
+  workout,
+  theme,
+}: {
+  onPress: () => void;
+  workout: CompletedWorkoutRecord;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const volume = getCompletedWorkoutVolume(workout.exercises);
+  const setCount = getCompletedWorkoutSetCount(workout.exercises);
+  const durationSec = getCompletedDurationSec(workout);
+  const volumeLabel =
+    volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : "—";
+  const setsLabel = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
+  const title = getRoutineDisplayTitle({
+    sourceUrl: workout.source_url,
+    title: workout.title,
+    workoutPlan: workout.workout_plan,
+  });
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View today's completed workout: ${title}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.completedTodayCard,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      <Text style={styles.completedTodayEyebrow}>Completed today</Text>
+
+      <View style={styles.completedTodayMainRow}>
+        <View style={styles.completedTodayIconWrap}>
+          <Ionicons color={theme.colors.textMuted} name="checkmark" size={16} />
+        </View>
+        <View style={styles.resumeWorkoutCopy}>
+          <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
+            {title}
+          </Text>
+          <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
+            {formatCompletedWorkoutDate(workout.completed_at)}
+          </Text>
+        </View>
+        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+      </View>
+
+      <View style={styles.completedTodayStatsRow}>
+        <View style={styles.completedTodayStat}>
+          <Text style={styles.completedTodayStatLabel}>Volume</Text>
+          <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+            {volumeLabel}
+          </Text>
+        </View>
+        <View style={styles.completedTodayStatDivider} />
+        <View style={styles.completedTodayStat}>
+          <Text style={styles.completedTodayStatLabel}>Sets</Text>
+          <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+            {setsLabel}
+          </Text>
+        </View>
+        {durationSec != null ? (
+          <>
+            <View style={styles.completedTodayStatDivider} />
+            <View style={styles.completedTodayStat}>
+              <Text style={styles.completedTodayStatLabel}>Time</Text>
+              <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+                {formatClock(durationSec)}
+              </Text>
+            </View>
+          </>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -698,6 +794,11 @@ export function SavedWorkoutsScreen({
     return list[0] ?? null;
   }, [scheduledByDate, todayIso]);
 
+  const todayCompletedWorkout = useMemo(() => {
+    const list = completedByDate.get(todayIso) || [];
+    return list[0] ?? null;
+  }, [completedByDate, todayIso]);
+
   const calendarStripItemWidth = Math.floor((screenWidth - 40) / 7);
 
   const allCalendarDays = useMemo(() => {
@@ -741,6 +842,18 @@ export function SavedWorkoutsScreen({
   const completedForSelected = completedByDate.get(selectedDate) || [];
   const selectionHasPlans = scheduledForSelected.length > 0;
   const selectionHasLogs = completedForSelected.length > 0;
+  const loggedSessionsForSelected = useMemo(() => {
+    if (isViewingToday && !activeWorkout && todayCompletedWorkout) {
+      return completedForSelected.filter((session) => session.id !== todayCompletedWorkout.id);
+    }
+    return completedForSelected;
+  }, [
+    activeWorkout,
+    completedForSelected,
+    isViewingToday,
+    todayCompletedWorkout,
+  ]);
+  const selectionHasVisibleLogs = loggedSessionsForSelected.length > 0;
 
   const upcomingAfterSelected = useMemo(() => {
     const sorted = [...scheduledWorkouts]
@@ -807,6 +920,12 @@ export function SavedWorkoutsScreen({
           activeWorkout={activeWorkout}
           onPress={onResumeWorkout}
           theme={theme}
+        />
+      ) : todayCompletedWorkout ? (
+        <CompletedTodayWorkoutRow
+          onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
+          theme={theme}
+          workout={todayCompletedWorkout}
         />
       ) : todayScheduledWorkout ? (
         <StartTodayWorkoutRow
@@ -1022,13 +1141,13 @@ export function SavedWorkoutsScreen({
           />
         ) : (
           <>
-            {selectionHasLogs ? (
+            {selectionHasVisibleLogs ? (
               <View style={styles.loggedSessionsBlock}>
                 <Text style={[styles.loggedSessionsEyebrow, { color: accent }]}>
                   Logged
                 </Text>
                 <View style={styles.completedDayCardList}>
-                  {completedForSelected.map((session) => {
+                  {loggedSessionsForSelected.map((session) => {
                     const title = getRoutineDisplayTitle({
                       sourceUrl: session.source_url,
                       title: session.title,
@@ -1081,7 +1200,7 @@ export function SavedWorkoutsScreen({
 
             {selectionHasPlans ? (
               <>
-                {selectionHasLogs ? (
+                {selectionHasVisibleLogs ? (
                   <Text style={[styles.calendarScheduledEyebrow, { color: accent }]}>
                     Scheduled
                   </Text>
@@ -1390,6 +1509,71 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
+    },
+    completedTodayCard: {
+      borderRadius: 22,
+      padding: 16,
+      gap: 12,
+      borderWidth: theme.mode === "dark" ? 1 : 0,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
+    completedTodayEyebrow: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    completedTodayMainRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+    },
+    completedTodayIconWrap: {
+      width: 36,
+      height: 36,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    completedTodayStatsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+      paddingTop: 12,
+      marginTop: 2,
+    },
+    completedTodayStat: {
+      flex: 1,
+      alignItems: "center",
+      gap: 2,
+    },
+    completedTodayStatDivider: {
+      width: 1,
+      alignSelf: "stretch",
+      backgroundColor: theme.colors.borderSoft,
+    },
+    completedTodayStatLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    completedTodayStatValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.2,
     },
     todayWorkoutBadge: {
       flexDirection: "row",

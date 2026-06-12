@@ -57,6 +57,14 @@ export default {
       favicon: "./assets/favicon.png",
     },
     plugins: [
+      [
+        "expo-build-properties",
+        {
+          ios: {
+            buildReactNativeFromSource: true,
+          },
+        },
+      ],
       "expo-video",
       [
         "expo-audio",

@@ -8,8 +8,8 @@
     "mobile:android": "pnpm --dir apps/mobile android",
     "mobile:ios": "pnpm --dir apps/mobile ios",
     "mobile:web": "pnpm --dir apps/mobile web",
-    "android": "expo run:android",
-    "ios": "expo run:ios"
+    "android": "pnpm --dir apps/mobile android",
+    "ios": "pnpm --dir apps/mobile ios"
   },
   "devDependencies": {
     "@react-native-community/cli": "^20.1.3",

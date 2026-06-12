@@ -12,60 +12,36 @@ interface WorkoutShareStickerProps {
 
 const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
   function WorkoutShareSticker({ stats }, ref) {
+    const volumeValue = stats.volumeLabel ?? stats.setsLabel;
+
     return (
       <View ref={ref} collapsable={false} style={styles.canvas}>
-        <View style={styles.card}>
-          <View style={styles.headerRow}>
+        <View style={styles.overlay}>
+          <View style={styles.overlayScrim} />
+
+          <View style={styles.overlayContent}>
             <Image
               resizeMode="contain"
               source={require("../../../assets/vector-no-bg.png")}
               style={styles.logo}
             />
-            {stats.hasPersonalRecord ? (
-              <View style={styles.prBadge}>
-                <Text style={styles.prBadgeText}>NEW PR</Text>
-              </View>
-            ) : null}
-          </View>
 
-          <Text numberOfLines={2} style={styles.title}>
-            {stats.title}
-          </Text>
+            <Text numberOfLines={2} style={styles.liftName}>
+              {stats.title}
+            </Text>
 
-          {stats.topLift ? (
-            <View style={styles.heroBlock}>
-              <Text style={styles.heroEyebrow}>TOP LIFT</Text>
-              <Text style={styles.heroValue}>{stats.topLift.label}</Text>
-              <Text numberOfLines={1} style={styles.heroExercise}>
-                {stats.topLift.exerciseName}
-              </Text>
+            <View style={styles.volumeBlock}>
+              <Text style={styles.volumeEyebrow}>TOTAL VOLUME LIFTED</Text>
+              <Text style={styles.volumeValue}>{volumeValue}</Text>
             </View>
-          ) : null}
 
-          <View style={styles.statsRow}>
-            <StickerStat label="TIME" value={stats.durationLabel} />
-            {stats.volumeLabel ? (
-              <StickerStat label="VOLUME" value={stats.volumeLabel} />
-            ) : (
-              <StickerStat label="SETS" value={stats.setsLabel} />
-            )}
+            <Text style={styles.trackedWith}>tracked with fitfo</Text>
           </View>
-
-          <Text style={styles.watermark}>fitfo.app</Text>
         </View>
       </View>
     );
   },
 );
-
-function StickerStat({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.statCell}>
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue}>{value}</Text>
-    </View>
-  );
-}
 
 const styles = StyleSheet.create({
   canvas: {
@@ -73,96 +49,57 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
     padding: 8,
   },
-  card: {
-    borderRadius: 24,
+  overlay: {
+    borderRadius: 20,
+    overflow: "hidden",
     borderWidth: 1,
-    borderColor: "rgba(255, 111, 34, 0.45)",
-    backgroundColor: "rgba(8, 8, 8, 0.92)",
-    paddingHorizontal: 22,
-    paddingVertical: 20,
-    gap: 12,
+    borderColor: "rgba(255, 111, 34, 0.4)",
   },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
+  overlayScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(8, 8, 8, 0.82)",
+  },
+  overlayContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    gap: 10,
+    alignItems: "flex-start",
   },
   logo: {
     width: 88,
     height: 28,
   },
-  prBadge: {
-    borderRadius: 999,
-    backgroundColor: "rgba(49, 196, 141, 0.18)",
-    borderWidth: 1,
-    borderColor: "rgba(49, 196, 141, 0.5)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  prBadgeText: {
-    fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    color: "#31C48D",
-  },
-  title: {
+  liftName: {
     fontFamily: F.display,
-    fontSize: 24,
-    lineHeight: 28,
+    fontSize: 22,
+    lineHeight: 26,
     color: "#FFF8F5",
     letterSpacing: -0.4,
+    maxWidth: 340,
   },
-  heroBlock: {
+  volumeBlock: {
     gap: 2,
+    marginTop: 2,
   },
-  heroEyebrow: {
+  volumeEyebrow: {
     fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.4,
+    fontSize: 9,
+    letterSpacing: 1.3,
     color: "#FF8238",
   },
-  heroValue: {
+  volumeValue: {
     fontFamily: F.black,
-    fontSize: 34,
-    lineHeight: 38,
+    fontSize: 36,
+    lineHeight: 40,
     color: "#FFF8F5",
     letterSpacing: -0.8,
   },
-  heroExercise: {
-    fontFamily: F.medium,
-    fontSize: 13,
-    color: "#C4B8B2",
-  },
-  statsRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  statCell: {
-    flex: 1,
-    borderRadius: 14,
-    backgroundColor: "rgba(30, 30, 30, 0.95)",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  statLabel: {
-    fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.1,
-    color: "#8A8078",
-  },
-  statValue: {
-    fontFamily: F.bold,
-    fontSize: 16,
-    color: "#FFF8F5",
-    letterSpacing: -0.2,
-  },
-  watermark: {
+  trackedWith: {
     fontFamily: F.medium,
     fontSize: 11,
-    color: "rgba(255, 130, 56, 0.85)",
-    letterSpacing: 0.4,
+    color: "rgba(196, 184, 178, 0.9)",
+    letterSpacing: 0.3,
+    marginTop: 2,
   },
 });
 

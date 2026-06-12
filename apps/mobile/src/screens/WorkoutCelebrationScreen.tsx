@@ -97,19 +97,41 @@ export function WorkoutCelebrationScreen({
           {stats.title}
         </Text>
 
-        <View style={styles.statsGrid}>
-          <CelebrationStat label="Time" value={stats.durationLabel} />
+        <View style={styles.heroStatsCard}>
           {stats.volumeLabel ? (
-            <CelebrationStat label="Volume" value={stats.volumeLabel} />
-          ) : (
-            <CelebrationStat label="Sets" value={stats.setsLabel} />
-          )}
-          <CelebrationStat
-            label="Top lift"
-            value={stats.topLift?.label ?? "—"}
-            detail={stats.topLift?.exerciseName}
-          />
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatEyebrow}>TOTAL VOLUME</Text>
+              <Text style={styles.heroStatValue}>{stats.volumeLabel}</Text>
+              <Text style={styles.heroStatSubtext}>lifted this session</Text>
+            </View>
+          ) : null}
+
+          {stats.volumeLabel && stats.topLift ? (
+            <View style={styles.heroStatDivider} />
+          ) : null}
+
+          {stats.topLift ? (
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatEyebrow}>TOP LIFT</Text>
+              <Text style={styles.heroStatValue}>{stats.topLift.label}</Text>
+              <Text style={styles.heroStatDetail} numberOfLines={1}>
+                {stats.topLift.exerciseName}
+              </Text>
+            </View>
+          ) : null}
+
+          {!stats.volumeLabel && !stats.topLift ? (
+            <View style={styles.heroStatBlock}>
+              <Text style={styles.heroStatEyebrow}>SETS</Text>
+              <Text style={styles.heroStatValue}>{stats.setsLabel}</Text>
+            </View>
+          ) : null}
         </View>
+
+        <Text style={styles.sessionMeta}>
+          {stats.durationLabel} session
+          {stats.volumeLabel || stats.topLift ? ` · ${stats.setsLabel}` : null}
+        </Text>
 
         {stats.hasPersonalRecord ? (
           <View style={styles.prBanner}>
@@ -118,7 +140,9 @@ export function WorkoutCelebrationScreen({
         ) : null}
 
         <Text style={styles.shareHint}>
-          Share a Strava-style stats sticker to Instagram Stories, then add your pump pic on top.
+          tag{" "}
+          <Text style={styles.shareHintAccent}>@fitfo.app</Text>
+          {" "}on your story if you feel like it. might repost.
         </Text>
 
         <Pressable
@@ -161,57 +185,6 @@ export function WorkoutCelebrationScreen({
   );
 }
 
-function CelebrationStat({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: string;
-  detail?: string;
-}) {
-  return (
-    <View style={celebrationStatStyles.cell}>
-      <Text style={celebrationStatStyles.label}>{label}</Text>
-      <Text style={celebrationStatStyles.value} numberOfLines={1}>
-        {value}
-      </Text>
-      {detail ? (
-        <Text style={celebrationStatStyles.detail} numberOfLines={1}>
-          {detail}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-const celebrationStatStyles = StyleSheet.create({
-  cell: {
-    flex: 1,
-    alignItems: "center",
-    gap: 2,
-  },
-  label: {
-    fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    color: "#8A8078",
-  },
-  value: {
-    fontFamily: F.black,
-    fontSize: 18,
-    letterSpacing: -0.4,
-    color: "#FFF8F5",
-  },
-  detail: {
-    fontFamily: F.medium,
-    fontSize: 10,
-    color: "#C4B8B2",
-    maxWidth: 110,
-    textAlign: "center",
-  },
-});
-
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: {
@@ -250,17 +223,60 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
       maxWidth: 320,
     },
-    statsGrid: {
+    heroStatsCard: {
       width: "100%",
       maxWidth: 360,
-      flexDirection: "row",
       borderRadius: 18,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      paddingVertical: 16,
-      paddingHorizontal: 10,
+      paddingVertical: 20,
+      paddingHorizontal: 18,
       marginTop: 4,
+      gap: 16,
+      alignItems: "center",
+    },
+    heroStatBlock: {
+      width: "100%",
+      alignItems: "center",
+      gap: 4,
+    },
+    heroStatEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.4,
+      color: theme.colors.primary,
+    },
+    heroStatValue: {
+      fontFamily: F.black,
+      fontSize: 34,
+      lineHeight: 38,
+      letterSpacing: -0.8,
+      color: theme.colors.textPrimary,
+      textAlign: "center",
+    },
+    heroStatSubtext: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: theme.colors.textMuted,
+    },
+    heroStatDetail: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: theme.colors.textMuted,
+      maxWidth: 300,
+      textAlign: "center",
+    },
+    heroStatDivider: {
+      width: "100%",
+      height: 1,
+      backgroundColor: theme.colors.borderSoft,
+    },
+    sessionMeta: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: theme.colors.textMuted,
+      letterSpacing: 0.2,
     },
     prBanner: {
       borderRadius: 12,
@@ -283,6 +299,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
       maxWidth: 320,
       marginTop: 4,
+    },
+    shareHintAccent: {
+      fontFamily: F.bold,
+      color: theme.colors.primary,
     },
     shareButton: {
       width: "100%",
