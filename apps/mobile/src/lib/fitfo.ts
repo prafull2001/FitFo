@@ -951,19 +951,14 @@ function formatExerciseSummary(exercise: WorkoutExercise): string {
   }
 
   const targetLine = parts.join(" • ");
-  const trimmedNotes = exercise.notes?.trim() ?? "";
-  const noteLine = trimmedNotes
-    ? sentenceCase(trimmedNotes) || trimmedNotes
-    : "";
 
-  if (targetLine && noteLine) {
-    return `${targetLine} • ${noteLine}`;
-  }
   if (targetLine) {
     return targetLine;
   }
-  if (noteLine) {
-    return noteLine;
+
+  const trimmedNotes = exercise.notes?.trim() ?? "";
+  if (trimmedNotes) {
+    return sentenceCase(trimmedNotes) || trimmedNotes;
   }
 
   return "Follow coach notes";

@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { InlineEditableText } from "../components/InlineEditableText";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
+import { getExerciseImage } from "../lib/workoutImages";
 import {
   DEFAULT_REST_BETWEEN_SETS_SEC,
   getCreatorDisplayLabel,
@@ -826,13 +827,22 @@ export function SavedWorkoutDetailScreen({
                         style={styles.exerciseCard}
                       >
                         <View style={styles.exerciseHeader}>
-                          <View style={styles.exerciseIcon}>
-                            <Ionicons
-                              color={theme.colors.primary}
-                              name="barbell-outline"
-                              size={18}
-                            />
-                          </View>
+                          {(() => {
+                            const exImg = getExerciseImage(exercise.name);
+                            return exImg ? (
+                              <View style={styles.exerciseIcon}>
+                                <Image source={exImg} style={styles.exerciseIconImage} />
+                              </View>
+                            ) : (
+                              <View style={styles.exerciseIcon}>
+                                <Ionicons
+                                  color={theme.colors.primary}
+                                  name="barbell-outline"
+                                  size={18}
+                                />
+                              </View>
+                            );
+                          })()}
                           <View style={styles.exerciseCopy}>
                             {canEdit ? (
                               <InlineEditableText
@@ -1485,12 +1495,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     exerciseIcon: {
-      width: 48,
-      height: 48,
+      width: 80,
+      height: 80,
       borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
+      overflow: "hidden",
+    },
+    exerciseIconImage: {
+      width: 80,
+      height: 80,
     },
     exerciseRemoveButton: {
       width: 34,

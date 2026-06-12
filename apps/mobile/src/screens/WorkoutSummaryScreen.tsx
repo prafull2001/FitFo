@@ -12,6 +12,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
+import { getExerciseImage } from "../lib/workoutImages";
 import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutMeta,
@@ -257,65 +258,7 @@ export function WorkoutSummaryScreen({
         </Text>
       ) : null}
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionAccent} />
-          <Text style={styles.sectionTitle}>Session Details</Text>
-        </View>
-
-        {workout.started_at ? (
-          <View style={styles.detailCard}>
-            <Text style={styles.detailLabel}>Started</Text>
-            <Text style={styles.detailValue}>{formatCompletedWorkoutDate(workout.started_at)}</Text>
-          </View>
-        ) : null}
-
-        {detailChips.length > 0 ? (
-          <View style={styles.chipRow}>
-            {detailChips.map((chip) => (
-              <View key={chip} style={styles.detailChip}>
-                <Text style={styles.detailChipText}>{chip}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-
-
-        {workout.source_url ? (
-          <View style={styles.detailCard}>
-            <Text style={styles.detailLabel}>Source</Text>
-            <Pressable
-              onPress={() => void Linking.openURL(workout.source_url || "")}
-              style={({ pressed }) => [
-                styles.sourceButton,
-                pressed ? styles.sourceButtonPressed : null,
-              ]}
-            >
-              <Ionicons
-                color={sourceIconColor}
-                name={sourceIconName}
-                size={16}
-              />
-              <Text style={styles.sourceButtonText}>
-                {getCreatorDisplayLabel(workout.source_url, workout.title) ||
-                  formatSourceUrl(workout.source_url)}
-              </Text>
-              <Ionicons
-                color={theme.colors.primary}
-                name="open-outline"
-                size={14}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-
-        {workout.notes ? (
-          <View style={styles.detailCard}>
-            <Text style={styles.detailLabel}>Notes</Text>
-            <Text style={styles.detailBody}>{workout.notes}</Text>
-          </View>
-        ) : null}
-      </View>
+      {null}
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -328,17 +271,24 @@ export function WorkoutSummaryScreen({
             {workout.exercises.map((exercise) => (
               <View key={exercise.id} style={styles.exerciseCard}>
                 <View style={styles.exerciseHeader}>
-                  <View style={styles.exerciseIcon}>
-                    <Ionicons color={theme.colors.primary} name="barbell-outline" size={18} />
-                  </View>
+                  {(() => {
+                    const exImg = getExerciseImage(exercise.name);
+                    return exImg ? (
+                      <View style={styles.exerciseIcon}>
+                        <Image source={exImg} style={styles.exerciseIconImage} />
+                      </View>
+                    ) : (
+                      <View style={styles.exerciseIcon}>
+                        <Ionicons color={theme.colors.primary} name="barbell-outline" size={18} />
+                      </View>
+                    );
+                  })()}
                   <View style={styles.exerciseCopy}>
                     <Text style={styles.exerciseName}>
                       {titleCase(exercise.name) || exercise.name}
                     </Text>
                     <Text style={styles.exerciseSubtitle}>{exercise.subtitle}</Text>
-                    {exercise.blockName ? (
-                      <Text style={styles.exerciseMeta}>{exercise.blockName}</Text>
-                    ) : null}
+                    {null}
                   </View>
                 </View>
 
@@ -727,12 +677,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     exerciseIcon: {
-      width: 48,
-      height: 48,
+      width: 80,
+      height: 80,
       borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
+      overflow: "hidden",
+    },
+    exerciseIconImage: {
+      width: 80,
+      height: 80,
     },
     exerciseCopy: {
       flex: 1,
@@ -740,10 +695,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     exerciseName: {
       color: theme.colors.textPrimary,
-      fontSize: 28,
+      fontSize: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.9,
+      letterSpacing: -0.4,
     },
     exerciseSubtitle: {
       color: theme.colors.textSecondary,

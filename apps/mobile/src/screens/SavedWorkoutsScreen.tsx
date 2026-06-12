@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import {
+  Image,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -19,6 +20,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
   BRAND_ORANGE,
@@ -291,6 +293,10 @@ function StartTodayWorkoutRow({
     typeof routine.scheduledTimeMinutes === "number"
       ? formatScheduleTimeMinutes(routine.scheduledTimeMinutes)
       : null;
+  const exercises = routine.workoutPlan?.blocks?.flatMap(
+    (b) => b.exercises.map((e) => e.name),
+  );
+  const thumbSource = getWorkoutImage(routine.title, exercises);
 
   return (
     <Pressable
@@ -315,9 +321,15 @@ function StartTodayWorkoutRow({
       </View>
 
       <View style={styles.resumeWorkoutMainRow}>
-        <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
-          <Ionicons color="#FFFFFF" name="play" size={18} />
-        </View>
+        {thumbSource ? (
+          <View style={styles.workoutThumb}>
+            <Image source={thumbSource} style={styles.workoutThumbImage} />
+          </View>
+        ) : (
+          <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
+            <Ionicons color="#FFFFFF" name="play" size={18} />
+          </View>
+        )}
         <View style={styles.resumeWorkoutCopy}>
           <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
             {routine.title}
@@ -579,6 +591,10 @@ function UpcomingWorkoutRow({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const upcomingExercises = routine.workoutPlan?.blocks?.flatMap(
+    (b) => b.exercises.map((e) => e.name),
+  );
+  const upcomingThumb = getWorkoutImage(routine.title, upcomingExercises);
 
   const scheduledDate = useMemo(() => {
     if (!routine.scheduledFor) {
@@ -622,11 +638,17 @@ function UpcomingWorkoutRow({
         pressed ? styles.upcomingRowPressed : null,
       ]}
     >
-      <View style={styles.upcomingDatePill}>
-        <Text style={styles.upcomingDateLabel}>{dayLabel}</Text>
-        <Text style={styles.upcomingDateNumber}>{dayNumber}</Text>
-        <Text style={styles.upcomingDateMonth}>{monthLabel}</Text>
-      </View>
+      {upcomingThumb ? (
+        <View style={styles.workoutThumb}>
+          <Image source={upcomingThumb} style={styles.workoutThumbImage} />
+        </View>
+      ) : (
+        <View style={styles.upcomingDatePill}>
+          <Text style={styles.upcomingDateLabel}>{dayLabel}</Text>
+          <Text style={styles.upcomingDateNumber}>{dayNumber}</Text>
+          <Text style={styles.upcomingDateMonth}>{monthLabel}</Text>
+        </View>
+      )}
       <View style={styles.upcomingContent}>
         <Text numberOfLines={1} style={styles.upcomingTitle}>
           {routine.title}
@@ -1388,6 +1410,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -1.6,
+    },
+
+    workoutThumb: {
+      width: 52,
+      height: 52,
+      borderRadius: 14,
+      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : "#F0F0F0",
+      overflow: "hidden",
+      flexShrink: 0,
+    },
+    workoutThumbImage: {
+      width: 52,
+      height: 52,
     },
 
     bentoPressed: {

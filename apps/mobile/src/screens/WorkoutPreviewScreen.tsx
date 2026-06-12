@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { titleCase } from "../lib/fitfo";
+import { getExerciseImage } from "../lib/workoutImages";
 import {
   MUSCLE_GROUP_LABELS,
   getMuscleGroupsForPlan,
@@ -209,7 +211,9 @@ export function WorkoutPreviewScreen({
             </View>
 
             <View style={styles.exerciseList}>
-              {exercises.map(({ exercise }, index) => (
+              {exercises.map(({ exercise }, index) => {
+                const exImg = getExerciseImage(exercise.name);
+                return (
                 <View
                   key={`${exercise.name}-${index}`}
                   style={[
@@ -217,11 +221,17 @@ export function WorkoutPreviewScreen({
                     index < exercises.length - 1 && styles.exerciseRowBorder,
                   ]}
                 >
-                  <View style={[styles.exerciseIndex, { borderColor: accent }]}>
-                    <Text style={[styles.exerciseIndexText, { color: accent }]}>
-                      {String(index + 1).padStart(2, "0")}
-                    </Text>
-                  </View>
+                  {exImg ? (
+                    <View style={styles.exerciseThumb}>
+                      <Image source={exImg} style={styles.exerciseThumbImage} />
+                    </View>
+                  ) : (
+                    <View style={[styles.exerciseIndex, { borderColor: accent }]}>
+                      <Text style={[styles.exerciseIndexText, { color: accent }]}>
+                        {String(index + 1).padStart(2, "0")}
+                      </Text>
+                    </View>
+                  )}
                   <View style={styles.exerciseCopy}>
                     <Text numberOfLines={2} style={styles.exerciseName}>
                       {exercise.name}
@@ -231,7 +241,8 @@ export function WorkoutPreviewScreen({
                     </Text>
                   </View>
                 </View>
-              ))}
+                );
+              })}
             </View>
           </View>
         ) : null}
@@ -408,9 +419,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
+    exerciseThumb: {
+      width: 52,
+      height: 52,
+      borderRadius: 14,
+      overflow: "hidden",
+      flexShrink: 0,
+      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : "#F0F0F0",
+    },
+    exerciseThumbImage: {
+      width: 52,
+      height: 52,
+    },
     exerciseIndex: {
-      width: 44,
-      height: 44,
+      width: 52,
+      height: 52,
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",

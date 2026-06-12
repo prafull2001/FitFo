@@ -17,6 +17,7 @@ import {
   getBrandAccent,
 } from "../components/WorkoutCard";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
+import { getWorkoutImage } from "../lib/workoutImages";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
   MUSCLE_GROUPS,
@@ -246,6 +247,10 @@ function LibraryWorkoutCard({
   const sourceShortLabel = getSourceShortLabel(platform);
   const badgeLabel = isDraft ? "DRAFT" : routine.badgeLabel?.toUpperCase() || "IMPORTED";
   const lastEditedLabel = isDraft ? "Last edited" : null;
+  const exercises = routine.workoutPlan?.blocks?.flatMap(
+    (b) => b.exercises.map((e) => e.name),
+  );
+  const localThumb = getWorkoutImage(routine.title, exercises);
 
   return (
     <Pressable
@@ -262,6 +267,14 @@ function LibraryWorkoutCard({
           <View style={styles.cardThumb}>
             <Image
               source={{ uri: routine.thumbnailUrl }}
+              style={styles.cardThumbImage}
+              resizeMode="cover"
+            />
+          </View>
+        ) : localThumb ? (
+          <View style={styles.cardThumb}>
+            <Image
+              source={localThumb}
               style={styles.cardThumbImage}
               resizeMode="cover"
             />

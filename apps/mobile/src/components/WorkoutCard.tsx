@@ -10,6 +10,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { getCreatorDisplayLabel } from "../lib/fitfo";
+import { getWorkoutImage } from "../lib/workoutImages";
 import { getTheme } from "../theme";
 import type { SavedRoutinePreview } from "../types";
 
@@ -131,6 +132,10 @@ export function WorkoutCard({
   const creatorHandle = getCreatorDisplayLabel(routine.sourceUrl, routine.title);
   const sourceUrl = routine.sourceUrl || null;
   const platform = getSourcePlatform(sourceUrl);
+  const exercises = routine.workoutPlan?.blocks?.flatMap(
+    (b) => b.exercises.map((e) => e.name),
+  );
+  const localThumb = getWorkoutImage(routine.title, exercises);
 
   return (
     <Pressable
@@ -235,6 +240,14 @@ export function WorkoutCard({
             <View style={styles.lastHitThumb}>
               <Image
                 source={{ uri: routine.thumbnailUrl }}
+                style={styles.lastHitThumbImage}
+                resizeMode="cover"
+              />
+            </View>
+          ) : localThumb ? (
+            <View style={styles.lastHitThumb}>
+              <Image
+                source={localThumb}
                 style={styles.lastHitThumbImage}
                 resizeMode="cover"
               />

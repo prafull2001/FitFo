@@ -242,13 +242,12 @@ export function AddWorkoutModal({
       }
       setClipboardUrl(null);
       setHasDismissedClipboardSuggestion(false);
-      void readClipboardSuggestion();
       setIsPickingDate(false);
       setSelectedDate(null);
       autoSubmittedRef.current = null;
     }
     wasVisibleRef.current = visible;
-  }, [initialUrl, readClipboardSuggestion, visible]);
+  }, [initialUrl, visible]);
 
   useEffect(() => {
     if (!visible || !initialUrl) {

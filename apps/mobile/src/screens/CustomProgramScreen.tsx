@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { getWorkoutImage } from "../lib/workoutImages";
 import Svg, { Circle } from "react-native-svg";
 
 import {
@@ -429,7 +431,12 @@ export function CustomProgramScreen({
 
       <View style={styles.workoutList}>
         {selectedWeekWorkouts.length > 0 ? (
-          selectedWeekWorkouts.map((routine, index) => (
+          selectedWeekWorkouts.map((routine, index) => {
+            const exercises = routine.workoutPlan?.blocks?.flatMap(
+              (b) => b.exercises.map((e) => e.name),
+            );
+            const thumbSource = getWorkoutImage(routine.title, exercises);
+            return (
             <Pressable
               key={routine.id}
               onPress={() => onOpenWorkout(routine)}
@@ -439,12 +446,18 @@ export function CustomProgramScreen({
                 pressed ? styles.rowPressed : null,
               ]}
             >
-              <View
-                style={[
-                  styles.workoutStatusDot,
-                  index === 0 ? styles.workoutStatusDotNext : null,
-                ]}
-              />
+              {thumbSource ? (
+                <View style={styles.workoutThumb}>
+                  <Image source={thumbSource} style={styles.workoutThumbImage} />
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.workoutStatusDot,
+                    index === 0 ? styles.workoutStatusDotNext : null,
+                  ]}
+                />
+              )}
               <View style={styles.workoutCopy}>
                 <Text numberOfLines={1} style={styles.workoutTitle}>
                   {cleanProgramWorkoutTitle(routine.title)}
@@ -477,7 +490,8 @@ export function CustomProgramScreen({
                 />
               )}
             </Pressable>
-          ))
+            );
+          })
         ) : (
           <View style={styles.emptyPanel}>
             <Ionicons
@@ -830,6 +844,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.42)"
           : theme.colors.primary,
+    },
+    workoutThumb: {
+      width: 52,
+      height: 52,
+      borderRadius: 14,
+      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : "#F0F0F0",
+      overflow: "hidden",
+      flexShrink: 0,
+    },
+    workoutThumbImage: {
+      width: 52,
+      height: 52,
     },
     workoutStatusDot: {
       width: 12,
