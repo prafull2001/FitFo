@@ -535,7 +535,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
-      gap: 24,
+      gap: 16,
     },
     header: {
       flexDirection: "row",
@@ -595,11 +595,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "900",
     },
     profileHero: {
-      borderRadius: 28,
+      borderRadius: 26,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 22,
-      paddingHorizontal: 22,
-      gap: 18,
+      paddingTop: 20,
+      paddingBottom: 18,
+      paddingHorizontal: 16,
+      gap: 16,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
@@ -607,7 +608,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     profileIdentity: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 16,
+      gap: 14,
     },
     avatarRing: {
       width: 72,
@@ -645,7 +646,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     profileCopy: {
       flex: 1,
-      gap: 4,
+      gap: 2,
     },
     nameRow: {
       flexDirection: "row",
@@ -744,16 +745,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
     },
     infoList: {
-      gap: 14,
+      gap: 12,
     },
     infoCard: {
       borderRadius: 22,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 18,
-      paddingHorizontal: 18,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
+      gap: 12,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.softCard,
@@ -803,7 +804,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.3,
     },
     dangerZone: {
-      marginTop: 28,
+      marginTop: 16,
       gap: 10,
     },
     dangerEyebrow: {
