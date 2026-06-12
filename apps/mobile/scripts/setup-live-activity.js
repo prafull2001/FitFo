@@ -58,6 +58,67 @@ const WIDGET_RESOURCES = [
 
 const DEPLOYMENT_TARGET = "16.2";
 const WIDGET_BUNDLE_SUFFIX = "FitFoLiveActivity";
+const WIDGET_FONT_HELPER_SOURCE = `import CoreText
+import SwiftUI
+
+#if canImport(WidgetKit)
+
+@available(iOS 16.2, *)
+private enum FitFoSatoshiFont {
+  static let regular = "Satoshi-Regular"
+  static let medium = "Satoshi-Medium"
+  static let bold = "Satoshi-Bold"
+  static let black = "Satoshi-Black"
+
+  private static let fileNames = [
+    "Satoshi-Regular",
+    "Satoshi-Medium",
+    "Satoshi-Bold",
+    "Satoshi-Black",
+  ]
+
+  private static let registerFontsOnce: Void = {
+    for fileName in fileNames {
+      guard let url = Bundle.main.url(forResource: fileName, withExtension: "ttf") else {
+        continue
+      }
+
+      var error: Unmanaged<CFError>?
+      CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
+      error?.release()
+    }
+  }()
+
+  static func registerFonts() {
+    _ = registerFontsOnce
+  }
+}
+
+@available(iOS 16.2, *)
+extension Font {
+  static func satoshiRegular(_ size: CGFloat) -> Font {
+    FitFoSatoshiFont.registerFonts()
+    return .custom(FitFoSatoshiFont.regular, size: size)
+  }
+
+  static func satoshiMedium(_ size: CGFloat) -> Font {
+    FitFoSatoshiFont.registerFonts()
+    return .custom(FitFoSatoshiFont.medium, size: size)
+  }
+
+  static func satoshiBold(_ size: CGFloat) -> Font {
+    FitFoSatoshiFont.registerFonts()
+    return .custom(FitFoSatoshiFont.bold, size: size)
+  }
+
+  static func satoshiBlack(_ size: CGFloat) -> Font {
+    FitFoSatoshiFont.registerFonts()
+    return .custom(FitFoSatoshiFont.black, size: size)
+  }
+}
+
+#endif
+`;
 
 function log(msg) {
   console.log(`[setup-live-activity] ${msg}`);
@@ -262,7 +323,20 @@ function copyWidgetFonts() {
   }
 }
 
+function ensureWidgetFontHelperFile() {
+  const dest = path.join(IOS_DIR, WIDGET_DIR_NAME, "FitFoSatoshiFont.swift");
+  if (fs.existsSync(dest)) {
+    log("Skip FitFoSatoshiFont.swift (already exists).");
+    return;
+  }
+
+  fs.writeFileSync(dest, WIDGET_FONT_HELPER_SOURCE);
+  log(`Created ${WIDGET_DIR_NAME}/FitFoSatoshiFont.swift.`);
+}
+
 function ensureWidgetSources(project, widgetGroup, targetUuid) {
+  ensureWidgetFontHelperFile();
+
   for (const fileName of WIDGET_SOURCES) {
     if (fileAlreadyInGroup(project, widgetGroup.uuid, fileName)) {
       log(`Skip ${fileName} (already in widget group).`);

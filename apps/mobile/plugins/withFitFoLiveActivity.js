@@ -24,9 +24,9 @@ function withLiveActivityXcodeTarget(config) {
     // it after Expo finishes the rest of its iOS mods.
     const scriptPath = path.join(__dirname, "..", "scripts", "setup-live-activity.js");
     try {
-      // require() runs the script which performs idempotent edits.
+      // Load and invoke the script which performs idempotent edits.
       delete require.cache[require.resolve(scriptPath)];
-      require(scriptPath);
+      require(scriptPath)();
     } catch (error) {
       console.warn(
         "[withFitFoLiveActivity] Failed to register widget target via setup script:",
