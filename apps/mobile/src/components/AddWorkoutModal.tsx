@@ -657,8 +657,12 @@ export function AddWorkoutModal({
                       />
                       <View style={styles.inputField}>
                         {!url ? (
-                          <Text pointerEvents="none" style={styles.inputPlaceholder}>
-                            Paste TikTok or Instagram link...
+                          <Text
+                            numberOfLines={1}
+                            pointerEvents="none"
+                            style={styles.inputPlaceholder}
+                          >
+                            Paste TikTok or IG link...
                           </Text>
                         ) : null}
                         <TextInput
@@ -1245,7 +1249,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     inputPlaceholder: {
       color: theme.colors.textMuted,
       fontFamily: "Satoshi-Medium",
-      fontSize: 16,
+      fontSize: 14,
       fontWeight: "500",
       left: 0,
       position: "absolute",
@@ -1262,6 +1266,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     inlinePasteButton: {
       alignItems: "center",
+      flexShrink: 0,
       justifyContent: "center",
       minHeight: 38,
       paddingHorizontal: 4,
