@@ -33,6 +33,10 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
           <Text numberOfLines={2} style={styles.workoutName}>
             {stats.title}
           </Text>
+
+          <View style={styles.storePill}>
+            <Text style={styles.storePillText}>get fitfo</Text>
+          </View>
         </View>
       </View>
     );
@@ -94,6 +98,22 @@ const styles = StyleSheet.create({
     color: "#FFF8F5",
     letterSpacing: -0.4,
     maxWidth: 320,
+    textAlign: "center",
+    ...stickerTextShadow,
+  },
+  storePill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255, 130, 56, 0.7)",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    marginTop: 4,
+  },
+  storePillText: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    color: "#FF8238",
+    letterSpacing: 0.3,
     textAlign: "center",
     ...stickerTextShadow,
   },

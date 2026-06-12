@@ -4,8 +4,9 @@ import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
 
+import { APP_STORE_URL } from "./storeUrls";
+
 const FITFO_SOURCE_APPLICATION = "com.fitfo.mobile";
-const FITFO_ATTRIBUTION_URL = "https://www.fitfo.app";
 
 export type InstagramShareResult =
   | { ok: true }
@@ -20,6 +21,7 @@ function normalizeFileUri(uri: string): string {
 
 export async function shareStickerViewToInstagramStories(
   captureTarget: RefObject<View | null>,
+  backgroundImageUri: string,
 ): Promise<InstagramShareResult> {
   if (!captureTarget.current) {
     return {
@@ -48,8 +50,9 @@ export async function shareStickerViewToInstagramStories(
     await Share.shareSingle({
       social: Social.InstagramStories,
       appId: FITFO_SOURCE_APPLICATION,
+      backgroundImage: normalizeFileUri(backgroundImageUri),
       stickerImage: normalizeFileUri(stickerUri),
-      attributionURL: FITFO_ATTRIBUTION_URL,
+      attributionURL: APP_STORE_URL,
     });
     return { ok: true };
   } catch (error) {

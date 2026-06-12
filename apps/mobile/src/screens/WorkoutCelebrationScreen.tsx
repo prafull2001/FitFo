@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -11,7 +12,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
+import { pickStoryBackgroundPhoto } from "../lib/pickStoryBackgroundPhoto";
 import { shareStickerViewToInstagramStories } from "../lib/shareToInstagramStories";
+import { APP_STORE_URL } from "../lib/storeUrls";
 import {
   buildWorkoutShareStats,
   type WorkoutShareStats,
@@ -60,13 +63,24 @@ export function WorkoutCelebrationScreen({
     }
 
     setIsSharing(true);
+
+    const backgroundImageUri = await pickStoryBackgroundPhoto();
+    if (!backgroundImageUri) {
+      setIsSharing(false);
+      return;
+    }
+
     posthog.capture("workout_share_started", {
       workout_id: workout.id,
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
+      has_background_photo: true,
     });
 
-    const result = await shareStickerViewToInstagramStories(stickerCaptureRef);
+    const result = await shareStickerViewToInstagramStories(
+      stickerCaptureRef,
+      backgroundImageUri,
+    );
     setIsSharing(false);
 
     if (result.ok) {
@@ -140,10 +154,25 @@ export function WorkoutCelebrationScreen({
         ) : null}
 
         <Text style={styles.shareHint}>
-          take your pic first, then add the fitfo sticker. tag{" "}
+          snap your pic, we&apos;ll add your stats on top. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it. might repost.
         </Text>
+
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Get Fitfo on the App Store"
+          onPress={() => {
+            void Linking.openURL(APP_STORE_URL);
+          }}
+          style={({ pressed }) => [
+            styles.storeLinkButton,
+            pressed ? styles.storeLinkButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.primary} name="logo-apple" size={14} />
+          <Text style={styles.storeLinkButtonText}>get fitfo</Text>
+        </Pressable>
 
         <Pressable
           accessibilityRole="button"
@@ -303,6 +332,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     shareHintAccent: {
       fontFamily: F.bold,
       color: theme.colors.primary,
+    },
+    storeLinkButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: "rgba(255, 111, 34, 0.35)",
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+    },
+    storeLinkButtonPressed: {
+      opacity: 0.8,
+    },
+    storeLinkButtonText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: theme.colors.primary,
+      letterSpacing: 0.2,
     },
     shareButton: {
       width: "100%",
