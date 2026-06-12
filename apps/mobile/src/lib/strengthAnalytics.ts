@@ -198,6 +198,8 @@ const ALIAS_ENTRIES: Array<[string, string, StrMuscleGroup]> = [
   ["Leg Curl",                    "Leg Curl",                 "Legs"],
   ["Hamstring Curl",              "Leg Curl",                 "Legs"],
   ["Lying Leg Curl",              "Leg Curl",                 "Legs"],
+  ["Nordic Curl",                 "Nordic Curl",              "Legs"],
+  ["Nordic Curls",                "Nordic Curl",              "Legs"],
   ["Lunge",                       "Lunge",                    "Legs"],
   ["Dumbbell Lunge",              "Lunge",                    "Legs"],
   ["Walking Lunge",               "Lunge",                    "Legs"],

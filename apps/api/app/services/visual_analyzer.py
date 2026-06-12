@@ -101,6 +101,7 @@ EXERCISE_TAXONOMY: dict[str, str] = {
     "bulgarian_split_squat":      "Bulgarian Split Squat",
     "leg_extension":              "Leg Extension",
     "leg_curl":                   "Leg Curl",
+    "nordic_curl":                "Nordic Curl",
     "hip_thrust":                 "Hip Thrust",
     "glute_bridge":               "Glute Bridge",
     "calf_raise":                 "Calf Raise",

@@ -200,6 +200,7 @@ _EXERCISE_GROUP_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"\bleg\s*extensions?\b"),
         re.compile(r"\bleg\s*curl\b"),
         re.compile(r"\bham(?:string)?\s*curl\b"),
+        re.compile(r"\bnordic\s*curl(?:s)?\b"),
         re.compile(r"\bhip\s*(?:adduction|abduction)\b"),
         re.compile(r"\badductor(?:s)?\b"),
         re.compile(r"\babductor(?:s)?\b"),

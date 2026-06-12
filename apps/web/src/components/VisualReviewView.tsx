@@ -49,6 +49,7 @@ const EXERCISE_OPTIONS: { key: string; label: string }[] = [
   { key: "bulgarian_split_squat", label: "Bulgarian Split Squat" },
   { key: "leg_extension", label: "Leg Extension" },
   { key: "leg_curl", label: "Leg Curl" },
+  { key: "nordic_curl", label: "Nordic Curl" },
   { key: "hip_thrust", label: "Hip Thrust" },
   { key: "glute_bridge", label: "Glute Bridge" },
   { key: "calf_raise", label: "Calf Raise" },

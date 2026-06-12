@@ -1598,7 +1598,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     targetRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
+      alignItems: "flex-start",
       gap: 14,
       marginTop: 2,
     },
@@ -1634,7 +1634,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.surface,
     },
     targetField: {
-      minWidth: 64,
+      flex: 1,
+      minWidth: 0,
       gap: 2,
     },
     targetLabel: {

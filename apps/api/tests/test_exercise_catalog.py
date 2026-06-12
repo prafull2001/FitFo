@@ -44,6 +44,12 @@ class MatcherTests(unittest.TestCase):
         assert match is not None
         self.assertEqual(match.entry.id, "incline_db_press")
 
+    def test_match_nordic_curl_aliases(self) -> None:
+        for query in ("nordic curls", "nordic hamstring curl", "natural leg curl"):
+            match = cat.match_exercise(query)
+            assert match is not None, query
+            self.assertEqual(match.entry.id, "nordic_curl")
+
     def test_match_returns_none_for_garbage(self) -> None:
         self.assertIsNone(cat.match_exercise("xyzzy floob machine"))
 

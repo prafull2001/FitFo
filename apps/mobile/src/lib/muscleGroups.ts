@@ -99,6 +99,7 @@ const KEYWORD_TABLE: Array<{ group: MuscleGroup; patterns: RegExp[] }> = [
       /\bleg\s*extensions?\b/,
       /\bleg\s*curl(?:s)?\b/,
       /\bham(?:string)?\s*curl(?:s)?\b/,
+      /\bnordic\s*curl(?:s)?\b/,
       /\bhip\s*(?:adduction|abduction)\b/,
       /\badductor(?:s)?\b/,
       /\babductor(?:s)?\b/,

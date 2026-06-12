@@ -35,6 +35,7 @@ import {
 import type { CoachChatMessage } from "./src/components/CoachSheet";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
+import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
 import {
   SavedWorkoutsCoachmark,
   type CoachmarkPlacement,
@@ -594,6 +595,9 @@ export default function App() {
     workout: CompletedWorkoutRecord;
     durationSec: number;
   } | null>(null);
+  const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
+    string[] | null
+  >(null);
   const [selectedSavedRoutine, setSelectedSavedRoutine] =
     useState<SavedRoutinePreview | null>(null);
   const [workoutPreviewRoutine, setWorkoutPreviewRoutine] =
@@ -3020,7 +3024,7 @@ export default function App() {
           setIsSavedLibraryVisible(false);
           setSavedWorkoutsError(null);
           if (draft.warnings.length > 0) {
-            Alert.alert("Workout created", draft.warnings.join("\n"));
+            setVoiceWorkoutCreatedWarnings(draft.warnings);
           }
         } catch (error) {
           const message =
@@ -5420,6 +5424,13 @@ export default function App() {
           />
         </View>
       ) : null}
+
+      <VoiceWorkoutCreatedModal
+        onDismiss={() => setVoiceWorkoutCreatedWarnings(null)}
+        themeMode={themeMode}
+        visible={voiceWorkoutCreatedWarnings != null}
+        warnings={voiceWorkoutCreatedWarnings ?? []}
+      />
     </SafeAreaView>
     </GestureHandlerRootView>
     </SafeAreaProvider>
