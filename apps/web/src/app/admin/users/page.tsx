@@ -155,13 +155,11 @@ export default function AdminUsersPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const PAGE_SIZE = 50;
 
   const posthogProjectUrl =
-    (typeof window !== "undefined" ? "" : "") ||
-    process.env.NEXT_PUBLIC_POSTHOG_PROJECT_URL?.trim() ||
-    "";
+    process.env.NEXT_PUBLIC_POSTHOG_PROJECT_URL?.trim() || "";
 
   useEffect(() => {
     debounceRef.current = setTimeout(() => setDebouncedSearch(search), 300);
