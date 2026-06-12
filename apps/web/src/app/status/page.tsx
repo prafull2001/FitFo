@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function StatusPage() {
-  const { components, apiProbe } = await resolveSystemComponents();
+  const { components } = await resolveSystemComponents();
   const overallStatus = worstStatus(components.map((component) => component.status));
   const activeIncidents = STATUS_INCIDENTS.filter(
     (incident) => incident.status !== "resolved",
@@ -67,10 +67,7 @@ export default async function StatusPage() {
             <OverallStatusBanner status={overallStatus} />
 
             <p className="mt-4 text-[12px] text-[var(--text-muted)]">
-              Last checked{" "}
-              {formatStatusTimestamp(new Date().toISOString())}
-              {apiProbe === "fail" ? " · API probe failed" : null}
-              {" · "}Page reviewed{" "}
+              Page reviewed{" "}
               {formatStatusTimestamp(STATUS_PAGE_META.lastReviewedAt)}
             </p>
           </div>
@@ -269,11 +266,6 @@ function ComponentRow({ component }: { component: ResolvedComponent }) {
         <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {component.description}
         </p>
-        {component.source === "probe" ? (
-          <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">
-            Checked live just now
-          </p>
-        ) : null}
       </div>
       <StatusPill status={component.status} />
     </div>

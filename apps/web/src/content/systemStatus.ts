@@ -2,7 +2,7 @@
  * Customer-facing system status. Update this file when something breaks,
  * is degraded, or when you ship a fix users should know about.
  *
- * Live API health is probed on each /status page load; other rows are manual.
+ * All rows are manual — edit `status` here when you need to reflect an outage.
  */
 
 export type ServiceStatus =
@@ -21,10 +21,7 @@ export interface SystemComponent {
   id: string;
   name: string;
   description: string;
-  /** Manual status, overridden when `probeKey` is set and the probe fails. */
   status: ServiceStatus;
-  /** When set, /status probes this dependency on each request. */
-  probeKey?: "api";
 }
 
 export interface IncidentUpdate {
@@ -55,7 +52,6 @@ export const SYSTEM_COMPONENTS: SystemComponent[] = [
     name: "Fitfo API",
     description: "Syncs workouts, accounts, imports, and subscriptions.",
     status: "operational",
-    probeKey: "api",
   },
   {
     id: "video-import",

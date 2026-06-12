@@ -4,57 +4,19 @@ import {
   type SystemComponent,
 } from "@/content/systemStatus";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const HEALTH_TIMEOUT_MS = 4_000;
-
-export type ProbeResult = "ok" | "fail" | "skipped";
-
 export interface ResolvedComponent extends SystemComponent {
-  source: "manual" | "probe";
-}
-
-async function probeApiHealth(): Promise<ProbeResult> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`${API_BASE}/health`, {
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      return "fail";
-    }
-    const payload = (await response.json()) as { status?: string };
-    return payload.status === "ok" ? "ok" : "fail";
-  } catch {
-    return "fail";
-  } finally {
-    clearTimeout(timeout);
-  }
+  source: "manual";
 }
 
 export async function resolveSystemComponents(): Promise<{
   components: ResolvedComponent[];
-  apiProbe: ProbeResult;
 }> {
-  const apiProbe = await probeApiHealth();
-
-  const components = SYSTEM_COMPONENTS.map((component) => {
-    if (component.probeKey !== "api") {
-      return { ...component, source: "manual" as const };
-    }
-
-    if (apiProbe === "ok") {
-      return { ...component, status: "operational", source: "probe" as const };
-    }
-
-    // Keep the manual row when the live probe fails (e.g. env not wired on
-    // the web host). Do not auto-downgrade to degraded.
-    return { ...component, source: "manual" as const };
-  });
-
-  return { components, apiProbe };
+  return {
+    components: SYSTEM_COMPONENTS.map((component) => ({
+      ...component,
+      source: "manual" as const,
+    })),
+  };
 }
 
 const STATUS_RANK: Record<ServiceStatus, number> = {
