@@ -1514,8 +1514,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 22,
       padding: 16,
       gap: 12,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: theme.colors.borderSoft,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.22)",
       backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
     },
