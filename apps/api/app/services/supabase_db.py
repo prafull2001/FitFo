@@ -135,7 +135,8 @@ def _utc_now_iso() -> str:
 PROFILE_SELECT_FIELDS = (
     "id, full_name, username, instagram_handle, phone, email, apple_user_id, "
     "avatar_url, free_access_started_at, creator_pass_code, "
-    "creator_pass_redeemed_at, created_at, updated_at"
+    "creator_pass_redeemed_at, creator_code_trial_code, "
+    "creator_code_trial_expires_at, created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -877,6 +878,33 @@ def redeem_creator_pass(profile_id: str, *, code: str) -> Dict[str, Any]:
             {
                 "creator_pass_code": code,
                 "creator_pass_redeemed_at": _utc_now_iso(),
+            }
+        )
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def redeem_creator_code_trial(
+    profile_id: str,
+    *,
+    code: str,
+    trial_expires_at: str,
+) -> Dict[str, Any]:
+    """Grant timed Pro access from a public creator code (e.g. Striker)."""
+    existing = get_profile_by_id(profile_id)
+    if existing is None:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "creator_code_trial_code": code,
+                "creator_code_trial_expires_at": trial_expires_at,
             }
         )
         .eq("id", profile_id)

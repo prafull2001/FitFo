@@ -64,6 +64,20 @@ class FitfoProBypassTests(unittest.TestCase):
         out = fitfo_pro_access.embed_fitfo_pro_bypass(profile)
         self.assertFalse(out["fitfo_pro_bypass"])
 
+    def test_active_creator_code_trial_grants_bypass(self) -> None:
+        profile = {
+            "id": "u",
+            "creator_code_trial_expires_at": "2999-01-01T00:00:00Z",
+        }
+        self.assertTrue(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
+
+    def test_expired_creator_code_trial_does_not_grant_bypass(self) -> None:
+        profile = {
+            "id": "u",
+            "creator_code_trial_expires_at": "2020-01-01T00:00:00Z",
+        }
+        self.assertFalse(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
+
 
 if __name__ == "__main__":
     unittest.main()

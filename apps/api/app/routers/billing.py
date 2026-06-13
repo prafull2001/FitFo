@@ -34,6 +34,17 @@ class CreatorPassRedeemResponse(BaseModel):
     reason: Optional[Literal["unknown", "not_configured"]] = None
 
 
+class CreatorCodeRedeemRequest(BaseModel):
+    code: str
+
+
+class CreatorCodeRedeemResponse(BaseModel):
+    ok: bool
+    code: str
+    trial_expires_at: Optional[str] = None
+    reason: Optional[Literal["expired", "unknown", "not_configured"]] = None
+
+
 @router.post("/creator-code/validate", response_model=CreatorCodeValidateResponse)
 def validate_creator_code(
     body: CreatorCodeValidateRequest,
@@ -47,6 +58,37 @@ def validate_creator_code(
         offering_id=result.offering_id,
         expires_at=result.expires_at,
         reason=result.reason,
+    )
+
+
+@router.post("/creator-code/redeem", response_model=CreatorCodeRedeemResponse)
+def redeem_creator_code(
+    body: CreatorCodeRedeemRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> CreatorCodeRedeemResponse:
+    redemption = creator_codes.redeem_creator_code_trial(body.code)
+    if not redemption.ok or not redemption.trial_expires_at:
+        return CreatorCodeRedeemResponse(
+            ok=False,
+            code=redemption.code,
+            reason=redemption.reason,
+        )
+    try:
+        supabase_db.redeem_creator_code_trial(
+            profile_id,
+            code=redemption.code,
+            trial_expires_at=redemption.trial_expires_at,
+        )
+    except ProfileNotFoundError:
+        return CreatorCodeRedeemResponse(
+            ok=False,
+            code=redemption.code,
+            reason="unknown",
+        )
+    return CreatorCodeRedeemResponse(
+        ok=True,
+        code=redemption.code,
+        trial_expires_at=redemption.trial_expires_at,
     )
 
 

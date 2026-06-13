@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.routers.deps import require_profile_id
-from app.services.creator_codes import validate_creator_code
+from app.services.creator_codes import redeem_creator_code_trial, validate_creator_code
 
 
 def _set_campaign_env(monkeypatch, *, expires_at: str = "2999-01-01T00:00:00Z") -> None:
@@ -78,6 +79,46 @@ def test_validate_endpoint_requires_auth(monkeypatch) -> None:
     response = client.post("/billing/creator-code/validate", json={"code": "nuno"})
 
     assert response.status_code == 401
+
+
+def test_redeem_grants_seven_day_trial(monkeypatch) -> None:
+    _set_campaign_env(monkeypatch, expires_at="2999-01-01T00:00:00Z")
+    monkeypatch.setenv("CREATOR_CODE_TRIAL_DAYS", "7")
+
+    result = redeem_creator_code_trial(
+        "striker",
+        now=datetime(2026, 6, 13, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert result.ok is True
+    assert result.code == "STRIKER"
+    assert result.trial_expires_at == "2026-06-20T12:00:00Z"
+
+
+def test_redeem_endpoint_persists_trial(monkeypatch) -> None:
+    _set_campaign_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_CODE_TRIAL_DAYS", "7")
+    app.dependency_overrides[require_profile_id] = lambda: "user-123"
+    client = TestClient(app)
+
+    with patch("app.routers.billing.supabase_db.redeem_creator_code_trial") as redeem:
+        redeem.return_value = {
+            "id": "user-123",
+            "creator_code_trial_code": "STRIKER",
+            "creator_code_trial_expires_at": "2026-06-20T12:00:00Z",
+        }
+        try:
+            response = client.post("/billing/creator-code/redeem", json={"code": "striker"})
+        finally:
+            app.dependency_overrides.pop(require_profile_id, None)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["code"] == "STRIKER"
+    assert body["trial_expires_at"] is not None
+    assert body["trial_expires_at"].startswith("2026-06-20T")
+    redeem.assert_called_once()
 
 
 def test_validate_endpoint_uses_authenticated_profile(monkeypatch) -> None:

@@ -14,6 +14,7 @@ With no env vars set, every account goes through the normal RevenueCat paywall.
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from app.services import subscription_state
@@ -40,9 +41,34 @@ def _phone_variants(value: Any) -> set[str]:
     return variants
 
 
+def _parse_utc_datetime(value: Any) -> datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def profile_has_active_creator_code_trial(profile: Mapping[str, Any]) -> bool:
+    expires_at = _parse_utc_datetime(profile.get("creator_code_trial_expires_at"))
+    if expires_at is None:
+        return False
+    return datetime.now(timezone.utc) < expires_at
+
+
 def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
     """True when this account should be treated as Pro on the backend."""
     if profile.get("creator_pass_redeemed_at"):
+        return True
+
+    if profile_has_active_creator_code_trial(profile):
         return True
 
     user_id = str(profile.get("id") or "").strip()

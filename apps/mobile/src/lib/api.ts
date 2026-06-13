@@ -7,6 +7,8 @@ import type {
   BodyWeightEntryRecord,
   CompletedWorkoutCreateRequest,
   CompletedWorkoutRecord,
+  CreatorCodeRedeemRequest,
+  CreatorCodeRedeemResponse,
   CreatorCodeValidateRequest,
   CreatorCodeValidateResponse,
   CreatorPassRedeemRequest,
@@ -285,6 +287,17 @@ export async function validateCreatorCode(
   body: CreatorCodeValidateRequest,
 ): Promise<CreatorCodeValidateResponse> {
   return request<CreatorCodeValidateResponse>("/billing/creator-code/validate", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function redeemCreatorCode(
+  accessToken: string,
+  body: CreatorCodeRedeemRequest,
+): Promise<CreatorCodeRedeemResponse> {
+  return request<CreatorCodeRedeemResponse>("/billing/creator-code/redeem", {
     method: "POST",
     accessToken,
     body: JSON.stringify(body),

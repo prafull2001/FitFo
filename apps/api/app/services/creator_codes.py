@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 CreatorCodeReason = Literal["expired", "unknown", "not_configured"]
@@ -14,6 +14,14 @@ class CreatorCodeValidation:
     code: str
     offering_id: Optional[str] = None
     expires_at: Optional[str] = None
+    reason: Optional[CreatorCodeReason] = None
+
+
+@dataclass(frozen=True)
+class CreatorCodeRedemption:
+    ok: bool
+    code: str
+    trial_expires_at: Optional[str] = None
     reason: Optional[CreatorCodeReason] = None
 
 
@@ -53,8 +61,7 @@ def validate_creator_code(
 ) -> CreatorCodeValidation:
     normalized = normalize_creator_code(code)
     configured_codes = _configured_codes()
-    offering_id = (os.environ.get("CREATOR_CODE_OFFERING_ID") or "").strip()
-    expires_at = _parse_expiry(os.environ.get("CREATOR_CODE_EXPIRES_AT") or "")
+    campaign_expires_at = _parse_expiry(os.environ.get("CREATOR_CODE_EXPIRES_AT") or "")
 
     if normalized not in configured_codes:
         return CreatorCodeValidation(
@@ -63,7 +70,7 @@ def validate_creator_code(
             reason="unknown",
         )
 
-    if not offering_id or expires_at is None:
+    if not configured_codes or campaign_expires_at is None:
         return CreatorCodeValidation(
             valid=False,
             code=normalized,
@@ -75,18 +82,55 @@ def validate_creator_code(
         current = current.replace(tzinfo=timezone.utc)
     current = current.astimezone(timezone.utc)
 
-    expires_at_iso = expires_at.isoformat().replace("+00:00", "Z")
-    if current >= expires_at:
+    campaign_expires_at_iso = campaign_expires_at.isoformat().replace("+00:00", "Z")
+    if current >= campaign_expires_at:
         return CreatorCodeValidation(
             valid=False,
             code=normalized,
-            expires_at=expires_at_iso,
+            expires_at=campaign_expires_at_iso,
             reason="expired",
         )
 
+    offering_id = (os.environ.get("CREATOR_CODE_OFFERING_ID") or "").strip() or None
     return CreatorCodeValidation(
         valid=True,
         code=normalized,
         offering_id=offering_id,
-        expires_at=expires_at_iso,
+        expires_at=campaign_expires_at_iso,
+    )
+
+
+def creator_code_trial_days() -> int:
+    raw = (os.environ.get("CREATOR_CODE_TRIAL_DAYS") or "7").strip()
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 7
+    return max(1, min(days, 90))
+
+
+def redeem_creator_code_trial(
+    code: str,
+    *,
+    now: Optional[datetime] = None,
+) -> CreatorCodeRedemption:
+    """Validate a public creator code and compute a timed Pro trial window."""
+    validation = validate_creator_code(code, now=now)
+    if not validation.valid:
+        return CreatorCodeRedemption(
+            ok=False,
+            code=validation.code,
+            reason=validation.reason,
+        )
+
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(timezone.utc)
+    trial_end = current + timedelta(days=creator_code_trial_days())
+    trial_expires_at = trial_end.isoformat().replace("+00:00", "Z")
+    return CreatorCodeRedemption(
+        ok=True,
+        code=validation.code,
+        trial_expires_at=trial_expires_at,
     )

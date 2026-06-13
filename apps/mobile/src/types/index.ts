@@ -153,6 +153,17 @@ export interface CreatorCodeValidateResponse {
   reason: "expired" | "unknown" | "not_configured" | null;
 }
 
+export interface CreatorCodeRedeemRequest {
+  code: string;
+}
+
+export interface CreatorCodeRedeemResponse {
+  ok: boolean;
+  code: string;
+  trial_expires_at: string | null;
+  reason: "expired" | "unknown" | "not_configured" | null;
+}
+
 export interface CreatorPassRedeemRequest {
   code: string;
 }

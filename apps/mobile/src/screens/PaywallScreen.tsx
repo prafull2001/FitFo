@@ -15,7 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import type { PurchasesPackage } from "react-native-purchases";
 
-import { validateCreatorCode } from "../lib/api";
+import { redeemCreatorCode } from "../lib/api";
 import {
   isCreatorPassCode,
   normalizeCreatorPassCode,
@@ -33,8 +33,6 @@ import { getTheme, type ThemeMode } from "../theme";
 const TRIAL_DAYS = 7;
 const FALLBACK_ANNUAL_PRICE = "$39.99";
 const FALLBACK_MONTHLY_PRICE = "$5.99";
-const CREATOR_FALLBACK_ANNUAL_PRICE = "$34.99";
-const CREATOR_FALLBACK_MONTHLY_PRICE = "$4.99";
 
 const BENEFITS: ReadonlyArray<string> = [
   "Import workouts from TikTok & Instagram in seconds",
@@ -48,7 +46,7 @@ type PlanKey = "annual" | "monthly";
 type CreatorCodeState =
   | { kind: "idle" }
   | { kind: "validating" }
-  | { kind: "applied"; code: string; offeringId: string; expiresAt: string | null }
+  | { kind: "code_trial"; code: string; trialExpiresAt: string }
   | { kind: "free_pass"; code: string }
   | { kind: "invalid"; code: string; message: string };
 
@@ -169,10 +167,10 @@ export function PaywallScreen({
 
   const sdkOk = isRevenueCatSdkAvailable();
   const nativeOk = isRevenueCatNativePaywallSupported();
-  const appliedCreatorCode =
-    creatorCodeState.kind === "applied" ? creatorCodeState : null;
   const appliedFreePass =
     creatorCodeState.kind === "free_pass" ? creatorCodeState : null;
+  const appliedCodeTrial =
+    creatorCodeState.kind === "code_trial" ? creatorCodeState : null;
   const creatorCodeBusy = creatorCodeState.kind === "validating";
 
   useEffect(() => {
@@ -233,9 +231,8 @@ export function PaywallScreen({
   const handleCreatorCodeChange = useCallback(
     (value: string) => {
       setCreatorCodeInput(value);
-      if (creatorCodeState.kind === "applied") {
+      if (creatorCodeState.kind === "code_trial") {
         setCreatorCodeState({ kind: "idle" });
-        void loadPackages(null).catch(() => undefined);
       } else if (creatorCodeState.kind === "invalid") {
         setCreatorCodeState({ kind: "idle" });
       }
@@ -309,21 +306,20 @@ export function PaywallScreen({
 
     setCreatorCodeState({ kind: "validating" });
     try {
-      const result = await validateCreatorCode(accessToken, { code });
-      if (result.valid && result.offering_id) {
+      const result = await redeemCreatorCode(accessToken, { code });
+      if (result.ok && result.trial_expires_at) {
         setCreatorCodeInput(result.code);
         setCreatorCodeState({
-          kind: "applied",
+          kind: "code_trial",
           code: result.code,
-          offeringId: result.offering_id,
-          expiresAt: result.expires_at,
+          trialExpiresAt: result.trial_expires_at,
         });
-        posthog.capture("creator_code_applied", {
+        posthog.capture("creator_code_redeemed", {
           creator_code: result.code,
-          offering_id: result.offering_id,
-          expires_at: result.expires_at,
+          trial_expires_at: result.trial_expires_at,
         });
-        await loadPackages(result.offering_id);
+        await onCreatorPassRedeemed?.();
+        onUnlocked();
         return;
       }
 
@@ -336,14 +332,12 @@ export function PaywallScreen({
         creator_code: result.code,
         reason: result.reason,
       });
-      await loadPackages(null);
     } catch {
       setCreatorCodeState({
         kind: "invalid",
         code: normalizedCode,
-        message: "Could not check that creator code. Try again.",
+        message: "Could not apply that creator code. Try again.",
       });
-      await loadPackages(null);
     }
   }, [
     accessToken,
@@ -400,12 +394,8 @@ export function PaywallScreen({
   const selectedPackage =
     selectedPlan === "annual" ? annualPackage : monthlyPackage;
   const selectedPurchaseId = selectedPackage?.identifier ?? selectedPlan;
-  const annualFallbackPrice = appliedCreatorCode
-    ? CREATOR_FALLBACK_ANNUAL_PRICE
-    : FALLBACK_ANNUAL_PRICE;
-  const monthlyFallbackPrice = appliedCreatorCode
-    ? CREATOR_FALLBACK_MONTHLY_PRICE
-    : FALLBACK_MONTHLY_PRICE;
+  const annualFallbackPrice = FALLBACK_ANNUAL_PRICE;
+  const monthlyFallbackPrice = FALLBACK_MONTHLY_PRICE;
 
   const handlePurchase = async () => {
     if (busy) {
@@ -433,8 +423,8 @@ export function PaywallScreen({
     try {
       try {
         await setRevenueCatAttributes({
-          creator_code: appliedCreatorCode?.code ?? "",
-          creator_code_expires_at: appliedCreatorCode?.expiresAt ?? "",
+          creator_code: "",
+          creator_code_expires_at: "",
         });
       } catch (attributeError) {
         // eslint-disable-next-line no-console
@@ -448,7 +438,7 @@ export function PaywallScreen({
           package_id: selectedPackage.identifier,
           product_id: selectedPackage.product.identifier,
           offering_id: currentOfferingId,
-          creator_code: appliedCreatorCode?.code ?? null,
+          creator_code: null,
         });
         // Entitlements update inside `onPurchasePackage` before this continuation
         // runs, so the parent may switch to the main app and unmount this screen
@@ -467,8 +457,8 @@ export function PaywallScreen({
     }
   };
 
-  const creatorExpiryLabel = formatCampaignExpiry(
-    appliedCreatorCode?.expiresAt ?? null,
+  const codeTrialExpiryLabel = formatCampaignExpiry(
+    appliedCodeTrial?.trialExpiresAt ?? null,
   );
 
   const handleRestore = async () => {
@@ -643,7 +633,7 @@ export function PaywallScreen({
             style={styles.creatorCodeInput}
             value={creatorCodeInput}
           />
-          {appliedCreatorCode || appliedFreePass ? (
+          {appliedFreePass ? (
             <Pressable
               accessibilityLabel="Remove creator code"
               accessibilityRole="button"
@@ -690,10 +680,10 @@ export function PaywallScreen({
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
             {creatorCodeState.code} unlocked free access. Enjoy Fitfo on us.
           </Text>
-        ) : creatorCodeState.kind === "applied" ? (
+        ) : creatorCodeState.kind === "code_trial" ? (
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
-            {creatorCodeState.code} applied
-            {creatorExpiryLabel ? ` until ${creatorExpiryLabel}` : ""}.
+            {creatorCodeState.code} unlocked {TRIAL_DAYS} days of Pro
+            {codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""}.
           </Text>
         ) : creatorCodeState.kind === "invalid" ? (
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeError]}>
@@ -738,7 +728,7 @@ export function PaywallScreen({
             accessibilityLabel="Retry loading App Store pricing"
             disabled={offeringLoading}
             onPress={() => {
-              void loadPackages(appliedCreatorCode?.offeringId ?? null);
+              void loadPackages(null);
             }}
             style={({ pressed }) => [
               styles.pricingRetryButton,
