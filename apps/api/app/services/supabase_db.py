@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 try:
     import phonenumbers
@@ -289,6 +289,122 @@ def list_user_ids_with_push_tokens(*, limit: Optional[int] = None) -> List[str]:
     if limit is not None:
         return user_ids[:limit]
     return user_ids
+
+
+def _parse_utc_datetime(value: Any) -> Optional[datetime]:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _revenuecat_row_is_active_subscriber(
+    row: Mapping[str, Any],
+    *,
+    now: datetime,
+) -> bool:
+    status = str(row.get("subscription_status") or "").strip().lower()
+    if status in ("active", "trialing"):
+        return True
+    if status == "cancelled":
+        expires_at = _parse_utc_datetime(row.get("expires_at"))
+        if expires_at is not None and expires_at > now:
+            return True
+    return False
+
+
+def _profile_has_timed_pro_bypass(
+    profile: Mapping[str, Any],
+    *,
+    now: datetime,
+) -> bool:
+    if profile.get("creator_pass_redeemed_at"):
+        return True
+    trial_expires = _parse_utc_datetime(profile.get("creator_code_trial_expires_at"))
+    return trial_expires is not None and trial_expires > now
+
+
+def _revenuecat_row_is_churned_subscriber(
+    row: Mapping[str, Any],
+    *,
+    now: datetime,
+) -> bool:
+    if _revenuecat_row_is_active_subscriber(row, now=now):
+        return False
+    status = str(row.get("subscription_status") or "").strip().lower()
+    if status == "expired":
+        return True
+    if status == "cancelled":
+        expires_at = _parse_utc_datetime(row.get("expires_at"))
+        return expires_at is None or expires_at <= now
+    if row.get("trial_started_at"):
+        return True
+    return False
+
+
+def list_churned_winback_user_ids(*, limit: Optional[int] = None) -> List[str]:
+    """Push-enabled users who previously trialed/subscribed and are not active now."""
+    now = datetime.now(timezone.utc)
+    push_user_ids = list_user_ids_with_push_tokens()
+    if not push_user_ids:
+        return []
+
+    supa = get_supabase()
+    rc_by_user: Dict[str, Dict[str, Any]] = {}
+    profile_by_user: Dict[str, Dict[str, Any]] = {}
+    chunk_size = 200
+
+    for offset in range(0, len(push_user_ids), chunk_size):
+        chunk = push_user_ids[offset : offset + chunk_size]
+        rc_result = (
+            supa.table("revenuecat_users")
+            .select(
+                "supabase_user_id, subscription_status, expires_at, trial_started_at"
+            )
+            .in_("supabase_user_id", chunk)
+            .execute()
+        )
+        for row in rc_result.data or []:
+            user_id = str(row.get("supabase_user_id") or "").strip()
+            if user_id:
+                rc_by_user[user_id] = row
+
+        profile_result = (
+            supa.table("profiles")
+            .select(
+                "id, creator_pass_redeemed_at, creator_code_trial_expires_at"
+            )
+            .in_("id", chunk)
+            .execute()
+        )
+        for row in profile_result.data or []:
+            user_id = str(row.get("id") or "").strip()
+            if user_id:
+                profile_by_user[user_id] = row
+
+    churned: List[str] = []
+    for user_id in push_user_ids:
+        profile = profile_by_user.get(user_id) or {}
+        if _profile_has_timed_pro_bypass(profile, now=now):
+            continue
+        rc_row = rc_by_user.get(user_id)
+        if rc_row is None:
+            continue
+        if not _revenuecat_row_is_churned_subscriber(rc_row, now=now):
+            continue
+        churned.append(user_id)
+        if limit is not None and len(churned) >= limit:
+            break
+
+    return churned
 
 
 def create_transcript(

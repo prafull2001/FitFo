@@ -1,18 +1,20 @@
 """One-shot V2 launch push campaigns.
 
-``send_v2_launch_broadcast_notifications`` targets every user with a registered
-push token (mass V2 announcement). Sends are idempotent via notification_log
-(user_id, kind, subscription_state_id=NULL).
+``send_v2_launch_winback_notifications`` targets churned users with push tokens
+(trial/sub ended, not currently active). ``send_v2_launch_broadcast_notifications``
+targets every push-token holder. Sends are idempotent via notification_log
+(user_id, kind, subscription_state_id=NULL) when that table exists.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from app.services import expo_push, subscription_state
 from app.services.supabase_db import (
+    list_churned_winback_user_ids,
     list_expo_push_tokens_for_user,
     list_user_ids_with_push_tokens,
 )
@@ -39,24 +41,34 @@ def _build_v2_launch_broadcast_copy() -> tuple[str, str]:
     )
 
 
-def send_v2_launch_broadcast_notifications(
-    *,
-    dry_run: bool = False,
-    limit: Optional[int] = None,
-) -> WinbackCampaignResult:
-    """Send the V2 launch push to every user with a registered push token."""
+def _list_churned_candidate_user_ids(*, limit: Optional[int] = None) -> List[str]:
+    """Prefer subscription_state churn rows; fall back to revenuecat_users."""
     try:
-        user_ids = list_user_ids_with_push_tokens(limit=limit)
+        rows = subscription_state.list_churned_trial_candidates(limit=None)
+        user_ids: List[str] = []
+        for row in rows:
+            user_id = str(row.get("user_id") or "").strip()
+            if not user_id or not list_expo_push_tokens_for_user(user_id):
+                continue
+            user_ids.append(user_id)
+            if limit is not None and len(user_ids) >= limit:
+                return user_ids[:limit]
+        if user_ids:
+            return user_ids
     except Exception as exc:
-        _LOG.warning("v2_launch_broadcast: candidate query failed: %s", exc)
-        return WinbackCampaignResult(
-            candidates=0,
-            sent=0,
-            skipped_already_sent=0,
-            skipped_no_tokens=0,
-            dry_run=dry_run,
+        _LOG.warning(
+            "v2 launch winback: subscription_state churn query unavailable: %s",
+            exc,
         )
+    return list_churned_winback_user_ids(limit=limit)
 
+
+def _send_v2_launch_notifications(
+    *,
+    user_ids: List[str],
+    dry_run: bool,
+    log_label_prefix: str,
+) -> WinbackCampaignResult:
     sent = 0
     skipped_already_sent = 0
     skipped_no_tokens = 0
@@ -102,7 +114,7 @@ def send_v2_launch_broadcast_notifications(
             title=title,
             body=body,
             data=data,
-            log_label=f"v2-launch:user_id={user_id}",
+            log_label=f"{log_label_prefix}:user_id={user_id}",
         )
         if notification_log_available:
             _record_send(
@@ -115,7 +127,8 @@ def send_v2_launch_broadcast_notifications(
 
     if sent or skipped_already_sent or skipped_no_tokens:
         _LOG.info(
-            "v2 launch broadcast: candidates=%s sent=%s skipped_sent=%s skipped_tokens=%s dry_run=%s",
+            "%s: candidates=%s sent=%s skipped_sent=%s skipped_tokens=%s dry_run=%s",
+            log_label_prefix,
             len(user_ids),
             sent,
             skipped_already_sent,
@@ -132,6 +145,59 @@ def send_v2_launch_broadcast_notifications(
     )
 
 
+def _run_campaign(
+    *,
+    list_candidates: Callable[..., List[str]],
+    dry_run: bool,
+    limit: Optional[int],
+    log_label_prefix: str,
+) -> WinbackCampaignResult:
+    try:
+        user_ids = list_candidates(limit=limit)
+    except Exception as exc:
+        _LOG.warning("%s: candidate query failed: %s", log_label_prefix, exc)
+        return WinbackCampaignResult(
+            candidates=0,
+            sent=0,
+            skipped_already_sent=0,
+            skipped_no_tokens=0,
+            dry_run=dry_run,
+        )
+    return _send_v2_launch_notifications(
+        user_ids=user_ids,
+        dry_run=dry_run,
+        log_label_prefix=log_label_prefix,
+    )
+
+
+def send_v2_launch_winback_notifications(
+    *,
+    dry_run: bool = False,
+    limit: Optional[int] = None,
+) -> WinbackCampaignResult:
+    """Send the V2 launch push to churned users with push tokens (excludes active subs)."""
+    return _run_campaign(
+        list_candidates=_list_churned_candidate_user_ids,
+        dry_run=dry_run,
+        limit=limit,
+        log_label_prefix="v2 launch winback",
+    )
+
+
+def send_v2_launch_broadcast_notifications(
+    *,
+    dry_run: bool = False,
+    limit: Optional[int] = None,
+) -> WinbackCampaignResult:
+    """Send the V2 launch push to every user with a registered push token."""
+    return _run_campaign(
+        list_candidates=list_user_ids_with_push_tokens,
+        dry_run=dry_run,
+        limit=limit,
+        log_label_prefix="v2 launch broadcast",
+    )
+
+
 def _notification_log_available() -> bool:
     try:
         subscription_state.has_notification_log(
@@ -142,7 +208,7 @@ def _notification_log_available() -> bool:
         return True
     except Exception as exc:
         _LOG.warning(
-            "v2 launch broadcast: notification_log unavailable (sends won't be deduped): %s",
+            "v2 launch: notification_log unavailable (sends won't be deduped): %s",
             exc,
         )
         return False
@@ -176,14 +242,10 @@ def _record_send(
         )
     except Exception as exc:
         _LOG.warning(
-            "v2 launch broadcast: failed to write notification_log user=%s: %s",
+            "v2 launch: failed to write notification_log user=%s: %s",
             user_id,
             exc,
         )
-
-
-# Backwards-compatible alias for scripts/admin routes wired before broadcast scope.
-send_v2_launch_winback_notifications = send_v2_launch_broadcast_notifications
 
 
 def winback_result_to_dict(result: WinbackCampaignResult) -> Mapping[str, Any]:

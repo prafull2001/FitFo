@@ -1,4 +1,4 @@
-"""Tests for the V2 launch broadcast push campaign."""
+"""Tests for the V2 launch push campaigns."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ class _Recorder:
         return {"data": [{"status": "ok"}]}
 
 
-class V2LaunchBroadcastTests(unittest.TestCase):
+class V2LaunchCampaignTests(unittest.TestCase):
     def setUp(self) -> None:
         self.recorder = _Recorder()
         self._patches = [
@@ -94,6 +94,22 @@ class V2LaunchBroadcastTests(unittest.TestCase):
     def tearDown(self) -> None:
         for p in self._patches:
             p.stop()
+
+    def test_sends_jacob_copy_to_churned_users(self) -> None:
+        self.recorder.tokens_by_user["churned-1"] = ["ExponentPushToken[abc]"]
+        with patch.object(
+            winback_campaign,
+            "_list_churned_candidate_user_ids",
+            return_value=["churned-1"],
+        ):
+            result = winback_campaign.send_v2_launch_winback_notifications()
+
+        self.assertEqual(result.candidates, 1)
+        self.assertEqual(result.sent, 1)
+        self.assertEqual(len(self.recorder.push_sends), 1)
+        msg = self.recorder.push_sends[0]
+        self.assertEqual(msg["title"], "Jacob here")
+        self.assertIn("Striker", msg["body"])
 
     def test_sends_jacob_copy_to_all_push_users(self) -> None:
         self.recorder.tokens_by_user["user-1"] = ["ExponentPushToken[abc]"]
