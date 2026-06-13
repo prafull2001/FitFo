@@ -112,6 +112,7 @@ class V2LaunchBroadcastTests(unittest.TestCase):
         self.assertEqual(msg["title"], "Jacob here")
         self.assertIn("Striker", msg["body"])
         self.assertIn("launched V2", msg["body"])
+        self.assertIn("new features", msg["body"])
         self.assertEqual(msg["data"]["kind"], expo_push.V2_LAUNCH_BROADCAST_KIND)
         self.assertEqual(msg["data"]["promoCode"], "Striker")
         self.assertEqual(msg["data"]["deepLink"], winback_campaign.DEEP_LINK_V2_LAUNCH)

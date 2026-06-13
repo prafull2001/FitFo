@@ -35,7 +35,7 @@ class WinbackCampaignResult:
 def _build_v2_launch_broadcast_copy() -> tuple[str, str]:
     return (
         "Jacob here",
-        f"We just launched V2. Use code {V2_LAUNCH_PROMO_CODE} to try it free for a week.",
+        f"We just launched V2 with cool new features. Code {V2_LAUNCH_PROMO_CODE} for a free week.",
     )
 
 
