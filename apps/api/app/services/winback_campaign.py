@@ -42,24 +42,7 @@ def _build_v2_launch_broadcast_copy() -> tuple[str, str]:
 
 
 def _list_churned_candidate_user_ids(*, limit: Optional[int] = None) -> List[str]:
-    """Prefer subscription_state churn rows; fall back to revenuecat_users."""
-    try:
-        rows = subscription_state.list_churned_trial_candidates(limit=None)
-        user_ids: List[str] = []
-        for row in rows:
-            user_id = str(row.get("user_id") or "").strip()
-            if not user_id or not list_expo_push_tokens_for_user(user_id):
-                continue
-            user_ids.append(user_id)
-            if limit is not None and len(user_ids) >= limit:
-                return user_ids[:limit]
-        if user_ids:
-            return user_ids
-    except Exception as exc:
-        _LOG.warning(
-            "v2 launch winback: subscription_state churn query unavailable: %s",
-            exc,
-        )
+    """Push-token users excluding active/trialing subscribers."""
     return list_churned_winback_user_ids(limit=limit)
 
 

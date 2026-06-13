@@ -351,7 +351,7 @@ def _revenuecat_row_is_churned_subscriber(
 
 
 def list_churned_winback_user_ids(*, limit: Optional[int] = None) -> List[str]:
-    """Push-enabled users who previously trialed/subscribed and are not active now."""
+    """Push-enabled users who are not currently active/trialing subscribers."""
     now = datetime.now(timezone.utc)
     push_user_ids = list_user_ids_with_push_tokens()
     if not push_user_ids:
@@ -377,34 +377,41 @@ def list_churned_winback_user_ids(*, limit: Optional[int] = None) -> List[str]:
             if user_id:
                 rc_by_user[user_id] = row
 
-        profile_result = (
-            supa.table("profiles")
-            .select(
-                "id, creator_pass_redeemed_at, creator_code_trial_expires_at"
+        profile_fields = "id, creator_pass_redeemed_at"
+        try:
+            profile_result = (
+                supa.table("profiles")
+                .select(f"{profile_fields}, creator_code_trial_expires_at")
+                .in_("id", chunk)
+                .execute()
             )
-            .in_("id", chunk)
-            .execute()
-        )
+        except Exception:
+            profile_result = (
+                supa.table("profiles")
+                .select(profile_fields)
+                .in_("id", chunk)
+                .execute()
+            )
         for row in profile_result.data or []:
             user_id = str(row.get("id") or "").strip()
             if user_id:
                 profile_by_user[user_id] = row
 
-    churned: List[str] = []
+    candidates: List[str] = []
     for user_id in push_user_ids:
         profile = profile_by_user.get(user_id) or {}
         if _profile_has_timed_pro_bypass(profile, now=now):
             continue
+
         rc_row = rc_by_user.get(user_id)
-        if rc_row is None:
+        if rc_row is not None and _revenuecat_row_is_active_subscriber(rc_row, now=now):
             continue
-        if not _revenuecat_row_is_churned_subscriber(rc_row, now=now):
-            continue
-        churned.append(user_id)
-        if limit is not None and len(churned) >= limit:
+
+        candidates.append(user_id)
+        if limit is not None and len(candidates) >= limit:
             break
 
-    return churned
+    return candidates
 
 
 def create_transcript(

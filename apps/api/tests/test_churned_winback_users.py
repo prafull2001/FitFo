@@ -47,7 +47,7 @@ def test_list_churned_winback_user_ids_excludes_active_subscribers(monkeypatch) 
 
     result = supabase_db.list_churned_winback_user_ids()
 
-    assert result == ["churned-user"]
+    assert result == ["churned-user", "never-sub-user"]
 
 
 def test_revenuecat_row_is_active_subscriber_for_cancelled_but_not_expired() -> None:
