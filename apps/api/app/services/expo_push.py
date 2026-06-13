@@ -29,6 +29,7 @@ INGESTION_READY_KIND = "ingestion-ready"
 TRIAL_PRE_CHARGE_KIND = "trial-pre-charge-48h"
 TRIAL_CONVERTED_KIND = "trial-converted"
 V2_LAUNCH_WINBACK_KIND = "v2-launch-winback"
+V2_LAUNCH_BROADCAST_KIND = "v2-launch-broadcast"
 
 
 def _push_disabled() -> bool:

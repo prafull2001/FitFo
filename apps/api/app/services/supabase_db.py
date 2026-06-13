@@ -253,6 +253,43 @@ def list_expo_push_tokens_for_user(user_id: str) -> List[str]:
     return out
 
 
+def list_user_ids_with_push_tokens(*, limit: Optional[int] = None) -> List[str]:
+    """Distinct profile ids that have at least one registered Expo push token."""
+    supa = get_supabase()
+    user_ids: List[str] = []
+    seen: set[str] = set()
+    page_size = 1000
+    offset = 0
+
+    while True:
+        result = (
+            supa.table("user_push_tokens")
+            .select("user_id")
+            .range(offset, offset + page_size - 1)
+            .execute()
+        )
+        rows = result.data or []
+        if not rows:
+            break
+
+        for row in rows:
+            user_id = str(row.get("user_id") or "").strip()
+            if not user_id or user_id in seen:
+                continue
+            seen.add(user_id)
+            user_ids.append(user_id)
+            if limit is not None and len(user_ids) >= limit:
+                return user_ids[:limit]
+
+        if len(rows) < page_size:
+            break
+        offset += page_size
+
+    if limit is not None:
+        return user_ids[:limit]
+    return user_ids
+
+
 def create_transcript(
     job_id: str,
     *,

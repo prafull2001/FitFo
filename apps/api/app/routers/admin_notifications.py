@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services.winback_campaign import (
-    send_v2_launch_winback_notifications,
+    send_v2_launch_broadcast_notifications,
     winback_result_to_dict,
 )
 
@@ -39,8 +39,8 @@ class V2WinbackRequest(BaseModel):
 
 @router.post("/v2-winback", dependencies=[Depends(_admin_enabled)])
 def send_v2_winback(body: V2WinbackRequest) -> dict[str, Any]:
-    """Send (or preview) the V2 launch win-back push to churned trial users."""
-    result = send_v2_launch_winback_notifications(
+    """Send (or preview) the V2 launch push to all users with push tokens."""
+    result = send_v2_launch_broadcast_notifications(
         dry_run=body.dry_run,
         limit=body.limit,
     )

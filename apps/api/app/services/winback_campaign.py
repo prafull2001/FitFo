@@ -1,12 +1,8 @@
-"""One-shot win-back push campaign for churned trial users (e.g. V2 launch).
+"""One-shot V2 launch push campaigns.
 
-Targets users who:
-  - started a free trial (period_type=trial) but never converted to paid
-  - trial access has ended (trial_end_at in the past)
-  - do not currently have Pro access
-  - still have at least one Expo push token registered
-
-Sends are idempotent via notification_log (user_id, kind, subscription_state_id).
+``send_v2_launch_broadcast_notifications`` targets every user with a registered
+push token (mass V2 announcement). Sends are idempotent via notification_log
+(user_id, kind, subscription_state_id=NULL).
 """
 
 from __future__ import annotations
@@ -16,11 +12,15 @@ from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import expo_push, subscription_state
-from app.services.supabase_db import list_expo_push_tokens_for_user
+from app.services.supabase_db import (
+    list_expo_push_tokens_for_user,
+    list_user_ids_with_push_tokens,
+)
 
 _LOG = logging.getLogger(__name__)
 
-DEEP_LINK_V2_WINBACK = "fitfo://subscribe"
+DEEP_LINK_V2_LAUNCH = "fitfo://subscribe"
+V2_LAUNCH_PROMO_CODE = "Striker"
 
 
 @dataclass(frozen=True)
@@ -32,23 +32,23 @@ class WinbackCampaignResult:
     dry_run: bool
 
 
-def _build_v2_winback_copy() -> tuple[str, str]:
+def _build_v2_launch_broadcast_copy() -> tuple[str, str]:
     return (
-        "Fitfo V2 is here",
-        "We rebuilt the app from the ground up. Come back for a fresh 7-day free trial.",
+        "Jacob here",
+        f"We just launched V2. Use code {V2_LAUNCH_PROMO_CODE} to try it free for a week.",
     )
 
 
-def send_v2_launch_winback_notifications(
+def send_v2_launch_broadcast_notifications(
     *,
     dry_run: bool = False,
     limit: Optional[int] = None,
 ) -> WinbackCampaignResult:
-    """Send the V2 launch win-back push to eligible churned trial users."""
+    """Send the V2 launch push to every user with a registered push token."""
     try:
-        candidates = subscription_state.list_churned_trial_candidates(limit=limit)
+        user_ids = list_user_ids_with_push_tokens(limit=limit)
     except Exception as exc:
-        _LOG.warning("winback_campaign: candidate query failed: %s", exc)
+        _LOG.warning("v2_launch_broadcast: candidate query failed: %s", exc)
         return WinbackCampaignResult(
             candidates=0,
             sent=0,
@@ -60,44 +60,36 @@ def send_v2_launch_winback_notifications(
     sent = 0
     skipped_already_sent = 0
     skipped_no_tokens = 0
+    kind = expo_push.V2_LAUNCH_BROADCAST_KIND
+    notification_log_available = _notification_log_available()
 
-    for row in candidates:
-        user_id = str(row.get("user_id") or "").strip()
-        state_id = row.get("id")
-        if not user_id or not state_id:
-            continue
-
-        if subscription_state.has_notification_log(
-            user_id=user_id,
-            kind=expo_push.V2_LAUNCH_WINBACK_KIND,
-            subscription_state_id=state_id,
-        ):
+    for user_id in user_ids:
+        if notification_log_available and _already_sent(user_id=user_id, kind=kind):
             skipped_already_sent += 1
             continue
 
         tokens = list_expo_push_tokens_for_user(user_id)
         if not tokens:
             skipped_no_tokens += 1
-            if not dry_run:
-                subscription_state.insert_notification_log(
+            if not dry_run and notification_log_available:
+                _record_send(
                     user_id=user_id,
-                    kind=expo_push.V2_LAUNCH_WINBACK_KIND,
-                    subscription_state_id=state_id,
+                    kind=kind,
                     sent_payload={"skipped": "no_push_tokens"},
                     expo_response=None,
                 )
             continue
 
-        title, body = _build_v2_winback_copy()
+        title, body = _build_v2_launch_broadcast_copy()
         data: Dict[str, Any] = {
-            "kind": expo_push.V2_LAUNCH_WINBACK_KIND,
-            "deepLink": DEEP_LINK_V2_WINBACK,
-            "subscriptionStateId": state_id,
+            "kind": kind,
+            "deepLink": DEEP_LINK_V2_LAUNCH,
+            "promoCode": V2_LAUNCH_PROMO_CODE,
         }
 
         if dry_run:
             _LOG.info(
-                "winback dry-run would send user=%s tokens=%s title=%r",
+                "v2 launch dry-run would send user=%s tokens=%s title=%r",
                 user_id,
                 len(tokens),
                 title,
@@ -110,21 +102,21 @@ def send_v2_launch_winback_notifications(
             title=title,
             body=body,
             data=data,
-            log_label=f"v2-winback:user_id={user_id}",
+            log_label=f"v2-launch:user_id={user_id}",
         )
-        subscription_state.insert_notification_log(
-            user_id=user_id,
-            kind=expo_push.V2_LAUNCH_WINBACK_KIND,
-            subscription_state_id=state_id,
-            sent_payload={"title": title, "body": body, "data": data},
-            expo_response=expo_response,
-        )
+        if notification_log_available:
+            _record_send(
+                user_id=user_id,
+                kind=kind,
+                sent_payload={"title": title, "body": body, "data": data},
+                expo_response=expo_response,
+            )
         sent += 1
 
     if sent or skipped_already_sent or skipped_no_tokens:
         _LOG.info(
-            "v2 winback campaign: candidates=%s sent=%s skipped_sent=%s skipped_tokens=%s dry_run=%s",
-            len(candidates),
+            "v2 launch broadcast: candidates=%s sent=%s skipped_sent=%s skipped_tokens=%s dry_run=%s",
+            len(user_ids),
             sent,
             skipped_already_sent,
             skipped_no_tokens,
@@ -132,12 +124,66 @@ def send_v2_launch_winback_notifications(
         )
 
     return WinbackCampaignResult(
-        candidates=len(candidates),
+        candidates=len(user_ids),
         sent=sent,
         skipped_already_sent=skipped_already_sent,
         skipped_no_tokens=skipped_no_tokens,
         dry_run=dry_run,
     )
+
+
+def _notification_log_available() -> bool:
+    try:
+        subscription_state.has_notification_log(
+            user_id="00000000-0000-0000-0000-000000000000",
+            kind="probe",
+            subscription_state_id=None,
+        )
+        return True
+    except Exception as exc:
+        _LOG.warning(
+            "v2 launch broadcast: notification_log unavailable (sends won't be deduped): %s",
+            exc,
+        )
+        return False
+
+
+def _already_sent(*, user_id: str, kind: str) -> bool:
+    try:
+        return subscription_state.has_notification_log(
+            user_id=user_id,
+            kind=kind,
+            subscription_state_id=None,
+        )
+    except Exception:
+        return False
+
+
+def _record_send(
+    *,
+    user_id: str,
+    kind: str,
+    sent_payload: Mapping[str, Any],
+    expo_response: Optional[Mapping[str, Any]],
+) -> None:
+    try:
+        subscription_state.insert_notification_log(
+            user_id=user_id,
+            kind=kind,
+            subscription_state_id=None,
+            sent_payload=sent_payload,
+            expo_response=expo_response,
+        )
+    except Exception as exc:
+        _LOG.warning(
+            "v2 launch broadcast: failed to write notification_log user=%s: %s",
+            user_id,
+            exc,
+        )
+
+
+# Backwards-compatible alias for scripts/admin routes wired before broadcast scope.
+send_v2_launch_winback_notifications = send_v2_launch_broadcast_notifications
 
 
 def winback_result_to_dict(result: WinbackCampaignResult) -> Mapping[str, Any]:

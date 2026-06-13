@@ -698,6 +698,8 @@ export const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 export const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 /** V2 launch win-back for churned trial users — tap re-opens trial explainer. */
 export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
+/** V2 launch broadcast to all users with push tokens — tap re-opens trial explainer. */
+export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
 
 export interface NotifyWorkoutReadyArgs {
   title: string;

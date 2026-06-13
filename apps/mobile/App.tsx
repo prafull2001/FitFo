@@ -185,6 +185,7 @@ import {
   syncGymScheduleNudgeIfNeeded,
   TRIAL_PRE_CHARGE_NOTIFICATION_KIND,
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
+  V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
 } from "./src/lib/notifications";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
@@ -1269,7 +1270,10 @@ export default function App() {
         void revenueCat.openCustomerCenter();
         return;
       }
-      if (raw?.kind === V2_LAUNCH_WINBACK_NOTIFICATION_KIND) {
+      if (
+        raw?.kind === V2_LAUNCH_WINBACK_NOTIFICATION_KIND ||
+        raw?.kind === V2_LAUNCH_BROADCAST_NOTIFICATION_KIND
+      ) {
         handledImportLaunchNotificationRef.current = true;
         setHasSeenTrialExplainer(false);
       }
@@ -1316,7 +1320,10 @@ export default function App() {
           void revenueCat.openCustomerCenter();
           return;
         }
-        if (data?.kind === V2_LAUNCH_WINBACK_NOTIFICATION_KIND) {
+        if (
+          data?.kind === V2_LAUNCH_WINBACK_NOTIFICATION_KIND ||
+          data?.kind === V2_LAUNCH_BROADCAST_NOTIFICATION_KIND
+        ) {
           setHasSeenTrialExplainer(false);
         }
       },
