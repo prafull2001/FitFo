@@ -673,9 +673,6 @@ export function PaywallScreen({
             </Pressable>
           )}
         </View>
-        <Text style={styles.creatorCodeHint}>
-          Have a creator pass? It's free for you — enter your code above.
-        </Text>
         {creatorCodeState.kind === "free_pass" ? (
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
             {creatorCodeState.code} unlocked free access. Enjoy Fitfo on us.
@@ -992,7 +989,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     scrollContent: {
       paddingHorizontal: 22,
-      paddingTop: 24,
+      paddingTop: 12,
       paddingBottom: 40,
       gap: 14,
     },
@@ -1020,11 +1017,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerBlock: {
       alignItems: "center",
       gap: 8,
-      paddingTop: 8,
+      paddingTop: 0,
     },
     heroIcon: {
-      width: 72,
-      height: 72,
+      width: 64,
+      height: 56,
       alignItems: "center",
       justifyContent: "center",
     },
