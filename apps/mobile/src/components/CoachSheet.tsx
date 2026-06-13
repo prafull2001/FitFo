@@ -9,6 +9,7 @@ import {
 import {
   ActivityIndicator,
   Animated,
+  Dimensions,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -785,7 +786,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       paddingBottom: 0,
-      minHeight: "52%",
+      height: Math.round(Dimensions.get("window").height * 0.7),
       maxHeight: "96%",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.borderSoft,
@@ -873,7 +874,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       gap: 8,
       paddingHorizontal: 14,
       paddingTop: 6,
-      paddingBottom: 2,
+      paddingBottom: 14,
     },
     quickPromptChip: {
       flex: 1,
