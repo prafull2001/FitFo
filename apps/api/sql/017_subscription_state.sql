@@ -103,7 +103,7 @@ create table if not exists public.notification_log (
 
   -- Stable identifier for the notification class. Add a new value per copy
   -- variant if we A/B test, so suppression is per-variant.
-  --   trial_pre_charge_48h | trial_converted | trial_extended | manual
+  --   trial_pre_charge_48h | trial_converted | trial_extended | v2_launch_winback | manual
   kind text not null,
 
   -- Free-form payload of what we sent (title/body/data) and Expo's response,

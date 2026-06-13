@@ -12,9 +12,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { InlineEditableText } from "../components/InlineEditableText";
+import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
-import { getExerciseImage } from "../lib/workoutImages";
 import {
   DEFAULT_REST_BETWEEN_SETS_SEC,
   getCreatorDisplayLabel,
@@ -689,6 +689,10 @@ export function SavedWorkoutDetailScreen({
                 return null;
               }
 
+              const exercisesBeforeBlock = (plan.blocks || [])
+                .slice(0, blockIndex)
+                .reduce((count, item) => count + (item.exercises?.length ?? 0), 0);
+
               const handleSaveBlockName = (next: string) => {
                 const trimmed = next.trim();
                 const nextValue = trimmed.length > 0 ? trimmed : null;
@@ -827,22 +831,12 @@ export function SavedWorkoutDetailScreen({
                         style={styles.exerciseCard}
                       >
                         <View style={styles.exerciseHeader}>
-                          {(() => {
-                            const exImg = getExerciseImage(exercise.name);
-                            return exImg ? (
-                              <View style={styles.exerciseIcon}>
-                                <Image source={exImg} style={styles.exerciseIconImage} />
-                              </View>
-                            ) : (
-                              <View style={styles.exerciseIcon}>
-                                <Ionicons
-                                  color={theme.colors.primary}
-                                  name="barbell-outline"
-                                  size={18}
-                                />
-                              </View>
-                            );
-                          })()}
+                          <ExerciseThumb
+                            exerciseName={exercise.name}
+                            index={exercisesBeforeBlock + exerciseIndex}
+                            size="large"
+                            themeMode={themeMode}
+                          />
                           <View style={styles.exerciseCopy}>
                             {canEdit ? (
                               <InlineEditableText
@@ -1493,19 +1487,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "flex-start",
       gap: 12,
-    },
-    exerciseIcon: {
-      width: 80,
-      height: 80,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      overflow: "hidden",
-    },
-    exerciseIconImage: {
-      width: 80,
-      height: 80,
     },
     exerciseRemoveButton: {
       width: 34,

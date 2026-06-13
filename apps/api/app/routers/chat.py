@@ -44,6 +44,18 @@ class ChatTurnSchema(BaseModel):
     content: str = Field(..., min_length=1, max_length=8000)
 
 
+class WorkoutLoggedSetContextSchema(BaseModel):
+    set_number: int = Field(..., ge=1, le=99)
+    weight: Optional[str] = Field(default=None, max_length=32)
+    weight_unit: Optional[str] = Field(default=None, pattern="^(lb|kg)$")
+    reps: Optional[str] = Field(default=None, max_length=16)
+    duration_sec: Optional[int] = Field(default=None, ge=0, le=10_000)
+    rir: Optional[str] = Field(default=None, max_length=16)
+    notes: Optional[str] = Field(default=None, max_length=200)
+    completed: bool = False
+    skipped: bool = False
+
+
 class WorkoutExerciseContextSchema(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     sets: Optional[int] = Field(default=None, ge=0, le=99)
@@ -52,6 +64,10 @@ class WorkoutExerciseContextSchema(BaseModel):
     rest_sec: Optional[int] = Field(default=None, ge=0, le=3_600)
     notes: Optional[str] = Field(default=None, max_length=600)
     sets_completed: Optional[int] = Field(default=None, ge=0, le=99)
+    logged_sets: Optional[list[WorkoutLoggedSetContextSchema]] = Field(
+        default=None,
+        max_length=30,
+    )
 
 
 class WorkoutContextSchema(BaseModel):
@@ -74,6 +90,7 @@ class WorkoutContextSchema(BaseModel):
     current_set_number: Optional[int] = Field(default=None, ge=1, le=999)
     current_set_target_summary: Optional[str] = Field(default=None, max_length=200)
     current_set_logged_summary: Optional[str] = Field(default=None, max_length=240)
+    last_completed_set_summary: Optional[str] = Field(default=None, max_length=320)
     source_workout_id: Optional[str] = Field(default=None, max_length=80)
     source_job_id: Optional[str] = Field(default=None, max_length=80)
 
@@ -129,6 +146,21 @@ def _coerce_workout(schema: Optional[WorkoutContextSchema]) -> Optional[corpus_c
                 rest_sec=ex.rest_sec,
                 notes=ex.notes,
                 sets_completed=ex.sets_completed,
+                logged_sets=[
+                    corpus_chat.WorkoutLoggedSetContext(
+                        set_number=logged.set_number,
+                        weight=logged.weight,
+                        weight_unit=logged.weight_unit,
+                        reps=logged.reps,
+                        duration_sec=logged.duration_sec,
+                        rir=logged.rir,
+                        notes=logged.notes,
+                        completed=logged.completed,
+                        skipped=logged.skipped,
+                    )
+                    for logged in (ex.logged_sets or [])
+                ]
+                or None,
             )
             for ex in schema.exercises
         ]
@@ -149,6 +181,7 @@ def _coerce_workout(schema: Optional[WorkoutContextSchema]) -> Optional[corpus_c
         current_set_number=schema.current_set_number,
         current_set_target_summary=schema.current_set_target_summary,
         current_set_logged_summary=schema.current_set_logged_summary,
+        last_completed_set_summary=schema.last_completed_set_summary,
         source_workout_id=schema.source_workout_id,
         source_job_id=schema.source_job_id,
     )

@@ -12,6 +12,7 @@ import { Keyboard, Linking, View, StyleSheet, Text, Pressable } from "react-nati
 import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
+import { suggestRestSecondsForExercise } from "../lib/exerciseRest";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { darkColors, type ThemeMode } from "../theme";
 import type {
@@ -21,7 +22,6 @@ import type {
 } from "../types";
 import type { MeasurementUnitSystem } from "../lib/measurementUnits";
 import type { WorkoutContext as ChatWorkoutContext } from "../lib/chat";
-
 import {
   findCursor,
   buildStack,
@@ -29,16 +29,26 @@ import {
   deepCloneExercises,
   findPreviousSetCursor,
   applyExerciseJumpNavigation,
+  applyExerciseSwap,
   applySetNavigation,
   formatClock,
   computeVolume,
 } from "../components/workout/workoutUtils";
+import {
+  buildCoachWorkoutContext,
+  summarizeLoggedSet,
+} from "../lib/coachWorkoutContext";
+import {
+  appendCoachSetRecommendation,
+  requestCoachSetRecommendation,
+} from "../lib/coachSetRecommendation";
 import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
+import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -90,23 +100,6 @@ interface ActiveWorkoutScreenProps {
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
-
-function buildCoachDraftLoggedSummary(set: ActiveSetPreview): string | null {
-  const w = set.loggedWeight.trim();
-  const r = set.loggedReps.trim();
-  if (!w && !r) return null;
-  const parts: string[] = [];
-  if (w) parts.push(`${w} lb`);
-  if (r) parts.push(set.targetDurationSec != null ? `${r}s held` : `${r} reps`);
-  if (set.rir?.trim()) parts.push(`${set.rir.trim()} RIR`);
-  return parts.join(" · ") || null;
-}
-
-function getTargetCopy(set: ActiveSetPreview) {
-  if (set.targetDurationSec != null) return `${set.targetDurationSec}s target`;
-  if (set.targetReps != null) return `${set.targetReps} reps target`;
-  return "Log your set";
-}
 
 function deriveLiveActivityProgress(
   exercises: ActiveExercisePreview[],
@@ -182,6 +175,7 @@ export function ActiveWorkoutScreen({
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
+  const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
@@ -205,7 +199,13 @@ export function ActiveWorkoutScreen({
   // ── Refs ────────────────────────────────────────────────────────────────────
   const coachButtonRef = useRef<View | null>(null);
   const lastCoachOpenRequestIdRef = useRef(coachOpenRequestId);
+  const coachRecRequestIdRef = useRef(0);
   const liveActivityLastPayloadRef = useRef<string | null>(null);
+  const [lastLoggedSetForCoach, setLastLoggedSetForCoach] = useState<{
+    exerciseName: string;
+    setNumber: number;
+    summary: string;
+  } | null>(null);
 
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
@@ -372,65 +372,29 @@ export function ActiveWorkoutScreen({
   }, [measureCoachButton]);
 
   // ── Coach workout context ───────────────────────────────────────────────────
-  const coachWorkoutContext = useMemo<ChatWorkoutContext>(() => {
-    const plan = session.workoutPlan;
-    let focusExercise: ActiveExercisePreview | undefined;
-    let focusExerciseIndexZero = -1;
-    let focusSet: ActiveSetPreview | undefined;
-    let focusSetNumber: number | null = null;
-
-    if (cursor) {
-      focusExerciseIndexZero = cursor.exerciseIndex;
-      focusExercise = exercises[cursor.exerciseIndex];
-      focusSet = focusExercise?.sets[cursor.setIndex];
-      focusSetNumber = cursor.setIndex + 1;
-    } else if (exercises.length > 0) {
-      focusExerciseIndexZero = exercises.length - 1;
-      focusExercise = exercises[focusExerciseIndexZero];
-      if (focusExercise.sets.length > 0) {
-        const last = focusExercise.sets.length - 1;
-        focusSet = focusExercise.sets[last];
-        focusSetNumber = last + 1;
-      }
-    }
-
-    const draftLogged = focusSet != null ? buildCoachDraftLoggedSummary(focusSet) : null;
-
-    return {
-      title: session.title || null,
-      description: session.description || null,
-      workout_type: plan?.workout_type ?? null,
-      muscle_groups: plan?.muscle_groups?.length ? plan.muscle_groups : null,
-      equipment: plan?.equipment?.length ? plan.equipment : null,
-      exercises: exercises.map((exercise) => {
-        const referenceSet = exercise.sets[0];
-        const setsDone = exercise.sets.filter((s) => s.completed).length;
-        return {
-          name: exercise.name,
-          sets: exercise.sets.length || null,
-          reps: referenceSet?.targetReps ?? null,
-          duration_sec: referenceSet?.targetDurationSec ?? null,
-          rest_sec: exercise.restSeconds ?? null,
-          notes: exercise.notes ?? null,
-          sets_completed: exercise.sets.length > 0 ? setsDone : null,
-        };
+  const coachWorkoutContext = useMemo<ChatWorkoutContext>(
+    () =>
+      buildCoachWorkoutContext({
+        session,
+        exercises,
+        cursor,
+        elapsed,
+        isPaused,
+        progress,
+        defaultWeightUnit: preferredWeightUnit,
+        lastCompletedSet: lastLoggedSetForCoach,
       }),
-      session_started_at_ms: session.startedAt,
-      elapsed_sec: elapsed,
-      timer_paused: false,
-      completed_set_count: progress.done,
-      total_set_count: progress.total,
-      current_exercise_index:
-        focusExerciseIndexZero >= 0 ? focusExerciseIndexZero + 1 : null,
-      current_exercise_name: focusExercise?.name ?? null,
-      current_set_number: focusSetNumber,
-      current_set_target_summary: focusSet ? getTargetCopy(focusSet) : null,
-      current_set_logged_summary: draftLogged,
-      source_workout_id: session.sourceWorkoutId ?? null,
-      source_job_id: session.sourceJobId ?? null,
-      source_url: session.sourceUrl ?? null,
-    };
-  }, [cursor, elapsed, exercises, progress.done, progress.total, session]);
+    [
+      session,
+      exercises,
+      cursor,
+      elapsed,
+      isPaused,
+      progress,
+      preferredWeightUnit,
+      lastLoggedSetForCoach,
+    ],
+  );
 
   // ── Workout operations ──────────────────────────────────────────────────────
   const updateCurrentSet = useCallback(
@@ -447,9 +411,16 @@ export function ActiveWorkoutScreen({
 
   const logCurrentSet = useCallback(() => {
     if (!cursor) return;
+
+    let loggedExerciseName = "";
+    let loggedSetNumber = 0;
+    let loggedSetLabel = "";
+    let nextExercises: ActiveExercisePreview[] = [];
+
     setExercises((prev) => {
       const next = deepCloneExercises(prev);
-      const set = next[cursor.exerciseIndex].sets[cursor.setIndex];
+      const exercise = next[cursor.exerciseIndex];
+      const set = exercise.sets[cursor.setIndex];
       const finalWeight =
         set.loggedWeight ||
         (set.targetReps != null ? "" : "");
@@ -460,17 +431,67 @@ export function ActiveWorkoutScreen({
       set.loggedWeight = finalWeight;
       set.loggedReps = finalReps;
       set.completed = true;
+
+      loggedExerciseName = exercise.name;
+      loggedSetNumber = cursor.setIndex + 1;
+      loggedSetLabel =
+        summarizeLoggedSet(set, preferredWeightUnit) ??
+        `${exercise.name} set ${loggedSetNumber}`;
+      nextExercises = next;
       return next;
     });
 
-    // Rest after a logged set uses that exercise's rest, which defaults to the
-    // global "Set rest" value but can be overridden per exercise.
+    const completedSnapshot = {
+      exerciseName: loggedExerciseName,
+      setNumber: loggedSetNumber,
+      summary: loggedSetLabel,
+    };
+    setLastLoggedSetForCoach(completedSnapshot);
+
     const exerciseRestSeconds =
-      exercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
+      nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
     if (exerciseRestSeconds > 0) {
       setRestState({ targetSeconds: exerciseRestSeconds, startedAt: Date.now() });
     }
-  }, [cursor, exercises, globalRestSeconds]);
+
+    const requestId = ++coachRecRequestIdRef.current;
+    const nextCursor = findCursor(nextExercises);
+    const nextProgress = countProgress(nextExercises);
+    const workoutSnapshot = buildCoachWorkoutContext({
+      session,
+      exercises: nextExercises,
+      cursor: nextCursor,
+      elapsed,
+      isPaused,
+      progress: nextProgress,
+      defaultWeightUnit: preferredWeightUnit,
+      lastCompletedSet: completedSnapshot,
+    });
+
+    void requestCoachSetRecommendation({
+      workout: workoutSnapshot,
+      history: coachMessages,
+      accessToken,
+      loggedSetLabel,
+    })
+      .then((recommendation) => {
+        if (!recommendation || requestId !== coachRecRequestIdRef.current) {
+          return;
+        }
+        appendCoachSetRecommendation(setCoachMessages, loggedSetLabel, recommendation);
+      })
+      .catch(() => undefined);
+  }, [
+    accessToken,
+    coachMessages,
+    cursor,
+    elapsed,
+    globalRestSeconds,
+    isPaused,
+    preferredWeightUnit,
+    session,
+    setCoachMessages,
+  ]);
 
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
@@ -564,6 +585,31 @@ export function ActiveWorkoutScreen({
     () => exercises.find((e) => e.id === editingExerciseId) ?? null,
     [exercises, editingExerciseId],
   );
+
+  const swappingExercise = useMemo(
+    () => exercises.find((e) => e.id === swappingExerciseId) ?? null,
+    [exercises, swappingExerciseId],
+  );
+
+  const swapContext = useMemo(
+    () => ({
+      workoutType: session.workoutPlan?.workout_type ?? null,
+      muscleGroups: session.workoutPlan?.muscle_groups ?? null,
+      equipment: session.workoutPlan?.equipment ?? null,
+      excludeNames: exercises.map((exercise) => exercise.name),
+    }),
+    [exercises, session.workoutPlan],
+  );
+
+  const openSwapSheet = useCallback((exerciseId: string) => {
+    setEditingExerciseId(null);
+    setSwappingExerciseId(exerciseId);
+  }, []);
+
+  const handleSwapExercise = useCallback((exerciseId: string, nextName: string) => {
+    setExercises((prev) => applyExerciseSwap(prev, exerciseId, nextName));
+    setSwappingExerciseId(null);
+  }, []);
 
   const C = darkColors;
 
@@ -692,6 +738,20 @@ export function ActiveWorkoutScreen({
         />
       ) : null}
 
+      {/* Swap sheet */}
+      {swappingExercise ? (
+        <WorkoutSwapSheet
+          exercise={swappingExercise}
+          swapContext={swapContext}
+          onClose={() => setSwappingExerciseId(null)}
+          onSwap={handleSwapExercise}
+          onEdit={(id) => {
+            setSwappingExerciseId(null);
+            setEditingExerciseId(id);
+          }}
+        />
+      ) : null}
+
       {/* Edit sheet */}
       {editingExercise ? (
         <WorkoutEditSheet
@@ -707,6 +767,11 @@ export function ActiveWorkoutScreen({
               prev.filter((e) => e.id !== editingExerciseId),
             );
             setEditingExerciseId(null);
+          }}
+          onSwap={() => {
+            const id = editingExerciseId;
+            setEditingExerciseId(null);
+            if (id) openSwapSheet(id);
           }}
         />
       ) : null}
@@ -735,7 +800,7 @@ export function ActiveWorkoutScreen({
                 subtitle: "",
                 blockName: "Accessory",
                 notes: null,
-                restSeconds: globalRestSeconds,
+                restSeconds: suggestRestSecondsForExercise(name),
                 sets: [
                   {
                     id: `s-new-${Date.now()}-1`,

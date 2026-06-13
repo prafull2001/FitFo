@@ -49,6 +49,19 @@ class ChatTurn:
 
 
 @dataclass
+class WorkoutLoggedSetContext:
+    set_number: int
+    weight: str | None = None
+    weight_unit: str | None = None
+    reps: str | None = None
+    duration_sec: int | None = None
+    rir: str | None = None
+    notes: str | None = None
+    completed: bool = False
+    skipped: bool = False
+
+
+@dataclass
 class WorkoutExerciseContext:
     name: str
     sets: int | None
@@ -58,6 +71,7 @@ class WorkoutExerciseContext:
     notes: str | None
     # How many sets in this lift are marked complete (per-exercise progress)
     sets_completed: int | None = None
+    logged_sets: list[WorkoutLoggedSetContext] | None = None
 
 
 @dataclass
@@ -83,6 +97,7 @@ class WorkoutContext:
     current_set_number: int | None = None
     current_set_target_summary: str | None = None
     current_set_logged_summary: str | None = None
+    last_completed_set_summary: str | None = None
     source_workout_id: str | None = None
     source_job_id: str | None = None
 
@@ -426,6 +441,28 @@ def _format_mm_ss(total_sec: int) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+def _format_logged_set_line(logged: WorkoutLoggedSetContext) -> str:
+    parts: list[str] = [f"set {logged.set_number}"]
+    if logged.weight:
+        unit = logged.weight_unit or "lb"
+        parts.append(f"{logged.weight} {unit}")
+    if logged.reps:
+        if logged.duration_sec is not None:
+            parts.append(f"{logged.reps}s")
+        else:
+            parts.append(f"{logged.reps} reps")
+    if logged.rir:
+        parts.append(f"{logged.rir} RIR")
+    if logged.notes:
+        parts.append(logged.notes)
+    status = ""
+    if logged.skipped:
+        status = " (skipped)"
+    elif logged.completed:
+        status = " ✓"
+    return " · ".join(parts) + status
+
+
 def _format_set_rep_summary(exercise: WorkoutExerciseContext) -> str:
     parts: list[str] = []
     if exercise.sets is not None:
@@ -496,6 +533,8 @@ def _build_workout_block(workout: WorkoutContext | None) -> str | None:
         athlete.append(f"This set prescription (targets): {workout.current_set_target_summary}")
     if workout.current_set_logged_summary:
         athlete.append(f"Draft / logged so far this set: {workout.current_set_logged_summary}")
+    if workout.last_completed_set_summary:
+        athlete.append(f"Last completed set: {workout.last_completed_set_summary}")
 
     if athlete:
         lines.append("ATHLETE POSITION (right now):")
@@ -525,6 +564,10 @@ def _build_workout_block(workout: WorkoutContext | None) -> str | None:
             lines.append(head)
             if exercise.notes:
                 lines.append(f"     note: {exercise.notes}")
+            if exercise.logged_sets:
+                for logged in exercise.logged_sets:
+                    if logged.completed or logged.skipped or logged.weight or logged.reps:
+                        lines.append(f"     logged: {_format_logged_set_line(logged)}")
     return "\n".join(lines) if lines else None
 
 

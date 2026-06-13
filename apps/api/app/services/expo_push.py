@@ -28,6 +28,7 @@ EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 INGESTION_READY_KIND = "ingestion-ready"
 TRIAL_PRE_CHARGE_KIND = "trial-pre-charge-48h"
 TRIAL_CONVERTED_KIND = "trial-converted"
+V2_LAUNCH_WINBACK_KIND = "v2-launch-winback"
 
 
 def _push_disabled() -> bool:

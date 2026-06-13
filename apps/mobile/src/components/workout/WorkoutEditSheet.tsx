@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
@@ -20,6 +21,7 @@ interface WorkoutEditSheetProps {
   onClose: () => void;
   onUpdate: (exercise: ActiveExercisePreview) => void;
   onRemove: () => void;
+  onSwap?: () => void;
 }
 
 export default function WorkoutEditSheet({
@@ -27,6 +29,7 @@ export default function WorkoutEditSheet({
   onClose,
   onUpdate,
   onRemove,
+  onSwap,
 }: WorkoutEditSheetProps) {
   const slideAnim = useRef(new Animated.Value(600)).current;
 
@@ -154,6 +157,14 @@ export default function WorkoutEditSheet({
               </View>
             </View>
 
+            {onSwap ? (
+              <Pressable onPress={onSwap} style={styles.swapBtn}>
+                <Ionicons color={C.primaryBright} name="swap-horizontal" size={18} />
+                <Text style={styles.swapBtnText}>Swap exercise</Text>
+                <Ionicons color={C.textMuted} name="chevron-forward" size={16} />
+              </Pressable>
+            ) : null}
+
             <ScrollView showsVerticalScrollIndicator={false}>
               {/* Set count */}
               <StepperRow
@@ -201,7 +212,7 @@ export default function WorkoutEditSheet({
 
               <StepperRow
                 label="Rest between sets"
-                hint="seconds"
+                hint="Compound ~3 min · isolation ~90s"
                 value={exercise.restSeconds ?? DEFAULT_REST_BETWEEN_SETS_SEC}
                 min={0}
                 max={600}
@@ -439,6 +450,24 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.error,
     alignItems: "center",
+  },
+  swapBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.surfaceMuted,
+  },
+  swapBtnText: {
+    flex: 1,
+    fontFamily: F.bold,
+    fontSize: 14,
+    color: C.textPrimary,
   },
   removeBtnText: {
     fontFamily: F.bold,

@@ -13,6 +13,7 @@ import type {
   WorkoutPlan,
   WorkoutRow,
 } from "../types";
+import { suggestRestSecondsForExercise } from "./exerciseRest";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
 
 const LEGACY_IMPORT_DESCRIPTORS = [
@@ -87,10 +88,14 @@ function coerceParsedRestSec(
 
 function fillMissingExerciseRest(
   exercises: ActiveExercisePreview[],
-  baselineSeconds: number,
 ): ActiveExercisePreview[] {
   return exercises.map((exercise) =>
-    exercise.restSeconds == null ? { ...exercise, restSeconds: baselineSeconds } : exercise,
+    exercise.restSeconds == null
+      ? {
+          ...exercise,
+          restSeconds: suggestRestSecondsForExercise(exercise.name),
+        }
+      : exercise,
   );
 }
 
@@ -1024,10 +1029,7 @@ function createSessionSets(exercise: WorkoutExercise, exerciseIndex: number) {
   }));
 }
 
-function buildSessionExercises(
-  plan: WorkoutPlan,
-  restBaselineSeconds: number,
-): ActiveExercisePreview[] {
+function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
   return plan.blocks.flatMap((block, blockIndex) =>
     block.exercises.map((exercise, exerciseIndex) => ({
       id: `${blockIndex + 1}-${exerciseIndex + 1}-${exercise.name}`,
@@ -1035,7 +1037,10 @@ function buildSessionExercises(
       subtitle: formatExerciseSummary(exercise),
       blockName: block.name ? titleCase(block.name) : null,
       notes: exercise.notes ? sentenceCase(exercise.notes) : null,
-      restSeconds: coerceParsedRestSec(exercise.rest_sec, restBaselineSeconds),
+      restSeconds: coerceParsedRestSec(
+        exercise.rest_sec,
+        suggestRestSecondsForExercise(exercise.name),
+      ),
       sets: createSessionSets(exercise, blockIndex * 100 + exerciseIndex),
     })),
   );
@@ -1132,7 +1137,6 @@ export function createActiveSessionFromCompletedWorkout(
       averageRestSeconds: replayBaseline,
       exercises: fillMissingExerciseRest(
         exercisesFromCompletedLog(record.exercises),
-        replayBaseline,
       ),
       sourceWorkoutId: record.workout_id ?? null,
       sourceJobId: record.job_id ?? null,
@@ -1312,7 +1316,7 @@ export function createActiveSessionFromPlan(
   const description = sentenceCase(rawDescription) || rawDescription;
   const planAverageRest = computeAverageRestSeconds(plan);
   const restBaseline = resolveExerciseRestBaseline(planAverageRest);
-  const exercises = buildSessionExercises(plan, restBaseline);
+  const exercises = buildSessionExercises(plan);
 
   return {
     title,

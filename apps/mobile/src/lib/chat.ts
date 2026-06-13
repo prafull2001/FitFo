@@ -37,6 +37,18 @@ export interface RetrievedChunk {
   similarity: number;
 }
 
+export interface WorkoutLoggedSetContext {
+  set_number: number;
+  weight?: string | null;
+  weight_unit?: "lb" | "kg" | null;
+  reps?: string | null;
+  duration_sec?: number | null;
+  rir?: string | null;
+  notes?: string | null;
+  completed?: boolean | null;
+  skipped?: boolean | null;
+}
+
 export interface WorkoutExerciseContext {
   name: string;
   sets?: number | null;
@@ -46,6 +58,8 @@ export interface WorkoutExerciseContext {
   notes?: string | null;
   /** Completed sets within this lift (coach sees lift-level progress). */
   sets_completed?: number | null;
+  /** Per-set log for this lift (weight, reps, RIR, notes). */
+  logged_sets?: WorkoutLoggedSetContext[] | null;
 }
 
 export interface WorkoutContext {
@@ -70,6 +84,8 @@ export interface WorkoutContext {
   current_set_target_summary?: string | null;
   /** Typed weight/reps while logging (not necessarily marked complete yet). */
   current_set_logged_summary?: string | null;
+  /** Most recently completed set (weight/reps) for progression cues. */
+  last_completed_set_summary?: string | null;
   /** Saved/template workout id when the session originated from the library (optional). */
   source_workout_id?: string | null;
   /** Import/job id when the session came from TikTok ingest (optional). */

@@ -13,7 +13,7 @@ import { usePostHog } from "posthog-react-native";
 
 import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
 import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
-import { shareStickerViewToInstagramStories } from "../lib/shareToInstagramStories";
+import { shareStickerViewToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
 import { APP_STORE_URL } from "../lib/storeUrls";
 import {
   buildWorkoutShareStats,
@@ -44,6 +44,7 @@ export function WorkoutCelebrationScreen({
   const stickerCaptureRef = useRef<View>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
+  const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
     () => buildWorkoutShareStats(workout, durationSec, liftSnapshots),
@@ -175,14 +176,14 @@ export function WorkoutCelebrationScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Share workout to Instagram Stories"
-          disabled={isSharing}
+          disabled={isSharing || !instagramShareAvailable}
           onPress={() => {
             void handleShare();
           }}
           style={({ pressed }) => [
             styles.shareButton,
             pressed ? styles.shareButtonPressed : null,
-            isSharing ? styles.shareButtonDisabled : null,
+            isSharing || !instagramShareAvailable ? styles.shareButtonDisabled : null,
           ]}
         >
           {isSharing ? (
@@ -190,10 +191,18 @@ export function WorkoutCelebrationScreen({
           ) : (
             <>
               <Ionicons color="#fff" name="logo-instagram" size={20} />
-              <Text style={styles.shareButtonText}>Share to Instagram</Text>
+              <Text style={styles.shareButtonText}>
+                {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
+              </Text>
             </>
           )}
         </Pressable>
+
+        {!instagramShareAvailable ? (
+          <Text style={styles.shareUnavailableHint}>
+            Instagram Stories sharing requires a native Fitfo build, not Expo Go.
+          </Text>
+        ) : null}
 
         <Pressable
           accessibilityRole="button"
@@ -383,6 +392,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       color: "#fff",
       letterSpacing: 0.2,
+    },
+    shareUnavailableHint: {
+      fontFamily: F.regular,
+      fontSize: 11,
+      lineHeight: 16,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+      maxWidth: 300,
     },
     doneButton: {
       paddingVertical: 12,

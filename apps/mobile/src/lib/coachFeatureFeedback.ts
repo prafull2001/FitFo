@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 export type CoachChatMessageLike = {
   role: "user" | "assistant";
   content: string;
-  variant?: "feature_feedback";
+  variant?: "feature_feedback" | "set_recommendation" | "set_logged";
   citations?: unknown[];
 };
 

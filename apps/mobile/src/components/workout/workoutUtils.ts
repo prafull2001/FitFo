@@ -1,4 +1,5 @@
 import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
+import { suggestRestSecondsForExercise } from "../../lib/exerciseRest";
 
 export type Cursor = { exerciseIndex: number; setIndex: number };
 
@@ -206,4 +207,33 @@ export function formatClock(totalSeconds: number): string {
     return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Replace an exercise name mid-session while preserving set structure. */
+export function applyExerciseSwap(
+  exercises: ActiveExercisePreview[],
+  exerciseId: string,
+  nextName: string,
+): ActiveExercisePreview[] {
+  const trimmed = nextName.trim();
+  if (!trimmed) return exercises;
+
+  return exercises.map((exercise) => {
+    if (exercise.id !== exerciseId) return exercise;
+    return {
+      ...exercise,
+      name: trimmed,
+      restSeconds: suggestRestSecondsForExercise(trimmed),
+      sets: exercise.sets.map((set) =>
+        set.completed || set.skipped
+          ? set
+          : {
+              ...set,
+              loggedWeight: "",
+              loggedReps: "",
+              rir: "",
+            },
+      ),
+    };
+  });
 }

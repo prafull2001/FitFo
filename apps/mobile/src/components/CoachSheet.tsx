@@ -49,7 +49,8 @@ export interface CoachChatMessage {
   /** Populated when the API returns grounding references for this reply. */
   citations?: ChatCitation[];
   /** One-time in-coach invite to submit product feedback via profile → Suggest features. */
-  variant?: "feature_feedback";
+  variant?: "feature_feedback" | "set_recommendation" | "set_logged";
+  loggedSetLabel?: string;
 }
 
 interface CoachSheetProps {
@@ -491,6 +492,19 @@ export default function CoachSheet({
 
               {messages.map((message, idx) => {
                 if (message.role === "user") {
+                  if (message.variant === "set_logged") {
+                    return (
+                      <View
+                        key={idx}
+                        onLayout={(event) => {
+                          messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
+                        }}
+                        style={styles.setLoggedRow}
+                      >
+                        <Text style={styles.setLoggedText}>{message.content}</Text>
+                      </View>
+                    );
+                  }
                   return (
                     <View key={idx} style={styles.userRow}>
                       <View style={styles.userBubble}>
@@ -533,6 +547,38 @@ export default function CoachSheet({
                               {message.content}
                             </Text>
                           )}
+                      </View>
+                    </View>
+                  );
+                }
+
+                if (message.variant === "set_recommendation") {
+                  return (
+                    <View
+                      key={idx}
+                      onLayout={(event) => {
+                        messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
+                      }}
+                      style={styles.assistantRow}
+                    >
+                      <Text style={styles.setRecommendationLabel}>Next set</Text>
+                      <View style={[styles.assistantBubble, styles.setRecommendationBubble]}>
+                        {renderMarkdown(message.content, `m${idx}`, message.citations)}
+                        {sortedAssistantCitations.length > 0 ? (
+                          <CoachReferences
+                            citations={sortedAssistantCitations}
+                            onOpenReference={(citationIndex, tapUrl) => {
+                              posthog.capture("coach_reference_open", {
+                                citation_index: citationIndex,
+                                source: "list",
+                              });
+                              void Linking.openURL(tapUrl);
+                            }}
+                            sourceUrl={workoutRef.current?.source_url}
+                            styles={styles}
+                            theme={theme}
+                          />
+                        ) : null}
                       </View>
                     </View>
                   );
@@ -845,6 +891,31 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       fontSize: 14,
       lineHeight: 20,
       fontFamily: F.medium,
+    },
+    setLoggedRow: {
+      alignItems: "center",
+      paddingVertical: 2,
+    },
+    setLoggedText: {
+      color: colors.textMuted,
+      fontSize: 12,
+      fontFamily: F.medium,
+      letterSpacing: 0.1,
+    },
+    setRecommendationLabel: {
+      color: colors.primary,
+      fontSize: 11,
+      fontFamily: F.bold,
+      letterSpacing: 0.12,
+      textTransform: "uppercase",
+      marginLeft: 2,
+    },
+    setRecommendationBubble: {
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.35)"
+          : "rgba(255, 111, 34, 0.25)",
     },
     assistantRow: {
       alignItems: "flex-start",

@@ -1,5 +1,5 @@
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Linking, Platform } from "react-native";
-import Share, { Social } from "react-native-share";
 import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
@@ -10,7 +10,18 @@ const FITFO_SOURCE_APPLICATION = "com.fitfo.mobile";
 
 export type InstagramShareResult =
   | { ok: true }
-  | { ok: false; reason: "not_installed" | "capture_failed" | "share_failed"; message: string };
+  | { ok: false; reason: "not_installed" | "capture_failed" | "share_failed" | "unavailable"; message: string };
+
+/**
+ * Instagram Stories sharing uses `react-native-share`, which is not bundled in
+ * Expo Go. Use a development or production native build instead.
+ */
+export function isInstagramStoriesShareAvailable(): boolean {
+  if (Platform.OS === "web") {
+    return false;
+  }
+  return Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+}
 
 function normalizeFileUri(uri: string): string {
   if (uri.startsWith("file://") || uri.startsWith("content://")) {
@@ -19,10 +30,41 @@ function normalizeFileUri(uri: string): string {
   return `file://${uri}`;
 }
 
+async function loadShareModule() {
+  if (!isInstagramStoriesShareAvailable()) {
+    return null;
+  }
+
+  try {
+    return await import("react-native-share");
+  } catch {
+    return null;
+  }
+}
+
 export async function shareStickerViewToInstagramStories(
   captureTarget: RefObject<View | null>,
   backgroundImageUri: string,
 ): Promise<InstagramShareResult> {
+  if (!isInstagramStoriesShareAvailable()) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message:
+        "Instagram sharing needs a Fitfo dev or App Store build — it is not available in Expo Go.",
+    };
+  }
+
+  const shareModule = await loadShareModule();
+  if (!shareModule) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message:
+        "Instagram sharing is not set up in this build yet. Rebuild the app with `npx expo run:ios` or an EAS development build.",
+    };
+  }
+
   if (!captureTarget.current) {
     return {
       ok: false,
@@ -47,8 +89,8 @@ export async function shareStickerViewToInstagramStories(
   }
 
   try {
-    await Share.shareSingle({
-      social: Social.InstagramStories,
+    await shareModule.default.shareSingle({
+      social: shareModule.Social.InstagramStories,
       appId: FITFO_SOURCE_APPLICATION,
       backgroundImage: normalizeFileUri(backgroundImageUri),
       stickerImage: normalizeFileUri(stickerUri),
@@ -71,6 +113,15 @@ export async function shareStickerViewToInstagramStories(
         ok: false,
         reason: "not_installed",
         message: "Install Instagram to share your workout sticker.",
+      };
+    }
+
+    if (message.includes("rnshare") || message.includes("turboModuleRegistry".toLowerCase())) {
+      return {
+        ok: false,
+        reason: "unavailable",
+        message:
+          "Instagram sharing is not set up in this build yet. Rebuild the app with `npx expo run:ios` or an EAS development build.",
       };
     }
 

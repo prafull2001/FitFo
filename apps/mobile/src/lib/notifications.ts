@@ -696,6 +696,8 @@ export const INGESTION_READY_NOTIFICATION_KIND = "ingestion-ready";
 // the RC Customer Center; the converted push is informational only.
 export const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 export const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
+/** V2 launch win-back for churned trial users — tap re-opens trial explainer. */
+export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 
 export interface NotifyWorkoutReadyArgs {
   title: string;

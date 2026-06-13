@@ -8,7 +8,6 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -115,12 +114,15 @@ export function SavedWorkoutsCoachmark({
 
   const hole = localRect
     ? {
-        x: Math.max(localRect.x - 6, 8),
-        y: Math.max(localRect.y - 6, 8),
-        width: Math.max(localRect.width + 12, 20),
-        height: Math.max(localRect.height + 12, 20),
+        x: localRect.x,
+        y: localRect.y,
+        width: localRect.width,
+        height: localRect.height,
       }
     : null;
+
+  const holeRadius = hole ? Math.min(hole.width, hole.height) / 2 : 0;
+  const pressSlop = 6;
 
   const calloutWidth = placement === "topBanner" ? Math.min(overlayWidth - 32, 340) : 260;
 
@@ -212,18 +214,6 @@ export function SavedWorkoutsCoachmark({
 
       {hole ? (
         <>
-          <View
-            pointerEvents="none"
-            style={[
-              styles.highlight,
-              {
-                left: hole.x,
-                top: hole.y,
-                width: hole.width,
-                height: hole.height,
-              },
-            ]}
-          />
           {onTargetPress ? (
             <Pressable
               accessibilityRole="button"
@@ -231,10 +221,11 @@ export function SavedWorkoutsCoachmark({
               style={[
                 styles.targetPressArea,
                 {
-                  left: hole.x,
-                  top: hole.y,
-                  width: hole.width,
-                  height: hole.height,
+                  left: hole.x - pressSlop,
+                  top: hole.y - pressSlop,
+                  width: hole.width + pressSlop * 2,
+                  height: hole.height + pressSlop * 2,
+                  borderRadius: holeRadius + pressSlop,
                 },
               ]}
             />
@@ -262,9 +253,6 @@ export function SavedWorkoutsCoachmark({
           />
         ) : null}
         <View style={styles.callout}>
-          <View style={styles.calloutIcon}>
-            <Ionicons color={theme.colors.primary} name="sparkles-outline" size={16} />
-          </View>
           <Text style={styles.calloutTitle}>{title}</Text>
           <Text style={styles.calloutBody}>{body}</Text>
         </View>
@@ -293,13 +281,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dimPassthrough: {
       position: "absolute",
       backgroundColor: "rgba(0, 0, 0, 0.38)",
-    },
-    highlight: {
-      position: "absolute",
-      borderRadius: 22,
-      borderWidth: 2,
-      borderColor: theme.colors.primary,
-      backgroundColor: "rgba(255, 111, 34, 0.10)",
     },
     targetPressArea: {
       position: "absolute",
@@ -335,19 +316,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surface,
       paddingHorizontal: 14,
       paddingVertical: 12,
-      gap: 6,
+      gap: 4,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
-    },
-    calloutIcon: {
-      width: 28,
-      height: 28,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      alignSelf: "flex-start",
     },
     calloutTitle: {
       color: theme.colors.textPrimary,

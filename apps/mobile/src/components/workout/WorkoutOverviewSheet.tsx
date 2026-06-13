@@ -169,6 +169,15 @@ export default function WorkoutOverviewSheet({
           ) : (
             <>
               <Pressable
+                onPress={() => onEditExercise(ex.id)}
+                style={styles.editBtn}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Edit exercise"
+              >
+                <Ionicons color={C.textMuted} name="create-outline" size={16} />
+              </Pressable>
+              <Pressable
                 onLongPress={drag}
                 onPressIn={drag}
                 delayLongPress={120}
@@ -484,6 +493,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
     gap: 3,
+  },
+  editBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.surfaceStrong,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   dragHandleLine: {
     width: 14,

@@ -97,6 +97,13 @@ export default {
         },
       ],
       "./plugins/withIosShareExtensionManualInfoPlist.js",
+      [
+        "react-native-share",
+        {
+          ios: ["instagram", "instagram-stories"],
+          android: ["com.instagram.android"],
+        },
+      ],
       "./plugins/withInstagramStoriesShare.js",
       "./plugins/withFitFoLiveActivity.js",
     ],

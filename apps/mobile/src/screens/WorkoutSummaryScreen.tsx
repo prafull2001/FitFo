@@ -12,7 +12,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
-import { getExerciseImage } from "../lib/workoutImages";
+import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutMeta,
@@ -268,21 +268,15 @@ export function WorkoutSummaryScreen({
 
         {workout.exercises.length > 0 ? (
           <View style={styles.exerciseList}>
-            {workout.exercises.map((exercise) => (
+            {workout.exercises.map((exercise, index) => (
               <View key={exercise.id} style={styles.exerciseCard}>
                 <View style={styles.exerciseHeader}>
-                  {(() => {
-                    const exImg = getExerciseImage(exercise.name);
-                    return exImg ? (
-                      <View style={styles.exerciseIcon}>
-                        <Image source={exImg} style={styles.exerciseIconImage} />
-                      </View>
-                    ) : (
-                      <View style={styles.exerciseIcon}>
-                        <Ionicons color={theme.colors.primary} name="barbell-outline" size={18} />
-                      </View>
-                    );
-                  })()}
+                  <ExerciseThumb
+                    exerciseName={exercise.name}
+                    index={index}
+                    size="large"
+                    themeMode={themeMode}
+                  />
                   <View style={styles.exerciseCopy}>
                     <Text style={styles.exerciseName}>
                       {titleCase(exercise.name) || exercise.name}
@@ -675,19 +669,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "flex-start",
       gap: 12,
-    },
-    exerciseIcon: {
-      width: 80,
-      height: 80,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      overflow: "hidden",
-    },
-    exerciseIconImage: {
-      width: 80,
-      height: 80,
     },
     exerciseCopy: {
       flex: 1,
