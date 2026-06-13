@@ -708,8 +708,15 @@ export function AuthLandingScreen({
           >
             <View style={styles.centerCopy}>
               <Text style={styles.wordmark}>fit<Text style={styles.wordmarkAccent}>fo</Text></Text>
-              <Text style={styles.welcomeTitle}>
-                Save a workout video.{"\n"}
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.88}
+                numberOfLines={1}
+                style={styles.welcomeTitleLine}
+              >
+                Save a workout video.
+              </Text>
+              <Text style={styles.welcomeTitleAccentLine}>
                 <Text style={styles.welcomeAccent}>Train it tomorrow.</Text>
               </Text>
             </View>
@@ -868,42 +875,44 @@ export function AuthLandingScreen({
           subtitle="This gives progress charts a baseline. You can edit it any time."
           width={width}
         >
-          <MeasurementUnitsToggle
-            onChange={handleUnitSystemChange}
-            unitSystem={unitSystem}
-          />
-          <View style={styles.statsCard}>
-            {unitSystem === "metric" ? (
-              <>
-                <View style={styles.fieldGrid}>
-                  <StatInput
-                    decimal
-                    label="Weight"
-                    onChange={setWeightKg}
-                    suffix="kg"
-                    value={weightKg}
-                  />
-                </View>
-                <View style={styles.fieldGrid}>
-                  <StatInput
-                    label="Height"
-                    onChange={setHeightCm}
-                    suffix="cm"
-                    value={heightCm}
-                  />
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.fieldGrid}>
-                  <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
-                </View>
-                <View style={styles.fieldGrid}>
-                  <StatInput label="Feet" onChange={setHeightFeet} suffix="ft" value={heightFeet} />
-                  <StatInput label="Inches" onChange={setHeightInches} suffix="in" value={heightInches} />
-                </View>
-              </>
-            )}
+          <View style={styles.measurementsStack}>
+            <MeasurementUnitsToggle
+              onChange={handleUnitSystemChange}
+              unitSystem={unitSystem}
+            />
+            <View style={styles.statsCard}>
+              {unitSystem === "metric" ? (
+                <>
+                  <View style={styles.fieldGrid}>
+                    <StatInput
+                      decimal
+                      label="Weight"
+                      onChange={setWeightKg}
+                      suffix="kg"
+                      value={weightKg}
+                    />
+                  </View>
+                  <View style={styles.fieldGrid}>
+                    <StatInput
+                      label="Height"
+                      onChange={setHeightCm}
+                      suffix="cm"
+                      value={heightCm}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.fieldGrid}>
+                    <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
+                  </View>
+                  <View style={styles.fieldGrid}>
+                    <StatInput label="Feet" onChange={setHeightFeet} suffix="ft" value={heightFeet} />
+                    <StatInput label="Inches" onChange={setHeightInches} suffix="in" value={heightInches} />
+                  </View>
+                </>
+              )}
+            </View>
           </View>
         </StepSlide>
 
@@ -2302,14 +2311,23 @@ function createAuthStyles(colors: AuthColors) {
   wordmarkAccent: {
     color: colors.accent,
   },
-  welcomeTitle: {
+  welcomeTitleLine: {
     color: colors.text,
     fontFamily: F.display,
     fontSize: 38,
     letterSpacing: 0,
     lineHeight: 42,
-    maxWidth: 380,
     textAlign: "left",
+    width: "100%",
+  },
+  welcomeTitleAccentLine: {
+    color: colors.text,
+    fontFamily: F.display,
+    fontSize: 38,
+    letterSpacing: 0,
+    lineHeight: 42,
+    textAlign: "left",
+    width: "100%",
   },
   welcomeAccent: {
     color: colors.accent,
@@ -2745,12 +2763,15 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.onAccent,
   },
   statsCard: {
-    gap: 14,
+    gap: 16,
     borderRadius: 26,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     padding: 18,
+  },
+  measurementsStack: {
+    gap: 16,
   },
   settingToggleRow: {
     alignItems: "center",
@@ -2910,7 +2931,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   fieldGrid: {
     flexDirection: "row",
-    gap: 12,
+    gap: 14,
   },
   statInputGroup: {
     flex: 1,
