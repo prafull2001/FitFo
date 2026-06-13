@@ -2,7 +2,7 @@
   "expo": {
     "name": "Fitfo",
     "slug": "fitfo",
-    "version": "1.0.9",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./apps/mobile/assets/vector-no-bg.png",
     "scheme": "fitfo",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fitfo.mobile",
-      "buildNumber": "36",
+      "buildNumber": "37",
       "icon": "./apps/mobile/assets/vector-no-bg.png",
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -31,7 +31,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.fitfo.mobile",
-      "versionCode": 36
+      "versionCode": 37
     },
     "web": {
       "favicon": "./apps/mobile/assets/vector-no-bg.png"

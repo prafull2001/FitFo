@@ -798,7 +798,7 @@ function NeedsAttentionCard({
         <View style={styles.summaryCopy}>
           <Text style={styles.summaryTitle}>Recovery demand</Text>
           <Text style={styles.summarySubtitle}>
-            Fatigue is based on logged weight, reps, RIR, rest, and muscle attribution.
+            From your logged training. Harder sessions need more recovery.
           </Text>
         </View>
         <Pressable
