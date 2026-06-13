@@ -1,4 +1,4 @@
-import type { WorkoutContext, WorkoutExerciseContext, WorkoutLoggedSetContext } from "./chat";
+import type { WorkoutContext, WorkoutExerciseContext, WorkoutLoggedSetContext, WorkoutRecentCompletedSetContext } from "./chat";
 import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
@@ -55,6 +55,53 @@ function getTargetCopy(set: ActiveSetPreview): string {
   return "Log your set";
 }
 
+function formatCompletedSetLine(
+  exerciseName: string,
+  setNumber: number,
+  summary: string,
+): string {
+  return `${exerciseName} set ${setNumber}: ${summary}`;
+}
+
+function collectRecentCompletedSets(
+  exercises: ActiveExercisePreview[],
+  defaultWeightUnit: "lb" | "kg",
+  limit = 2,
+): WorkoutRecentCompletedSetContext[] {
+  const completed: WorkoutRecentCompletedSetContext[] = [];
+
+  for (const exercise of exercises) {
+    exercise.sets.forEach((set, index) => {
+      if (!set.completed && !set.skipped) {
+        return;
+      }
+      const summary =
+        formatSetLoggedSummary(set, defaultWeightUnit) ??
+        (set.skipped ? "skipped" : "completed");
+      completed.push({
+        exercise_name: exercise.name,
+        set_number: index + 1,
+        summary,
+      });
+    });
+  }
+
+  return completed.slice(-limit);
+}
+
+function buildRecentSetsSummary(
+  recentSets: WorkoutRecentCompletedSetContext[],
+): string | null {
+  if (recentSets.length === 0) {
+    return null;
+  }
+  return recentSets
+    .map((entry) =>
+      formatCompletedSetLine(entry.exercise_name, entry.set_number, entry.summary),
+    )
+    .join("; ");
+}
+
 export function buildCoachWorkoutContext(input: {
   session: ActiveSessionPreview;
   exercises: ActiveExercisePreview[];
@@ -63,11 +110,6 @@ export function buildCoachWorkoutContext(input: {
   isPaused: boolean;
   progress: Progress;
   defaultWeightUnit?: "lb" | "kg";
-  lastCompletedSet?: {
-    exerciseName: string;
-    setNumber: number;
-    summary: string;
-  } | null;
 }): WorkoutContext {
   const {
     session,
@@ -77,7 +119,6 @@ export function buildCoachWorkoutContext(input: {
     isPaused,
     progress,
     defaultWeightUnit = "lb",
-    lastCompletedSet = null,
   } = input;
 
   const plan = session.workoutPlan;
@@ -103,6 +144,13 @@ export function buildCoachWorkoutContext(input: {
 
   const draftLogged =
     focusSet != null ? formatSetLoggedSummary(focusSet, defaultWeightUnit) : null;
+
+  const recentCompletedSets = collectRecentCompletedSets(
+    exercises,
+    defaultWeightUnit,
+    2,
+  );
+  const lastCompletedSet = recentCompletedSets.at(-1) ?? null;
 
   const exerciseContexts: WorkoutExerciseContext[] = exercises.map((exercise) => {
     const referenceSet = exercise.sets[0];
@@ -142,8 +190,15 @@ export function buildCoachWorkoutContext(input: {
     current_set_target_summary: focusSet ? getTargetCopy(focusSet) : null,
     current_set_logged_summary: draftLogged,
     last_completed_set_summary: lastCompletedSet
-      ? `${lastCompletedSet.exerciseName} set ${lastCompletedSet.setNumber}: ${lastCompletedSet.summary}`
+      ? formatCompletedSetLine(
+          lastCompletedSet.exercise_name,
+          lastCompletedSet.set_number,
+          lastCompletedSet.summary,
+        )
       : null,
+    recent_completed_sets:
+      recentCompletedSets.length > 0 ? recentCompletedSets : null,
+    last_2_completed_sets_summary: buildRecentSetsSummary(recentCompletedSets),
     source_workout_id: session.sourceWorkoutId ?? null,
     source_job_id: session.sourceJobId ?? null,
     source_url: session.sourceUrl ?? null,

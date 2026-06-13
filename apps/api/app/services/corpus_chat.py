@@ -62,6 +62,13 @@ class WorkoutLoggedSetContext:
 
 
 @dataclass
+class WorkoutRecentCompletedSetContext:
+    exercise_name: str
+    set_number: int
+    summary: str
+
+
+@dataclass
 class WorkoutExerciseContext:
     name: str
     sets: int | None
@@ -98,6 +105,8 @@ class WorkoutContext:
     current_set_target_summary: str | None = None
     current_set_logged_summary: str | None = None
     last_completed_set_summary: str | None = None
+    recent_completed_sets: list[WorkoutRecentCompletedSetContext] | None = None
+    last_2_completed_sets_summary: str | None = None
     source_workout_id: str | None = None
     source_job_id: str | None = None
 
@@ -535,6 +544,8 @@ def _build_workout_block(workout: WorkoutContext | None) -> str | None:
         athlete.append(f"Draft / logged so far this set: {workout.current_set_logged_summary}")
     if workout.last_completed_set_summary:
         athlete.append(f"Last completed set: {workout.last_completed_set_summary}")
+    if workout.last_2_completed_sets_summary:
+        athlete.append(f"Last 2 completed sets: {workout.last_2_completed_sets_summary}")
 
     if athlete:
         lines.append("ATHLETE POSITION (right now):")

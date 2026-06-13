@@ -56,6 +56,12 @@ class WorkoutLoggedSetContextSchema(BaseModel):
     skipped: bool = False
 
 
+class WorkoutRecentCompletedSetContextSchema(BaseModel):
+    exercise_name: str = Field(..., min_length=1, max_length=200)
+    set_number: int = Field(..., ge=1, le=99)
+    summary: str = Field(..., min_length=1, max_length=240)
+
+
 class WorkoutExerciseContextSchema(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     sets: Optional[int] = Field(default=None, ge=0, le=99)
@@ -91,6 +97,11 @@ class WorkoutContextSchema(BaseModel):
     current_set_target_summary: Optional[str] = Field(default=None, max_length=200)
     current_set_logged_summary: Optional[str] = Field(default=None, max_length=240)
     last_completed_set_summary: Optional[str] = Field(default=None, max_length=320)
+    recent_completed_sets: Optional[list[WorkoutRecentCompletedSetContextSchema]] = Field(
+        default=None,
+        max_length=2,
+    )
+    last_2_completed_sets_summary: Optional[str] = Field(default=None, max_length=640)
     source_workout_id: Optional[str] = Field(default=None, max_length=80)
     source_job_id: Optional[str] = Field(default=None, max_length=80)
 
@@ -182,6 +193,16 @@ def _coerce_workout(schema: Optional[WorkoutContextSchema]) -> Optional[corpus_c
         current_set_target_summary=schema.current_set_target_summary,
         current_set_logged_summary=schema.current_set_logged_summary,
         last_completed_set_summary=schema.last_completed_set_summary,
+        recent_completed_sets=[
+            corpus_chat.WorkoutRecentCompletedSetContext(
+                exercise_name=entry.exercise_name,
+                set_number=entry.set_number,
+                summary=entry.summary,
+            )
+            for entry in (schema.recent_completed_sets or [])
+        ]
+        or None,
+        last_2_completed_sets_summary=schema.last_2_completed_sets_summary,
         source_workout_id=schema.source_workout_id,
         source_job_id=schema.source_job_id,
     )

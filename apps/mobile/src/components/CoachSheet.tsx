@@ -40,6 +40,7 @@ import {
   sendChatMessage,
 } from "../lib/chat";
 import { F } from "../lib/fonts";
+import { buildCoachQuickPrompts } from "../lib/coachQuickPrompts";
 import { MarkdownBlock, MarkdownInline, parseMarkdown } from "../lib/markdown";
 import { getTheme, radii, type ThemeMode } from "../theme";
 
@@ -66,12 +67,6 @@ interface CoachSheetProps {
   /** Deep link: opens the same mail flow as Profile → Suggest features. */
   onOpenSuggestFeatures?: () => void;
 }
-
-const SUGGESTIONS = [
-  "What should I focus on this set?",
-  "Cue for the next exercise?",
-  "Should I add or drop weight?",
-];
 
 function isLikelyTikTokUrl(raw: string): boolean {
   return raw.toLowerCase().includes("tiktok.com");
@@ -138,11 +133,9 @@ export default function CoachSheet({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  /** Modals occasionally read 0 inset; stay clear of the home indicator on tall iPhones. */
-  const composerBottomInset = Math.max(
-    insets.bottom,
-    Platform.OS === "ios" ? 20 : 12,
-  );
+  /** Modals often report 0 bottom inset — use a small fallback only then. */
+  const composerBottomInset =
+    insets.bottom > 0 ? insets.bottom : Platform.OS === "ios" ? 8 : 6;
   const styles = useMemo(
     () => createStyles(theme, composerBottomInset),
     [theme, composerBottomInset],
@@ -160,6 +153,11 @@ export default function CoachSheet({
   useEffect(() => {
     workoutRef.current = workout;
   }, [workout]);
+
+  const quickPrompts = useMemo(
+    () => buildCoachQuickPrompts(workout),
+    [workout],
+  );
 
   const coachStatusBlink = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -472,21 +470,9 @@ export default function CoachSheet({
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyTitle}>Ask anything in this workout.</Text>
                   <Text style={styles.emptySub}>
-                    Form cues, weight selection, swaps, programming. The coach
-                    only answers training-related questions.
+                    Form cues, weight selection, swaps, programming. Tap a quick
+                    prompt below or type your own question.
                   </Text>
-                  <View style={styles.suggestionWrap}>
-                    {SUGGESTIONS.map((s) => (
-                      <Pressable
-                        key={s}
-                        onPress={() => send(s)}
-                        style={styles.suggestion}
-                        disabled={pending}
-                      >
-                        <Text style={styles.suggestionText}>{s}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
                 </View>
               )}
 
@@ -634,6 +620,31 @@ export default function CoachSheet({
                 </View>
               )}
             </ScrollView>
+
+            {!pending && quickPrompts.length > 0 ? (
+              <View style={styles.quickPromptRow}>
+                {quickPrompts.map((prompt) => (
+                  <Pressable
+                    key={prompt.label}
+                    onPress={() => {
+                      posthog.capture("coach_quick_prompt_tapped", {
+                        label: prompt.label,
+                      });
+                      void send(prompt.message);
+                    }}
+                    style={({ pressed }) => [
+                      styles.quickPromptChip,
+                      pressed ? styles.quickPromptChipPressed : null,
+                    ]}
+                    disabled={pending}
+                  >
+                    <Text style={styles.quickPromptText} numberOfLines={2}>
+                      {prompt.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
             <View style={styles.inputRow}>
               <TextInput
@@ -856,24 +867,46 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       lineHeight: 18,
       fontFamily: F.regular,
     },
-    suggestionWrap: {
+    quickPromptRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
+      alignItems: "stretch",
       gap: 8,
-      marginTop: 6,
+      paddingHorizontal: 14,
+      paddingTop: 6,
+      paddingBottom: 2,
     },
-    suggestion: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: colors.surfaceMuted,
+    quickPromptChip: {
+      flex: 1,
+      minHeight: 40,
+      paddingHorizontal: 6,
+      paddingVertical: 10,
+      borderRadius: radii.medium,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.borderSoft,
-      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    suggestionText: {
+    quickPromptChipPressed: {
+      opacity: 0.82,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(255, 111, 34, 0.08)",
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.45)"
+          : colors.primary,
+    },
+    quickPromptText: {
       color: colors.textPrimary,
-      fontSize: 12,
-      fontFamily: F.medium,
+      fontSize: 11,
+      lineHeight: 14,
+      fontFamily: F.semiBold,
+      textAlign: "center",
     },
     userRow: {
       alignItems: "flex-end",
@@ -1118,8 +1151,8 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       alignItems: "flex-end",
       gap: 8,
       paddingHorizontal: 14,
-      paddingTop: 6,
-      paddingBottom: composerBottomInset + 2,
+      paddingTop: 4,
+      paddingBottom: composerBottomInset,
       flexShrink: 0,
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,

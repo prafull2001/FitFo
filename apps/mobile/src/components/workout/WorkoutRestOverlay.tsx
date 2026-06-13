@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet, Image } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 
 const C = darkColors;
+const COACH_LOGO = require("../../../assets/coach.png");
 const RING = 110;
 const STROKE = 8;
 const R = RING - STROKE;
@@ -17,6 +18,7 @@ interface WorkoutRestOverlayProps {
   nextSetLabel: string;
   onDone: () => void;
   onSkip: () => void;
+  onCoach?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -25,6 +27,7 @@ export default function WorkoutRestOverlay({
   nextSetLabel,
   onDone,
   onSkip,
+  onCoach,
 }: WorkoutRestOverlayProps) {
   const startedAtRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -58,9 +61,30 @@ export default function WorkoutRestOverlay({
           <Text style={styles.restEyebrow}>REST</Text>
           <Text style={styles.setLogged}>Set logged ✓</Text>
         </View>
-        <Pressable onPress={onSkip} style={styles.skipRestBtn}>
-          <Text style={styles.skipRestText}>Skip rest</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          {onCoach ? (
+            <Pressable
+              onPress={onCoach}
+              style={({ pressed }) => [
+                styles.coachBtn,
+                pressed ? styles.btnPressed : null,
+              ]}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Open coach"
+            >
+              <Image
+                accessibilityIgnoresInvertColors
+                resizeMode="contain"
+                source={COACH_LOGO}
+                style={styles.coachLogo}
+              />
+            </Pressable>
+          ) : null}
+          <Pressable onPress={onSkip} style={styles.skipRestBtn}>
+            <Text style={styles.skipRestText}>Skip rest</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Center content */}
@@ -147,6 +171,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: C.textMuted,
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  coachBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(255, 111, 34, 0.1)",
+    borderWidth: 2,
+    borderColor: C.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  coachLogo: {
+    width: 18,
+    height: 18,
+  },
+  btnPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.97 }],
   },
   skipRestBtn: {
     paddingHorizontal: 12,

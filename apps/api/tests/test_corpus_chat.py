@@ -146,6 +146,33 @@ class BuildWorkoutBlockTests(unittest.TestCase):
         self.assertIn("logged: set 1 · 135 lb · 10 reps ✓", block)
         self.assertIn("logged: set 2 · 185 lb · 8 reps ✓", block)
 
+    def test_last_two_completed_sets_in_athlete_position(self) -> None:
+        workout = corpus_chat.WorkoutContext(
+            title="Push",
+            last_2_completed_sets_summary=(
+                "Bench set 1: 135 lb · 10 reps; Bench set 2: 185 lb · 8 reps"
+            ),
+            recent_completed_sets=[
+                corpus_chat.WorkoutRecentCompletedSetContext(
+                    exercise_name="Bench",
+                    set_number=1,
+                    summary="135 lb · 10 reps",
+                ),
+                corpus_chat.WorkoutRecentCompletedSetContext(
+                    exercise_name="Bench",
+                    set_number=2,
+                    summary="185 lb · 8 reps",
+                ),
+            ],
+        )
+        block = corpus_chat._build_workout_block(workout)
+        self.assertIsNotNone(block)
+        assert block is not None
+        self.assertIn(
+            "Last 2 completed sets: Bench set 1: 135 lb · 10 reps; Bench set 2: 185 lb · 8 reps",
+            block,
+        )
+
 
 class TricepBrainrotTests(unittest.TestCase):
     def test_detects_tricep_questions(self) -> None:

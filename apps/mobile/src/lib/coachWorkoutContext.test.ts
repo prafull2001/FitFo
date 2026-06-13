@@ -92,7 +92,70 @@ describe("buildCoachWorkoutContext", () => {
       }),
     ]);
     expect(context.current_set_logged_summary).toBeNull();
-    expect(context.last_completed_set_summary).toBeNull();
+    expect(context.last_completed_set_summary).toBe("Bench set 1: 185 lb · 8 reps");
+    expect(context.last_2_completed_sets_summary).toBe("Bench set 1: 185 lb · 8 reps");
+    expect(context.recent_completed_sets).toEqual([
+      {
+        exercise_name: "Bench",
+        set_number: 1,
+        summary: "185 lb · 8 reps",
+      },
+    ]);
+  });
+
+  it("includes the last two completed sets in session order", () => {
+    const exercises = [
+      makeExercise("Bench", [
+        makeSet({
+          loggedWeight: "135",
+          loggedReps: "10",
+          weightUnit: "lb",
+          completed: true,
+        }),
+        makeSet({
+          id: "set-2",
+          label: "Set 2",
+          loggedWeight: "185",
+          loggedReps: "8",
+          weightUnit: "lb",
+          completed: true,
+        }),
+        makeSet({
+          id: "set-3",
+          label: "Set 3",
+          loggedWeight: "",
+          loggedReps: "",
+          completed: false,
+        }),
+      ]),
+    ];
+
+    const context = buildCoachWorkoutContext({
+      session: makeSession(),
+      exercises,
+      cursor: { exerciseIndex: 0, setIndex: 2 },
+      elapsed: 900,
+      isPaused: false,
+      progress: { done: 2, total: 3, skipped: 0 },
+      defaultWeightUnit: "lb",
+    });
+
+    expect(context.recent_completed_sets).toEqual([
+      {
+        exercise_name: "Bench",
+        set_number: 1,
+        summary: "135 lb · 10 reps",
+      },
+      {
+        exercise_name: "Bench",
+        set_number: 2,
+        summary: "185 lb · 8 reps",
+      },
+    ]);
+    expect(context.last_2_completed_sets_summary).toBe(
+      "Bench set 1: 135 lb · 10 reps; Bench set 2: 185 lb · 8 reps",
+    );
+    expect(context.last_completed_set_summary).toBe("Bench set 2: 185 lb · 8 reps");
   });
 
   it("summarizes draft input on the active set", () => {
@@ -116,18 +179,12 @@ describe("buildCoachWorkoutContext", () => {
       isPaused: true,
       progress: { done: 0, total: 1, skipped: 0 },
       defaultWeightUnit: "lb",
-      lastCompletedSet: {
-        exerciseName: "Squat",
-        setNumber: 1,
-        summary: "225 kg · 5 reps",
-      },
     });
 
     expect(context.current_set_logged_summary).toBe("225 kg · 5 reps");
     expect(context.timer_paused).toBe(true);
-    expect(context.last_completed_set_summary).toBe(
-      "Squat set 1: 225 kg · 5 reps",
-    );
+    expect(context.last_completed_set_summary).toBeNull();
+    expect(context.last_2_completed_sets_summary).toBeNull();
   });
 });
 

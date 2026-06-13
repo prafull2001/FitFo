@@ -49,6 +49,12 @@ export interface WorkoutLoggedSetContext {
   skipped?: boolean | null;
 }
 
+export interface WorkoutRecentCompletedSetContext {
+  exercise_name: string;
+  set_number: number;
+  summary: string;
+}
+
 export interface WorkoutExerciseContext {
   name: string;
   sets?: number | null;
@@ -86,6 +92,10 @@ export interface WorkoutContext {
   current_set_logged_summary?: string | null;
   /** Most recently completed set (weight/reps) for progression cues. */
   last_completed_set_summary?: string | null;
+  /** Last two completed sets in session order (most recent last). */
+  recent_completed_sets?: WorkoutRecentCompletedSetContext[] | null;
+  /** Compact string of the last two completed sets for the coach prompt. */
+  last_2_completed_sets_summary?: string | null;
   /** Saved/template workout id when the session originated from the library (optional). */
   source_workout_id?: string | null;
   /** Import/job id when the session came from TikTok ingest (optional). */

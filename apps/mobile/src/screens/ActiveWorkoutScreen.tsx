@@ -201,11 +201,6 @@ export function ActiveWorkoutScreen({
   const lastCoachOpenRequestIdRef = useRef(coachOpenRequestId);
   const coachRecRequestIdRef = useRef(0);
   const liveActivityLastPayloadRef = useRef<string | null>(null);
-  const [lastLoggedSetForCoach, setLastLoggedSetForCoach] = useState<{
-    exerciseName: string;
-    setNumber: number;
-    summary: string;
-  } | null>(null);
 
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
@@ -382,7 +377,6 @@ export function ActiveWorkoutScreen({
         isPaused,
         progress,
         defaultWeightUnit: preferredWeightUnit,
-        lastCompletedSet: lastLoggedSetForCoach,
       }),
     [
       session,
@@ -392,7 +386,6 @@ export function ActiveWorkoutScreen({
       isPaused,
       progress,
       preferredWeightUnit,
-      lastLoggedSetForCoach,
     ],
   );
 
@@ -412,8 +405,6 @@ export function ActiveWorkoutScreen({
   const logCurrentSet = useCallback(() => {
     if (!cursor) return;
 
-    let loggedExerciseName = "";
-    let loggedSetNumber = 0;
     let loggedSetLabel = "";
     let nextExercises: ActiveExercisePreview[] = [];
 
@@ -432,21 +423,12 @@ export function ActiveWorkoutScreen({
       set.loggedReps = finalReps;
       set.completed = true;
 
-      loggedExerciseName = exercise.name;
-      loggedSetNumber = cursor.setIndex + 1;
       loggedSetLabel =
         summarizeLoggedSet(set, preferredWeightUnit) ??
-        `${exercise.name} set ${loggedSetNumber}`;
+        `${exercise.name} set ${cursor.setIndex + 1}`;
       nextExercises = next;
       return next;
     });
-
-    const completedSnapshot = {
-      exerciseName: loggedExerciseName,
-      setNumber: loggedSetNumber,
-      summary: loggedSetLabel,
-    };
-    setLastLoggedSetForCoach(completedSnapshot);
 
     const exerciseRestSeconds =
       nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
@@ -465,7 +447,6 @@ export function ActiveWorkoutScreen({
       isPaused,
       progress: nextProgress,
       defaultWeightUnit: preferredWeightUnit,
-      lastCompletedSet: completedSnapshot,
     });
 
     void requestCoachSetRecommendation({
@@ -735,6 +716,7 @@ export function ActiveWorkoutScreen({
           nextSetLabel={restNextSetLabel}
           onDone={() => setRestState(null)}
           onSkip={() => setRestState(null)}
+          onCoach={() => setCoachOpen(true)}
         />
       ) : null}
 

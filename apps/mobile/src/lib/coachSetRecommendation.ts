@@ -4,7 +4,7 @@ import type { CoachChatMessage } from "../components/CoachSheet";
 import { sendChatMessage, type ChatTurn, type WorkoutContext } from "./chat";
 
 const SET_RECOMMENDATION_USER_MESSAGE =
-  "I just logged a set. Based on my logged weights and reps in the session snapshot, what weight and reps should I hit on the very next working set? Give one concrete recommendation.";
+  "I just logged a set. Based on my last two completed sets (weights and reps in the session snapshot), what weight and reps should I hit on the very next working set? Give one concrete recommendation.";
 
 export async function requestCoachSetRecommendation(input: {
   workout: WorkoutContext;
