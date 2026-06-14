@@ -18,6 +18,7 @@ import { usePostHog } from "posthog-react-native";
 
 import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
+import { openHelpEmail } from "../lib/helpEmail";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { getTheme, type ThemeMode } from "../theme";
@@ -76,6 +77,13 @@ export function ProfileScreen({
 
   const handleSuggestFeatures = () => {
     openFeatureSuggestion((event) => posthog.capture(event));
+  };
+
+  const handleGetHelp = () => {
+    openHelpEmail({
+      capture: (event) => posthog.capture(event),
+      profile,
+    });
   };
 
   // Two-step confirmation: App Store reviewers look for this, and it protects
@@ -306,6 +314,32 @@ export function ProfileScreen({
             </View>
           </View>
       </View>
+
+      <Pressable
+        accessibilityHint="Opens your email app to contact the Fitfo team"
+        accessibilityRole="button"
+        onPress={handleGetHelp}
+        style={({ pressed }) => [
+          styles.helpCard,
+          pressed ? styles.helpCardPressed : null,
+        ]}
+      >
+        <View style={styles.helpIconWrap}>
+          <Ionicons color={theme.colors.surface} name="chatbubbles" size={22} />
+        </View>
+        <View style={styles.helpCopy}>
+          <Text style={styles.helpEyebrow}>WE&apos;RE HERE FOR YOU</Text>
+          <Text style={styles.helpTitle}>Need help?</Text>
+          <Text style={styles.helpBody}>
+            Questions, bugs, or feedback — email us anytime and a real person on
+            the Fitfo team will reply.
+          </Text>
+        </View>
+        <View style={styles.helpCta}>
+          <Text style={styles.helpCtaText}>Email us</Text>
+          <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
+        </View>
+      </Pressable>
 
       <View style={styles.infoList}>
         {onThemeModeChange ? (
@@ -743,6 +777,74 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
+    },
+    helpCard: {
+      borderRadius: 24,
+      padding: 18,
+      gap: 14,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
+      borderWidth: 1.5,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 130, 56, 0.55)"
+          : "rgba(71, 88, 240, 0.28)",
+      ...theme.shadows.primary,
+    },
+    helpCardPressed: {
+      opacity: 0.94,
+      transform: [{ scale: 0.985 }],
+    },
+    helpIconWrap: {
+      width: 44,
+      height: 44,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+    },
+    helpCopy: {
+      gap: 6,
+    },
+    helpEyebrow: {
+      color: theme.colors.primaryBright,
+      fontSize: 11,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.3,
+    },
+    helpTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 24,
+      lineHeight: 28,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.8,
+    },
+    helpBody: {
+      color: theme.colors.textSecondary,
+      fontFamily: "satoshi",
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    helpCta: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      minHeight: 44,
+      paddingHorizontal: 16,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    helpCtaText: {
+      color: theme.colors.surface,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.2,
     },
     infoList: {
       gap: 12,
