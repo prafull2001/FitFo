@@ -917,7 +917,74 @@ function sanitizeRoutineDescription(description: string | null | undefined): str
     return "";
   }
 
+  if (/^imported from the .+ demo reel during onboarding\.?$/i.test(normalized)) {
+    return "";
+  }
+
+  if (/^imported from .+ and tagged as .+\.?$/i.test(normalized)) {
+    return "";
+  }
+
+  if (/^created from a voice request/i.test(normalized)) {
+    return "";
+  }
+
+  if (/^fresh template for a manually created workout session\.?$/i.test(normalized)) {
+    return "";
+  }
+
   return normalized;
+}
+
+const INTERNAL_ROUTINE_BADGE_LABELS = new Set([
+  "voice",
+  "demo import",
+  "imported",
+  "draft",
+  "saved",
+  "logged",
+]);
+
+const INTERNAL_ROUTINE_META_LABELS = new Set([
+  "demo import",
+  "ready",
+  "editable",
+  "draft",
+  "saved workout",
+]);
+
+/** Hide internal creation/import labels from library cards. */
+export function getRoutineBadgeLabelForDisplay(
+  badgeLabel: string | undefined | null,
+  options?: { isDraft?: boolean; isScheduled?: boolean },
+): string | null {
+  if (options?.isScheduled) {
+    return "Scheduled";
+  }
+  if (options?.isDraft) {
+    return null;
+  }
+  const normalized = badgeLabel?.trim().toLowerCase() || "";
+  if (!normalized || INTERNAL_ROUTINE_BADGE_LABELS.has(normalized)) {
+    return null;
+  }
+  return badgeLabel!.trim();
+}
+
+export function getRoutineMetaRightForDisplay(
+  metaRight: string | undefined | null,
+): string | null {
+  return getRoutineMetaLabelForDisplay(metaRight);
+}
+
+export function getRoutineMetaLabelForDisplay(
+  label: string | undefined | null,
+): string | null {
+  const normalized = label?.trim().toLowerCase() || "";
+  if (!normalized || INTERNAL_ROUTINE_META_LABELS.has(normalized)) {
+    return null;
+  }
+  return label!.trim();
 }
 
 function sanitizeCompletedWorkoutSummary(summary: string | null | undefined): string {
@@ -1251,7 +1318,7 @@ export function createImportedRoutinePreview(
     metaRight: workout.plan.blocks.length === 1
       ? `${workout.plan.blocks.length} block`
       : `${workout.plan.blocks.length} blocks`,
-    badgeLabel: "Imported",
+    badgeLabel: undefined,
     workoutPlan: workout.plan,
     thumbnailUrl: options?.job?.thumbnail_url ?? null,
   };
@@ -1260,10 +1327,10 @@ export function createImportedRoutinePreview(
 export function createManualRoutinePreview(): SavedRoutinePreview {
   return {
     id: `manual-${Date.now()}`,
-    title: "Custom Routine Draft",
-    description: "Fresh template for a manually created workout session.",
-    metaLeft: "Draft",
-    metaRight: "Editable",
+    title: "New workout",
+    description: "",
+    metaLeft: undefined,
+    metaRight: undefined,
   };
 }
 

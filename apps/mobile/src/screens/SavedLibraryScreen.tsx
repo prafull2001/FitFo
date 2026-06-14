@@ -16,7 +16,12 @@ import {
   FeedbackCard,
   getBrandAccent,
 } from "../components/WorkoutCard";
-import { getCreatorDisplayLabel } from "../lib/fitfo";
+import {
+  getCreatorDisplayLabel,
+  getRoutineBadgeLabelForDisplay,
+  getRoutineMetaLabelForDisplay,
+  getRoutineMetaRightForDisplay,
+} from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
@@ -245,7 +250,11 @@ function LibraryWorkoutCard({
   const sourceUrl = routine.sourceUrl || null;
   const platform = getSourcePlatform(sourceUrl);
   const sourceShortLabel = getSourceShortLabel(platform);
-  const badgeLabel = isDraft ? "DRAFT" : routine.badgeLabel?.toUpperCase() || "IMPORTED";
+  const badgeLabel = getRoutineBadgeLabelForDisplay(routine.badgeLabel, {
+    isDraft,
+  });
+  const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
+  const displayMetaRight = getRoutineMetaRightForDisplay(routine.metaRight);
   const lastEditedLabel = isDraft ? "Last edited" : null;
   const exercises = routine.workoutPlan?.blocks?.flatMap(
     (b) => b.exercises.map((e) => e.name),
@@ -282,23 +291,15 @@ function LibraryWorkoutCard({
         ) : null}
 
         <View style={styles.cardContent}>
-          <View style={styles.cardHeader}>
-            <View
-              style={[
-                styles.cardBadge,
-                isDraft ? styles.cardBadgeDraft : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.cardBadgeText,
-                  { color: isDraft ? theme.colors.textSecondary : accent },
-                ]}
-              >
-                {badgeLabel}
-              </Text>
+          {badgeLabel ? (
+            <View style={styles.cardHeader}>
+              <View style={styles.cardBadge}>
+                <Text style={[styles.cardBadgeText, { color: accent }]}>
+                  {badgeLabel}
+                </Text>
+              </View>
             </View>
-          </View>
+          ) : null}
 
           <Text numberOfLines={2} style={styles.cardTitle}>
             {routine.title}
@@ -335,11 +336,19 @@ function LibraryWorkoutCard({
             </View>
           ) : null}
 
-          <View style={styles.cardMetaRow}>
-            <Text style={styles.cardMetaText}>{routine.metaLeft}</Text>
-            <View style={styles.metaDot} />
-            <Text style={styles.cardMetaText}>{routine.metaRight}</Text>
-          </View>
+          {displayMetaLeft || displayMetaRight ? (
+            <View style={styles.cardMetaRow}>
+              {displayMetaLeft ? (
+                <Text style={styles.cardMetaText}>{displayMetaLeft}</Text>
+              ) : null}
+              {displayMetaLeft && displayMetaRight ? (
+                <View style={styles.metaDot} />
+              ) : null}
+              {displayMetaRight ? (
+                <Text style={styles.cardMetaText}>{displayMetaRight}</Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
 

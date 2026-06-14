@@ -9,7 +9,11 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { getCreatorDisplayLabel } from "../lib/fitfo";
+import {
+  getCreatorDisplayLabel,
+  getRoutineBadgeLabelForDisplay,
+  getRoutineMetaLabelForDisplay,
+} from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
 import { getTheme } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -136,6 +140,11 @@ export function WorkoutCard({
     (b) => b.exercises.map((e) => e.name),
   );
   const localThumb = getWorkoutImage(routine.title, exercises);
+  const badgeLabel = isLastHit
+    ? "LAST HIT ON"
+    : getRoutineBadgeLabelForDisplay(routine.badgeLabel, { isScheduled });
+  const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
+  const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
 
   return (
     <Pressable
@@ -150,27 +159,31 @@ export function WorkoutCard({
       ]}
     >
       <View style={styles.workoutHeader}>
-        {isLastHit ? (
-          <Text style={[styles.workoutBadgeText, { color: accentColor }]}>
-            LAST HIT ON
-          </Text>
-        ) : (
-          <View
-            style={[
-              styles.workoutBadge,
-              isScheduled ? styles.scheduledWorkoutBadge : null,
-            ]}
-          >
-            <Text
+        {badgeLabel ? (
+          isLastHit ? (
+            <Text style={[styles.workoutBadgeText, { color: accentColor }]}>
+              {badgeLabel}
+            </Text>
+          ) : (
+            <View
               style={[
-                styles.workoutBadgeText,
-                { color: accentColor },
-                isScheduled ? styles.scheduledWorkoutBadgeText : null,
+                styles.workoutBadge,
+                isScheduled ? styles.scheduledWorkoutBadge : null,
               ]}
             >
-              {routine.badgeLabel || (isScheduled ? "Scheduled" : "Saved")}
-            </Text>
-          </View>
+              <Text
+                style={[
+                  styles.workoutBadgeText,
+                  { color: accentColor },
+                  isScheduled ? styles.scheduledWorkoutBadgeText : null,
+                ]}
+              >
+                {badgeLabel}
+              </Text>
+            </View>
+          )
+        ) : (
+          <View style={styles.workoutHeaderSpacer} />
         )}
         <Ionicons
           color={theme.colors.textMuted}
@@ -230,10 +243,16 @@ export function WorkoutCard({
               </View>
             ) : null}
 
-            <View style={styles.workoutMetaRow}>
-              <Text style={styles.workoutMeta}>{routine.metaLeft}</Text>
-              <Text style={styles.workoutMeta}>{routine.metaRight}</Text>
-            </View>
+            {displayMetaLeft || displayMetaRight ? (
+              <View style={styles.workoutMetaRow}>
+                {displayMetaLeft ? (
+                  <Text style={styles.workoutMeta}>{displayMetaLeft}</Text>
+                ) : null}
+                {displayMetaRight ? (
+                  <Text style={styles.workoutMeta}>{displayMetaRight}</Text>
+                ) : null}
+              </View>
+            ) : null}
           </View>
 
           {routine.thumbnailUrl ? (
@@ -305,10 +324,16 @@ export function WorkoutCard({
             </View>
           ) : null}
 
-          <View style={styles.workoutMetaRow}>
-            <Text style={styles.workoutMeta}>{routine.metaLeft}</Text>
-            <Text style={styles.workoutMeta}>{routine.metaRight}</Text>
-          </View>
+          {displayMetaLeft || displayMetaRight ? (
+            <View style={styles.workoutMetaRow}>
+              {displayMetaLeft ? (
+                <Text style={styles.workoutMeta}>{displayMetaLeft}</Text>
+              ) : null}
+              {displayMetaRight ? (
+                <Text style={styles.workoutMeta}>{displayMetaRight}</Text>
+              ) : null}
+            </View>
+          ) : null}
         </>
       )}
 
@@ -473,6 +498,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
+    },
+    workoutHeaderSpacer: {
+      flex: 1,
     },
     workoutBadge: {
       borderRadius: 999,

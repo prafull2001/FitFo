@@ -3024,11 +3024,11 @@ export default function App() {
     void (async () => {
       try {
         const saved = await saveWorkoutForLater(accessToken, {
-          title: "Custom Routine Draft",
-          description: "Fresh template for a manually created workout session.",
-          meta_left: "Draft",
-          meta_right: "Editable",
-          badge_label: "Saved",
+          title: "New workout",
+          description: null,
+          meta_left: null,
+          meta_right: null,
+          badge_label: null,
           workout_plan: null,
         });
         const preview = createSavedRoutinePreviewFromRecord(saved);
@@ -3069,19 +3069,23 @@ export default function App() {
         try {
           await waitForAddWorkoutModalDismissal();
           const plan = draft.plan;
-          const title = (plan.title && plan.title.trim()) || "Voice Workout";
+          const title = (plan.title && plan.title.trim()) || "Workout";
           const difficultyLabel = draft.difficulty
             ? draft.difficulty.charAt(0).toUpperCase() + draft.difficulty.slice(1)
-            : "Editable";
+            : null;
+          const exerciseCount = plan.blocks.reduce(
+            (total, block) => total + block.exercises.length,
+            0,
+          );
           const saved = await saveWorkoutForLater(accessToken, {
             title,
-            description:
-              "Created from a voice request. Review and edit before saving.",
-            meta_left: draft.estimatedDurationMinutes
-              ? `${draft.estimatedDurationMinutes} min`
-              : "Draft",
+            description: null,
+            meta_left:
+              exerciseCount > 0
+                ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+                : null,
             meta_right: difficultyLabel,
-            badge_label: "Voice",
+            badge_label: null,
             workout_plan: plan,
           });
           const preview = createSavedRoutinePreviewFromRecord(saved);

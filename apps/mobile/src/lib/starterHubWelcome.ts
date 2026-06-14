@@ -19,10 +19,10 @@ const HUB_TIP_INTRO =
   "We saved the workouts from your onboarding demos into your Fitfo library from the reels you walked through during setup, so you can schedule or start whenever you want.";
 
 /** Default body when parent does not pass explicit `body` (e.g. story / tests). */
-export const FIRST_HUB_TIP_MODAL_BODY = `${HUB_TIP_INTRO}\n\nTap Saved Workouts to find your demo import.`;
+export const FIRST_HUB_TIP_MODAL_BODY = `${HUB_TIP_INTRO}\n\nTap Saved Workouts to open your library.`;
 
 /** Shown once in-app after onboarding; copy used by `FirstHubTipModal`. */
-export const FIRST_HUB_TIP_MODAL_TITLE = "Demo workouts loaded";
+export const FIRST_HUB_TIP_MODAL_TITLE = "Your workouts are ready";
 
 export function getFirstHubTipModalTitle(_sex: OnboardingSex | null): string {
   return FIRST_HUB_TIP_MODAL_TITLE;
@@ -35,7 +35,7 @@ export function getFirstHubTipModalBody(sex: OnboardingSex | null): string {
   if (sex === "male") {
     return `${HUB_TIP_INTRO}\n\nTap the Saved Workouts card to see Nuno's push workout.`;
   }
-  return `${HUB_TIP_INTRO}\n\nTap the Saved Workouts card to see your demo import.`;
+  return `${HUB_TIP_INTRO}\n\nTap the Saved Workouts card to open your library.`;
 }
 
 export function getSavedWorkoutsCoachmarkTitle(sex: OnboardingSex | null): string {
@@ -55,7 +55,7 @@ export function getSavedWorkoutsCoachmarkBody(sex: OnboardingSex | null): string
   if (sex === "male") {
     return "Your Nuno push workout is already saved. Tap here to open it.";
   }
-  return "Your demo workout is already saved. Tap here to open it.";
+  return "Your workout is already saved. Tap here to open it.";
 }
 
 export function getFirstHubTipStorageKey(profileId: string): string {
@@ -142,7 +142,26 @@ export function getHubTourFinishCoachmarkBody(_sex: OnboardingSex | null): strin
   return "Tap Finish Workout when you’re done to save this session to your log.";
 }
 
-const STARTER_META_LEFT = "Demo import";
+const STARTER_META_LEFT = "Saved workout";
+
+function starterMetaForPlan(plan: WorkoutPlan): {
+  metaLeft: string;
+  metaRight: string;
+} {
+  const exerciseCount = plan.blocks.reduce(
+    (total, block) => total + block.exercises.length,
+    0,
+  );
+  const blockCount = plan.blocks.length;
+  return {
+    metaLeft:
+      exerciseCount > 0
+        ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+        : STARTER_META_LEFT,
+    metaRight:
+      blockCount === 1 ? "1 block" : `${blockCount} blocks`,
+  };
+}
 
 const NUNO_PLAN: WorkoutPlan = {
   title: "Nuno push workout",
@@ -273,15 +292,15 @@ type StarterTemplate = {
 function starterTemplatesForSex(sex: OnboardingSex | null): StarterTemplate[] {
   const nicolette: StarterTemplate = {
     title: STARTER_NICOLETTE_TITLE,
-    description: "Imported from the Nicolette demo reel during onboarding.",
+    description: "",
     plan: NICOLETTE_PLAN,
-    badge_label: "Demo import",
+    badge_label: "",
   };
   const nuno: StarterTemplate = {
     title: STARTER_NUNO_TITLE,
-    description: "Imported from the Nuno demo reel during onboarding.",
+    description: "",
     plan: NUNO_PLAN,
-    badge_label: "Demo import",
+    badge_label: "",
   };
 
   if (sex === "female") {
@@ -308,10 +327,10 @@ async function seedStartersIfNeeded(
     }
     await saveWorkoutForLater(accessToken, {
       title: template.title,
-      description: template.description,
-      meta_left: STARTER_META_LEFT,
-      meta_right: "demo import",
-      badge_label: template.badge_label,
+      description: template.description || null,
+      meta_left: starterMetaForPlan(template.plan).metaLeft,
+      meta_right: starterMetaForPlan(template.plan).metaRight,
+      badge_label: template.badge_label || null,
       workout_plan: template.plan,
       source_url: null,
       thumbnail_url: null,

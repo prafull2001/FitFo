@@ -18,6 +18,8 @@ import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
   DEFAULT_REST_BETWEEN_SETS_SEC,
   getCreatorDisplayLabel,
+  getRoutineBadgeLabelForDisplay,
+  getRoutineMetaLabelForDisplay,
   titleCase,
 } from "../lib/fitfo";
 import {
@@ -389,6 +391,12 @@ export function SavedWorkoutDetailScreen({
     });
   };
 
+  const displayBadgeLabel = getRoutineBadgeLabelForDisplay(routine.badgeLabel, {
+    isScheduled: Boolean(routine.scheduledWorkoutId),
+  });
+  const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
+  const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
+
   return (
     <ScrollView
       style={styles.container}
@@ -409,14 +417,13 @@ export function SavedWorkoutDetailScreen({
       </View>
 
       <View style={styles.heroCard}>
-        <View style={styles.heroBadgeRow}>
-          <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeText}>
-              {routine.badgeLabel ||
-                (routine.scheduledWorkoutId ? "Scheduled" : "Saved")}
-            </Text>
+        {displayBadgeLabel ? (
+          <View style={styles.heroBadgeRow}>
+            <View style={styles.heroBadge}>
+              <Text style={styles.heroBadgeText}>{displayBadgeLabel}</Text>
+            </View>
           </View>
-        </View>
+        ) : null}
         {canEdit ? (
           <InlineEditableText
             value={routine.title}
@@ -467,8 +474,10 @@ export function SavedWorkoutDetailScreen({
                 themeMode={themeMode}
                 hideHint
               />
+            ) : displayMetaLeft ? (
+              <Text style={styles.heroStatValue}>{displayMetaLeft}</Text>
             ) : (
-              <Text style={styles.heroStatValue}>{routine.metaLeft}</Text>
+              <Text style={styles.heroStatValue}>—</Text>
             )}
           </View>
           <View style={styles.heroStatCard}>
@@ -488,8 +497,10 @@ export function SavedWorkoutDetailScreen({
                 themeMode={themeMode}
                 hideHint
               />
+            ) : displayMetaRight ? (
+              <Text style={styles.heroStatValue}>{displayMetaRight}</Text>
             ) : (
-              <Text style={styles.heroStatValue}>{routine.metaRight}</Text>
+              <Text style={styles.heroStatValue}>—</Text>
             )}
           </View>
         </View>
