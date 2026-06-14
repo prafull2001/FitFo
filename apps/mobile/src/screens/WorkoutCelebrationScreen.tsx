@@ -2,19 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
 import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
 import { shareStickerViewToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
-import { APP_STORE_URL } from "../lib/storeUrls";
 import {
   buildWorkoutProgressInsights,
   type WorkoutProgressInsightKind,
@@ -71,7 +71,8 @@ export function WorkoutCelebrationScreen({
 }: WorkoutCelebrationScreenProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const styles = createStyles(theme, insets.bottom);
   const stickerCaptureRef = useRef<View>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
@@ -160,7 +161,12 @@ export function WorkoutCelebrationScreen({
 
   return (
     <View style={styles.container}>
-      <View style={styles.content}>
+      <ScrollView
+        bounces={false}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
         <View style={styles.checkShell}>
           <Ionicons color={theme.colors.surface} name="checkmark" size={48} />
         </View>
@@ -259,27 +265,14 @@ export function WorkoutCelebrationScreen({
             ) : null}
           </View>
         ) : null}
+      </ScrollView>
 
+      <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
           snap your pic, we&apos;ll add your stats on top. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it. might repost.
         </Text>
-
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Get Fitfo on the App Store"
-          onPress={() => {
-            void Linking.openURL(APP_STORE_URL);
-          }}
-          style={({ pressed }) => [
-            styles.storeLinkButton,
-            pressed ? styles.storeLinkButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.primary} name="logo-apple" size={14} />
-          <Text style={styles.storeLinkButtonText}>get fitfo</Text>
-        </Pressable>
 
         <Pressable
           accessibilityRole="button"
@@ -339,18 +332,23 @@ export function WorkoutCelebrationScreen({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =>
   StyleSheet.create({
     container: {
       ...StyleSheet.absoluteFillObject,
       backgroundColor: theme.colors.background,
       zIndex: 40,
     },
-    content: {
+    scroll: {
       flex: 1,
+    },
+    scrollContent: {
+      flexGrow: 1,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 24,
+      paddingTop: 24,
+      paddingBottom: 16,
       gap: 14,
     },
     checkShell: {
@@ -528,6 +526,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: "#fff",
       letterSpacing: 0.2,
     },
+    shareSheet: {
+      width: "100%",
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderTopWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 24,
+      paddingTop: 20,
+      paddingBottom: Math.max(bottomInset, 12),
+      gap: 12,
+      alignItems: "center",
+      shadowColor: "#000",
+      shadowOpacity: 0.22,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: -4 },
+      elevation: 12,
+    },
     shareHint: {
       fontFamily: F.regular,
       fontSize: 13,
@@ -535,34 +551,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       textAlign: "center",
       maxWidth: 320,
-      marginTop: 4,
     },
     shareHintAccent: {
       fontFamily: F.bold,
       color: theme.colors.primary,
     },
-    storeLinkButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: "rgba(255, 111, 34, 0.35)",
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-    },
-    storeLinkButtonPressed: {
-      opacity: 0.8,
-    },
-    storeLinkButtonText: {
-      fontFamily: F.bold,
-      fontSize: 12,
-      color: theme.colors.primary,
-      letterSpacing: 0.2,
-    },
     shareButton: {
       width: "100%",
-      maxWidth: 320,
+      maxWidth: 360,
       minHeight: 52,
       borderRadius: 16,
       backgroundColor: theme.colors.primary,
@@ -570,7 +566,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      marginTop: 8,
     },
     shareButtonPressed: {
       opacity: 0.9,
@@ -593,16 +588,26 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       maxWidth: 300,
     },
     doneButton: {
-      paddingVertical: 12,
+      width: "100%",
+      maxWidth: 360,
+      minHeight: 48,
+      borderRadius: 16,
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.surface,
+      alignItems: "center",
+      justifyContent: "center",
       paddingHorizontal: 18,
     },
     doneButtonPressed: {
-      opacity: 0.75,
+      opacity: 0.85,
+      backgroundColor: theme.colors.background,
     },
     doneButtonText: {
-      fontFamily: F.medium,
-      fontSize: 14,
-      color: theme.colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.colors.textPrimary,
+      letterSpacing: 0.2,
     },
     offscreenSticker: {
       left: -4000,
