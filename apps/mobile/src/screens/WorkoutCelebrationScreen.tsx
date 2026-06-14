@@ -16,18 +16,45 @@ import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
 import { shareStickerViewToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
 import { APP_STORE_URL } from "../lib/storeUrls";
 import {
+  buildWorkoutProgressInsights,
+  type WorkoutProgressInsightKind,
+} from "../lib/workoutProgressInsights";
+import {
   buildWorkoutShareStats,
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
+import { formatStreakLabel, type NextSessionSummary } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord, LiftLatestSetSnapshot } from "../types";
+import type {
+  CompletedWorkoutRecord,
+  LiftLatestSetSnapshot,
+} from "../types";
+
+function progressInsightIcon(kind: WorkoutProgressInsightKind): keyof typeof Ionicons.glyphMap {
+  switch (kind) {
+    case "sets_completed":
+      return "checkmark-circle";
+    case "volume_vs_previous":
+      return "trending-up";
+    case "rep_pr":
+      return "ribbon";
+    case "weight_pr":
+      return "medal-outline";
+    default:
+      return "sparkles";
+  }
+}
 
 interface WorkoutCelebrationScreenProps {
   workout: CompletedWorkoutRecord;
   durationSec: number;
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
+  nextSession?: NextSessionSummary | null;
   onDone: () => void;
+  onScheduleNext?: () => void;
+  priorWorkouts?: readonly CompletedWorkoutRecord[];
+  streakDays?: number;
   themeMode?: ThemeMode;
 }
 
@@ -35,7 +62,11 @@ export function WorkoutCelebrationScreen({
   workout,
   durationSec,
   liftSnapshots = [],
+  nextSession = null,
   onDone,
+  onScheduleNext,
+  priorWorkouts = [],
+  streakDays = 0,
   themeMode = "dark",
 }: WorkoutCelebrationScreenProps) {
   const posthog = usePostHog();
@@ -51,13 +82,34 @@ export function WorkoutCelebrationScreen({
     [durationSec, liftSnapshots, workout],
   );
 
+  const progressInsights = useMemo(
+    () =>
+      buildWorkoutProgressInsights({
+        workout,
+        priorWorkouts,
+        liftSnapshots,
+      }),
+    [liftSnapshots, priorWorkouts, workout],
+  );
+
   useEffect(() => {
     posthog.capture("workout_celebration_viewed", {
       workout_id: workout.id,
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
+      has_next_session: Boolean(nextSession),
+      progress_insight_count: progressInsights.length,
+      streak_days: streakDays,
     });
-  }, [posthog, stats.hasPersonalRecord, stats.topLift, workout.id]);
+  }, [
+    nextSession,
+    posthog,
+    progressInsights.length,
+    stats.hasPersonalRecord,
+    stats.topLift,
+    streakDays,
+    workout.id,
+  ]);
 
   const completeShare = async (backgroundImageUri: string) => {
     setIsSharing(true);
@@ -96,6 +148,14 @@ export function WorkoutCelebrationScreen({
       return;
     }
     setPhotoSourceModalVisible(true);
+  };
+
+  const handleScheduleNext = () => {
+    posthog.capture("workout_celebration_schedule_next_tapped", {
+      workout_id: workout.id,
+      streak_days: streakDays,
+    });
+    onScheduleNext?.();
   };
 
   return (
@@ -146,11 +206,59 @@ export function WorkoutCelebrationScreen({
           {stats.volumeLabel || stats.topLift ? ` · ${stats.setsLabel}` : null}
         </Text>
 
-        {stats.hasPersonalRecord ? (
-          <View style={styles.prBanner}>
-            <Text style={styles.prBannerText}>New personal record this session</Text>
+        {progressInsights.length > 0 ? (
+          <View style={styles.progressCard}>
+            <Text style={styles.progressEyebrow}>TODAY&apos;S PROGRESS</Text>
+            {progressInsights.map((insight) => (
+              <View key={insight.kind} style={styles.progressRow}>
+                <Ionicons
+                  color={theme.colors.primary}
+                  name={progressInsightIcon(insight.kind)}
+                  size={18}
+                />
+                <Text style={styles.progressText}>{insight.message}</Text>
+              </View>
+            ))}
           </View>
         ) : null}
+
+        <View style={styles.loopCard}>
+          {streakDays > 0 ? (
+            <View style={styles.streakRow}>
+              <Ionicons color={theme.colors.primary} name="flame" size={18} />
+              <Text style={styles.streakLabel}>{formatStreakLabel(streakDays)}</Text>
+            </View>
+          ) : null}
+
+          {nextSession ? (
+            <View style={styles.nextSessionBlock}>
+              <Text style={styles.loopEyebrow}>NEXT SESSION</Text>
+              <Text numberOfLines={2} style={styles.nextSessionTitle}>
+                {nextSession.title}
+              </Text>
+              <Text style={styles.nextSessionWhen}>{nextSession.whenLabel}</Text>
+            </View>
+          ) : onScheduleNext ? (
+            <View style={styles.nextSessionBlock}>
+              <Text style={styles.loopEyebrow}>KEEP THE MOMENTUM</Text>
+              <Text style={styles.loopEmpty}>
+                Pick a day for your next lift while you&apos;re still warm.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Pick your next session"
+                onPress={handleScheduleNext}
+                style={({ pressed }) => [
+                  styles.scheduleNextButton,
+                  pressed ? styles.scheduleNextButtonPressed : null,
+                ]}
+              >
+                <Ionicons color="#fff" name="calendar-outline" size={18} />
+                <Text style={styles.scheduleNextButtonText}>Pick your next session</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
 
         <Text style={styles.shareHint}>
           snap your pic, we&apos;ll add your stats on top. tag{" "}
@@ -324,18 +432,112 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       letterSpacing: 0.2,
     },
-    prBanner: {
-      borderRadius: 12,
-      backgroundColor: theme.colors.successSoft,
+    progressCard: {
+      width: "100%",
+      maxWidth: 360,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
-      borderColor: "rgba(49, 196, 141, 0.35)",
-      paddingHorizontal: 14,
-      paddingVertical: 8,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      gap: 10,
     },
-    prBannerText: {
+    progressEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.4,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+    },
+    progressRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+    },
+    progressText: {
+      flex: 1,
       fontFamily: F.medium,
-      fontSize: 12,
-      color: theme.colors.success,
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.colors.textPrimary,
+    },
+    loopCard: {
+      width: "100%",
+      maxWidth: 360,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      gap: 10,
+      alignItems: "center",
+    },
+    streakRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    streakLabel: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: theme.colors.primary,
+      letterSpacing: 0.2,
+    },
+    nextSessionBlock: {
+      width: "100%",
+      alignItems: "center",
+      gap: 4,
+    },
+    loopEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.4,
+      color: theme.colors.textMuted,
+    },
+    nextSessionTitle: {
+      fontFamily: F.bold,
+      fontSize: 16,
+      lineHeight: 20,
+      color: theme.colors.textPrimary,
+      textAlign: "center",
+      maxWidth: 300,
+    },
+    nextSessionWhen: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: theme.colors.primary,
+      textAlign: "center",
+    },
+    loopEmpty: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+      maxWidth: 280,
+    },
+    scheduleNextButton: {
+      marginTop: 4,
+      width: "100%",
+      minHeight: 46,
+      borderRadius: 14,
+      backgroundColor: theme.colors.primary,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 16,
+    },
+    scheduleNextButtonPressed: {
+      opacity: 0.9,
+    },
+    scheduleNextButtonText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: "#fff",
+      letterSpacing: 0.2,
     },
     shareHint: {
       fontFamily: F.regular,

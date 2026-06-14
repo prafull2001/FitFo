@@ -2,9 +2,14 @@ import type {
   CompletedWorkoutRecord,
   MuscleGroup,
   SavedRoutinePreview,
+  ScheduledWorkoutRecord,
 } from "../types";
 import { getRoutineDisplayTitle } from "./fitfo";
 import { MUSCLE_GROUP_LABELS, getMuscleGroupsForPlan } from "./muscleGroups";
+import {
+  DEFAULT_SCHEDULE_TIME_MINUTES,
+  formatScheduleDateAndTime,
+} from "./scheduleTime";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
@@ -289,4 +294,103 @@ export function getScheduleLabelForSaved(
     return null;
   }
   return formatScheduledLabel(candidates[0].time);
+}
+
+export function formatStreakLabel(streakDays: number): string {
+  if (streakDays <= 0) {
+    return "";
+  }
+  if (streakDays === 1) {
+    return "1-day streak";
+  }
+  return `${streakDays}-day streak`;
+}
+
+export function scheduledWorkoutToTimestamp(
+  scheduledFor: string,
+  scheduledTimeMinutes?: number | null,
+): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day] = match;
+  const minutes =
+    typeof scheduledTimeMinutes === "number" &&
+    Number.isInteger(scheduledTimeMinutes) &&
+    scheduledTimeMinutes >= 0 &&
+    scheduledTimeMinutes <= 1439
+      ? scheduledTimeMinutes
+      : DEFAULT_SCHEDULE_TIME_MINUTES;
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  return new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    hour,
+    minute,
+    0,
+    0,
+  ).getTime();
+}
+
+export interface NextSessionSummary {
+  scheduledWorkoutId: string;
+  title: string;
+  whenLabel: string;
+}
+
+/** Earliest upcoming scheduled workout (status `scheduled`, date/time still ahead). */
+export function getNextUpcomingScheduledWorkout(
+  rows: readonly ScheduledWorkoutRecord[],
+  options?: { nowMs?: number },
+): NextSessionSummary | null {
+  const nowMs = options?.nowMs ?? Date.now();
+  const upcoming = rows
+    .filter((row) => row.status === "scheduled")
+    .map((row) => {
+      const time = scheduledWorkoutToTimestamp(
+        row.scheduled_for,
+        row.scheduled_time_minutes,
+      );
+      if (time === null || time < nowMs) {
+        return null;
+      }
+      const title = getRoutineDisplayTitle({
+        sourceUrl: row.source_url,
+        title: row.title,
+        workoutPlan: row.workout_plan,
+      });
+      const whenLabel = formatScheduleDateAndTime(
+        row.scheduled_for,
+        typeof row.scheduled_time_minutes === "number" &&
+          Number.isInteger(row.scheduled_time_minutes)
+          ? row.scheduled_time_minutes
+          : DEFAULT_SCHEDULE_TIME_MINUTES,
+      );
+      return { row, time, title, whenLabel };
+    })
+    .filter(
+      (
+        value,
+      ): value is {
+        row: ScheduledWorkoutRecord;
+        time: number;
+        title: string;
+        whenLabel: string;
+      } => value !== null,
+    )
+    .sort((left, right) => left.time - right.time);
+
+  if (upcoming.length === 0) {
+    return null;
+  }
+
+  const next = upcoming[0];
+  return {
+    scheduledWorkoutId: next.row.id,
+    title: next.title,
+    whenLabel: next.whenLabel,
+  };
 }

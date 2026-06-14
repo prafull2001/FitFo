@@ -542,20 +542,29 @@ function cleanNudgeWorkoutTitle(title: string | null | undefined): string {
 
 function buildNextWorkoutNudgeCopy(args: {
   reason: NextWorkoutNudgeReason;
+  streakDays?: number;
   workoutTitle?: string | null;
 }): { title: string; body: string } {
   if (args.reason === "saved_workout") {
     const title = cleanNudgeWorkoutTitle(args.workoutTitle);
     return {
       title: "Schedule your next lift.",
-      body: `You saved ${title}. Put it on the calendar for your next lift.`,
+      body: `You saved ${title}. Put it on the calendar for your next session.`,
     };
   }
 
   if (args.reason === "completed_workout") {
+    const title = cleanNudgeWorkoutTitle(args.workoutTitle);
+    const streak = args.streakDays ?? 0;
+    if (streak >= 2) {
+      return {
+        title: `${streak}-day streak — lock in the next one.`,
+        body: `You finished ${title}. Schedule your next session while the momentum's hot.`,
+      };
+    }
     return {
-      title: "Keep the streak alive.",
-      body: "Nice work. Schedule this workout again or import a new one for your next lift.",
+      title: "Schedule your next session.",
+      body: `Nice work on ${title}. Pick a day for your next lift.`,
     };
   }
 
@@ -607,6 +616,7 @@ export async function cancelGymScheduleNudge(): Promise<void> {
 export async function scheduleNextWorkoutNudgeIfNeeded(args: {
   rows: readonly ScheduledWorkoutRecord[];
   reason: NextWorkoutNudgeReason;
+  streakDays?: number;
   workoutTitle?: string | null;
   requestPermission?: boolean;
 }): Promise<void> {

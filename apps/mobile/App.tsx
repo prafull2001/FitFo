@@ -110,6 +110,12 @@ import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback } from "./src/lib/cancelFeedback";
+import { formatScheduleDateAndTime } from "./src/lib/scheduleTime";
+import {
+  getNextUpcomingScheduledWorkout,
+  getStreakDays,
+  type NextSessionSummary,
+} from "./src/lib/stats";
 import { humanizeIngestError } from "./src/lib/ingestErrors";
 import { openFeatureSuggestion } from "./src/lib/featureSuggestion";
 import { hasBillingBypassForUser } from "./src/lib/billingBypass";
@@ -596,6 +602,8 @@ export default function App() {
   const [workoutCelebration, setWorkoutCelebration] = useState<{
     workout: CompletedWorkoutRecord;
     durationSec: number;
+    streakDays: number;
+    nextSession: NextSessionSummary | null;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -634,6 +642,7 @@ export default function App() {
     null,
   );
   const scheduledWorkoutsRef = useRef<ScheduledWorkoutRecord[]>([]);
+  const scheduleNextFromCelebrationRef = useRef(false);
   const [isSchedulingWorkout, setIsSchedulingWorkout] = useState(false);
   const [scheduleAgainTarget, setScheduleAgainTarget] =
     useState<ScheduleAgainTarget | null>(null);
@@ -2673,6 +2682,14 @@ export default function App() {
     [],
   );
 
+  const handleScheduleNextFromCelebration = useCallback(() => {
+    if (!workoutCelebration) {
+      return;
+    }
+    scheduleNextFromCelebrationRef.current = true;
+    handleRequestScheduleAgainForCompleted(workoutCelebration.workout);
+  }, [handleRequestScheduleAgainForCompleted, workoutCelebration]);
+
   // Schedule a workout that's already in the user's saved library. The
   // existing saved row is reused as the schedule's source — no need to
   // re-save it.
@@ -2733,6 +2750,7 @@ export default function App() {
     if (isSchedulingAgain) {
       return;
     }
+    scheduleNextFromCelebrationRef.current = false;
     setScheduleAgainTarget(null);
     setScheduleAgainError(null);
   }, [isSchedulingAgain]);
@@ -2749,6 +2767,31 @@ export default function App() {
 
       setIsSchedulingAgain(true);
       setScheduleAgainError(null);
+      const applyCelebrationNextSession = (
+        scheduled: ScheduledWorkoutRecord,
+        title: string,
+        timeMinutes: number,
+      ) => {
+        if (!scheduleNextFromCelebrationRef.current) {
+          return;
+        }
+        scheduleNextFromCelebrationRef.current = false;
+        setWorkoutCelebration((prev) =>
+          prev
+            ? {
+                ...prev,
+                nextSession: {
+                  scheduledWorkoutId: scheduled.id,
+                  title,
+                  whenLabel: formatScheduleDateAndTime(
+                    scheduled.scheduled_for,
+                    scheduled.scheduled_time_minutes ?? timeMinutes,
+                  ),
+                },
+              }
+            : null,
+        );
+      };
       try {
         if (scheduleAgainTarget.scheduledWorkoutId) {
           const scheduled = await updateScheduledWorkout(
@@ -2803,6 +2846,11 @@ export default function App() {
           }
           setScheduledWorkoutsError(null);
           setScheduleAgainTarget(null);
+          applyCelebrationNextSession(
+            scheduled,
+            scheduleAgainTarget.title,
+            scheduledTimeMinutes,
+          );
           setScheduledConfirmation({
             title: scheduleAgainTarget.title,
             scheduledFor: scheduled.scheduled_for,
@@ -2881,6 +2929,11 @@ export default function App() {
         setSavedWorkoutsError(null);
         setScheduledWorkoutsError(null);
         setScheduleAgainTarget(null);
+        applyCelebrationNextSession(
+          scheduled,
+          scheduleAgainTarget.title,
+          scheduledTimeMinutes,
+        );
         setScheduledConfirmation({
           title: scheduleAgainTarget.title,
           scheduledFor: scheduled.scheduled_for,
@@ -3384,9 +3437,20 @@ export default function App() {
           duration_seconds: durationSec > 0 ? durationSec : null,
           exercise_count: completed.exercises?.length ?? null,
         });
+
+        const remainingScheduled = scheduledWorkoutIdToComplete
+          ? scheduledWorkoutsRef.current.filter(
+              (item) => item.id !== scheduledWorkoutIdToComplete,
+            )
+          : scheduledWorkoutsRef.current;
+        const streakDays = getStreakDays([completed, ...completedWorkouts]);
+        const nextSession = getNextUpcomingScheduledWorkout(remainingScheduled);
+
         setWorkoutCelebration({
           workout: completed,
           durationSec,
+          streakDays,
+          nextSession,
         });
         if (shouldPromptForReview && currentUser?.id) {
           void maybeRequestStoreReviewAfterFirstWorkout(currentUser.id);
@@ -3407,13 +3471,10 @@ export default function App() {
           }
         }
         void scheduleNextWorkoutNudgeIfNeeded({
-          rows: scheduledWorkoutIdToComplete
-            ? scheduledWorkoutsRef.current.filter(
-                (item) => item.id !== scheduledWorkoutIdToComplete,
-              )
-            : scheduledWorkoutsRef.current,
+          rows: remainingScheduled,
           reason: "completed_workout",
           workoutTitle: completed.title,
+          streakDays,
           requestPermission: true,
         });
       } catch (error) {
@@ -5182,7 +5243,17 @@ export default function App() {
                   <WorkoutCelebrationScreen
                     durationSec={workoutCelebration.durationSec}
                     liftSnapshots={latestLiftSnapshots}
+                    nextSession={workoutCelebration.nextSession}
                     onDone={() => setWorkoutCelebration(null)}
+                    onScheduleNext={
+                      workoutCelebration.nextSession
+                        ? undefined
+                        : handleScheduleNextFromCelebration
+                    }
+                    priorWorkouts={completedWorkouts.filter(
+                      (record) => record.id !== workoutCelebration.workout.id,
+                    )}
+                    streakDays={workoutCelebration.streakDays}
                     themeMode={themeMode}
                     workout={workoutCelebration.workout}
                   />

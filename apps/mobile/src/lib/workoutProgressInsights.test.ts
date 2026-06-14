@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+
+import type {
+  ActiveExercisePreview,
+  CompletedWorkoutRecord,
+  LiftLatestSetSnapshot,
+} from "../types";
+import {
+  buildWorkoutProgressInsights,
+  findPriorComparableWorkout,
+  getComparisonDayLabel,
+  getWorkoutComparisonKey,
+  sessionHasNewRepRecord,
+} from "./workoutProgressInsights";
+
+function makeExercise(
+  name: string,
+  sets: Array<{ weight: string; reps: string; completed?: boolean }>,
+): ActiveExercisePreview {
+  return {
+    name,
+    restSeconds: 90,
+    sets: sets.map((set, index) => ({
+      id: `${name}-${index}`,
+      targetReps: set.reps,
+      loggedWeight: set.weight,
+      loggedReps: set.reps,
+      completed: set.completed ?? true,
+      skipped: false,
+      weightUnit: "lb" as const,
+    })),
+  };
+}
+
+function makeWorkout(
+  overrides: Partial<CompletedWorkoutRecord> & Pick<CompletedWorkoutRecord, "id">,
+): CompletedWorkoutRecord {
+  return {
+    user_id: "user-1",
+    workout_id: null,
+    job_id: null,
+    source_url: null,
+    title: "Fitfo Pull",
+    description: null,
+    summary: null,
+    exercises: [],
+    workout_plan: null,
+    notes: null,
+    calories: null,
+    difficulty: null,
+    tags: [],
+    average_rest_seconds: null,
+    started_at: null,
+    completed_at: "2026-06-13T12:00:00.000Z",
+    created_at: null,
+    updated_at: null,
+    ...overrides,
+  };
+}
+
+describe("getWorkoutComparisonKey", () => {
+  it("matches pull day titles", () => {
+    expect(getWorkoutComparisonKey(makeWorkout({ id: "1", title: "Fitfo Pull" }))).toBe(
+      "day:pull",
+    );
+  });
+
+  it("prefers workout plan type when available", () => {
+    expect(
+      getWorkoutComparisonKey(
+        makeWorkout({
+          id: "1",
+          title: "Anything",
+          workout_plan: {
+            title: "Pull",
+            workout_type: "pull",
+            equipment: [],
+            blocks: [],
+            notes: null,
+          },
+        }),
+      ),
+    ).toBe("type:pull");
+  });
+});
+
+describe("findPriorComparableWorkout", () => {
+  it("finds the most recent prior pull day", () => {
+    const prior = makeWorkout({
+      id: "prior",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-06T12:00:00.000Z",
+      exercises: [makeExercise("Row", [{ weight: "135", reps: "8" }])],
+    });
+    const current = makeWorkout({
+      id: "current",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-13T12:00:00.000Z",
+      exercises: [makeExercise("Row", [{ weight: "145", reps: "8" }])],
+    });
+
+    expect(findPriorComparableWorkout(current, [prior, current])).toEqual(prior);
+    expect(getComparisonDayLabel(current)).toBe("last pull day");
+  });
+});
+
+describe("buildWorkoutProgressInsights", () => {
+  it("builds set count, volume delta, and rep PR insights", () => {
+    const prior = makeWorkout({
+      id: "prior",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-06T12:00:00.000Z",
+      exercises: [
+        makeExercise("Lat Pulldown", [
+          { weight: "100", reps: "10" },
+          { weight: "100", reps: "10" },
+          { weight: "100", reps: "10" },
+        ]),
+      ],
+    });
+    const current = makeWorkout({
+      id: "current",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-13T12:00:00.000Z",
+      exercises: [
+        makeExercise("Lat Pulldown", [
+          { weight: "112", reps: "10" },
+          { weight: "112", reps: "10" },
+          { weight: "112", reps: "10" },
+        ]),
+      ],
+    });
+
+    const insights = buildWorkoutProgressInsights({
+      workout: current,
+      priorWorkouts: [prior],
+      liftSnapshots: [1, 2, 3].map((setPosition) => ({
+        exercise_key: "lat pulldown",
+        exercise_name: "Lat Pulldown",
+        set_position: setPosition,
+        weight_lbs: 112,
+        reps: 10,
+        duration_sec: null,
+        recorded_at: "2026-06-06T12:00:00.000Z",
+        personal_record_weight_lbs: 112,
+        personal_record_reps: 10,
+      })),
+    });
+
+    expect(insights.map((row) => row.message)).toEqual([
+      "You completed 3 sets today.",
+      "You did 12% more volume than last pull day.",
+    ]);
+  });
+
+  it("includes rep PR insight when reps beat prior history", () => {
+    const prior = makeWorkout({
+      id: "prior",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-06T12:00:00.000Z",
+      exercises: [makeExercise("Row", [{ weight: "120", reps: "10" }])],
+    });
+    const current = makeWorkout({
+      id: "current",
+      title: "Fitfo Pull",
+      completed_at: "2026-06-13T12:00:00.000Z",
+      exercises: [makeExercise("Row", [{ weight: "120", reps: "12" }])],
+    });
+
+    const insights = buildWorkoutProgressInsights({
+      workout: current,
+      priorWorkouts: [prior],
+      liftSnapshots: [],
+    });
+
+    expect(insights.some((row) => row.kind === "rep_pr")).toBe(true);
+  });
+
+  it("detects rep PRs against lift snapshots", () => {
+    const snapshotWorkout = makeWorkout({
+      id: "current",
+      title: "Upper",
+      exercises: [makeExercise("Bench Press", [{ weight: "135", reps: "9" }])],
+    });
+    const snapshots: LiftLatestSetSnapshot[] = [
+      {
+        exercise_key: "bench press",
+        exercise_name: "Bench Press",
+        set_position: 1,
+        weight_lbs: 135,
+        reps: 8,
+        duration_sec: null,
+        recorded_at: "2026-06-01T00:00:00.000Z",
+        personal_record_weight_lbs: 135,
+        personal_record_reps: 8,
+      },
+    ];
+
+    expect(
+      sessionHasNewRepRecord(snapshotWorkout.exercises, [], snapshots),
+    ).toBe(true);
+  });
+});
