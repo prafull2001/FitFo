@@ -5,7 +5,7 @@ export default {
   expo: {
     name: "Fitfo",
     slug: "fitfo-mobile",
-    version: "1.2.0",
+    version: "1.1.1",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",

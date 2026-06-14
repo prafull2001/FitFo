@@ -2,7 +2,7 @@
   "expo": {
     "name": "Fitfo",
     "slug": "fitfo",
-    "version": "1.2.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./apps/mobile/assets/vector-no-bg.png",
     "scheme": "fitfo",
