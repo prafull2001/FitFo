@@ -7,7 +7,6 @@ import {
   minutesFrom12h,
   presetIdForMinutes,
   SCHEDULE_TIME_PRESETS,
-  snapCustomMinute,
   splitMinutesTo12h,
   type ScheduleTimePresetId,
 } from "../lib/scheduleTime";
@@ -20,7 +19,7 @@ interface ScheduleTimePickerProps {
 }
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
-const CUSTOM_MINUTES = [0, 15, 30, 45] as const;
+const CUSTOM_MINUTES = Array.from({ length: 60 }, (_, index) => index);
 
 export function ScheduleTimePicker({
   value,
@@ -41,13 +40,7 @@ export function ScheduleTimePicker({
 
   const selectCustom = () => {
     setMode("custom");
-    onChange(
-      minutesFrom12h(
-        customParts.hour12,
-        snapCustomMinute(customParts.minute),
-        customParts.period,
-      ),
-    );
+    onChange(minutesFrom12h(customParts.hour12, customParts.minute, customParts.period));
   };
 
   const updateCustom = (
@@ -62,13 +55,7 @@ export function ScheduleTimePicker({
       minute: patch.minute ?? customParts.minute,
       period: patch.period ?? customParts.period,
     };
-    onChange(
-      minutesFrom12h(
-        next.hour12,
-        snapCustomMinute(next.minute),
-        next.period,
-      ),
-    );
+    onChange(minutesFrom12h(next.hour12, next.minute, next.period));
   };
 
   return (
@@ -130,99 +117,106 @@ export function ScheduleTimePicker({
           >
             {mode === "custom"
               ? formatScheduleTimeMinutes(value)
-              : "Set time"}
+              : "Any time"}
           </Text>
         </Pressable>
       </ScrollView>
 
-      {mode === "custom" ? (
-        <View style={styles.customBlock}>
-          <Text style={styles.customLabel}>Hour</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.customStrip}
-          >
-            {HOURS_12.map((hour) => {
-              const isSelected = customParts.hour12 === hour;
-              return (
-                <Pressable
-                  key={hour}
-                  onPress={() => updateCustom({ hour12: hour })}
+      <View style={styles.customBlock}>
+        <Text style={styles.customLabel}>Hour</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.customStrip}
+        >
+          {HOURS_12.map((hour) => {
+            const isSelected = customParts.hour12 === hour;
+            return (
+              <Pressable
+                key={hour}
+                onPress={() => {
+                  setMode("custom");
+                  updateCustom({ hour12: hour });
+                }}
+                style={[
+                  styles.customPill,
+                  isSelected ? styles.customPillSelected : null,
+                ]}
+              >
+                <Text
                   style={[
-                    styles.customPill,
-                    isSelected ? styles.customPillSelected : null,
+                    styles.customPillText,
+                    isSelected ? styles.customPillTextSelected : null,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.customPillText,
-                      isSelected ? styles.customPillTextSelected : null,
-                    ]}
-                  >
-                    {hour}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                  {hour}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
-          <Text style={styles.customLabel}>Minute</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.customStrip}
-          >
-            {CUSTOM_MINUTES.map((minute) => {
-              const isSelected = customParts.minute === minute;
-              return (
-                <Pressable
-                  key={minute}
-                  onPress={() => updateCustom({ minute })}
+        <Text style={styles.customLabel}>Minute</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.customStrip}
+        >
+          {CUSTOM_MINUTES.map((minute) => {
+            const isSelected = customParts.minute === minute;
+            return (
+              <Pressable
+                key={minute}
+                onPress={() => {
+                  setMode("custom");
+                  updateCustom({ minute });
+                }}
+                style={[
+                  styles.customPill,
+                  isSelected ? styles.customPillSelected : null,
+                ]}
+              >
+                <Text
                   style={[
-                    styles.customPill,
-                    isSelected ? styles.customPillSelected : null,
+                    styles.customPillText,
+                    isSelected ? styles.customPillTextSelected : null,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.customPillText,
-                      isSelected ? styles.customPillTextSelected : null,
-                    ]}
-                  >
-                    {String(minute).padStart(2, "0")}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                  {String(minute).padStart(2, "0")}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
-          <View style={styles.periodRow}>
-            {(["AM", "PM"] as const).map((period) => {
-              const isSelected = customParts.period === period;
-              return (
-                <Pressable
-                  key={period}
-                  onPress={() => updateCustom({ period })}
+        <View style={styles.periodRow}>
+          {(["AM", "PM"] as const).map((period) => {
+            const isSelected = customParts.period === period;
+            return (
+              <Pressable
+                key={period}
+                onPress={() => {
+                  setMode("custom");
+                  updateCustom({ period });
+                }}
+                style={[
+                  styles.periodPill,
+                  isSelected ? styles.periodPillSelected : null,
+                ]}
+              >
+                <Text
                   style={[
-                    styles.periodPill,
-                    isSelected ? styles.periodPillSelected : null,
+                    styles.periodPillText,
+                    isSelected ? styles.periodPillTextSelected : null,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.periodPillText,
-                      isSelected ? styles.periodPillTextSelected : null,
-                    ]}
-                  >
-                    {period}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                  {period}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
+      </View>
     </View>
   );
 }

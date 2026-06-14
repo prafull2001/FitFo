@@ -16,8 +16,6 @@ export const SCHEDULE_TIME_PRESETS: readonly ScheduleTimePreset[] = [
   { id: "evening", label: "Evening", minutes: 18 * 60, sublabel: "6:00 PM" },
 ] as const;
 
-const CUSTOM_MINUTE_STEPS = [0, 15, 30, 45] as const;
-
 export function isValidScheduleTimeMinutes(value: number): boolean {
   return Number.isInteger(value) && value >= 0 && value <= 1439;
 }
@@ -55,16 +53,7 @@ export function splitMinutesTo12h(minutes: number): {
 }
 
 export function snapCustomMinute(minute: number): number {
-  let closest: number = CUSTOM_MINUTE_STEPS[0];
-  let smallestDelta = Math.abs(minute - closest);
-  for (const step of CUSTOM_MINUTE_STEPS) {
-    const delta = Math.abs(minute - step);
-    if (delta < smallestDelta) {
-      smallestDelta = delta;
-      closest = step;
-    }
-  }
-  return closest;
+  return Math.min(59, Math.max(0, Math.round(minute)));
 }
 
 export function formatScheduleTimeMinutes(minutes: number): string {

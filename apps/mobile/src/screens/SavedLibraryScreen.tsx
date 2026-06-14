@@ -343,7 +343,12 @@ function LibraryWorkoutCard({
         </View>
       </View>
 
-      <View style={styles.cardBottomRow}>
+      <View
+        style={[
+          styles.cardBottomRow,
+          scheduleLabel ? styles.cardBottomRowScheduled : null,
+        ]}
+      >
         {scheduleLabel ? (
           // Already scheduled — keep the two-line stack so the date is legible.
           // Unscheduled cards intentionally render no left-side chip so the
@@ -366,7 +371,12 @@ function LibraryWorkoutCard({
           </View>
         ) : null}
 
-        <View style={styles.cardActionRow}>
+        <View
+          style={[
+            styles.cardActionRow,
+            scheduleLabel ? styles.cardActionRowScheduled : null,
+          ]}
+        >
           {isDraft ? (
             <Pressable
               onPress={onOpen}
@@ -1002,6 +1012,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
+      overflow: "hidden",
       ...theme.shadows.softCard,
     },
     cardPressed: {
@@ -1141,10 +1152,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 12,
       width: "100%",
     },
+    cardBottomRowScheduled: {
+      alignItems: "stretch",
+      flexDirection: "column",
+      gap: 12,
+    },
     cardScheduleBlock: {
       flexDirection: "row",
       alignItems: "center",
-      flexShrink: 1,
+      alignSelf: "stretch",
       gap: 8,
       minWidth: 0,
     },
@@ -1171,11 +1187,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     cardActionRow: {
       alignItems: "center",
       alignSelf: "stretch",
-      flex: 1,
       flexDirection: "row",
       justifyContent: "space-between",
       minWidth: 0,
-      width: "100%",
+    },
+    cardActionRowScheduled: {
+      gap: 8,
     },
     cardIconActions: {
       alignItems: "center",
@@ -1190,6 +1207,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
       paddingHorizontal: 14,
       paddingVertical: 9,
+      flexShrink: 1,
+      maxWidth: "100%",
     },
     startButtonText: {
       color: "#FFFFFF",
