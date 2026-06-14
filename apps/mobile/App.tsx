@@ -110,6 +110,10 @@ import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback } from "./src/lib/cancelFeedback";
+import {
+  buildNextSessionRecommendation,
+  type NextSessionRecommendation,
+} from "./src/lib/workoutSessionRecommendation";
 import { formatScheduleDateAndTime } from "./src/lib/scheduleTime";
 import {
   getNextUpcomingScheduledWorkout,
@@ -604,6 +608,7 @@ export default function App() {
     durationSec: number;
     streakDays: number;
     nextSession: NextSessionSummary | null;
+    nextSessionRecommendation: NextSessionRecommendation | null;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -2682,14 +2687,6 @@ export default function App() {
     [],
   );
 
-  const handleScheduleNextFromCelebration = useCallback(() => {
-    if (!workoutCelebration) {
-      return;
-    }
-    scheduleNextFromCelebrationRef.current = true;
-    handleRequestScheduleAgainForCompleted(workoutCelebration.workout);
-  }, [handleRequestScheduleAgainForCompleted, workoutCelebration]);
-
   // Schedule a workout that's already in the user's saved library. The
   // existing saved row is reused as the schedule's source — no need to
   // re-save it.
@@ -2715,6 +2712,23 @@ export default function App() {
     },
     [],
   );
+
+  const handleScheduleNextFromCelebration = useCallback(() => {
+    if (!workoutCelebration) {
+      return;
+    }
+    scheduleNextFromCelebrationRef.current = true;
+    const recommended = workoutCelebration.nextSessionRecommendation?.routinePreview;
+    if (recommended) {
+      handleRequestScheduleSavedWorkout(recommended);
+      return;
+    }
+    handleRequestScheduleAgainForCompleted(workoutCelebration.workout);
+  }, [
+    handleRequestScheduleAgainForCompleted,
+    handleRequestScheduleSavedWorkout,
+    workoutCelebration,
+  ]);
 
   const handleRequestRescheduleScheduledWorkout = useCallback(
     (routine: SavedRoutinePreview) => {
@@ -3445,12 +3459,19 @@ export default function App() {
           : scheduledWorkoutsRef.current;
         const streakDays = getStreakDays([completed, ...completedWorkouts]);
         const nextSession = getNextUpcomingScheduledWorkout(remainingScheduled);
+        const nextSessionRecommendation = nextSession
+          ? null
+          : buildNextSessionRecommendation({
+              completedWorkout: completed,
+              savedWorkouts,
+            });
 
         setWorkoutCelebration({
           workout: completed,
           durationSec,
           streakDays,
           nextSession,
+          nextSessionRecommendation,
         });
         if (shouldPromptForReview && currentUser?.id) {
           void maybeRequestStoreReviewAfterFirstWorkout(currentUser.id);
@@ -3493,6 +3514,7 @@ export default function App() {
       loadScheduledWorkouts,
       markHubTourComplete,
       maybeRequestStoreReviewAfterFirstWorkout,
+      savedWorkouts,
     ],
   );
 
@@ -5244,6 +5266,9 @@ export default function App() {
                     durationSec={workoutCelebration.durationSec}
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
+                    nextSessionRecommendation={
+                      workoutCelebration.nextSessionRecommendation
+                    }
                     onDone={() => setWorkoutCelebration(null)}
                     onScheduleNext={
                       workoutCelebration.nextSession

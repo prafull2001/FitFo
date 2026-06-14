@@ -26,6 +26,7 @@ import {
 import { F } from "../lib/fonts";
 import { formatStreakLabel, type NextSessionSummary } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
+import type { NextSessionRecommendation } from "../lib/workoutSessionRecommendation";
 import type {
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
@@ -51,6 +52,7 @@ interface WorkoutCelebrationScreenProps {
   durationSec: number;
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   nextSession?: NextSessionSummary | null;
+  nextSessionRecommendation?: NextSessionRecommendation | null;
   onDone: () => void;
   onScheduleNext?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
@@ -63,6 +65,7 @@ export function WorkoutCelebrationScreen({
   durationSec,
   liftSnapshots = [],
   nextSession = null,
+  nextSessionRecommendation = null,
   onDone,
   onScheduleNext,
   priorWorkouts = [],
@@ -238,11 +241,37 @@ export function WorkoutCelebrationScreen({
               </Text>
               <Text style={styles.nextSessionWhen}>{nextSession.whenLabel}</Text>
             </View>
+          ) : nextSessionRecommendation && onScheduleNext ? (
+            <View style={styles.nextSessionBlock}>
+              <Text style={styles.loopEyebrow}>UP NEXT</Text>
+              <Text numberOfLines={1} style={styles.nextSessionTitle}>
+                {nextSessionRecommendation.headline}
+              </Text>
+              <Text numberOfLines={1} style={styles.loopEmpty}>
+                {nextSessionRecommendation.subtitle}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Schedule ${nextSessionRecommendation.title}`}
+                onPress={handleScheduleNext}
+                style={({ pressed }) => [
+                  styles.scheduleNextButton,
+                  pressed ? styles.scheduleNextButtonPressed : null,
+                ]}
+              >
+                <Ionicons color="#fff" name="calendar-outline" size={18} />
+                <Text numberOfLines={1} style={styles.scheduleNextButtonText}>
+                  {nextSessionRecommendation.routinePreview
+                    ? `Schedule ${nextSessionRecommendation.title}`
+                    : "Pick your next session"}
+                </Text>
+              </Pressable>
+            </View>
           ) : onScheduleNext ? (
             <View style={styles.nextSessionBlock}>
               <Text style={styles.loopEyebrow}>KEEP THE MOMENTUM</Text>
-              <Text style={styles.loopEmpty}>
-                Pick a day for your next lift while you&apos;re still warm.
+              <Text numberOfLines={1} style={styles.loopEmpty}>
+                Pick your next lift while you&apos;re still warm.
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -516,7 +545,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       color: theme.colors.textMuted,
       textAlign: "center",
-      maxWidth: 280,
+      maxWidth: 320,
     },
     scheduleNextButton: {
       marginTop: 4,
