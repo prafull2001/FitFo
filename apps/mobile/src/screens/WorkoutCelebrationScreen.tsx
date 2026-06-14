@@ -24,9 +24,8 @@ import {
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
-import { formatStreakLabel, type NextSessionSummary } from "../lib/stats";
+import { type NextSessionSummary } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
-import type { NextSessionRecommendation } from "../lib/workoutSessionRecommendation";
 import type {
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
@@ -52,9 +51,8 @@ interface WorkoutCelebrationScreenProps {
   durationSec: number;
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   nextSession?: NextSessionSummary | null;
-  nextSessionRecommendation?: NextSessionRecommendation | null;
   onDone: () => void;
-  onScheduleNext?: () => void;
+  onScheduleAgain?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
   themeMode?: ThemeMode;
@@ -65,9 +63,8 @@ export function WorkoutCelebrationScreen({
   durationSec,
   liftSnapshots = [],
   nextSession = null,
-  nextSessionRecommendation = null,
   onDone,
-  onScheduleNext,
+  onScheduleAgain,
   priorWorkouts = [],
   streakDays = 0,
   themeMode = "dark",
@@ -153,12 +150,12 @@ export function WorkoutCelebrationScreen({
     setPhotoSourceModalVisible(true);
   };
 
-  const handleScheduleNext = () => {
-    posthog.capture("workout_celebration_schedule_next_tapped", {
+  const handleScheduleAgain = () => {
+    posthog.capture("workout_celebration_schedule_again_tapped", {
       workout_id: workout.id,
       streak_days: streakDays,
     });
-    onScheduleNext?.();
+    onScheduleAgain?.();
   };
 
   return (
@@ -225,69 +222,43 @@ export function WorkoutCelebrationScreen({
           </View>
         ) : null}
 
-        <View style={styles.loopCard}>
-          {streakDays > 0 ? (
-            <View style={styles.streakRow}>
-              <Ionicons color={theme.colors.primary} name="flame" size={18} />
-              <Text style={styles.streakLabel}>{formatStreakLabel(streakDays)}</Text>
-            </View>
-          ) : null}
-
-          {nextSession ? (
-            <View style={styles.nextSessionBlock}>
-              <Text style={styles.loopEyebrow}>NEXT SESSION</Text>
-              <Text numberOfLines={2} style={styles.nextSessionTitle}>
-                {nextSession.title}
-              </Text>
-              <Text style={styles.nextSessionWhen}>{nextSession.whenLabel}</Text>
-            </View>
-          ) : nextSessionRecommendation && onScheduleNext ? (
-            <View style={styles.nextSessionBlock}>
-              <Text style={styles.loopEyebrow}>UP NEXT</Text>
-              <Text numberOfLines={1} style={styles.nextSessionTitle}>
-                {nextSessionRecommendation.headline}
-              </Text>
-              <Text numberOfLines={1} style={styles.loopEmpty}>
-                {nextSessionRecommendation.subtitle}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Schedule ${nextSessionRecommendation.title}`}
-                onPress={handleScheduleNext}
-                style={({ pressed }) => [
-                  styles.scheduleNextButton,
-                  pressed ? styles.scheduleNextButtonPressed : null,
-                ]}
-              >
-                <Ionicons color="#fff" name="calendar-outline" size={18} />
-                <Text numberOfLines={1} style={styles.scheduleNextButtonText}>
-                  {nextSessionRecommendation.routinePreview
-                    ? `Schedule ${nextSessionRecommendation.title}`
-                    : "Pick your next session"}
+        {(nextSession || onScheduleAgain) ? (
+          <View style={styles.loopCard}>
+            {nextSession ? (
+              <View style={styles.nextSessionBlock}>
+                <Text style={styles.loopEyebrow}>NEXT SESSION</Text>
+                <Text numberOfLines={2} style={styles.nextSessionTitle}>
+                  {nextSession.title}
                 </Text>
-              </Pressable>
-            </View>
-          ) : onScheduleNext ? (
-            <View style={styles.nextSessionBlock}>
-              <Text style={styles.loopEyebrow}>KEEP THE MOMENTUM</Text>
-              <Text numberOfLines={1} style={styles.loopEmpty}>
-                Pick your next lift while you&apos;re still warm.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Pick your next session"
-                onPress={handleScheduleNext}
-                style={({ pressed }) => [
-                  styles.scheduleNextButton,
-                  pressed ? styles.scheduleNextButtonPressed : null,
-                ]}
-              >
-                <Ionicons color="#fff" name="calendar-outline" size={18} />
-                <Text style={styles.scheduleNextButtonText}>Pick your next session</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
+                <Text style={styles.nextSessionWhen}>{nextSession.whenLabel}</Text>
+              </View>
+            ) : onScheduleAgain ? (
+              <View style={styles.nextSessionBlock}>
+                <Text style={styles.loopEyebrow}>SCHEDULE AGAIN</Text>
+                <Text numberOfLines={2} style={styles.nextSessionTitle}>
+                  {stats.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.loopEmpty}>
+                  Put it back on your calendar.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Schedule ${stats.title} again`}
+                  onPress={handleScheduleAgain}
+                  style={({ pressed }) => [
+                    styles.scheduleNextButton,
+                    pressed ? styles.scheduleNextButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons color="#fff" name="calendar-outline" size={18} />
+                  <Text numberOfLines={1} style={styles.scheduleNextButtonText}>
+                    Schedule again
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         <Text style={styles.shareHint}>
           snap your pic, we&apos;ll add your stats on top. tag{" "}
@@ -502,17 +473,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 14,
       gap: 10,
       alignItems: "center",
-    },
-    streakRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-    },
-    streakLabel: {
-      fontFamily: F.bold,
-      fontSize: 14,
-      color: theme.colors.primary,
-      letterSpacing: 0.2,
     },
     nextSessionBlock: {
       width: "100%",
