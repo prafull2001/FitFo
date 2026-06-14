@@ -331,7 +331,7 @@ export function ProfileScreen({
           <Text style={styles.helpEyebrow}>WE&apos;RE HERE FOR YOU</Text>
           <Text style={styles.helpTitle}>Need help?</Text>
           <Text style={styles.helpBody}>
-            Questions, bugs, or feedback — email us anytime and a real person on
+            Questions, bugs, or feedback? Email us anytime. A real person on
             the Fitfo team will reply.
           </Text>
         </View>
