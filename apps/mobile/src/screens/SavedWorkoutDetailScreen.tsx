@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Image,
@@ -11,23 +11,30 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { InlineEditableText } from "../components/InlineEditableText";
+import { InlineEditableText, dismissActiveInlineEditor } from "../components/InlineEditableText";
+import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
+  CUSTOM_DRAFT_WORKOUT_TITLE,
   DEFAULT_REST_BETWEEN_SETS_SEC,
   getCreatorDisplayLabel,
   getRoutineBadgeLabelForDisplay,
   getRoutineMetaLabelForDisplay,
+  isDefaultCustomDraftTitle,
   titleCase,
 } from "../lib/fitfo";
 import {
+  MUSCLE_GROUPS,
   MUSCLE_GROUP_LABELS,
+  getAddableMuscleGroups,
+  getManualMuscleGroupsForPlan,
   getMuscleGroupsForPlan,
 } from "../lib/muscleGroups";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
+  MuscleGroup,
   SavedRoutinePreview,
   WorkoutBlock,
   WorkoutExercise,
@@ -44,6 +51,7 @@ export interface SavedRoutineUpdate {
   description?: string;
   metaLeft?: string;
   metaRight?: string;
+  badgeLabel?: string | null;
   workoutPlan?: WorkoutPlan;
 }
 
@@ -73,6 +81,9 @@ interface SavedWorkoutDetailScreenProps {
   /** Auth token for the voice-to-workout endpoint. When omitted, the mic is hidden. */
   accessToken?: string | null;
   themeMode?: ThemeMode;
+  /** Opens the exercise picker once when landing from Create manually. */
+  openExercisePickerOnMount?: boolean;
+  onExercisePickerOpened?: () => void;
 }
 
 type TargetMetric = "reps" | "time";
@@ -204,17 +215,6 @@ function createDefaultWorkoutPlan(title: string): WorkoutPlan {
   };
 }
 
-function createExerciseDraft(): WorkoutExercise {
-  return {
-    name: "New Exercise",
-    sets: 3,
-    reps: DEFAULT_TARGET_REPS,
-    duration_sec: null,
-    rest_sec: DEFAULT_REST_BETWEEN_SETS_SEC,
-    notes: null,
-  };
-}
-
 function ensurePlanHasBlock(plan: WorkoutPlan): WorkoutPlan {
   if (plan.blocks.length > 0) {
     return plan;
@@ -226,14 +226,17 @@ function ensurePlanHasBlock(plan: WorkoutPlan): WorkoutPlan {
   };
 }
 
-function appendExerciseToPlan(plan: WorkoutPlan): WorkoutPlan {
+function appendExerciseToPlan(
+  plan: WorkoutPlan,
+  exercise: WorkoutExercise,
+): WorkoutPlan {
   const nextPlan = ensurePlanHasBlock(plan);
   const blockIndex = Math.max(0, nextPlan.blocks.length - 1);
   const block = nextPlan.blocks[blockIndex];
 
   return replaceBlock(nextPlan, blockIndex, {
     ...block,
-    exercises: [...(block.exercises || []), createExerciseDraft()],
+    exercises: [...(block.exercises || []), exercise],
   });
 }
 
@@ -285,6 +288,8 @@ export function SavedWorkoutDetailScreen({
   routine,
   accessToken = null,
   themeMode = "light",
+  openExercisePickerOnMount = false,
+  onExercisePickerOpened,
 }: SavedWorkoutDetailScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -293,6 +298,7 @@ export function SavedWorkoutDetailScreen({
   const plan = routine.workoutPlan;
   const creatorHandle = getCreatorDisplayLabel(routine.sourceUrl, routine.title);
   const sourceUrl = routine.sourceUrl || null;
+  const isManualWorkout = !sourceUrl && !routine.jobId;
   const platform = getSourcePlatform(sourceUrl);
   const scheduledLabel = formatScheduledDate(
     routine.scheduledFor,
@@ -301,7 +307,15 @@ export function SavedWorkoutDetailScreen({
   const equipment = (plan?.equipment || []).filter(
     (item): item is string => Boolean(item && item.trim()),
   );
-  const muscleGroups = getMuscleGroupsForPlan(plan);
+  const muscleGroups = useMemo(() => getMuscleGroupsForPlan(plan), [plan]);
+  const manualMuscleGroups = useMemo(
+    () => getManualMuscleGroupsForPlan(plan),
+    [plan],
+  );
+  const addableMuscleGroups = useMemo(
+    () => getAddableMuscleGroups(muscleGroups),
+    [muscleGroups],
+  );
   const planNotes = plan?.notes?.trim() || "";
   const totalExercises = (plan?.blocks || []).reduce(
     (sum, block) => sum + (block.exercises?.length || 0),
@@ -313,16 +327,72 @@ export function SavedWorkoutDetailScreen({
   const isAiGenerated = Boolean(sourceUrl && plan && totalExercises > 0);
 
   const canEdit = Boolean(onUpdate);
+  const isDraftTitle = isDefaultCustomDraftTitle(routine.title);
+  const showRenameHint = canEdit && isDraftTitle && totalExercises > 0;
+  const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
+  const [isMuscleGroupPickerOpen, setIsMuscleGroupPickerOpen] = useState(false);
+  const [titleEditRequest, setTitleEditRequest] = useState(0);
+  const prevExerciseCountRef = useRef<number | null>(null);
+  const openedExercisePickerFromMountRef = useRef(false);
+
+  useEffect(() => {
+    openedExercisePickerFromMountRef.current = false;
+  }, [routine.id]);
+
+  useEffect(() => {
+    if (
+      !openExercisePickerOnMount ||
+      !canEdit ||
+      openedExercisePickerFromMountRef.current
+    ) {
+      return;
+    }
+
+    openedExercisePickerFromMountRef.current = true;
+    const timer = setTimeout(() => {
+      setIsExercisePickerVisible(true);
+      onExercisePickerOpened?.();
+    }, 280);
+
+    return () => clearTimeout(timer);
+  }, [canEdit, onExercisePickerOpened, openExercisePickerOnMount, routine.id]);
+
+  useEffect(() => {
+    const previousCount = prevExerciseCountRef.current;
+    prevExerciseCountRef.current = totalExercises;
+
+    if (previousCount == null) {
+      return;
+    }
+
+    if (
+      canEdit &&
+      isDraftTitle &&
+      previousCount === 0 &&
+      totalExercises > 0
+    ) {
+      setTitleEditRequest((count) => count + 1);
+    }
+  }, [canEdit, isDraftTitle, totalExercises]);
+
+  const existingExerciseNames = useMemo(
+    () =>
+      (plan?.blocks ?? []).flatMap((block) =>
+        (block.exercises ?? []).map((exercise) => exercise.name),
+      ),
+    [plan],
+  );
 
   // Stable references to the commit handlers so InlineEditableText's `onSave`
   // doesn't churn on every render.
   const handleSaveTitle = useMemo(
     () => (next: string) => {
       const trimmed = next.trim();
-      if (!trimmed || trimmed === routine.title) {
+      const resolved = trimmed || CUSTOM_DRAFT_WORKOUT_TITLE;
+      if (resolved === routine.title) {
         return;
       }
-      onUpdate?.({ title: trimmed });
+      onUpdate?.({ title: resolved });
     },
     [onUpdate, routine.title],
   );
@@ -355,9 +425,52 @@ export function SavedWorkoutDetailScreen({
     if (!canEdit) {
       return;
     }
+    setIsExercisePickerVisible(true);
+  };
 
+  const handleExercisePicked = (exercise: WorkoutExercise) => {
     const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
-    onUpdate?.({ workoutPlan: appendExerciseToPlan(basePlan) });
+    const wasEmpty = totalExercises === 0;
+    onUpdate?.({ workoutPlan: appendExerciseToPlan(basePlan, exercise) });
+    if (wasEmpty && isDraftTitle) {
+      setIsExercisePickerVisible(false);
+    }
+  };
+
+  const handleAddMuscleGroup = (group: MuscleGroup) => {
+    if (!canEdit || !plan || muscleGroups.includes(group)) {
+      return;
+    }
+
+    const stored = (plan.muscle_groups ?? []).filter(
+      (value): value is MuscleGroup => MUSCLE_GROUPS.includes(value as MuscleGroup),
+    );
+    onUpdate?.({
+      workoutPlan: {
+        ...plan,
+        muscle_groups: MUSCLE_GROUPS.filter((item) =>
+          [...stored, group].includes(item),
+        ),
+      },
+    });
+    setIsMuscleGroupPickerOpen(false);
+  };
+
+  const handleRemoveManualMuscleGroup = (group: MuscleGroup) => {
+    if (!canEdit || !plan) {
+      return;
+    }
+
+    const stored = (plan.muscle_groups ?? []).filter(
+      (value): value is MuscleGroup =>
+        MUSCLE_GROUPS.includes(value as MuscleGroup) && value !== group,
+    );
+    onUpdate?.({
+      workoutPlan: {
+        ...plan,
+        muscle_groups: stored,
+      },
+    });
   };
 
   // Voice merge: the backend already merged the spoken request into the plan we
@@ -396,13 +509,17 @@ export function SavedWorkoutDetailScreen({
   });
   const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
   const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
+  const heroMetaLeft = displayMetaLeft ?? "";
 
   return (
+    <>
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="never"
+      keyboardDismissMode="interactive"
+      onScrollBeginDrag={dismissActiveInlineEditor}
     >
       <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.backButton}>
@@ -425,15 +542,36 @@ export function SavedWorkoutDetailScreen({
           </View>
         ) : null}
         {canEdit ? (
-          <InlineEditableText
-            value={routine.title}
-            onSave={handleSaveTitle}
-            placeholder="Untitled workout"
-            maxLength={200}
-            textStyle={styles.title}
-            themeMode={themeMode}
-            hideHint
-          />
+          <View style={styles.titleBlock}>
+            <InlineEditableText
+              value={isDraftTitle ? "" : routine.title}
+              onSave={handleSaveTitle}
+              placeholder="Workout name"
+              maxLength={200}
+              textStyle={styles.title}
+              placeholderStyle={styles.titlePlaceholder}
+              containerStyle={styles.titleInputWrap}
+              themeMode={themeMode}
+              commitOnUnmount
+              hideHint
+              editRequestToken={titleEditRequest}
+              emptyFallback={
+                <View style={styles.titleRow}>
+                  <Text style={styles.title}>{CUSTOM_DRAFT_WORKOUT_TITLE}</Text>
+                  <Ionicons
+                    color={theme.colors.primarySoftText}
+                    name="pencil"
+                    size={18}
+                  />
+                </View>
+              }
+            />
+            {showRenameHint ? (
+              <Text style={styles.titleRenameHint}>
+                Name your workout to finish saving
+              </Text>
+            ) : null}
+          </View>
         ) : (
           <Text style={styles.title}>{routine.title}</Text>
         )}
@@ -450,6 +588,7 @@ export function SavedWorkoutDetailScreen({
             textStyle={styles.summary}
             placeholderStyle={styles.summaryPlaceholder}
             themeMode={themeMode}
+            commitOnUnmount
             hideHint
           />
         ) : routine.description ? (
@@ -461,9 +600,9 @@ export function SavedWorkoutDetailScreen({
             <Text style={styles.heroStatLabel}>Summary</Text>
             {canEdit ? (
               <InlineEditableText
-                value={routine.metaLeft || ""}
+                value={heroMetaLeft}
                 onSave={(next) => {
-                  if (next === routine.metaLeft) {
+                  if (next === heroMetaLeft) {
                     return;
                   }
                   onUpdate?.({ metaLeft: next });
@@ -472,6 +611,7 @@ export function SavedWorkoutDetailScreen({
                 maxLength={120}
                 textStyle={styles.heroStatValue}
                 themeMode={themeMode}
+                commitOnUnmount
                 hideHint
               />
             ) : displayMetaLeft ? (
@@ -495,6 +635,7 @@ export function SavedWorkoutDetailScreen({
                 maxLength={120}
                 textStyle={styles.heroStatValue}
                 themeMode={themeMode}
+                commitOnUnmount
                 hideHint
               />
             ) : displayMetaRight ? (
@@ -605,18 +746,87 @@ export function SavedWorkoutDetailScreen({
             <Text style={styles.sectionTitle}>Overview</Text>
           </View>
 
-          {muscleGroups.length > 0 ? (
+          {canEdit || muscleGroups.length > 0 ? (
             <View style={styles.detailCard}>
               <Text style={styles.detailLabel}>Muscle Groups</Text>
-              <View style={styles.chipRow}>
-                {muscleGroups.map((group) => (
-                  <View key={group} style={styles.tagChip}>
-                    <Text style={styles.tagChipText}>
-                      {MUSCLE_GROUP_LABELS[group]}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              {canEdit ? (
+                <View style={styles.chipRow}>
+                  {muscleGroups.map((group) => (
+                    <View key={group} style={[styles.tagChip, styles.muscleChipRow]}>
+                      <Text style={styles.tagChipText}>
+                        {MUSCLE_GROUP_LABELS[group]}
+                      </Text>
+                      {manualMuscleGroups.includes(group) ? (
+                        <Pressable
+                          accessibilityLabel={`Remove ${MUSCLE_GROUP_LABELS[group]}`}
+                          accessibilityRole="button"
+                          hitSlop={4}
+                          onPress={() => handleRemoveManualMuscleGroup(group)}
+                          style={({ pressed }) => [
+                            styles.muscleChipRemove,
+                            pressed ? styles.muscleChipPressed : null,
+                          ]}
+                        >
+                          <Ionicons
+                            color={theme.colors.textMuted}
+                            name="close"
+                            size={11}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ))}
+                  {isMuscleGroupPickerOpen
+                    ? addableMuscleGroups.map((group) => (
+                        <Pressable
+                          key={group}
+                          accessibilityRole="button"
+                          onPress={() => handleAddMuscleGroup(group)}
+                          style={({ pressed }) => [
+                            styles.muscleAddOption,
+                            pressed ? styles.muscleChipPressed : null,
+                          ]}
+                        >
+                          <Text style={styles.muscleAddOptionText}>
+                            {MUSCLE_GROUP_LABELS[group]}
+                          </Text>
+                        </Pressable>
+                      ))
+                    : null}
+                  {addableMuscleGroups.length > 0 ? (
+                    <Pressable
+                      accessibilityLabel="Add muscle group"
+                      accessibilityRole="button"
+                      onPress={() => setIsMuscleGroupPickerOpen((open) => !open)}
+                      style={({ pressed }) => [
+                        styles.muscleAddButton,
+                        isMuscleGroupPickerOpen ? styles.muscleAddButtonActive : null,
+                        pressed ? styles.muscleChipPressed : null,
+                      ]}
+                    >
+                      <Ionicons
+                        color={
+                          isMuscleGroupPickerOpen
+                            ? theme.colors.primary
+                            : theme.colors.textMuted
+                        }
+                        name={isMuscleGroupPickerOpen ? "close" : "add"}
+                        size={14}
+                      />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : (
+                <View style={styles.chipRow}>
+                  {muscleGroups.map((group) => (
+                    <View key={group} style={styles.tagChip}>
+                      <Text style={styles.tagChipText}>
+                        {MUSCLE_GROUP_LABELS[group]}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
           ) : null}
 
@@ -676,8 +886,9 @@ export function SavedWorkoutDetailScreen({
                   multiline
                   maxLength={2000}
                   textStyle={styles.detailBody}
-                  themeMode={themeMode}
-                />
+                              themeMode={themeMode}
+                              commitOnUnmount
+                            />
               ) : (
                 <Text style={styles.detailBody}>{planNotes}</Text>
               )}
@@ -723,17 +934,21 @@ export function SavedWorkoutDetailScreen({
                   key={`${block.name || "block"}-${blockIndex}`}
                   style={styles.blockCard}
                 >
-                  {canEdit ? (
-                    <InlineEditableText
-                      value={block.name || ""}
-                      onSave={handleSaveBlockName}
-                      placeholder="Name this block"
-                      maxLength={120}
-                      textStyle={styles.blockName}
-                      themeMode={themeMode}
-                    />
-                  ) : block.name ? (
-                    <Text style={styles.blockName}>{block.name}</Text>
+                  {block.name ? (
+                    canEdit ? (
+                      <InlineEditableText
+                        value={block.name}
+                        onSave={handleSaveBlockName}
+                        placeholder="Block name"
+                        maxLength={120}
+                        textStyle={styles.blockName}
+                        themeMode={themeMode}
+                        commitOnUnmount
+                        hideHint
+                      />
+                    ) : (
+                      <Text style={styles.blockName}>{block.name}</Text>
+                    )
                   ) : null}
                   {exercises.map((exercise, exerciseIndex) => {
                     // Each of these handlers captures the current indices so
@@ -859,6 +1074,7 @@ export function SavedWorkoutDetailScreen({
                                 maxLength={120}
                                 textStyle={styles.exerciseName}
                                 themeMode={themeMode}
+                                commitOnUnmount
                                 hideHint
                               />
                             ) : (
@@ -903,8 +1119,9 @@ export function SavedWorkoutDetailScreen({
                                 multiline
                                 maxLength={1000}
                                 textStyle={styles.exerciseNoteBody}
-                                themeMode={themeMode}
-                              />
+                              themeMode={themeMode}
+                              commitOnUnmount
+                            />
                             ) : (
                               <Text style={styles.exerciseNoteBody}>
                                 {exercise.notes}
@@ -926,30 +1143,44 @@ export function SavedWorkoutDetailScreen({
               name="reader-outline"
               size={20}
             />
-            <Text style={styles.emptyTitle}>No exercises parsed</Text>
+            <Text style={styles.emptyTitle}>
+              {isManualWorkout ? "No exercises yet" : "No exercises found"}
+            </Text>
             <Text style={styles.emptyBody}>
-              The parser wasn&apos;t able to extract specific exercises for this
-              workout. {canEdit ? "Add them here before you start." : "You can still start a session and log them manually."}
+              {isManualWorkout
+                ? canEdit
+                  ? "Browse exercises or add by voice to build your workout."
+                  : "This workout doesn't have any exercises yet."
+                : canEdit
+                  ? "We couldn't pull exercises from this import. Add them here before you start."
+                  : "You can still start a session and log them manually."}
             </Text>
           </View>
         )}
         {canEdit ? (
-          <Pressable onPress={handleAddExercise} style={styles.addExerciseButton}>
-            <Ionicons color={theme.colors.surface} name="add" size={18} />
-            <Text style={styles.addExerciseButtonText}>Add Exercise</Text>
-          </Pressable>
-        ) : null}
-        {canEdit && accessToken ? (
-          <VoiceWorkoutButton
-            source="manual_workout_page"
-            accessToken={accessToken}
-            existingPlan={plan}
-            onWorkoutDraftCreated={handleVoiceDraft}
-            themeMode={themeMode}
-            variant="pill"
-            label="Add by voice"
-            style={styles.voiceButton}
-          />
+          <View
+            style={[
+              styles.exerciseActionStack,
+              totalExercises > 0 ? styles.exerciseActionStackAfterList : null,
+            ]}
+          >
+            <Pressable onPress={handleAddExercise} style={styles.addExerciseButton}>
+              <Ionicons color={theme.colors.surface} name="search" size={18} />
+              <Text style={styles.addExerciseButtonText}>Browse exercises</Text>
+            </Pressable>
+            {accessToken ? (
+              <VoiceWorkoutButton
+                source="manual_workout_page"
+                accessToken={accessToken}
+                existingPlan={plan}
+                onWorkoutDraftCreated={handleVoiceDraft}
+                themeMode={themeMode}
+                variant="pill"
+                label="Add by voice"
+                style={styles.voiceButton}
+              />
+            ) : null}
+          </View>
         ) : null}
       </View>
 
@@ -971,6 +1202,15 @@ export function SavedWorkoutDetailScreen({
         </View>
       ) : null}
     </ScrollView>
+
+      <ExercisePickerSheet
+        visible={isExercisePickerVisible}
+        onClose={() => setIsExercisePickerVisible(false)}
+        onSelect={handleExercisePicked}
+        excludeNames={existingExerciseNames}
+        themeMode={themeMode}
+      />
+    </>
   );
 }
 
@@ -1036,12 +1276,15 @@ function ExerciseTargetRow({
           ]}
         >
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
             style={[
               styles.metricToggleText,
               targetMetric === "reps" ? styles.metricToggleTextActive : null,
             ]}
           >
-            Sets / Reps
+            Reps
           </Text>
         </Pressable>
         <Pressable
@@ -1052,12 +1295,15 @@ function ExerciseTargetRow({
           ]}
         >
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
             style={[
               styles.metricToggleText,
               targetMetric === "time" ? styles.metricToggleTextActive : null,
             ]}
           >
-            Time / Seconds
+            Time
           </Text>
         </Pressable>
       </View>
@@ -1071,7 +1317,7 @@ function ExerciseTargetRow({
         />
         {targetMetric === "time" ? (
           <TargetField
-            label="Seconds"
+            label="Sec"
             value={exercise.duration_sec}
             unit="s"
             onSave={onSaveField("duration_sec")}
@@ -1124,7 +1370,14 @@ function TargetField({
     value == null && fallbackValue == null ? "" : String(value ?? fallbackValue);
   return (
     <View style={styles.targetField}>
-      <Text style={styles.targetLabel}>{label}</Text>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        numberOfLines={1}
+        style={styles.targetLabel}
+      >
+        {label}
+      </Text>
       <View style={styles.targetValueRow}>
         <InlineEditableText
           value={displayValue}
@@ -1135,6 +1388,7 @@ function TargetField({
           textStyle={styles.targetValue}
           placeholderStyle={styles.targetPlaceholder}
           themeMode={themeMode}
+          commitOnUnmount
           hideHint
         />
         {unit && displayValue.length > 0 ? (
@@ -1210,9 +1464,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     title: {
       color: theme.colors.surface,
       fontSize: 34,
+      lineHeight: 38,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -1.2,
+    },
+    titleBlock: {
+      gap: 4,
+    },
+    titleRenameHint: {
+      color: theme.colors.primarySoftText,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    titleInputWrap: {
+      alignSelf: "stretch",
+      width: "100%",
+    },
+    titlePlaceholder: {
+      color: theme.colors.primarySoftText,
+      fontStyle: "normal",
     },
     completedAt: {
       color: theme.colors.primarySoftText,
@@ -1253,7 +1531,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.8,
     },
     heroStatValue: {
-      color: theme.colors.surface,
+      color: theme.colors.textPrimary,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -1364,7 +1642,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "400",
     },
     section: {
-      gap: 14,
+      gap: 12,
       paddingHorizontal: 4,
     },
     sectionHeader: {
@@ -1402,6 +1680,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 1,
       textTransform: "uppercase",
+    },
+    detailHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      marginTop: -4,
     },
     detailValue: {
       color: theme.colors.textPrimary,
@@ -1445,6 +1730,77 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tagChipText: {
       color: theme.colors.primary,
       fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    muscleChip: {
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 1,
+    },
+    muscleChipSelected: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(79, 117, 231, 0.16)",
+      borderColor: theme.colors.primary,
+    },
+    muscleChipIdle: {
+      backgroundColor: theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+    },
+    muscleChipPressed: {
+      opacity: 0.85,
+    },
+    muscleChipText: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    muscleChipTextSelected: {
+      color: theme.colors.primary,
+    },
+    muscleChipRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingRight: 8,
+    },
+    muscleChipRemove: {
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    muscleAddButton: {
+      width: 28,
+      height: 28,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    muscleAddButtonActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(79, 117, 231, 0.12)",
+    },
+    muscleAddOption: {
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderWidth: 1,
+      borderStyle: "dashed",
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    muscleAddOptionText: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
@@ -1574,10 +1930,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 19,
+      fontFamily: "Satoshi-Regular",
+      fontWeight: "400",
       textAlign: "center",
     },
     addExerciseButton: {
-      marginTop: 2,
       minHeight: 54,
       borderRadius: 18,
       flexDirection: "row",
@@ -1585,7 +1942,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       gap: 8,
       backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
     },
     addExerciseButtonText: {
       color: theme.colors.surface,
@@ -1594,8 +1950,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 0.2,
     },
+    exerciseActionStack: {
+      gap: 12,
+    },
+    exerciseActionStackAfterList: {
+      marginTop: 0,
+    },
     voiceButton: {
-      marginTop: 10,
       alignSelf: "stretch",
       justifyContent: "center",
       minHeight: 50,
@@ -1606,7 +1967,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     targetRow: {
       flexDirection: "row",
       alignItems: "flex-start",
-      gap: 14,
+      gap: 10,
       marginTop: 2,
     },
     targetEditor: {
@@ -1614,10 +1975,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     metricToggleRow: {
       flexDirection: "row",
+      alignItems: "center",
       gap: 8,
+      alignSelf: "flex-start",
     },
     metricToggleButton: {
-      flex: 1,
+      flexShrink: 0,
       minHeight: 34,
       borderRadius: 999,
       borderWidth: 1,
@@ -1625,7 +1988,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
     },
     metricToggleButtonActive: {
       borderColor: theme.colors.primary,
@@ -1642,7 +2006,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     targetField: {
       flex: 1,
-      minWidth: 0,
+      minWidth: 52,
       gap: 2,
     },
     targetLabel: {
@@ -1650,7 +2014,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 10,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: 1,
+      letterSpacing: 0.6,
       textTransform: "uppercase",
     },
     targetValueRow: {

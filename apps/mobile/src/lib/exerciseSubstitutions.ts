@@ -1,5 +1,5 @@
 import { normalizeExerciseForAnalytics } from "./strengthAnalytics";
-import type { MuscleGroup } from "../types";
+import type { MuscleGroup, WorkoutExercise } from "../types";
 
 export type CoarseMuscleGroup =
   | "chest"
@@ -17,6 +17,10 @@ export interface CatalogExercise {
   equipment: string[];
   movement: "compound" | "isolation";
   aliases?: string[];
+  defaultSets?: number;
+  defaultReps?: number;
+  defaultRestSec?: number;
+  defaultDurationSec?: number;
 }
 
 export interface SwapRecommendation {
@@ -381,4 +385,117 @@ export function searchCatalogExercises(
       reason: `${entry.coarseGroup.charAt(0).toUpperCase()}${entry.coarseGroup.slice(1)} · ${formatEquipmentLabel(entry.equipment)}`,
       score: tokenOverlap(norm, normalizeName(entry.name)),
     }));
+}
+
+export type PickerMuscleFilter = CoarseMuscleGroup | "all";
+
+export const PICKER_MUSCLE_FILTERS: readonly PickerMuscleFilter[] = [
+  "all",
+  "chest",
+  "back",
+  "shoulders",
+  "arms",
+  "legs",
+  "core",
+  "cardio",
+] as const;
+
+export const PICKER_MUSCLE_LABELS: Record<PickerMuscleFilter, string> = {
+  all: "All",
+  chest: "Chest",
+  back: "Back",
+  shoulders: "Shoulders",
+  arms: "Arms",
+  legs: "Legs",
+  core: "Core",
+  cardio: "Cardio",
+};
+
+export function getCatalogExerciseDefaults(entry: CatalogExercise): {
+  sets: number;
+  reps: number | null;
+  durationSec: number | null;
+  restSec: number;
+} {
+  if (entry.coarseGroup === "cardio") {
+    return {
+      sets: entry.defaultSets ?? 1,
+      reps: null,
+      durationSec: entry.defaultDurationSec ?? 1200,
+      restSec: entry.defaultRestSec ?? 60,
+    };
+  }
+
+  const compound = entry.movement === "compound";
+  return {
+    sets: entry.defaultSets ?? (compound ? 4 : 3),
+    reps: entry.defaultReps ?? (compound ? 8 : 12),
+    durationSec: null,
+    restSec: entry.defaultRestSec ?? (compound ? 120 : 90),
+  };
+}
+
+export function catalogExerciseToWorkoutExercise(
+  entry: CatalogExercise,
+  options?: {
+    workingSets?: number;
+    workingReps?: number;
+  },
+): WorkoutExercise {
+  const defaults = getCatalogExerciseDefaults(entry);
+  const sets = options?.workingSets ?? defaults.sets;
+
+  return {
+    name: entry.name,
+    sets,
+    reps: defaults.durationSec != null ? null : (options?.workingReps ?? defaults.reps),
+    duration_sec: defaults.durationSec,
+    rest_sec: defaults.restSec,
+    notes: null,
+  };
+}
+
+export function browseCatalogExercises(options: {
+  muscleGroup?: PickerMuscleFilter;
+  query?: string;
+  excludeNames?: string[];
+  limit?: number;
+}): CatalogExercise[] {
+  const limit = options.limit ?? 80;
+  const norm = normalizeName(options.query ?? "");
+  const muscleGroup = options.muscleGroup ?? "all";
+
+  let results = CATALOG.filter(
+    (entry) => !isExcluded(entry.name, options.excludeNames),
+  );
+
+  if (muscleGroup !== "all") {
+    results = results.filter((entry) => entry.coarseGroup === muscleGroup);
+  }
+
+  if (norm) {
+    results = results
+      .map((entry) => {
+        const haystack = normalizeName(
+          [entry.name, ...(entry.aliases ?? [])].join(" "),
+        );
+        const score = Math.max(
+          haystack.includes(norm) ? 1 : 0,
+          tokenOverlap(norm, haystack),
+        );
+        return { entry, score };
+      })
+      .filter((item) => item.score >= 0.45)
+      .sort(
+        (left, right) =>
+          right.score - left.score || left.entry.name.localeCompare(right.entry.name),
+      )
+      .map((item) => item.entry);
+  } else {
+    results = [...results].sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+  }
+
+  return results.slice(0, limit);
 }

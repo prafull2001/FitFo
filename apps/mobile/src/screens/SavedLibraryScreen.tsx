@@ -21,6 +21,7 @@ import {
   getRoutineBadgeLabelForDisplay,
   getRoutineMetaLabelForDisplay,
   getRoutineMetaRightForDisplay,
+  isManualWorkoutInProgress,
 } from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -265,7 +266,9 @@ function LibraryWorkoutCard({
     <Pressable
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`Open workout: ${routine.title}`}
+      accessibilityLabel={
+        isDraft ? `Continue editing: ${routine.title}` : `Open workout: ${routine.title}`
+      }
       style={({ pressed }) => [
         styles.card,
         pressed ? styles.cardPressed : null,
@@ -383,6 +386,7 @@ function LibraryWorkoutCard({
         <View
           style={[
             styles.cardActionRow,
+            isDraft ? styles.cardActionRowDraft : null,
             scheduleLabel ? styles.cardActionRowScheduled : null,
           ]}
         >
@@ -394,6 +398,8 @@ function LibraryWorkoutCard({
                 { borderColor: accent },
                 pressed ? styles.actionPressed : null,
               ]}
+              accessibilityRole="button"
+              accessibilityLabel="Continue editing workout"
             >
               <Text style={[styles.continueEditingText, { color: accent }]}>
                 Continue Editing
@@ -435,22 +441,24 @@ function LibraryWorkoutCard({
                 />
               </Pressable>
             ) : null}
-            <Pressable
-              onPress={onEdit}
-              hitSlop={4}
-              style={({ pressed }) => [
-                styles.smallIconButton,
-                pressed ? styles.actionPressed : null,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Edit"
-            >
-              <Ionicons
-                color={theme.colors.textPrimary}
-                name="pencil-outline"
-                size={16}
-              />
-            </Pressable>
+            {!isDraft ? (
+              <Pressable
+                onPress={onEdit}
+                hitSlop={4}
+                style={({ pressed }) => [
+                  styles.smallIconButton,
+                  pressed ? styles.actionPressed : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Edit"
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="pencil-outline"
+                  size={16}
+                />
+              </Pressable>
+            ) : null}
             {onRemove ? (
               <Pressable
                 onPress={onRemove}
@@ -511,6 +519,20 @@ export function SavedLibraryScreen({
     return map;
   }, [importedWorkouts]);
 
+  const sortedWorkouts = useMemo(() => {
+    return [...importedWorkouts].sort((left, right) => {
+      const leftInProgress = isManualWorkoutInProgress(left);
+      const rightInProgress = isManualWorkoutInProgress(right);
+      if (leftInProgress && !rightInProgress) {
+        return -1;
+      }
+      if (!leftInProgress && rightInProgress) {
+        return 1;
+      }
+      return 0;
+    });
+  }, [importedWorkouts]);
+
   const availableMuscleGroups = useMemo(() => {
     const set = new Set<MuscleGroup>();
     for (const groups of muscleGroupsByRoutineId.values()) {
@@ -532,7 +554,7 @@ export function SavedLibraryScreen({
 
   const filteredWorkouts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return importedWorkouts.filter((routine) => {
+    return sortedWorkouts.filter((routine) => {
       if (selectedMuscleFilter !== "all") {
         const groups = muscleGroupsByRoutineId.get(routine.id) || [];
         if (!groups.includes(selectedMuscleFilter)) {
@@ -554,7 +576,7 @@ export function SavedLibraryScreen({
       return true;
     });
   }, [
-    importedWorkouts,
+    sortedWorkouts,
     muscleGroupsByRoutineId,
     searchQuery,
     selectedMuscleFilter,
@@ -755,9 +777,11 @@ export function SavedLibraryScreen({
           const isStarterRow =
             starterKey.length > 0 &&
             routine.title.trim().toLowerCase() === starterKey;
+          const isInProgress = isManualWorkoutInProgress(routine);
           return (
             <View key={routine.id} style={{ width: "100%" }}>
               <LibraryWorkoutCard
+                isDraft={isInProgress}
                 onEdit={() => onOpenWorkout(routine)}
                 onMore={() => onScheduleWorkout(routine)}
                 onOpen={() => onOpenWorkout(routine)}
@@ -1017,8 +1041,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     card: {
       borderRadius: 22,
       backgroundColor: theme.colors.surface,
-      padding: 14,
-      gap: 12,
+      padding: 12,
+      gap: 10,
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       overflow: "hidden",
@@ -1029,11 +1053,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     cardTopRow: {
       flexDirection: "row",
+      alignItems: "center",
       gap: 12,
     },
     cardThumb: {
-      width: 92,
-      height: 110,
+      width: 72,
+      height: 72,
       borderRadius: 14,
       overflow: "hidden",
       backgroundColor: theme.colors.surfaceMuted,
@@ -1046,7 +1071,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     cardContent: {
       flex: 1,
-      gap: 6,
+      gap: 4,
+      minWidth: 0,
     },
     cardHeader: {
       flexDirection: "row",
@@ -1155,10 +1181,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       flexDirection: "row",
       gap: 10,
-      justifyContent: "space-between",
+      justifyContent: "flex-start",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
-      paddingTop: 12,
+      paddingTop: 10,
       width: "100%",
     },
     cardBottomRowScheduled: {
@@ -1197,17 +1223,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       alignSelf: "stretch",
       flexDirection: "row",
-      justifyContent: "space-between",
+      gap: 12,
       minWidth: 0,
     },
+    cardActionRowDraft: {
+      alignSelf: "stretch",
+      justifyContent: "space-between",
+    },
     cardActionRowScheduled: {
-      gap: 8,
+      alignSelf: "stretch",
+      gap: 12,
     },
     cardIconActions: {
       alignItems: "center",
       flexDirection: "row",
       flexShrink: 0,
-      gap: 6,
+      gap: 8,
     },
     startButton: {
       flexDirection: "row",
@@ -1217,7 +1248,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 14,
       paddingVertical: 9,
       flexShrink: 1,
-      maxWidth: "100%",
+      minWidth: 0,
     },
     startButtonText: {
       color: "#FFFFFF",
@@ -1228,11 +1259,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     continueEditingButton: {
       flexDirection: "row",
       alignItems: "center",
+      justifyContent: "center",
       gap: 6,
       borderRadius: 999,
       paddingHorizontal: 14,
       paddingVertical: 9,
       borderWidth: 1,
+      flexShrink: 1,
+      minWidth: 0,
     },
     continueEditingText: {
       fontSize: 13,

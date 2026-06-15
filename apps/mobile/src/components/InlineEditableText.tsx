@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,6 +14,17 @@ import {
 } from "react-native";
 
 import { getTheme, type ThemeMode } from "../theme";
+
+let activeEditorBlur: (() => void) | null = null;
+
+/** Blurs whichever inline editor is active and dismisses the keyboard. */
+export function dismissActiveInlineEditor() {
+  if (activeEditorBlur) {
+    activeEditorBlur();
+    return;
+  }
+  Keyboard.dismiss();
+}
 
 interface InlineEditableTextProps {
   /**
@@ -55,6 +68,16 @@ interface InlineEditableTextProps {
    * fields where we want a cleaner look.
    */
   hideHint?: boolean;
+  /**
+   * When true, commits any in-progress edit on unmount so navigating away
+   * does not drop un-blurred field changes.
+   */
+  commitOnUnmount?: boolean;
+  /**
+   * Increment to programmatically open the editor (e.g. nudge rename after
+   * the first exercise is added). Ignored while already editing.
+   */
+  editRequestToken?: number;
 }
 
 /**
@@ -77,6 +100,8 @@ export function InlineEditableText({
   disabled = false,
   emptyFallback,
   hideHint = false,
+  commitOnUnmount = false,
+  editRequestToken = 0,
 }: InlineEditableTextProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -84,6 +109,39 @@ export function InlineEditableText({
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<TextInput | null>(null);
+  const draftRef = useRef(draft);
+  const isEditingRef = useRef(isEditing);
+  const valueRef = useRef(value);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    isEditingRef.current = isEditing;
+  }, [isEditing]);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    if (!commitOnUnmount) {
+      return;
+    }
+    return () => {
+      if (!isEditingRef.current) {
+        return;
+      }
+      const trimmed =
+        maxLength != null
+          ? draftRef.current.slice(0, maxLength)
+          : draftRef.current;
+      if (trimmed !== valueRef.current) {
+        onSave(trimmed);
+      }
+    };
+  }, [commitOnUnmount, maxLength, onSave]);
 
   // Keep the draft in sync with external updates while not actively editing
   // (e.g. another field's save triggers a parent re-render with the new
@@ -94,15 +152,53 @@ export function InlineEditableText({
     }
   }, [isEditing, value]);
 
+  useEffect(() => {
+    if (disabled || editRequestToken <= 0 || isEditing) {
+      return;
+    }
+    dismissActiveInlineEditor();
+    setDraft(value);
+    setIsEditing(true);
+  }, [disabled, editRequestToken, isEditing, value]);
+
+  useEffect(() => {
+    if (!isEditing) {
+      return;
+    }
+
+    const blur = () => {
+      inputRef.current?.blur();
+    };
+    activeEditorBlur = blur;
+
+    const hideSub = Keyboard.addListener("keyboardDidHide", blur);
+    const willHideSub =
+      Platform.OS === "ios"
+        ? Keyboard.addListener("keyboardWillHide", blur)
+        : null;
+
+    return () => {
+      hideSub.remove();
+      willHideSub?.remove();
+      if (activeEditorBlur === blur) {
+        activeEditorBlur = null;
+      }
+    };
+  }, [isEditing]);
+
   const handleBeginEdit = () => {
     if (disabled) {
       return;
     }
+    dismissActiveInlineEditor();
     setDraft(value);
     setIsEditing(true);
   };
 
   const commit = () => {
+    if (!isEditingRef.current) {
+      return;
+    }
     const trimmed = maxLength != null ? draft.slice(0, maxLength) : draft;
     setIsEditing(false);
     if (trimmed !== value) {
@@ -115,9 +211,28 @@ export function InlineEditableText({
     setDraft(value);
   };
 
+  const resolveInputTextStyle = (baseStyle: StyleProp<TextStyle>): TextStyle => {
+    const flattened = StyleSheet.flatten(baseStyle) ?? {};
+    const usesCustomBoldFont =
+      typeof flattened.fontFamily === "string" &&
+      /bold|heavy|black|semibold|medium/i.test(flattened.fontFamily);
+
+    return {
+      ...flattened,
+      // iOS TextInput double-renders when custom font files also set fontWeight
+      // or negative letterSpacing — strip both for the editor only.
+      letterSpacing: undefined,
+      fontWeight: usesCustomBoldFont ? undefined : flattened.fontWeight,
+    };
+  };
+
   if (isEditing) {
+    const flattenedPlaceholderStyle = StyleSheet.flatten(placeholderStyle) ?? {};
+    const showPlaceholder = !draft.trim() && Boolean(placeholder);
+    const inputTextStyle = resolveInputTextStyle(textStyle);
+
     return (
-      <View style={[styles.container, containerStyle]}>
+      <View style={[styles.container, containerStyle, styles.inputShell]}>
         <TextInput
           ref={inputRef}
           autoFocus
@@ -128,16 +243,30 @@ export function InlineEditableText({
           onBlur={commit}
           onChangeText={setDraft}
           onSubmitEditing={multiline ? undefined : commit}
-          placeholder={placeholder}
-          placeholderTextColor={theme.colors.textMuted}
+          placeholder=""
           returnKeyType={multiline ? "default" : "done"}
-          selectTextOnFocus={!multiline}
-          style={[styles.input, textStyle, styles.inputActive]}
+          selectTextOnFocus={!multiline && draft.trim().length > 0}
+          style={[
+            styles.input,
+            inputTextStyle,
+            hideHint ? null : styles.inputActive,
+          ]}
           value={draft}
-          // iOS: tapping "Done" in the keyboard toolbar should commit.
-          onEndEditing={commit}
           accessibilityLabel="Edit field"
         />
+        {showPlaceholder ? (
+          <Text
+            pointerEvents="none"
+            style={[
+              styles.inputPlaceholderOverlay,
+              inputTextStyle,
+              styles.placeholder,
+              placeholderStyle,
+            ]}
+          >
+            {placeholder}
+          </Text>
+        ) : null}
       </View>
     );
   }
@@ -193,13 +322,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     input: {
       padding: 0,
       margin: 0,
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Regular",
-      fontWeight: "400",
+      width: "100%",
+    },
+    inputShell: {
+      position: "relative",
+      justifyContent: "center",
+    },
+    inputPlaceholderOverlay: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: 0,
     },
     inputActive: {
-      // The active editor uses a stronger underline so the transition between
-      // read and edit modes is obvious.
       borderBottomWidth: 1.5,
       borderBottomColor: theme.colors.primary,
       paddingBottom: 2,

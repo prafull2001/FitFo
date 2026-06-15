@@ -157,19 +157,51 @@ export function inferMuscleGroups(plan: WorkoutPlan): MuscleGroup[] {
   return MUSCLE_GROUPS.filter((group) => matched.has(group));
 }
 
-// Prefer the parser's muscle_groups when present; fall back to keyword
-// inference for routines saved before the parser started emitting the field.
+export function getInferredMuscleGroupsForPlan(
+  plan: WorkoutPlan | null | undefined,
+): MuscleGroup[] {
+  if (!plan) {
+    return [];
+  }
+  return inferMuscleGroups(plan);
+}
+
+function normalizeStoredMuscleGroups(
+  plan: WorkoutPlan,
+): MuscleGroup[] {
+  return (plan.muscle_groups || []).filter((value): value is MuscleGroup =>
+    ALLOWED.has(value as MuscleGroup),
+  );
+}
+
+// Display groups = exercise inference plus any manual additions saved on the plan.
 export function getMuscleGroupsForPlan(
   plan: WorkoutPlan | null | undefined,
 ): MuscleGroup[] {
   if (!plan) {
     return [];
   }
-  const fromPlan = (plan.muscle_groups || []).filter((value): value is MuscleGroup =>
-    ALLOWED.has(value as MuscleGroup),
-  );
-  if (fromPlan.length > 0) {
-    return MUSCLE_GROUPS.filter((group) => fromPlan.includes(group));
+  const inferred = inferMuscleGroups(plan);
+  const stored = normalizeStoredMuscleGroups(plan);
+  const combined = new Set<MuscleGroup>([...inferred, ...stored]);
+  return MUSCLE_GROUPS.filter((group) => combined.has(group));
+}
+
+export function getManualMuscleGroupsForPlan(
+  plan: WorkoutPlan | null | undefined,
+): MuscleGroup[] {
+  if (!plan) {
+    return [];
   }
-  return inferMuscleGroups(plan);
+  const inferred = inferMuscleGroups(plan);
+  return normalizeStoredMuscleGroups(plan).filter(
+    (group) => !inferred.includes(group),
+  );
+}
+
+export function getAddableMuscleGroups(
+  displayed: readonly MuscleGroup[],
+): MuscleGroup[] {
+  const shown = new Set(displayed);
+  return MUSCLE_GROUPS.filter((group) => !shown.has(group));
 }

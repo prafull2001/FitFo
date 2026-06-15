@@ -1030,6 +1030,7 @@ export function SavedWorkoutsScreen({
           ) : null}
         </View>
 
+        <View style={styles.calendarCluster}>
         <ScrollView
           ref={calendarStripRef}
           horizontal
@@ -1133,6 +1134,7 @@ export function SavedWorkoutsScreen({
             />
             <Text style={styles.calendarActionText}>Browse library</Text>
           </Pressable>
+        </View>
         </View>
 
         {isScheduleLoading ? (
@@ -1714,6 +1716,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
 
+    calendarCluster: {
+      gap: 8,
+    },
     calendarStrip: {
       marginHorizontal: -2,
     },
@@ -1780,14 +1785,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     calendarActionsSectionDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginTop: 12,
-      marginBottom: 12,
     },
     calendarActionsRow: {
       flexDirection: "row",
       alignItems: "center",
-      paddingVertical: 4,
-      marginBottom: 4,
+      paddingVertical: 6,
+      marginBottom: 6,
     },
     calendarActionButton: {
       flex: 1,
@@ -1981,7 +1984,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     section: {
-      gap: 12,
+      gap: 10,
       paddingHorizontal: 2,
       marginTop: 8,
     },

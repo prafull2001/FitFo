@@ -325,7 +325,7 @@ export function ProfileScreen({
         ]}
       >
         <View style={styles.helpIconWrap}>
-          <Ionicons color={theme.colors.surface} name="chatbubbles" size={22} />
+          <Ionicons color={theme.colors.surface} name="chatbubbles" size={18} />
         </View>
         <View style={styles.helpCopy}>
           <Text style={styles.helpEyebrow}>WE&apos;RE HERE FOR YOU</Text>
@@ -337,7 +337,7 @@ export function ProfileScreen({
         </View>
         <View style={styles.helpCta}>
           <Text style={styles.helpCtaText}>Email us</Text>
-          <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
+          <Ionicons color={theme.colors.surface} name="arrow-forward" size={14} />
         </View>
       </Pressable>
 
@@ -779,14 +779,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
     },
     helpCard: {
-      borderRadius: 24,
-      padding: 18,
-      gap: 14,
+      borderRadius: 18,
+      padding: 14,
+      gap: 10,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.14)"
           : "rgba(71, 88, 240, 0.08)",
-      borderWidth: 1.5,
+      borderWidth: 1,
       borderColor:
         theme.mode === "dark"
           ? "rgba(255, 130, 56, 0.55)"
@@ -798,53 +798,54 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       transform: [{ scale: 0.985 }],
     },
     helpIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 16,
+      width: 36,
+      height: 36,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
     },
     helpCopy: {
-      gap: 6,
+      gap: 4,
     },
     helpEyebrow: {
       color: theme.colors.primaryBright,
-      fontSize: 11,
+      fontSize: 10,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: 1.3,
+      letterSpacing: 1.1,
     },
     helpTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 24,
-      lineHeight: 28,
+      fontSize: 20,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.8,
+      letterSpacing: -0.6,
     },
     helpBody: {
       color: theme.colors.textSecondary,
       fontFamily: "satoshi",
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: 13,
+      lineHeight: 18,
     },
     helpCta: {
       alignSelf: "flex-start",
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
-      minHeight: 44,
-      paddingHorizontal: 16,
+      gap: 6,
+      minHeight: 36,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
     },
     helpCtaText: {
       color: theme.colors.surface,
-      fontSize: 15,
+      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 0.2,
+      letterSpacing: 0.1,
     },
     infoList: {
       gap: 12,

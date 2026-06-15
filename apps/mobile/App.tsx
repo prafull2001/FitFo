@@ -33,6 +33,7 @@ import {
   type CancellationFeedbackSubmit,
 } from "./src/components/CancellationFeedbackModal";
 import type { CoachChatMessage } from "./src/components/CoachSheet";
+import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
@@ -144,7 +145,11 @@ import {
   createRoutinePreviewFromCompletedWorkout,
   createSavedRoutinePreviewFromRecord,
   createScheduledRoutinePreview,
+  CUSTOM_DRAFT_WORKOUT_TITLE,
+  createEmptyCustomWorkoutPlan,
   getCompletedWorkoutMeta,
+  MANUAL_WORKOUT_IN_PROGRESS_BADGE,
+  resolveManualWorkoutStatusFields,
   getCompletedWorkoutSetCount,
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
@@ -615,6 +620,7 @@ export default function App() {
   const [workoutPreviewReplayRecord, setWorkoutPreviewReplayRecord] =
     useState<CompletedWorkoutRecord | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
+  const [openManualExercisePicker, setOpenManualExercisePicker] = useState(false);
   const [isExtractSubmitting, setIsExtractSubmitting] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -657,6 +663,12 @@ export default function App() {
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
     useState(false);
+  const [removeSavedWorkoutConfirm, setRemoveSavedWorkoutConfirm] = useState<{
+    savedWorkoutId: string;
+    workoutTitle?: string;
+    afterConfirm?: () => void;
+  } | null>(null);
+  const [isRemovingSavedWorkout, setIsRemovingSavedWorkout] = useState(false);
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
   const [isCustomProgramBuilderVisible, setIsCustomProgramBuilderVisible] =
     useState(false);
@@ -2545,27 +2557,44 @@ export default function App() {
       // the PATCH is in flight. On failure we refetch to snap back.
       const mergeIntoPreview = (
         preview: SavedRoutinePreview,
+        patch: SavedRoutineUpdate,
       ): SavedRoutinePreview => ({
         ...preview,
-        ...(updates.title !== undefined ? { title: updates.title } : {}),
-        ...(updates.description !== undefined
-          ? { description: updates.description }
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.description !== undefined
+          ? { description: patch.description }
           : {}),
-        ...(updates.metaLeft !== undefined ? { metaLeft: updates.metaLeft } : {}),
-        ...(updates.metaRight !== undefined ? { metaRight: updates.metaRight } : {}),
-        ...(updates.workoutPlan !== undefined
-          ? { workoutPlan: updates.workoutPlan }
+        ...(patch.metaLeft !== undefined ? { metaLeft: patch.metaLeft } : {}),
+        ...(patch.metaRight !== undefined ? { metaRight: patch.metaRight } : {}),
+        ...(patch.badgeLabel !== undefined
+          ? { badgeLabel: patch.badgeLabel ?? undefined }
+          : {}),
+        ...(patch.workoutPlan !== undefined
+          ? { workoutPlan: patch.workoutPlan }
           : {}),
       });
 
+      const statusFields = selectedSavedRoutine
+        ? resolveManualWorkoutStatusFields(selectedSavedRoutine, updates)
+        : null;
+      const effectiveUpdates: SavedRoutineUpdate = statusFields
+        ? {
+            ...updates,
+            metaLeft: statusFields.meta_left ?? undefined,
+            badgeLabel: statusFields.badge_label,
+          }
+        : updates;
+
       setSelectedSavedRoutine((current) =>
-        current && current.id === targetId ? mergeIntoPreview(current) : current,
+        current && current.id === targetId
+          ? mergeIntoPreview(current, effectiveUpdates)
+          : current,
       );
       if (savedId) {
         setSavedWorkouts((current) =>
           current.map((item) =>
             item.id === savedId || item.savedWorkoutId === savedId
-              ? mergeIntoPreview(item)
+              ? mergeIntoPreview(item, effectiveUpdates)
               : item,
           ),
         );
@@ -2578,18 +2607,22 @@ export default function App() {
             }
             return {
               ...record,
-              title: updates.title ?? record.title,
+              title: effectiveUpdates.title ?? record.title,
               description:
-                updates.description !== undefined
-                  ? updates.description
+                effectiveUpdates.description !== undefined
+                  ? effectiveUpdates.description
                   : record.description,
               meta_left:
-                updates.metaLeft !== undefined ? updates.metaLeft : record.meta_left,
+                effectiveUpdates.metaLeft !== undefined
+                  ? effectiveUpdates.metaLeft
+                  : record.meta_left,
               meta_right:
-                updates.metaRight !== undefined ? updates.metaRight : record.meta_right,
+                effectiveUpdates.metaRight !== undefined
+                  ? effectiveUpdates.metaRight
+                  : record.meta_right,
               workout_plan:
-                updates.workoutPlan !== undefined
-                  ? updates.workoutPlan
+                effectiveUpdates.workoutPlan !== undefined
+                  ? effectiveUpdates.workoutPlan
                   : record.workout_plan,
             };
           }),
@@ -2603,22 +2636,32 @@ export default function App() {
         description?: string | null;
         meta_left?: string | null;
         meta_right?: string | null;
+        badge_label?: string | null;
         workout_plan?: WorkoutPlan | null;
       } = {};
-      if (updates.title !== undefined) {
-        payload.title = updates.title;
+      if (effectiveUpdates.title !== undefined) {
+        payload.title = effectiveUpdates.title;
       }
-      if (updates.description !== undefined) {
-        payload.description = updates.description || null;
+      if (effectiveUpdates.description !== undefined) {
+        payload.description = effectiveUpdates.description || null;
       }
-      if (updates.metaLeft !== undefined) {
-        payload.meta_left = updates.metaLeft || null;
+      if (effectiveUpdates.metaLeft !== undefined) {
+        payload.meta_left = effectiveUpdates.metaLeft || null;
       }
-      if (updates.metaRight !== undefined) {
-        payload.meta_right = updates.metaRight || null;
+      if (effectiveUpdates.metaRight !== undefined) {
+        payload.meta_right = effectiveUpdates.metaRight || null;
       }
-      if (updates.workoutPlan !== undefined) {
-        payload.workout_plan = updates.workoutPlan;
+      if (effectiveUpdates.badgeLabel !== undefined) {
+        payload.badge_label = effectiveUpdates.badgeLabel;
+      }
+      if (effectiveUpdates.workoutPlan !== undefined) {
+        payload.workout_plan = effectiveUpdates.workoutPlan;
+      }
+      if (statusFields && payload.badge_label === undefined) {
+        payload.badge_label = statusFields.badge_label;
+      }
+      if (statusFields && payload.meta_left === undefined) {
+        payload.meta_left = statusFields.meta_left;
       }
       if (Object.keys(payload).length === 0) {
         return;
@@ -3024,12 +3067,12 @@ export default function App() {
     void (async () => {
       try {
         const saved = await saveWorkoutForLater(accessToken, {
-          title: "New workout",
+          title: CUSTOM_DRAFT_WORKOUT_TITLE,
           description: null,
           meta_left: null,
           meta_right: null,
-          badge_label: null,
-          workout_plan: null,
+          badge_label: MANUAL_WORKOUT_IN_PROGRESS_BADGE,
+          workout_plan: createEmptyCustomWorkoutPlan(),
         });
         const preview = createSavedRoutinePreviewFromRecord(saved);
         setSavedWorkouts((current) => {
@@ -3039,6 +3082,7 @@ export default function App() {
         // Immediately open the manual draft editor so "Create manually" feels
         // like a navigation action (not a silent save).
         setSelectedSavedRoutine(preview);
+        setOpenManualExercisePicker(true);
         setActiveTab("saved");
         setIsSavedLibraryVisible(false);
         setSavedWorkoutsError(null);
@@ -4486,47 +4530,57 @@ export default function App() {
         return;
       }
 
-      Alert.alert(
-        "Remove this workout?",
-        "It will be deleted from your saved library. This can't be undone.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: () => {
-              options?.afterConfirm?.();
-
-              let previous: SavedRoutinePreview[] = [];
-              setSavedWorkouts((current) => {
-                previous = current;
-                return current.filter(
-                  (routine) =>
-                    routine.id !== savedWorkoutId &&
-                    routine.savedWorkoutId !== savedWorkoutId,
-                );
-              });
-              setSavedWorkoutsError(null);
-
-              void deleteSavedWorkout(accessToken, savedWorkoutId)
-                .then(() => {
-                  setSavedWorkoutsError(null);
-                })
-                .catch((error) => {
-                  setSavedWorkouts(previous);
-                  setSavedWorkoutsError(
-                    error instanceof Error
-                      ? error.message
-                      : "Unable to remove that workout.",
-                  );
-                });
-            },
-          },
-        ],
+      const routine = savedWorkouts.find(
+        (item) =>
+          item.id === savedWorkoutId || item.savedWorkoutId === savedWorkoutId,
       );
+
+      setRemoveSavedWorkoutConfirm({
+        savedWorkoutId,
+        workoutTitle: routine?.title,
+        afterConfirm: options?.afterConfirm,
+      });
     },
-    [accessToken],
+    [accessToken, savedWorkouts],
   );
+
+  const handleConfirmRemoveSavedWorkout = useCallback(() => {
+    if (!accessToken || !removeSavedWorkoutConfirm) {
+      return;
+    }
+
+    const { savedWorkoutId, afterConfirm } = removeSavedWorkoutConfirm;
+    afterConfirm?.();
+
+    let previous: SavedRoutinePreview[] = [];
+    setSavedWorkouts((current) => {
+      previous = current;
+      return current.filter(
+        (routine) =>
+          routine.id !== savedWorkoutId &&
+          routine.savedWorkoutId !== savedWorkoutId,
+      );
+    });
+    setSavedWorkoutsError(null);
+    setIsRemovingSavedWorkout(true);
+
+    void deleteSavedWorkout(accessToken, savedWorkoutId)
+      .then(() => {
+        setSavedWorkoutsError(null);
+        setRemoveSavedWorkoutConfirm(null);
+      })
+      .catch((error) => {
+        setSavedWorkouts(previous);
+        setSavedWorkoutsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to remove that workout.",
+        );
+      })
+      .finally(() => {
+        setIsRemovingSavedWorkout(false);
+      });
+  }, [accessToken, removeSavedWorkoutConfirm]);
 
   const handleOpenCompletedWorkout = useCallback(
     async (record: CompletedWorkoutRecord) => {
@@ -4683,6 +4737,7 @@ export default function App() {
           accessToken={accessToken}
           onBack={() => {
             setSelectedSavedRoutine(null);
+            setOpenManualExercisePicker(false);
             if (hubTourStep === "start_session") {
               setHubTourStep("library_demo");
               setHubTourCoachRect(null);
@@ -4723,6 +4778,8 @@ export default function App() {
               : undefined
           }
           onUpdate={handleUpdateSavedRoutine}
+          openExercisePickerOnMount={openManualExercisePicker}
+          onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           removeLabel={isScheduledView ? "Unschedule" : "Unsave"}
           themeMode={themeMode}
         />
@@ -5463,6 +5520,19 @@ export default function App() {
         onClose={handleCloseScheduleAgain}
         onConfirm={handleConfirmScheduleAgain}
         themeMode={themeMode}
+      />
+
+      <RemoveWorkoutConfirmModal
+        isRemoving={isRemovingSavedWorkout}
+        onCancel={() => {
+          if (!isRemovingSavedWorkout) {
+            setRemoveSavedWorkoutConfirm(null);
+          }
+        }}
+        onConfirm={handleConfirmRemoveSavedWorkout}
+        themeMode={themeMode}
+        visible={removeSavedWorkoutConfirm != null}
+        workoutTitle={removeSavedWorkoutConfirm?.workoutTitle}
       />
 
       <FirstHubTipModal

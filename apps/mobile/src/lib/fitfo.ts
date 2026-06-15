@@ -961,10 +961,13 @@ export function getRoutineBadgeLabelForDisplay(
   if (options?.isScheduled) {
     return "Scheduled";
   }
+  const normalized = badgeLabel?.trim().toLowerCase() || "";
+  if (normalized === MANUAL_WORKOUT_IN_PROGRESS_BADGE) {
+    return "In progress";
+  }
   if (options?.isDraft) {
     return null;
   }
-  const normalized = badgeLabel?.trim().toLowerCase() || "";
   if (!normalized || INTERNAL_ROUTINE_BADGE_LABELS.has(normalized)) {
     return null;
   }
@@ -980,11 +983,22 @@ export function getRoutineMetaRightForDisplay(
 export function getRoutineMetaLabelForDisplay(
   label: string | undefined | null,
 ): string | null {
-  const normalized = label?.trim().toLowerCase() || "";
-  if (!normalized || INTERNAL_ROUTINE_META_LABELS.has(normalized)) {
+  let trimmed = label?.trim() || "";
+  if (!trimmed) {
     return null;
   }
-  return label!.trim();
+  trimmed = trimmed
+    .replace(/\s*·\s*in progress\s*$/i, "")
+    .replace(/^in progress\s*$/i, "")
+    .trim();
+  if (!trimmed) {
+    return null;
+  }
+  const normalized = trimmed.toLowerCase();
+  if (INTERNAL_ROUTINE_META_LABELS.has(normalized)) {
+    return null;
+  }
+  return trimmed;
 }
 
 function sanitizeCompletedWorkoutSummary(summary: string | null | undefined): string {
@@ -1324,13 +1338,101 @@ export function createImportedRoutinePreview(
   };
 }
 
+export const CUSTOM_DRAFT_WORKOUT_TITLE = "Custom Draft";
+export const MANUAL_WORKOUT_IN_PROGRESS_BADGE = "in_progress";
+
+export function isDefaultCustomDraftTitle(title: string | null | undefined): boolean {
+  const normalized = title?.trim().toLowerCase() || "";
+  return (
+    normalized === "custom draft" ||
+    normalized === "new workout" ||
+    normalized === "custom routine draft"
+  );
+}
+
+export function countExercisesInPlan(
+  plan: WorkoutPlan | null | undefined,
+): number {
+  return (plan?.blocks ?? []).reduce(
+    (sum, block) => sum + (block.exercises?.length ?? 0),
+    0,
+  );
+}
+
+export function createEmptyCustomWorkoutPlan(
+  title = CUSTOM_DRAFT_WORKOUT_TITLE,
+): WorkoutPlan {
+  return {
+    title,
+    workout_type: "custom",
+    muscle_groups: [],
+    equipment: [],
+    blocks: [{ name: null, exercises: [] }],
+    notes: null,
+  };
+}
+
+export function isManualWorkoutInProgress(
+  routine: Pick<
+    SavedRoutinePreview,
+    "sourceUrl" | "jobId" | "badgeLabel" | "title" | "workoutPlan"
+  >,
+): boolean {
+  if (routine.sourceUrl || routine.jobId) {
+    return false;
+  }
+  if (
+    routine.badgeLabel?.trim().toLowerCase() === MANUAL_WORKOUT_IN_PROGRESS_BADGE
+  ) {
+    return true;
+  }
+  return isDefaultCustomDraftTitle(routine.title);
+}
+
+export function resolveManualWorkoutStatusFields(
+  routine: Pick<
+    SavedRoutinePreview,
+    "sourceUrl" | "jobId" | "title" | "workoutPlan" | "badgeLabel"
+  >,
+  updates: { title?: string; workoutPlan?: WorkoutPlan | null },
+): { badge_label: string | null; meta_left: string | null } | null {
+  if (routine.sourceUrl || routine.jobId) {
+    return null;
+  }
+
+  const title = updates.title ?? routine.title;
+  const plan =
+    updates.workoutPlan !== undefined ? updates.workoutPlan : routine.workoutPlan;
+  const exerciseCount = countExercisesInPlan(plan ?? null);
+  const stillInProgress =
+    isDefaultCustomDraftTitle(title) || exerciseCount === 0;
+
+  if (stillInProgress) {
+    return {
+      badge_label: MANUAL_WORKOUT_IN_PROGRESS_BADGE,
+      meta_left:
+        exerciseCount > 0
+          ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+          : null,
+    };
+  }
+
+  return {
+    badge_label: null,
+    meta_left:
+      exerciseCount > 0
+        ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+        : null,
+  };
+}
+
 export function createManualRoutinePreview(): SavedRoutinePreview {
   return {
     id: `manual-${Date.now()}`,
-    title: "New workout",
+    title: CUSTOM_DRAFT_WORKOUT_TITLE,
     description: "",
-    metaLeft: undefined,
-    metaRight: undefined,
+    metaLeft: "",
+    metaRight: "",
   };
 }
 
