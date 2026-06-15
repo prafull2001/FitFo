@@ -7,6 +7,8 @@ import type { View } from "react-native";
 import { APP_STORE_URL } from "./storeUrls";
 
 const FITFO_SOURCE_APPLICATION = "com.fitfo.mobile";
+export const INSTAGRAM_STORY_EXPORT_WIDTH = 1080;
+export const INSTAGRAM_STORY_EXPORT_HEIGHT = 1920;
 
 export type InstagramShareResult =
   | { ok: true }
@@ -42,9 +44,8 @@ async function loadShareModule() {
   }
 }
 
-export async function shareStickerViewToInstagramStories(
+export async function shareStoryToInstagramStories(
   captureTarget: RefObject<View | null>,
-  backgroundImageUri: string,
 ): Promise<InstagramShareResult> {
   if (!isInstagramStoriesShareAvailable()) {
     return {
@@ -69,22 +70,24 @@ export async function shareStickerViewToInstagramStories(
     return {
       ok: false,
       reason: "capture_failed",
-      message: "Could not prepare your share sticker.",
+      message: "Could not prepare your story image.",
     };
   }
 
-  let stickerUri: string;
+  let storyUri: string;
   try {
-    stickerUri = await captureRef(captureTarget, {
+    storyUri = await captureRef(captureTarget, {
       format: "png",
       quality: 1,
       result: "tmpfile",
+      width: INSTAGRAM_STORY_EXPORT_WIDTH,
+      height: INSTAGRAM_STORY_EXPORT_HEIGHT,
     });
   } catch {
     return {
       ok: false,
       reason: "capture_failed",
-      message: "Could not render your workout sticker.",
+      message: "Could not render your story image.",
     };
   }
 
@@ -92,8 +95,7 @@ export async function shareStickerViewToInstagramStories(
     await shareModule.default.shareSingle({
       social: shareModule.Social.InstagramStories,
       appId: FITFO_SOURCE_APPLICATION,
-      backgroundImage: normalizeFileUri(backgroundImageUri),
-      stickerImage: normalizeFileUri(stickerUri),
+      backgroundImage: normalizeFileUri(storyUri),
       attributionURL: APP_STORE_URL,
     });
     return { ok: true };
@@ -112,7 +114,7 @@ export async function shareStickerViewToInstagramStories(
       return {
         ok: false,
         reason: "not_installed",
-        message: "Install Instagram to share your workout sticker.",
+        message: "Install Instagram to share your workout story.",
       };
     }
 

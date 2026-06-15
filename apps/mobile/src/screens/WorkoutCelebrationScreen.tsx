@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,8 +14,11 @@ import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
-import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
-import { shareStickerViewToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
+import WorkoutStoryShareCanvas, {
+  STORY_LAYOUT_HEIGHT,
+  STORY_LAYOUT_WIDTH,
+} from "../components/workout/WorkoutStoryShareCanvas";
+import { shareStoryToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
   type WorkoutProgressInsightKind,
@@ -73,8 +77,10 @@ export function WorkoutCelebrationScreen({
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets.bottom);
-  const stickerCaptureRef = useRef<View>(null);
+  const storyCaptureRef = useRef<View>(null);
+  const storyCaptureReadyRef = useRef<(() => void) | null>(null);
   const [isSharing, setIsSharing] = useState(false);
+  const [shareBackgroundUri, setShareBackgroundUri] = useState<string | null>(null);
   const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
@@ -92,6 +98,21 @@ export function WorkoutCelebrationScreen({
       }),
     [liftSnapshots, priorWorkouts, workout],
   );
+
+  useEffect(() => {
+    if (!shareBackgroundUri) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        storyCaptureReadyRef.current?.();
+        storyCaptureReadyRef.current = null;
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [shareBackgroundUri]);
 
   useEffect(() => {
     posthog.capture("workout_celebration_viewed", {
@@ -122,26 +143,42 @@ export function WorkoutCelebrationScreen({
       has_background_photo: true,
     });
 
-    const result = await shareStickerViewToInstagramStories(
-      stickerCaptureRef,
-      backgroundImageUri,
-    );
-    setIsSharing(false);
-
-    if (result.ok) {
-      posthog.capture("workout_share_completed", {
-        workout_id: workout.id,
-        destination: "instagram_stories",
+    try {
+      await Image.prefetch(backgroundImageUri);
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          storyCaptureReadyRef.current = null;
+          reject(new Error("story_capture_timeout"));
+        }, 5000);
+        storyCaptureReadyRef.current = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        setShareBackgroundUri(backgroundImageUri);
       });
-      return;
+
+      const result = await shareStoryToInstagramStories(storyCaptureRef);
+
+      if (result.ok) {
+        posthog.capture("workout_share_completed", {
+          workout_id: workout.id,
+          destination: "instagram_stories",
+        });
+        return;
+      }
+
+      posthog.capture("workout_share_failed", {
+        workout_id: workout.id,
+        reason: result.reason,
+      });
+
+      Alert.alert("Could not share", result.message);
+    } catch {
+      Alert.alert("Could not share", "Could not prepare your story image. Try again.");
+    } finally {
+      setShareBackgroundUri(null);
+      setIsSharing(false);
     }
-
-    posthog.capture("workout_share_failed", {
-      workout_id: workout.id,
-      reason: result.reason,
-    });
-
-    Alert.alert("Could not share", result.message);
   };
 
   const handleShare = () => {
@@ -315,8 +352,14 @@ export function WorkoutCelebrationScreen({
         </Pressable>
       </View>
 
-      <View pointerEvents="none" style={styles.offscreenSticker}>
-        <WorkoutShareSticker ref={stickerCaptureRef} stats={stats} />
+      <View pointerEvents="none" style={styles.offscreenStory}>
+        {shareBackgroundUri ? (
+          <WorkoutStoryShareCanvas
+            ref={storyCaptureRef}
+            backgroundUri={shareBackgroundUri}
+            stats={stats}
+          />
+        ) : null}
       </View>
 
       <StoryPhotoSourceModal
@@ -610,9 +653,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       color: theme.colors.textPrimary,
       letterSpacing: 0.2,
     },
-    offscreenSticker: {
-      left: -4000,
+    offscreenStory: {
+      left: -5000,
       position: "absolute",
       top: 0,
+      width: STORY_LAYOUT_WIDTH,
+      height: STORY_LAYOUT_HEIGHT,
     },
   });
