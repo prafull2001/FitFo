@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.routers.admin_auth import require_admin_users_access
 from app.services.winback_campaign import (
     send_v2_launch_broadcast_notifications,
     send_v2_launch_winback_notifications,
@@ -15,14 +15,6 @@ from app.services.winback_campaign import (
 )
 
 router = APIRouter(prefix="/admin/notifications", tags=["admin-notifications"])
-
-
-def _admin_enabled() -> None:
-    if (os.environ.get("ADMIN_USERS_ENABLED") or "").strip() != "1":
-        raise HTTPException(
-            status_code=503,
-            detail="Admin notifications disabled. Set ADMIN_USERS_ENABLED=1.",
-        )
 
 
 class V2WinbackRequest(BaseModel):
@@ -42,7 +34,7 @@ class V2WinbackRequest(BaseModel):
     )
 
 
-@router.post("/v2-winback", dependencies=[Depends(_admin_enabled)])
+@router.post("/v2-winback", dependencies=[Depends(require_admin_users_access)])
 def send_v2_winback(body: V2WinbackRequest) -> dict[str, Any]:
     """Send (or preview) the V2 launch push to churned users with push tokens."""
     if body.all_users:

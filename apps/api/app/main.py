@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -33,6 +34,32 @@ from app.routers import (
 from app.services import notification_scheduler
 
 
+_DEFAULT_WEB_ALLOWED_ORIGINS = [
+    "https://www.fitfo.app",
+    "https://fitfo.app",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8081",
+    "http://127.0.0.1:8081",
+    "http://localhost:19006",
+    "http://127.0.0.1:19006",
+]
+
+
+def _split_env_list(raw: str) -> list[str]:
+    values: list[str] = []
+    for chunk in raw.replace("\n", ",").replace(";", ",").split(","):
+        value = chunk.strip().rstrip("/")
+        if value:
+            values.append(value)
+    return values
+
+
+def _web_allowed_origins() -> list[str]:
+    env_origins = _split_env_list(os.environ.get("WEB_ALLOWED_ORIGINS") or "")
+    return list(dict.fromkeys([*_DEFAULT_WEB_ALLOWED_ORIGINS, *env_origins]))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Trial / conversion push notifications run in-process via APScheduler.
@@ -49,14 +76,7 @@ app = FastAPI(title="LiftSync API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8081",
-        "http://127.0.0.1:8081",
-        "http://localhost:19006",
-        "http://127.0.0.1:19006",
-    ],
+    allow_origins=_web_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

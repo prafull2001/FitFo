@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Keyboard,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -161,6 +160,13 @@ export function InlineEditableText({
     setIsEditing(true);
   }, [disabled, editRequestToken, isEditing, value]);
 
+  // Register a blur hook so external callers (scrolling the page, switching to
+  // another field) can commit this editor. We intentionally do NOT auto-blur on
+  // keyboardWillHide/keyboardDidHide: those events also fire when an unrelated
+  // keyboard closes (e.g. the exercise picker sheet dismissing right before we
+  // autofocus the title), which would rip focus away and make the field appear
+  // un-typeable. Dismissal is handled by onScrollBeginDrag, field switching,
+  // the done/submit key, and commitOnUnmount instead.
   useEffect(() => {
     if (!isEditing) {
       return;
@@ -171,15 +177,7 @@ export function InlineEditableText({
     };
     activeEditorBlur = blur;
 
-    const hideSub = Keyboard.addListener("keyboardDidHide", blur);
-    const willHideSub =
-      Platform.OS === "ios"
-        ? Keyboard.addListener("keyboardWillHide", blur)
-        : null;
-
     return () => {
-      hideSub.remove();
-      willHideSub?.remove();
       if (activeEditorBlur === blur) {
         activeEditorBlur = null;
       }

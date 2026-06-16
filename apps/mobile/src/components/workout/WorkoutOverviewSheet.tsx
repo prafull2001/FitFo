@@ -39,6 +39,8 @@ interface WorkoutOverviewSheetProps {
   onRemoveExercise: (id: string) => void;
   onAddExercise: (name: string) => void;
   onReorder: (exercises: ActiveExercisePreview[]) => void;
+  /** Rename the overall workout. Called with the trimmed, non-empty title. */
+  onRename: (title: string) => void;
 }
 
 export default function WorkoutOverviewSheet({
@@ -50,6 +52,7 @@ export default function WorkoutOverviewSheet({
   onRemoveExercise,
   onAddExercise,
   onReorder,
+  onRename,
 }: WorkoutOverviewSheetProps) {
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -59,6 +62,9 @@ export default function WorkoutOverviewSheet({
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const inputRef = useRef<TextInput>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(title);
+  const titleInputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     Animated.spring(slideAnim, {
@@ -68,6 +74,28 @@ export default function WorkoutOverviewSheet({
       friction: 11,
     }).start();
   }, []);
+
+  useEffect(() => {
+    if (!editingTitle) {
+      setTitleDraft(title);
+    }
+  }, [title, editingTitle]);
+
+  useEffect(() => {
+    if (editingTitle) {
+      setTimeout(() => titleInputRef.current?.focus(), 60);
+    }
+  }, [editingTitle]);
+
+  const commitTitle = () => {
+    const trimmed = titleDraft.trim();
+    setEditingTitle(false);
+    if (trimmed && trimmed !== title) {
+      onRename(trimmed);
+    } else {
+      setTitleDraft(title);
+    }
+  };
 
   useEffect(() => {
     if (adding) {
@@ -276,7 +304,39 @@ export default function WorkoutOverviewSheet({
               <View style={styles.sheetHeader}>
                 <View style={styles.sheetHeaderText}>
                   <Text style={styles.sheetEyebrow}>WORKOUT</Text>
-                  <Text style={styles.sheetTitle}>{title}</Text>
+                  {editingTitle ? (
+                    <TextInput
+                      ref={titleInputRef}
+                      value={titleDraft}
+                      onChangeText={setTitleDraft}
+                      onSubmitEditing={commitTitle}
+                      onBlur={commitTitle}
+                      returnKeyType="done"
+                      maxLength={200}
+                      placeholder="Workout name"
+                      placeholderTextColor={C.textMuted}
+                      style={styles.titleInput}
+                      accessibilityLabel="Edit workout name"
+                    />
+                  ) : (
+                    <Pressable
+                      onPress={() => setEditingTitle(true)}
+                      style={styles.titleRow}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit workout name"
+                    >
+                      <Text style={styles.sheetTitle} numberOfLines={1}>
+                        {title}
+                      </Text>
+                      <Ionicons
+                        color={C.textMuted}
+                        name="pencil"
+                        size={13}
+                        style={styles.titlePencil}
+                      />
+                    </Pressable>
+                  )}
                   {sourceUrl ? (
                     <Pressable
                       onPress={() => {
@@ -389,6 +449,28 @@ const styles = StyleSheet.create({
     fontFamily: F.bold,
     fontSize: 18,
     color: C.textPrimary,
+    flexShrink: 1,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 7,
+  },
+  titlePencil: {
+    opacity: 0.8,
+    marginTop: 1,
+  },
+  titleInput: {
+    fontFamily: F.bold,
+    fontSize: 18,
+    color: C.textPrimary,
+    padding: 0,
+    paddingVertical: 2,
+    borderBottomWidth: 1.5,
+    borderBottomColor: C.primary,
+    alignSelf: "flex-start",
+    minWidth: 120,
   },
   closeBtn: {
     width: 32,

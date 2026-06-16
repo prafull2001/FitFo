@@ -4322,6 +4322,16 @@ export default function App() {
     [],
   );
 
+  const handleActiveSessionRename = useCallback((title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) {
+      return;
+    }
+    setActiveSession((current) =>
+      current ? { ...current, title: trimmed } : current,
+    );
+  }, []);
+
   const handleResumeActiveWorkout = useCallback(() => {
     if (!activeSession) {
       return;
@@ -4691,6 +4701,7 @@ export default function App() {
             setActiveTab("logs");
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
+          onRenameWorkout={handleActiveSessionRename}
           onFinish={handleFinishWorkout}
           onHubTourFinishButtonMeasured={(rect) => {
             if (hubTourStep === "finish_workout") {

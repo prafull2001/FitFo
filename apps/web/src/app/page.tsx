@@ -1,5 +1,15 @@
 import Image from "next/image";
-import { ArrowRight } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  BatteryCharging,
+  Dumbbell,
+  Gauge,
+  HeartPulse,
+  MessageSquareText,
+  Repeat2,
+  Sparkles,
+} from "lucide-react";
 
 import { Footer } from "@/components/site/Footer";
 import { Nav } from "@/components/site/Nav";
@@ -51,6 +61,8 @@ export default function LandingPage() {
       <main id="top" className="relative flex flex-1 flex-col">
         <Hero />
         <VisualStrip />
+        <Coach />
+        <Recovery />
         <Team />
       </main>
       <Reveal when="load" delay={920} variant="up" className="w-full shrink-0">
@@ -264,6 +276,423 @@ function VisualStrip() {
             />
           </a>
         </Reveal>
+      </div>
+    </section>
+  );
+}
+
+const COACH_FEATURES = [
+  {
+    icon: MessageSquareText,
+    title: "Form cues",
+    sub: "Dialed-in technique on every lift",
+  },
+  {
+    icon: Dumbbell,
+    title: "Weight guidance",
+    sub: "Concrete starting loads, no guessing",
+  },
+  {
+    icon: Repeat2,
+    title: "Smart swaps",
+    sub: "Substitutions for any equipment",
+  },
+  {
+    icon: Sparkles,
+    title: "Knows your plan",
+    sub: "Trained on the exact workout you opened",
+  },
+] as const;
+
+const COACH_CHIPS = ["Start weight", "Form cue", "Warm up"] as const;
+
+function Coach() {
+  return (
+    <section
+      id="coach"
+      className="relative scroll-mt-20 overflow-hidden border-t border-white/[0.06] bg-black/[0.22] py-16 sm:py-20 lg:py-24"
+    >
+      <div
+        aria-hidden
+        className="glow-breathe pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[42rem] w-[42rem] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-[0.16] blur-[120px]"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(255,106,44,0.5), transparent 60%)",
+        }}
+      />
+
+      <div className={`mx-auto ${LANDING_CONTENT_MAX} px-4 sm:px-6`}>
+        <div className="grid items-center gap-14 lg:grid-cols-2 lg:gap-20">
+          {/* Phones */}
+          <Reveal
+            when="viewport"
+            variant="scale"
+            className="order-2 lg:order-1"
+          >
+            <div className="relative mx-auto flex max-w-md justify-center">
+              <div
+                aria-hidden
+                className="coach-ring-spin pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[24rem] w-[24rem] rounded-full border border-dashed border-[var(--primary-bright)]/20 sm:h-[28rem] sm:w-[28rem]"
+              />
+              <div className="relative pb-10 pl-6 sm:pb-0 sm:pl-0">
+                <PhoneFrame
+                  src="/assets/coach-chat.png"
+                  alt="Fitfo AI coach answering a question during a workout"
+                  width={232}
+                  float="slow"
+                  rotate={3}
+                  glow
+                />
+                <div className="absolute -bottom-6 -left-8 hidden sm:block">
+                  <PhoneFrame
+                    src="/assets/coach-tip.png"
+                    alt="Coach tip prompt during a working set"
+                    width={150}
+                    float
+                    rotate={-7}
+                  />
+                </div>
+              </div>
+            </div>
+          </Reveal>
+
+          {/* Copy + animated chat */}
+          <div className="order-1 lg:order-2">
+            <Reveal when="viewport" variant="up">
+              <div className="glass-pill mb-6 inline-flex items-center gap-2 rounded-full px-3 py-1.5">
+                <span
+                  aria-hidden
+                  className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--primary-bright)]"
+                />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/85">
+                  AI coach
+                </span>
+              </div>
+              <h2
+                className="text-[clamp(1.6rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.03em] text-white"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                A coach that knows{" "}
+                <span className="text-[var(--primary-bright)]">
+                  your exact workout.
+                </span>
+              </h2>
+              <p className="mt-5 max-w-md text-[15px] leading-relaxed text-white/70 sm:text-base">
+                Tap the coach mid set for form cues, weight guidance, and smart
+                swaps. It is trained on the workout you opened, so the answers
+                actually fit what you are doing.
+              </p>
+            </Reveal>
+
+            {/* Animated chat preview */}
+            <Reveal when="viewport" variant="up" delay={120} className="mt-8">
+              <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-4 backdrop-blur-sm sm:p-5">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="see-app-live-dot h-2 w-2 rounded-full bg-emerald-400"
+                  />
+                  <span className="text-xs font-semibold text-white/80">
+                    Coach
+                  </span>
+                </div>
+
+                <div className="mt-4 flex flex-col gap-3">
+                  <div
+                    className="coach-bubble-in max-w-[82%] self-end rounded-2xl rounded-br-md bg-[var(--primary)] px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_12px_32px_-14px_rgba(255,106,44,0.65)]"
+                    style={{ animationDelay: "200ms" }}
+                  >
+                    What weight should I start with on Bench?
+                  </div>
+                  <div
+                    className="coach-bubble-in max-w-[88%] self-start rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.05] px-4 py-2.5 text-[13px] leading-relaxed text-white/80"
+                    style={{ animationDelay: "620ms" }}
+                  >
+                    Pick a load you can control for 9 clean reps. If unsure,
+                    start near 50 to 60% of your 1RM and adjust from there.
+                  </div>
+                  <div
+                    className="coach-bubble-in inline-flex w-fit items-center gap-1.5 self-start rounded-full border border-white/10 bg-white/[0.04] px-3 py-2"
+                    style={{ animationDelay: "1040ms" }}
+                  >
+                    <span
+                      className="coach-typing-dot h-1.5 w-1.5 rounded-full bg-white/60"
+                      style={{ animationDelay: "0ms" }}
+                    />
+                    <span
+                      className="coach-typing-dot h-1.5 w-1.5 rounded-full bg-white/60"
+                      style={{ animationDelay: "160ms" }}
+                    />
+                    <span
+                      className="coach-typing-dot h-1.5 w-1.5 rounded-full bg-white/60"
+                      style={{ animationDelay: "320ms" }}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {COACH_CHIPS.map((chip, i) => (
+                    <span
+                      key={chip}
+                      className="coach-chip-float rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white/75"
+                      style={{ animationDelay: `${i * 600}ms` }}
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </Reveal>
+
+            {/* Feature grid */}
+            <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+              {COACH_FEATURES.map((feature, i) => (
+                <Reveal
+                  key={feature.title}
+                  when="viewport"
+                  variant="up"
+                  delay={180 + i * 90}
+                >
+                  <div className="group flex h-full items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5 transition duration-300 hover:-translate-y-0.5 hover:border-[var(--primary-bright)]/35 hover:bg-white/[0.04]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)]/15 text-[var(--primary-bright)] transition duration-300 group-hover:scale-110">
+                      <feature.icon className="h-4 w-4" strokeWidth={2} />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        {feature.title}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-white/55">
+                        {feature.sub}
+                      </p>
+                    </div>
+                  </div>
+                </Reveal>
+              ))}
+            </div>
+
+            <Reveal when="viewport" variant="up" delay={560} className="mt-9">
+              <a
+                href={APP_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="group glass-cta-primary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-8 text-[15px] font-bold sm:min-h-[50px]"
+              >
+                Meet your coach
+                <ArrowRight
+                  className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                  strokeWidth={2.5}
+                />
+              </a>
+            </Reveal>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const RECOVERY_FEATURES = [
+  {
+    icon: Activity,
+    title: "Muscle heatmap",
+    sub: "See what's fried and what's fresh at a glance",
+  },
+  {
+    icon: Gauge,
+    title: "Per-muscle readiness",
+    sub: "All 11 groups scored from fatigued to ready",
+  },
+  {
+    icon: HeartPulse,
+    title: "Auto from your sets",
+    sub: "Calculated from the volume you actually log",
+  },
+  {
+    icon: BatteryCharging,
+    title: "Train the right thing",
+    sub: "Hit ready muscles, skip the sore ones",
+  },
+] as const;
+
+const RECOVERY_STATES = [
+  { label: "Highly Fatigued", color: "#ef4444" },
+  { label: "Recovering", color: "#f59e0b" },
+  { label: "Trainable", color: "#84cc16" },
+  { label: "Ready", color: "#22c55e" },
+] as const;
+
+function Recovery() {
+  return (
+    <section
+      id="recovery"
+      className="relative scroll-mt-20 overflow-hidden border-t border-white/[0.06] py-16 sm:py-20 lg:py-24"
+    >
+      <div
+        aria-hidden
+        className="glow-breathe pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[42rem] w-[42rem] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-[0.14] blur-[120px]"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(34,197,94,0.45), transparent 60%)",
+        }}
+      />
+
+      <div className={`mx-auto ${LANDING_CONTENT_MAX} px-4 sm:px-6`}>
+        <div className="grid items-center gap-14 lg:grid-cols-2 lg:gap-20">
+          {/* Copy + readiness preview */}
+          <div className="order-1">
+            <Reveal when="viewport" variant="up">
+              <div className="glass-pill mb-6 inline-flex items-center gap-2 rounded-full px-3 py-1.5">
+                <span
+                  aria-hidden
+                  className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                />
+                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/85">
+                  Recovery
+                </span>
+              </div>
+              <h2
+                className="text-[clamp(1.6rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.03em] text-white"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Know exactly{" "}
+                <span className="text-emerald-400">what&apos;s ready</span> to
+                train.
+              </h2>
+              <p className="mt-5 max-w-md text-[15px] leading-relaxed text-white/70 sm:text-base">
+                Fitfo turns every set you log into a live recovery map. See which
+                muscles are fried, which are bouncing back, and which are ready
+                to push, so no session is wasted.
+              </p>
+            </Reveal>
+
+            {/* Animated readiness meter */}
+            <Reveal when="viewport" variant="up" delay={120} className="mt-8">
+              <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-4 backdrop-blur-sm sm:p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white/80">
+                    Today
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                    <span
+                      aria-hidden
+                      className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                    />
+                    11 / 11 ready
+                  </span>
+                </div>
+
+                <div className="mt-4 flex flex-col gap-3">
+                  {[
+                    { name: "Chest", pct: 100 },
+                    { name: "Back", pct: 82 },
+                    { name: "Legs", pct: 64 },
+                    { name: "Shoulders", pct: 38 },
+                  ].map((m, i) => (
+                    <div key={m.name} className="flex items-center gap-3">
+                      <span className="w-20 shrink-0 text-xs font-medium text-white/60">
+                        {m.name}
+                      </span>
+                      <span className="relative h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+                        <span
+                          className="recovery-bar-fill absolute inset-y-0 left-0 rounded-full"
+                          style={{
+                            ["--recovery-target" as string]: `${m.pct}%`,
+                            background:
+                              m.pct >= 80
+                                ? "linear-gradient(90deg,#84cc16,#22c55e)"
+                                : m.pct >= 55
+                                  ? "linear-gradient(90deg,#f59e0b,#84cc16)"
+                                  : "linear-gradient(90deg,#ef4444,#f59e0b)",
+                            animationDelay: `${200 + i * 140}ms`,
+                          }}
+                        />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2">
+                  {RECOVERY_STATES.map((state) => (
+                    <span
+                      key={state.label}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/55"
+                    >
+                      <span
+                        aria-hidden
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: state.color }}
+                      />
+                      {state.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </Reveal>
+
+            {/* Feature grid */}
+            <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+              {RECOVERY_FEATURES.map((feature, i) => (
+                <Reveal
+                  key={feature.title}
+                  when="viewport"
+                  variant="up"
+                  delay={180 + i * 90}
+                >
+                  <div className="group flex h-full items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5 transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/35 hover:bg-white/[0.04]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300 transition duration-300 group-hover:scale-110">
+                      <feature.icon className="h-4 w-4" strokeWidth={2} />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        {feature.title}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-white/55">
+                        {feature.sub}
+                      </p>
+                    </div>
+                  </div>
+                </Reveal>
+              ))}
+            </div>
+
+            <Reveal when="viewport" variant="up" delay={560} className="mt-9">
+              <a
+                href={APP_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="group glass-cta-primary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-8 text-[15px] font-bold sm:min-h-[50px]"
+              >
+                Track your recovery
+                <ArrowRight
+                  className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                  strokeWidth={2.5}
+                />
+              </a>
+            </Reveal>
+          </div>
+
+          {/* Phone */}
+          <Reveal
+            when="viewport"
+            variant="scale"
+            className="order-2"
+          >
+            <div className="relative mx-auto flex max-w-md justify-center">
+              <div
+                aria-hidden
+                className="coach-ring-spin pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[24rem] w-[24rem] rounded-full border border-dashed border-emerald-400/20 sm:h-[28rem] sm:w-[28rem]"
+              />
+              <PhoneFrame
+                src="/assets/recovery.png"
+                alt="Fitfo recovery map showing per-muscle readiness"
+                width={244}
+                float="slow"
+                rotate={-3}
+                glow
+              />
+            </div>
+          </Reveal>
+        </div>
       </div>
     </section>
   );

@@ -73,6 +73,8 @@ interface ActiveWorkoutScreenProps {
   onFinish: (session: ActiveSessionPreview) => void;
   /** Keeps the parent `activeSession` in sync while logging sets. */
   onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
+  /** Renames the in-progress workout (persisted on the parent session). */
+  onRenameWorkout?: (title: string) => void;
   coachMessages: CoachChatMessage[];
   setCoachMessages: Dispatch<SetStateAction<CoachChatMessage[]>>;
   onCoachButtonMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
@@ -152,6 +154,7 @@ export function ActiveWorkoutScreen({
   onFinish,
   onBack,
   onSessionUpdate,
+  onRenameWorkout,
   coachMessages,
   setCoachMessages,
   onCoachButtonMeasured,
@@ -772,6 +775,7 @@ export function ActiveWorkoutScreen({
           onRemoveExercise={(id) => {
             setExercises((prev) => prev.filter((e) => e.id !== id));
           }}
+          onRename={(next) => onRenameWorkout?.(next)}
           onReorder={setExercises}
           onAddExercise={(name) => {
             setExercises((prev) => [

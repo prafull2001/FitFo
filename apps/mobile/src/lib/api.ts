@@ -167,43 +167,149 @@ function messageFromValidationDetail(detail: unknown): string | null {
 
 interface RequestOptions extends RequestInit {
   accessToken?: string;
+  /**
+   * Number of *additional* attempts for transient failures. Defaults to a
+   * small retry budget for idempotent (GET/HEAD) requests and 0 for
+   * mutations so we never accidentally double-write. Pass `0` to opt out.
+   */
+  retries?: number;
+  /** Per-attempt timeout in ms before the request is aborted and retried. */
+  timeoutMs?: number;
+}
+
+// Statuses that are typically transient (proxy warm-up, cold starts, rate
+// limits) and safe to retry for idempotent requests.
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const DEFAULT_IDEMPOTENT_RETRIES = 2;
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
+/** Exponential backoff with jitter, capped so the UI never hangs too long. */
+function retryDelayMs(retryNumber: number): number {
+  const base = 400 * 2 ** (retryNumber - 1);
+  return Math.min(base + Math.random() * 200, 2500);
+}
+
+async function performFetch(
+  path: string,
+  init: RequestOptions | undefined,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init?.signal ?? undefined;
+  const onExternalAbort = () => controller.abort();
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort);
+    }
+  }
+
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.accessToken
+          ? { Authorization: `Bearer ${init.accessToken}` }
+          : {}),
+        ...init?.headers,
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
+async function errorFromResponse(response: Response): Promise<ApiError> {
+  const body = await response.text().catch(() => "");
+  let message = defaultMessageForStatus(response.status);
+
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    const detail = parsed.detail;
+    const validationMessage = messageFromValidationDetail(detail);
+    if (validationMessage) {
+      message = validationMessage;
+    } else if (typeof detail === "string" && detail.trim()) {
+      message = looksLikeHtmlPayload(detail)
+        ? defaultMessageForStatus(response.status)
+        : detail.trim();
+    }
+  } catch {
+    message = humanizeErrorPayload(response.status, body);
+  }
+
+  return new ApiError(response.status, normalizeApiErrorMessage(message));
 }
 
 async function request<T>(path: string, init?: RequestOptions): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.accessToken
-        ? { Authorization: `Bearer ${init.accessToken}` }
-        : {}),
-      ...init?.headers,
-    },
-  });
+  const method = (init?.method ?? "GET").toUpperCase();
+  const idempotent = method === "GET" || method === "HEAD";
+  const maxRetries = init?.retries ?? (idempotent ? DEFAULT_IDEMPOTENT_RETRIES : 0);
+  const timeoutMs = init?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    let message = defaultMessageForStatus(response.status);
+  let attempt = 0;
+
+  for (;;) {
+    let response: Response;
 
     try {
-      const parsed = JSON.parse(body) as { detail?: unknown };
-      const detail = parsed.detail;
-      const validationMessage = messageFromValidationDetail(detail);
-      if (validationMessage) {
-        message = validationMessage;
-      } else if (typeof detail === "string" && detail.trim()) {
-        message = looksLikeHtmlPayload(detail)
-          ? defaultMessageForStatus(response.status)
-          : detail.trim();
+      response = await performFetch(path, init, timeoutMs);
+    } catch (error) {
+      // Network failure or our own timeout abort. Caller-driven aborts are
+      // surfaced immediately; everything else is retried for idempotent reads.
+      const externallyAborted = Boolean(init?.signal?.aborted);
+      if (idempotent && attempt < maxRetries && !externallyAborted) {
+        attempt += 1;
+        await sleep(retryDelayMs(attempt));
+        continue;
       }
-    } catch {
-      message = humanizeErrorPayload(response.status, body);
+      if (externallyAborted) {
+        throw error;
+      }
+      const message =
+        isAbortError(error)
+          ? "The request timed out. Please try again."
+          : "Network connection lost. Check your connection and try again.";
+      throw new ApiError(0, message);
     }
 
-    throw new ApiError(response.status, normalizeApiErrorMessage(message));
-  }
+    if (!response.ok) {
+      const apiError = await errorFromResponse(response);
+      if (
+        idempotent &&
+        attempt < maxRetries &&
+        RETRYABLE_STATUS.has(apiError.status)
+      ) {
+        attempt += 1;
+        await sleep(retryDelayMs(attempt));
+        continue;
+      }
+      throw apiError;
+    }
 
-  return response.json() as Promise<T>;
+    return response.json() as Promise<T>;
+  }
 }
 
 function normalizeLoggedField(value: unknown): string {
