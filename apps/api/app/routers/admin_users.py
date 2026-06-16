@@ -8,6 +8,7 @@ and a server-to-server X-Admin-Token header.
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
@@ -70,9 +71,23 @@ def _max_iso(*values: Any) -> Optional[str]:
 
 def _safe_rows(query: Any) -> list[dict[str, Any]]:
     try:
-        return query.execute().data or []
+        return _execute_rows(query)
     except Exception:
         return []
+
+
+def _execute_rows(query: Any, *, attempts: int = 3) -> list[dict[str, Any]]:
+    last_exc: Optional[Exception] = None
+    for attempt in range(attempts):
+        try:
+            return query.execute().data or []
+        except Exception as exc:
+            last_exc = exc
+            if attempt < attempts - 1:
+                time.sleep(0.15 * (attempt + 1))
+    if last_exc is not None:
+        raise last_exc
+    return []
 
 
 def _rows_by_user(
@@ -356,7 +371,13 @@ def list_users(
             f"instagram_handle.ilike.%{needle}%"
         )
 
-    profiles = profiles_q.execute().data or []
+    try:
+        profiles = _execute_rows(profiles_q)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin users data source temporarily unavailable. Please retry.",
+        ) from exc
     if not profiles:
         return {"users": [], "total": 0, "limit": limit, "offset": offset}
 
@@ -387,13 +408,11 @@ def list_users(
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
 
-    profile = (
+    profile = _execute_rows(
         supa.table("profiles")
         .select("*")
         .eq("id", user_id)
         .limit(1)
-        .execute()
-        .data
     )
     if not profile:
         raise HTTPException(status_code=404, detail="User not found")
