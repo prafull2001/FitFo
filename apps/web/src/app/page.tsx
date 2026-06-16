@@ -532,15 +532,6 @@ function Recovery() {
           {/* Copy + readiness preview */}
           <div className="order-1">
             <Reveal when="viewport" variant="up">
-              <div className="glass-pill mb-6 inline-flex items-center gap-2 rounded-full px-3 py-1.5">
-                <span
-                  aria-hidden
-                  className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
-                />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/85">
-                  Recovery
-                </span>
-              </div>
               <h2
                 className="text-[clamp(1.6rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.03em] text-white"
                 style={{ fontFamily: "var(--font-display)" }}
