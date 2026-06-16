@@ -22,7 +22,7 @@ interface InstagramHandleScreenProps {
   themeMode?: ThemeMode;
 }
 
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{0,28}[a-z0-9])?$/;
+const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
 
 function normalizeInstagramInput(value: string): string {
   return value.trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9._]/g, "");
@@ -36,7 +36,7 @@ function getInstagramHint(handle: string): string {
     return "Handle is too long (30 characters max).";
   }
   if (!INSTAGRAM_HANDLE_RE.test(handle)) {
-    return "Cannot start or end with a period or underscore.";
+    return "Cannot start or end with a period.";
   }
   return "Looks good.";
 }

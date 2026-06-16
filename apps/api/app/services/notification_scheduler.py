@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import expo_push, subscription_state, user_activity
+from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.supabase_db import list_expo_push_tokens_for_user
 
 _LOG = logging.getLogger(__name__)
@@ -266,9 +267,20 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=300,
     )
+    sched.add_job(
+        fire_engagement_notifications,
+        trigger="interval",
+        minutes=30,
+        id="engagement_reengagement",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
     sched.start()
     _scheduler = sched
-    _LOG.info("notification scheduler started (pre_charge=15m, converted=5m)")
+    _LOG.info(
+        "notification scheduler started (pre_charge=15m, converted=5m, engagement=30m)"
+    )
 
 
 def shutdown_scheduler() -> None:

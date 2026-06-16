@@ -19,8 +19,13 @@ class InstagramHandleAuthTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             _clean_instagram_handle("fitfo king")
 
-    def test_clean_instagram_handle_rejects_edge_punctuation(self) -> None:
-        for value in (".fitfo", "fitfo.", "_fitfo", "fitfo_"):
+    def test_clean_instagram_handle_allows_underscore_edges(self) -> None:
+        for value in ("_fitfo", "fitfo_", "_max.morgan_"):
+            with self.subTest(value=value):
+                self.assertEqual(_clean_instagram_handle(value), value)
+
+    def test_clean_instagram_handle_rejects_edge_periods(self) -> None:
+        for value in (".fitfo", "fitfo."):
             with self.subTest(value=value):
                 with self.assertRaises(HTTPException):
                     _clean_instagram_handle(value)

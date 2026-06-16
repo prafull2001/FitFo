@@ -197,6 +197,8 @@ import {
   TRIAL_PRE_CHARGE_NOTIFICATION_KIND,
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
   V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
+  ENGAGEMENT_NOTIFICATION_KIND,
+  type EngagementNotificationScreen,
 } from "./src/lib/notifications";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
@@ -1245,6 +1247,28 @@ export default function App() {
 
   // Re-opens the AddWorkoutModal when the user taps the "Workout's ready"
   // notification (local or server push). Optionally restores `jobId` from payload.
+  const handleEngagementFromNotification = useCallback(
+    (screen?: EngagementNotificationScreen | null) => {
+      switch (screen) {
+        case "import":
+          setIsAddWorkoutVisible(true);
+          return;
+        case "library":
+          setActiveTab("saved");
+          setIsSavedLibraryVisible(true);
+          return;
+        case "coach":
+          setActiveTab("coach");
+          return;
+        case "workouts":
+        default:
+          setActiveTab("saved");
+          return;
+      }
+    },
+    [],
+  );
+
   const handleReopenImportFromNotification = useCallback(
     (jobIdFromNotification?: string | null) => {
       cancelPendingAddWorkoutCleanup();
@@ -1297,6 +1321,15 @@ export default function App() {
       ) {
         handledImportLaunchNotificationRef.current = true;
         setHasSeenTrialExplainer(false);
+        return;
+      }
+      if (raw?.kind === ENGAGEMENT_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        const screen =
+          typeof raw.screen === "string"
+            ? (raw.screen as EngagementNotificationScreen)
+            : null;
+        handleEngagementFromNotification(screen);
       }
     })();
     return () => {
@@ -1307,6 +1340,7 @@ export default function App() {
     accessToken,
     currentUser?.id,
     handleReopenImportFromNotification,
+    handleEngagementFromNotification,
     revenueCat,
   ]);
 
@@ -1346,11 +1380,19 @@ export default function App() {
           data?.kind === V2_LAUNCH_BROADCAST_NOTIFICATION_KIND
         ) {
           setHasSeenTrialExplainer(false);
+          return;
+        }
+        if (data?.kind === ENGAGEMENT_NOTIFICATION_KIND) {
+          const screen =
+            typeof (data as { screen?: string }).screen === "string"
+              ? ((data as { screen?: string }).screen as EngagementNotificationScreen)
+              : null;
+          handleEngagementFromNotification(screen);
         }
       },
     );
     return () => subscription.remove();
-  }, [handleReopenImportFromNotification, revenueCat]);
+  }, [handleReopenImportFromNotification, handleEngagementFromNotification, revenueCat]);
 
   useEffect(
     () => () => {

@@ -540,6 +540,34 @@ function cleanNudgeWorkoutTitle(title: string | null | undefined): string {
   return trimmed.length > 0 ? trimmed : "that workout";
 }
 
+const CALENDAR_EMPTY_NUDGES: ReadonlyArray<{ title: string; body: string }> = [
+  {
+    title: "Day 1 energy — plan your lift.",
+    body: "Nothing on the calendar yet. Open Fitfo and schedule your next session.",
+  },
+  {
+    title: "Time to go to the gym",
+    body: "You don't have a workout scheduled. Open Fitfo and plan your next session.",
+  },
+  {
+    title: "Your next session is unplanned.",
+    body: "Pick a workout and put it on the calendar — even one scheduled lift helps.",
+  },
+  {
+    title: "Ready when you are 💪",
+    body: "No workouts scheduled. Import from TikTok or Instagram, or build one in Fitfo.",
+  },
+  {
+    title: "Let's get a workout on the books.",
+    body: "Open Fitfo, choose a saved workout, and schedule it for this week.",
+  },
+];
+
+function pickCalendarEmptyNudge(): { title: string; body: string } {
+  const idx = new Date().getDate() % CALENDAR_EMPTY_NUDGES.length;
+  return CALENDAR_EMPTY_NUDGES[idx] ?? CALENDAR_EMPTY_NUDGES[0];
+}
+
 function buildNextWorkoutNudgeCopy(args: {
   reason: NextWorkoutNudgeReason;
   streakDays?: number;
@@ -568,10 +596,7 @@ function buildNextWorkoutNudgeCopy(args: {
     };
   }
 
-  return {
-    title: "Time to go to the gym",
-    body: "You don’t have a workout scheduled. Open Fitfo and plan your next session.",
-  };
+  return pickCalendarEmptyNudge();
 }
 
 async function readGymNudgeNotificationId(): Promise<string | null> {
@@ -710,6 +735,10 @@ export const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 /** V2 launch broadcast to all users with push tokens — tap re-opens trial explainer. */
 export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
+/** Server-driven onboarding drip + idle re-engagement pushes. */
+export const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
+
+export type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 
 export interface NotifyWorkoutReadyArgs {
   title: string;

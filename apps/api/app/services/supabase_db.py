@@ -291,6 +291,66 @@ def list_user_ids_with_push_tokens(*, limit: Optional[int] = None) -> List[str]:
     return user_ids
 
 
+def list_profile_ids_created_between(
+    *,
+    start: datetime,
+    end: datetime,
+) -> List[str]:
+    """Profile ids whose ``created_at`` falls in ``[start, end)`` (UTC)."""
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if end <= start:
+        return []
+
+    supa = get_supabase()
+    start_iso = start.isoformat()
+    end_iso = end.isoformat()
+    user_ids: List[str] = []
+    page_size = 1000
+    offset = 0
+
+    while True:
+        result = (
+            supa.table("profiles")
+            .select("id")
+            .gte("created_at", start_iso)
+            .lt("created_at", end_iso)
+            .range(offset, offset + page_size - 1)
+            .execute()
+        )
+        rows = result.data or []
+        if not rows:
+            break
+        for row in rows:
+            user_id = str(row.get("id") or "").strip()
+            if user_id:
+                user_ids.append(user_id)
+        if len(rows) < page_size:
+            break
+        offset += page_size
+
+    return user_ids
+
+
+def get_profile_created_at(user_id: str) -> Optional[datetime]:
+    if not user_id:
+        return None
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("created_at")
+        .eq("id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        return None
+    return _parse_utc_datetime(rows[0].get("created_at"))
+
+
 def _parse_utc_datetime(value: Any) -> Optional[datetime]:
     raw = str(value or "").strip()
     if not raw:

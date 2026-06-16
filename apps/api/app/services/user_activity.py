@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from app.services.supabase_db import get_supabase
 
@@ -67,3 +67,83 @@ def count_completed_workouts_since(user_id: str, since: Optional[datetime]) -> i
         _LOG.warning("count_completed_workouts_since failed user=%s: %s", user_id, exc)
         return 0
     return int(result.count or 0)
+
+
+def count_upcoming_scheduled_workouts(user_id: str) -> int:
+    """Scheduled workouts on or after today (UTC date)."""
+    if not user_id:
+        return 0
+    supa = get_supabase()
+    today = datetime.now(timezone.utc).date().isoformat()
+    query = (
+        supa.table("scheduled_workouts")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .eq("status", "scheduled")
+        .gte("scheduled_for", today)
+    )
+    try:
+        result = query.execute()
+    except Exception as exc:
+        _LOG.warning("count_upcoming_scheduled_workouts failed user=%s: %s", user_id, exc)
+        return 0
+    return int(result.count or 0)
+
+
+def _parse_row_timestamp(value: Any) -> Optional[datetime]:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def get_last_activity_at(user_id: str) -> Optional[datetime]:
+    """Most recent saved-workout create or session completion."""
+    if not user_id:
+        return None
+    supa = get_supabase()
+    latest: Optional[datetime] = None
+
+    for table, column in (
+        ("completed_workouts", "completed_at"),
+        ("saved_workouts", "created_at"),
+    ):
+        try:
+            result = (
+                supa.table(table)
+                .select(column)
+                .eq("user_id", user_id)
+                .order(column, desc=True)
+                .limit(1)
+                .execute()
+            )
+        except Exception as exc:
+            _LOG.warning("get_last_activity_at %s failed user=%s: %s", table, user_id, exc)
+            continue
+        rows = result.data or []
+        if not rows:
+            continue
+        parsed = _parse_row_timestamp(rows[0].get(column))
+        if parsed is None:
+            continue
+        if latest is None or parsed > latest:
+            latest = parsed
+    return latest
+
+
+def build_engagement_context(user_id: str) -> "EngagementContext":
+    from app.services.engagement_notifications import EngagementContext
+
+    return EngagementContext(
+        saved_count=count_saved_workouts_since(user_id, None),
+        completed_count=count_completed_workouts_since(user_id, None),
+        scheduled_count=count_upcoming_scheduled_workouts(user_id),
+    )

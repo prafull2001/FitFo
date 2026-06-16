@@ -663,7 +663,7 @@ function MeasurementsStep({
 
 /* -------------------------------------------------------------- Instagram */
 
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{0,28}[a-z0-9])?$/;
+const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
 
 function normalizeInstagramInput(value: string): string {
   return value
@@ -723,7 +723,7 @@ function InstagramStep({
       </View>
       <Text style={[styles.hint, isValid && styles.hintValid]}>
         {handle && !isValid
-          ? "Cannot start or end with a period or underscore."
+          ? "Cannot start or end with a period."
           : "Letters, numbers, periods, and underscores only."}
       </Text>
     </StepScaffold>

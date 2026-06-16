@@ -62,7 +62,7 @@ const DEFAULT_AGE = 22;
 const DEFAULT_WEIGHT_LBS = 180;
 const DEFAULT_HEIGHT_INCHES = 70;
 const dayOptions = [3, 4, 5, 6, 7] as const;
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{0,28}[a-z0-9])?$/;
+const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
 
 const goalOptions: Array<{
   icon: IconName;
@@ -266,7 +266,7 @@ function getInstagramHint(handle: string): string {
     return "Handle is too long (30 characters max).";
   }
   if (!INSTAGRAM_HANDLE_RE.test(handle)) {
-    return "Cannot start or end with a period or underscore.";
+    return "Cannot start or end with a period.";
   }
   return "Looks good.";
 }

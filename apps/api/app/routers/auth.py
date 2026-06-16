@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 USERNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$")
-INSTAGRAM_HANDLE_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._]{0,28}[a-z0-9])?$")
+INSTAGRAM_HANDLE_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$")
 
 
 def _phone_log_hint(canonical_e164: str) -> str:
@@ -116,7 +116,7 @@ def _clean_instagram_handle(handle: str) -> str:
             detail=(
                 "Instagram handle must be 1-30 characters using lowercase letters, "
                 "numbers, periods, and underscores, and cannot start or end with "
-                "a period or underscore."
+                "a period."
             ),
         )
     return clean
