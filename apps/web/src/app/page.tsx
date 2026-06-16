@@ -295,12 +295,12 @@ const COACH_FEATURES = [
   {
     icon: Repeat2,
     title: "Smart swaps",
-    sub: "Substitutions for any equipment",
+    sub: "Easy substitutions for any equipment",
   },
   {
     icon: Sparkles,
     title: "Knows your plan",
-    sub: "Trained on the exact workout you opened",
+    sub: "Trained on the workout you opened",
   },
 ] as const;
 
@@ -359,15 +359,6 @@ function Coach() {
           {/* Copy + animated chat */}
           <div className="order-1 lg:order-2">
             <Reveal when="viewport" variant="up">
-              <div className="glass-pill mb-6 inline-flex items-center gap-2 rounded-full px-3 py-1.5">
-                <span
-                  aria-hidden
-                  className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--primary-bright)]"
-                />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/85">
-                  AI coach
-                </span>
-              </div>
               <h2
                 className="text-[clamp(1.6rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.03em] text-white"
                 style={{ fontFamily: "var(--font-display)" }}
@@ -495,22 +486,22 @@ const RECOVERY_FEATURES = [
   {
     icon: Activity,
     title: "Muscle heatmap",
-    sub: "See what's fried and what's fresh at a glance",
+    sub: "See which muscles are sore or ready",
   },
   {
     icon: Gauge,
     title: "Per-muscle readiness",
-    sub: "All 11 groups scored from fatigued to ready",
+    sub: "All 11 muscle groups scored live",
   },
   {
     icon: HeartPulse,
     title: "Auto from your sets",
-    sub: "Calculated from the volume you actually log",
+    sub: "Calculated from the sets you log",
   },
   {
     icon: BatteryCharging,
     title: "Train the right thing",
-    sub: "Hit ready muscles, skip the sore ones",
+    sub: "Hit ready muscles, skip the sore",
   },
 ] as const;
 

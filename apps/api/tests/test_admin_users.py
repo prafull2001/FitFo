@@ -9,25 +9,40 @@ from app.routers import admin_users
 
 
 class _FakeResult:
-    def __init__(self, data: list[dict[str, Any]]) -> None:
+    def __init__(self, data: list[dict[str, Any]], count: Optional[int] = None) -> None:
         self.data = data
+        self.count = count
 
 
 class _FakeQuery:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self._rows = rows
         self._eq_filters: list[tuple[str, Any]] = []
+        self._neq_filters: list[tuple[str, Any]] = []
         self._in_filters: list[tuple[str, set[Any]]] = []
+        # (column, op, value) for PostgREST-style `.filter()` calls.
+        self._raw_filters: list[tuple[str, str, Any]] = []
         self._search: Optional[str] = None
-        self._order: Optional[tuple[str, bool]] = None
+        self._orders: list[tuple[str, bool]] = []
         self._limit: Optional[int] = None
         self._range: Optional[tuple[int, int]] = None
+        self._count_requested = False
 
-    def select(self, *_args: Any, **_kwargs: Any) -> "_FakeQuery":
+    def select(self, *_args: Any, **kwargs: Any) -> "_FakeQuery":
+        if kwargs.get("count"):
+            self._count_requested = True
         return self
 
     def eq(self, column: str, value: Any) -> "_FakeQuery":
         self._eq_filters.append((column, value))
+        return self
+
+    def neq(self, column: str, value: Any) -> "_FakeQuery":
+        self._neq_filters.append((column, value))
+        return self
+
+    def filter(self, column: str, op: str, value: Any) -> "_FakeQuery":
+        self._raw_filters.append((column, op, value))
         return self
 
     def in_(self, column: str, values: list[Any]) -> "_FakeQuery":
@@ -41,7 +56,7 @@ class _FakeQuery:
         return self
 
     def order(self, column: str, *, desc: bool = False) -> "_FakeQuery":
-        self._order = (column, desc)
+        self._orders.append((column, desc))
         return self
 
     def limit(self, count: int) -> "_FakeQuery":
@@ -57,6 +72,11 @@ class _FakeQuery:
 
         for column, value in self._eq_filters:
             rows = [row for row in rows if row.get(column) == value]
+        for column, value in self._neq_filters:
+            rows = [row for row in rows if row.get(column) != value]
+        for column, op, value in self._raw_filters:
+            if op == "not.is" and value == "null":
+                rows = [row for row in rows if row.get(column) is not None]
         for column, values in self._in_filters:
             rows = [row for row in rows if row.get(column) in values]
         if self._search:
@@ -67,8 +87,13 @@ class _FakeQuery:
                 for row in rows
                 if any(needle in str(row.get(field) or "").lower() for field in fields)
             ]
-        if self._order:
-            column, desc = self._order
+
+        # Total match count is reported before range/limit truncation, matching
+        # PostgREST's `count=exact` semantics.
+        match_count = len(rows)
+
+        # Apply secondary order keys first so the primary key wins (stable sort).
+        for column, desc in reversed(self._orders):
             rows.sort(key=lambda row: row.get(column) or "", reverse=desc)
         if self._range:
             start, end = self._range
@@ -76,7 +101,7 @@ class _FakeQuery:
         if self._limit is not None:
             rows = rows[: self._limit]
 
-        return _FakeResult(rows)
+        return _FakeResult(rows, count=match_count if self._count_requested else None)
 
 
 class _FakeSupabase:
@@ -308,6 +333,42 @@ def test_list_users_supports_search_sort_and_filters(monkeypatch: Any) -> None:
     assert active.status_code == 200
     assert active.json()["total"] == 1
     assert active.json()["users"][0]["profile"]["id"] == "user-a"
+
+
+def test_list_users_default_view_uses_db_pagination(monkeypatch: Any) -> None:
+    # Default sort (signed_up) with no hydration-derived filters should hit the
+    # fast path: paginate in the DB and hydrate only the returned page.
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?limit=2",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    # Newest first: user-c (06-03), user-b (06-02), then user-a — page size 2.
+    assert [item["profile"]["id"] for item in body["users"]] == ["user-c", "user-b"]
+    # Hydration still attaches activity for the returned page.
+    assert body["users"][0]["activity"]["import_count"] == 2
+
+
+def test_list_users_has_instagram_filter_paginates_in_db(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?sort=signed_up&has_instagram=true",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    # Only Alice and Cal have an instagram handle; newest first.
+    assert body["total"] == 2
+    assert [item["profile"]["id"] for item in body["users"]] == ["user-c", "user-a"]
 
 
 def test_get_user_detail_returns_activity_and_recent_rows(monkeypatch: Any) -> None:

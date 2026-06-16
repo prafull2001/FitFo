@@ -7,6 +7,7 @@ and a server-to-server X-Admin-Token header.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from datetime import datetime, timezone
@@ -16,6 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services.supabase_db import get_supabase
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
@@ -129,6 +132,88 @@ def _fetch_all_profiles(supa: Any, needle: str) -> list[dict[str, Any]]:
             break
         offset += _PROFILE_PAGE_SIZE
     return profiles
+
+
+# Sort fields that map directly to a `profiles` column. When the request only
+# sorts/filters on these (no hydration-derived filters), we can paginate at the
+# database level and hydrate just the current page instead of every user.
+_PROFILE_SORT_COLUMNS: dict[str, str] = {
+    "signed_up": "created_at",
+    "instagram": "instagram_handle",
+}
+
+
+def _apply_profile_search(query: Any, needle: str) -> Any:
+    if needle:
+        query = query.or_(
+            f"full_name.ilike.%{needle}%,"
+            f"username.ilike.%{needle}%,"
+            f"phone.ilike.%{needle}%,"
+            f"email.ilike.%{needle}%,"
+            f"instagram_handle.ilike.%{needle}%"
+        )
+    return query
+
+
+def _apply_has_instagram(query: Any, has_instagram: Optional[bool]) -> Any:
+    # Only the positive case is expressible cleanly alongside a search OR group;
+    # the negative case falls back to the full in-memory path (see _can_paginate).
+    if has_instagram is True:
+        query = query.filter("instagram_handle", "not.is", "null").neq(
+            "instagram_handle", ""
+        )
+    return query
+
+
+def _can_paginate_in_db(
+    *,
+    sort: SortField,
+    subscription_status: str,
+    has_instagram: Optional[bool],
+    has_workouts: Optional[bool],
+) -> bool:
+    return (
+        sort in _PROFILE_SORT_COLUMNS
+        and not subscription_status.strip()
+        and has_workouts is None
+        and has_instagram is not False
+    )
+
+
+def _count_profiles(supa: Any, needle: str, has_instagram: Optional[bool]) -> int:
+    query = supa.table("profiles").select("id", count="exact").limit(1)
+    query = _apply_profile_search(query, needle)
+    query = _apply_has_instagram(query, has_instagram)
+    last_exc: Optional[Exception] = None
+    for attempt in range(3):
+        try:
+            return int(query.execute().count or 0)
+        except Exception as exc:  # noqa: BLE001 - retried/re-raised below
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(0.15 * (attempt + 1))
+    if last_exc is not None:
+        raise last_exc
+    return 0
+
+
+def _fetch_profile_page(
+    supa: Any,
+    *,
+    needle: str,
+    has_instagram: Optional[bool],
+    sort_column: str,
+    descending: bool,
+    offset: int,
+    limit: int,
+) -> list[dict[str, Any]]:
+    query = supa.table("profiles").select(PROFILE_SELECT)
+    query = _apply_profile_search(query, needle)
+    query = _apply_has_instagram(query, has_instagram)
+    # Secondary `id` ordering keeps pagination stable when the sort column has
+    # ties or NULLs (e.g. missing instagram_handle / created_at).
+    query = query.order(sort_column, desc=descending).order("id", desc=True)
+    return _execute_rows(query.range(offset, offset + limit - 1))
 
 
 def _rows_by_user(
@@ -402,9 +487,51 @@ def list_users(
 
     needle = search.strip().lower()
 
+    # Fast path: when the request only sorts/filters on `profiles` columns we
+    # page at the database level and hydrate just the rows we return. This keeps
+    # the query load proportional to the page size instead of the entire user
+    # base, which is what was tipping the dashboard into 503 timeouts.
+    if _can_paginate_in_db(
+        sort=sort,
+        subscription_status=subscription_status,
+        has_instagram=has_instagram,
+        has_workouts=has_workouts,
+    ):
+        sort_column = _PROFILE_SORT_COLUMNS[sort]
+        try:
+            total = _count_profiles(supa, needle, has_instagram)
+            page_profiles = _fetch_profile_page(
+                supa,
+                needle=needle,
+                has_instagram=has_instagram,
+                sort_column=sort_column,
+                descending=direction == "desc",
+                offset=offset,
+                limit=limit,
+            )
+        except Exception as exc:
+            logger.exception("admin users page fetch failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Admin users data source temporarily unavailable. Please retry.",
+            ) from exc
+
+        return {
+            "users": _hydrate_users(supa, page_profiles),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    # Slow path: hydration-derived filters/sorts (subscription, workouts, etc.)
+    # still need the full set in memory to filter and order correctly.
     try:
         profiles = _fetch_all_profiles(supa, needle)
     except Exception as exc:
+        # Surface the real Supabase/PostgREST failure in the backend logs so we
+        # can tell timeouts apart from auth/connection/schema errors. The client
+        # still only sees the generic retry message.
+        logger.exception("admin users profile fetch failed: %s", exc)
         raise HTTPException(
             status_code=503,
             detail="Admin users data source temporarily unavailable. Please retry.",
