@@ -217,24 +217,57 @@ function filterToQuery(value: TernaryFilter): string | null {
   return null;
 }
 
+function copyTextWithSelection(text: string): boolean {
+  const textArea = document.createElement("textarea");
+  textArea.value = text;
+  textArea.setAttribute("readonly", "");
+  textArea.style.position = "fixed";
+  textArea.style.left = "-9999px";
+  textArea.style.top = "0";
+  document.body.appendChild(textArea);
+  textArea.focus();
+  textArea.select();
+
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textArea);
+  }
+}
+
+async function copyInstagramDmMessage(): Promise<boolean> {
+  if (copyTextWithSelection(INSTAGRAM_DM_MESSAGE)) {
+    return true;
+  }
+  if (!navigator.clipboard?.writeText) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(INSTAGRAM_DM_MESSAGE);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function openInstagramDmWithMessage(
   event: React.MouseEvent<HTMLAnchorElement>,
   href: string,
-  options: { stopPropagation?: boolean } = {},
+  options: {
+    onCopyResult?: (copied: boolean) => void;
+    stopPropagation?: boolean;
+  } = {},
 ): void {
   event.preventDefault();
   if (options.stopPropagation) {
     event.stopPropagation();
   }
 
-  void navigator.clipboard?.writeText(INSTAGRAM_DM_MESSAGE).catch(() => {
-    // Instagram does not expose a reliable DM-prefill URL; opening the thread
-    // still works if clipboard access is blocked by the browser.
-  });
-
-  const dmUrl = new URL(href);
-  dmUrl.searchParams.set("text", INSTAGRAM_DM_MESSAGE);
-  window.open(dmUrl.toString(), "_blank", "noopener,noreferrer");
+  const copyResult = copyInstagramDmMessage();
+  window.open(href, "_blank", "noopener,noreferrer");
+  void copyResult.then((copied) => options.onCopyResult?.(copied));
 }
 
 async function readApiError(res: Response): Promise<string> {
@@ -261,6 +294,7 @@ export default function AdminUsersPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [dmNotice, setDmNotice] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -374,6 +408,27 @@ export default function AdminUsersPage() {
     }
   };
 
+  const handleInstagramDmClick = useCallback(
+    (
+      event: React.MouseEvent<HTMLAnchorElement>,
+      href: string,
+      options: { stopPropagation?: boolean } = {},
+    ) => {
+      openInstagramDmWithMessage(event, href, {
+        ...options,
+        onCopyResult: (copied) => {
+          setDmNotice(
+            copied
+              ? "Message copied. Paste it into the Instagram DM."
+              : "Instagram opened. Copy failed, so paste the template manually.",
+          );
+          window.setTimeout(() => setDmNotice(null), 5000);
+        },
+      });
+    },
+    [],
+  );
+
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   if (needsLogin) {
@@ -483,6 +538,12 @@ export default function AdminUsersPage() {
         </div>
       ) : null}
 
+      {dmNotice ? (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-primary/30 bg-surface-raised px-4 py-3 text-sm font-medium text-text-primary shadow-2xl">
+          {dmNotice}
+        </div>
+      ) : null}
+
       <div className="mt-6 overflow-x-auto rounded-lg border border-border bg-surface">
         <table className="w-full min-w-[1180px] text-left text-sm">
           <thead>
@@ -560,6 +621,7 @@ export default function AdminUsersPage() {
                   detail={isExpanded ? detail : null}
                   detailLoading={isExpanded && detailLoading}
                   onClick={() => handleRowClick(u.profile.id)}
+                  onInstagramDmClick={handleInstagramDmClick}
                 />
               );
             })}
@@ -747,6 +809,7 @@ function UserRow({
   detail,
   detailLoading,
   onClick,
+  onInstagramDmClick,
 }: {
   user: AdminUser;
   status: string;
@@ -754,6 +817,11 @@ function UserRow({
   detail: DetailUser | null;
   detailLoading: boolean;
   onClick: () => void;
+  onInstagramDmClick: (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+    options?: { stopPropagation?: boolean },
+  ) => void;
 }) {
   const p = u.profile;
   const instagram = p.instagram_handle ? `@${p.instagram_handle}` : "-";
@@ -803,7 +871,7 @@ function UserRow({
                 rel="noreferrer noopener"
                 title="Copy message and open Instagram DM"
                 onClick={(event) =>
-                  openInstagramDmWithMessage(event, u.outreach.instagram_dm_url!, {
+                  onInstagramDmClick(event, u.outreach.instagram_dm_url!, {
                     stopPropagation: true,
                   })
                 }
@@ -844,7 +912,10 @@ function UserRow({
             {detailLoading ? (
               <p className="text-sm text-text-muted">Loading details...</p>
             ) : detail ? (
-              <UserDetail detail={detail} />
+              <UserDetail
+                detail={detail}
+                onInstagramDmClick={onInstagramDmClick}
+              />
             ) : (
               <p className="text-sm text-red-400">Failed to load user details.</p>
             )}
@@ -857,7 +928,17 @@ function UserRow({
 
 // ── Detail panel ─────────────────────────────────────────────────────────
 
-function UserDetail({ detail }: { detail: DetailUser }) {
+function UserDetail({
+  detail,
+  onInstagramDmClick,
+}: {
+  detail: DetailUser;
+  onInstagramDmClick: (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+    options?: { stopPropagation?: boolean },
+  ) => void;
+}) {
   const p = detail.profile;
   const sub = detail.subscription;
   const rc = detail.revenuecat;
@@ -905,10 +986,7 @@ function UserDetail({ detail }: { detail: DetailUser }) {
               href={detail.outreach.instagram_dm_url}
               label="DM"
               onClick={(event) =>
-                openInstagramDmWithMessage(
-                  event,
-                  detail.outreach.instagram_dm_url!,
-                )
+                onInstagramDmClick(event, detail.outreach.instagram_dm_url!)
               }
               title="Copy message and open Instagram DM"
             />
