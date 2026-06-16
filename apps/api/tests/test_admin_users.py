@@ -262,7 +262,15 @@ class _FakeSupabase:
                     "updated_at": "2026-06-08T00:00:00Z",
                 }
             ],
-            "scheduled_workouts": [],
+            "scheduled_workouts": [
+                {
+                    "id": "scheduled-c",
+                    "user_id": "user-c",
+                    "scheduled_for": "2026-08-16",
+                    "created_at": "2026-06-04T00:00:00Z",
+                    "updated_at": "2026-06-04T00:00:00Z",
+                }
+            ],
             "ingestion_jobs": [
                 {
                     "id": "job-a",
@@ -376,6 +384,7 @@ def test_list_users_default_view_uses_db_pagination(monkeypatch: Any) -> None:
     assert [item["profile"]["id"] for item in body["users"]] == ["user-c", "user-b"]
     # Hydration still attaches activity for the returned page.
     assert body["users"][0]["activity"]["import_count"] == 2
+    assert body["users"][0]["activity"]["last_active_at"] != "2026-08-16T00:00:00+00:00"
 
 
 def test_list_users_has_instagram_filter_paginates_in_db(monkeypatch: Any) -> None:

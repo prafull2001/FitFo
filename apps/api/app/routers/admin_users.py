@@ -442,7 +442,6 @@ def _activity_for_users(
         uid = _row_user_id(row, "user_id")
         mark_active(
             uid,
-            row.get("scheduled_for"),
             row.get("created_at"),
             row.get("updated_at"),
         )
