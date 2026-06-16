@@ -162,7 +162,7 @@ class _FakeSupabase:
             ],
             "revenuecat_users": [
                 {
-                    "supabase_user_id": "user-a",
+                    "user_id": "user-a",
                     "subscription_status": "active",
                     "product_id": "fitfo_premium_annual",
                     "trial_started_at": "2026-06-01T00:00:00Z",
@@ -235,11 +235,34 @@ class _FakeSupabase:
                     "id": "saved-a",
                     "user_id": "user-a",
                     "title": "Saved Push",
+                    "job_id": "job-a",
+                    "source_url": "https://instagram.com/reel/a",
                     "saved_at": "2026-06-05T00:00:00Z",
                     "created_at": "2026-06-05T00:00:00Z",
                     "updated_at": "2026-06-05T00:00:00Z",
+                },
+                {
+                    "id": "saved-c-1",
+                    "user_id": "user-c",
+                    "title": "Saved Legs 1",
+                    "job_id": "job-c-1",
+                    "source_url": "https://instagram.com/reel/c1",
+                    "saved_at": "2026-06-07T00:00:00Z",
+                    "created_at": "2026-06-07T00:00:00Z",
+                    "updated_at": "2026-06-07T00:00:00Z",
+                },
+                {
+                    "id": "saved-c-2",
+                    "user_id": "user-c",
+                    "title": "Saved Legs 2",
+                    "job_id": "job-c-2",
+                    "source_url": "https://instagram.com/reel/c2",
+                    "saved_at": "2026-06-08T00:00:00Z",
+                    "created_at": "2026-06-08T00:00:00Z",
+                    "updated_at": "2026-06-08T00:00:00Z",
                 }
             ],
+            "scheduled_workouts": [],
             "ingestion_jobs": [
                 {
                     "id": "job-a",
@@ -371,6 +394,23 @@ def test_list_users_has_instagram_filter_paginates_in_db(monkeypatch: Any) -> No
     assert [item["profile"]["id"] for item in body["users"]] == ["user-c", "user-a"]
 
 
+def test_list_users_has_workouts_filter_counts_all_users_before_pagination(
+    monkeypatch: Any,
+) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?sort=signed_up&has_workouts=true&limit=1",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert [item["profile"]["id"] for item in body["users"]] == ["user-c"]
+
+
 def test_get_user_detail_returns_activity_and_recent_rows(monkeypatch: Any) -> None:
     _enable_admin(monkeypatch)
     client = TestClient(app)
@@ -392,4 +432,4 @@ def test_get_user_detail_returns_activity_and_recent_rows(monkeypatch: Any) -> N
         "workout-a-1",
     ]
     assert body["saved_routines"][0]["id"] == "saved-a"
-    assert body["recent_imports"][0]["id"] == "job-a"
+    assert body["recent_imports"][0]["id"] == "saved-a"
