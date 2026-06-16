@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -13,8 +14,108 @@ except ImportError:
     phonenumbers = None  # type: ignore[assignment,no-redef]
 
 
+import httpx
 from dotenv import load_dotenv
 from supabase import Client, create_client
+
+_LOG = logging.getLogger(__name__)
+
+# Supabase's edge silently closes idle keep-alive connections. When a request
+# reuses one of those already-dead pooled connections, httpx fails immediately
+# with ``RemoteProtocolError: Server disconnected`` *before sending any bytes*.
+# Such failures are safe to retry — nothing reached the server, so even
+# non-idempotent writes (insert/upsert) can't double-apply on the retry.
+_RETRYABLE_TRANSPORT_ERRORS: Tuple[type[Exception], ...] = (
+    httpx.RemoteProtocolError,
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.PoolTimeout,
+)
+_TRANSPORT_MAX_RETRIES = 2
+
+
+class _RetryingHTTPTransport(httpx.HTTPTransport):
+    """httpx transport that transparently retries transient connection errors.
+
+    Targets the stale keep-alive race against Supabase: on retry httpx opens a
+    fresh connection, which succeeds. No backoff is needed because the failure
+    happens at connection acquisition, not under load.
+    """
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        last_exc: Optional[Exception] = None
+        for attempt in range(_TRANSPORT_MAX_RETRIES + 1):
+            try:
+                return super().handle_request(request)
+            except _RETRYABLE_TRANSPORT_ERRORS as exc:
+                last_exc = exc
+                if attempt >= _TRANSPORT_MAX_RETRIES:
+                    break
+                _LOG.warning(
+                    "Supabase request transient failure (%s %s), retrying "
+                    "%d/%d: %s",
+                    request.method,
+                    request.url,
+                    attempt + 1,
+                    _TRANSPORT_MAX_RETRIES,
+                    exc,
+                )
+        assert last_exc is not None
+        raise last_exc
+
+
+def _build_hardened_transport() -> _RetryingHTTPTransport:
+    limits = httpx.Limits(
+        max_connections=100,
+        max_keepalive_connections=20,
+        # Recycle idle connections quickly so we hit a server-closed socket
+        # less often; the retry loop covers whatever slips through.
+        keepalive_expiry=5.0,
+    )
+    # http2=False: the observed "Server disconnected" GOAWAY race lives on the
+    # HTTP/2 path. HTTP/1.1 + retries is more robust against Supabase's edge.
+    return _RetryingHTTPTransport(http2=False, limits=limits, retries=1)
+
+
+def _harden_httpx_client(client: httpx.Client) -> None:
+    """Swap a live httpx.Client's transport for our retrying one."""
+    try:
+        new_transport = _build_hardened_transport()
+        old_transport = getattr(client, "_transport", None)
+        client._transport = new_transport
+        # Clear any per-host mounted transports so all traffic uses ours.
+        if getattr(client, "_mounts", None):
+            client._mounts = {}
+        if old_transport is not None and old_transport is not new_transport:
+            try:
+                old_transport.close()
+            except Exception:
+                pass
+    except Exception:
+        # Never let hardening break client creation — fall back to defaults.
+        _LOG.exception("Failed to harden Supabase httpx transport")
+
+
+def _harden_supabase_client(client: Client) -> None:
+    """Make every Supabase sub-client resilient to dropped keep-alives.
+
+    Reaches into the postgrest/storage/auth sub-clients (lazily built on first
+    access) and replaces their httpx transport. Best-effort and defensive:
+    supabase-py internals vary across versions, so a missing attribute is fine.
+    """
+    for accessor in ("postgrest", "storage", "auth"):
+        try:
+            sub = getattr(client, accessor, None)
+        except Exception:
+            sub = None
+        if sub is None:
+            continue
+        for attr in ("session", "_client", "_http_client"):
+            session = getattr(sub, attr, None)
+            if isinstance(session, httpx.Client):
+                _harden_httpx_client(session)
 
 
 def _load_env_if_missing() -> None:
@@ -48,7 +149,9 @@ def _client() -> Client:
         raise SupabaseNotConfiguredError(
             "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for persistence."
         )
-    return create_client(url, key)
+    client = create_client(url, key)
+    _harden_supabase_client(client)
+    return client
 
 
 def get_supabase() -> Client:
