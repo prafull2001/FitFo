@@ -1,47 +1,350 @@
 """Admin endpoint for the users dashboard.
 
-Returns all profiles joined with RevenueCat subscription state, workout
-counts, and onboarding info. Gated by ADMIN_USERS_ENABLED=1 env var.
+Returns profiles joined with RevenueCat subscription state, workout/import
+activity, onboarding info, and outreach links. Gated by ADMIN_USERS_ENABLED=1
+and a server-to-server X-Admin-Token header.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.routers.admin_auth import require_admin_users_access
 from app.services.supabase_db import get_supabase
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
+PROFILE_SELECT = (
+    "id, full_name, username, instagram_handle, phone, email, "
+    "apple_user_id, avatar_url, free_access_started_at, "
+    "creator_pass_code, creator_pass_redeemed_at, "
+    "creator_code_trial_code, creator_code_trial_expires_at, "
+    "created_at, updated_at"
+)
 
-def _admin_enabled() -> None:
-    if (os.environ.get("ADMIN_USERS_ENABLED") or "").strip() != "1":
-        raise HTTPException(
-            status_code=503,
-            detail="Admin users is disabled. Set ADMIN_USERS_ENABLED=1.",
+SortField = Literal[
+    "signed_up",
+    "last_active",
+    "workouts",
+    "imports",
+    "subscription",
+    "instagram",
+]
+SortDirection = Literal["asc", "desc"]
+
+
+def _clean_instagram_handle(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    handle = value.strip().lower().lstrip("@")
+    return handle or None
+
+
+def _parse_dt(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _max_iso(*values: Any) -> Optional[str]:
+    best: Optional[datetime] = None
+    for value in values:
+        parsed = _parse_dt(value)
+        if parsed is not None and (best is None or parsed > best):
+            best = parsed
+    return best.isoformat() if best is not None else None
+
+
+def _safe_rows(query: Any) -> list[dict[str, Any]]:
+    try:
+        return query.execute().data or []
+    except Exception:
+        return []
+
+
+def _rows_by_user(
+    supa: Any,
+    table: str,
+    select: str,
+    user_ids: list[str],
+    *,
+    user_column: str = "user_id",
+) -> list[dict[str, Any]]:
+    if not user_ids:
+        return []
+    return _safe_rows(supa.table(table).select(select).in_(user_column, user_ids))
+
+
+def _resolved_subscription_status(user: dict[str, Any]) -> str:
+    profile = user.get("profile") or {}
+    if profile.get("creator_pass_redeemed_at"):
+        return "creator_pass"
+    if profile.get("free_access_started_at"):
+        return "free_access"
+    subscription = user.get("subscription") or {}
+    revenuecat = user.get("revenuecat") or {}
+    return (
+        subscription.get("status")
+        or revenuecat.get("subscription_status")
+        or "unknown"
+    )
+
+
+def _posthog_project_url() -> str:
+    return (
+        os.environ.get("POSTHOG_PROJECT_URL")
+        or os.environ.get("NEXT_PUBLIC_POSTHOG_PROJECT_URL")
+        or ""
+    ).strip().rstrip("/")
+
+
+def _outreach_for_profile(profile: dict[str, Any]) -> dict[str, Optional[str]]:
+    user_id = str(profile.get("id") or "")
+    handle = _clean_instagram_handle(profile.get("instagram_handle"))
+    posthog_url = _posthog_project_url()
+    return {
+        "instagram_dm_url": f"https://ig.me/m/{handle}" if handle else None,
+        "instagram_profile_url": (
+            f"https://www.instagram.com/{handle}/" if handle else None
+        ),
+        "revenuecat_customer_url": (
+            f"https://app.revenuecat.com/customers/{user_id}" if user_id else None
+        ),
+        "posthog_person_url": (
+            f"{posthog_url}/person/{user_id}" if posthog_url and user_id else None
+        ),
+    }
+
+
+def _activity_for_users(
+    supa: Any,
+    profiles: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    user_ids = [str(p["id"]) for p in profiles if p.get("id")]
+    activity = {
+        uid: {
+            "workout_count": 0,
+            "saved_count": 0,
+            "import_count": 0,
+            "last_workout_at": None,
+            "last_import_at": None,
+            "last_active_at": None,
+        }
+        for uid in user_ids
+    }
+
+    completed_rows = _rows_by_user(
+        supa,
+        "completed_workouts",
+        "user_id, completed_at, created_at, updated_at",
+        user_ids,
+    )
+    for row in completed_rows:
+        uid = str(row.get("user_id") or "")
+        if uid not in activity:
+            continue
+        activity[uid]["workout_count"] += 1
+        activity[uid]["last_workout_at"] = _max_iso(
+            activity[uid]["last_workout_at"],
+            row.get("completed_at"),
+            row.get("created_at"),
+            row.get("updated_at"),
         )
 
+    saved_rows = _rows_by_user(
+        supa,
+        "saved_workouts",
+        "user_id, saved_at, created_at, updated_at",
+        user_ids,
+    )
+    for row in saved_rows:
+        uid = str(row.get("user_id") or "")
+        if uid not in activity:
+            continue
+        activity[uid]["saved_count"] += 1
+        activity[uid]["last_import_at"] = _max_iso(
+            activity[uid]["last_import_at"],
+            row.get("saved_at"),
+            row.get("created_at"),
+            row.get("updated_at"),
+        )
 
-@router.get("", dependencies=[Depends(_admin_enabled)])
+    import_rows = _rows_by_user(
+        supa,
+        "ingestion_jobs",
+        "user_id, created_at, updated_at",
+        user_ids,
+    )
+    for row in import_rows:
+        uid = str(row.get("user_id") or "")
+        if uid not in activity:
+            continue
+        activity[uid]["import_count"] += 1
+        activity[uid]["last_import_at"] = _max_iso(
+            activity[uid]["last_import_at"],
+            row.get("created_at"),
+            row.get("updated_at"),
+        )
+
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        if uid not in activity:
+            continue
+        activity[uid]["last_active_at"] = _max_iso(
+            profile.get("updated_at"),
+            activity[uid]["last_workout_at"],
+            activity[uid]["last_import_at"],
+        )
+
+    return activity
+
+
+def _hydrate_users(
+    supa: Any,
+    profiles: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if not profiles:
+        return []
+
+    user_ids = [str(p["id"]) for p in profiles if p.get("id")]
+
+    rc_rows = _rows_by_user(
+        supa,
+        "revenuecat_users",
+        "*",
+        user_ids,
+        user_column="supabase_user_id",
+    )
+    rc_by_user = {str(r["supabase_user_id"]): r for r in rc_rows}
+
+    sub_rows = _rows_by_user(supa, "subscription_state", "*", user_ids)
+    sub_by_user: dict[str, Any] = {}
+    for sub in sorted(
+        sub_rows,
+        key=lambda row: _parse_dt(row.get("updated_at"))
+        or datetime.min.replace(tzinfo=timezone.utc),
+        reverse=True,
+    ):
+        uid = str(sub.get("user_id") or "")
+        if uid and uid not in sub_by_user:
+            sub_by_user[uid] = sub
+
+    onboarding_rows = _rows_by_user(supa, "profile_onboarding", "*", user_ids)
+    onboarding_by_user = {str(o["user_id"]): o for o in onboarding_rows}
+
+    activity_by_user = _activity_for_users(supa, profiles)
+
+    users = []
+    for profile in profiles:
+        uid = str(profile["id"])
+        activity = activity_by_user.get(uid) or {
+            "workout_count": 0,
+            "saved_count": 0,
+            "import_count": 0,
+            "last_workout_at": None,
+            "last_import_at": None,
+            "last_active_at": profile.get("updated_at"),
+        }
+        user = {
+            "profile": profile,
+            "revenuecat": rc_by_user.get(uid),
+            "subscription": sub_by_user.get(uid),
+            "onboarding": onboarding_by_user.get(uid),
+            "activity": activity,
+            "outreach": _outreach_for_profile(profile),
+            # Backward compatibility for the existing table.
+            "workout_count": activity["workout_count"],
+        }
+        users.append(user)
+
+    return users
+
+
+def _sort_value(user: dict[str, Any], sort: SortField) -> Any:
+    profile = user["profile"]
+    activity = user["activity"]
+    if sort == "signed_up":
+        return _parse_dt(profile.get("created_at")) or datetime.min.replace(
+            tzinfo=timezone.utc
+        )
+    if sort == "last_active":
+        return _parse_dt(activity.get("last_active_at")) or datetime.min.replace(
+            tzinfo=timezone.utc
+        )
+    if sort == "workouts":
+        return int(activity.get("workout_count") or 0)
+    if sort == "imports":
+        return int(activity.get("import_count") or 0)
+    if sort == "subscription":
+        return _resolved_subscription_status(user)
+    if sort == "instagram":
+        return _clean_instagram_handle(profile.get("instagram_handle")) or ""
+    return ""
+
+
+def _apply_filters(
+    users: list[dict[str, Any]],
+    *,
+    subscription_status: str,
+    has_instagram: Optional[bool],
+    has_workouts: Optional[bool],
+) -> list[dict[str, Any]]:
+    statuses = {
+        part.strip().lower()
+        for part in subscription_status.split(",")
+        if part.strip()
+    }
+
+    filtered = users
+    if statuses:
+        filtered = [
+            user
+            for user in filtered
+            if _resolved_subscription_status(user).lower() in statuses
+        ]
+    if has_instagram is not None:
+        filtered = [
+            user
+            for user in filtered
+            if bool(_clean_instagram_handle(user["profile"].get("instagram_handle")))
+            is has_instagram
+        ]
+    if has_workouts is not None:
+        filtered = [
+            user
+            for user in filtered
+            if bool(user["activity"].get("workout_count")) is has_workouts
+        ]
+    return filtered
+
+
+@router.get("", dependencies=[Depends(require_admin_users_access)])
 def list_users(
     search: str = Query("", max_length=200),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    sort: SortField = Query("signed_up"),
+    direction: SortDirection = Query("desc"),
+    subscription_status: str = Query("", max_length=200),
+    has_instagram: Optional[bool] = Query(default=None),
+    has_workouts: Optional[bool] = Query(default=None),
 ) -> dict[str, Any]:
     supa = get_supabase()
 
-    profiles_q = (
-        supa.table("profiles")
-        .select(
-            "id, full_name, username, instagram_handle, phone, email, "
-            "apple_user_id, avatar_url, free_access_started_at, "
-            "creator_pass_code, creator_pass_redeemed_at, created_at, updated_at"
-        )
-        .order("created_at", desc=True)
-        .range(offset, offset + limit - 1)
-    )
+    profiles_q = supa.table("profiles").select(PROFILE_SELECT).range(0, 9999)
 
     needle = search.strip().lower()
     if needle:
@@ -55,86 +358,32 @@ def list_users(
 
     profiles = profiles_q.execute().data or []
     if not profiles:
-        return {"users": [], "total": 0}
+        return {"users": [], "total": 0, "limit": limit, "offset": offset}
 
-    user_ids = [p["id"] for p in profiles]
-
-    rc_rows = (
-        supa.table("revenuecat_users")
-        .select("*")
-        .in_("supabase_user_id", user_ids)
-        .execute()
-        .data
-        or []
+    users = _hydrate_users(supa, profiles)
+    users = _apply_filters(
+        users,
+        subscription_status=subscription_status,
+        has_instagram=has_instagram,
+        has_workouts=has_workouts,
     )
-    rc_by_user = {r["supabase_user_id"]: r for r in rc_rows}
-
-    sub_rows = (
-        supa.table("subscription_state")
-        .select("*")
-        .in_("user_id", user_ids)
-        .order("updated_at", desc=True)
-        .execute()
-        .data
-        or []
+    users.sort(
+        key=lambda user: _sort_value(user, sort),
+        reverse=direction == "desc",
     )
-    sub_by_user: dict[str, Any] = {}
-    for s in sub_rows:
-        uid = s["user_id"]
-        if uid not in sub_by_user:
-            sub_by_user[uid] = s
 
-    onboarding_rows = (
-        supa.table("profile_onboarding")
-        .select("*")
-        .in_("user_id", user_ids)
-        .execute()
-        .data
-        or []
-    )
-    onboarding_by_user = {o["user_id"]: o for o in onboarding_rows}
+    total = len(users)
+    page_users = users[offset : offset + limit]
 
-    try:
-        workout_counts = (
-            supa.rpc(
-                "admin_workout_counts",
-                {"user_ids": user_ids},
-            )
-            .execute()
-            .data
-            or []
-        )
-        count_by_user = {c["user_id"]: c["count"] for c in workout_counts}
-    except Exception:
-        count_by_user = {}
-
-    total_q = supa.table("profiles").select("id", count="exact")
-    if needle:
-        total_q = total_q.or_(
-            f"full_name.ilike.%{needle}%,"
-            f"username.ilike.%{needle}%,"
-            f"phone.ilike.%{needle}%,"
-            f"email.ilike.%{needle}%,"
-            f"instagram_handle.ilike.%{needle}%"
-        )
-    total_result = total_q.execute()
-    total = total_result.count if total_result.count is not None else len(profiles)
-
-    users = []
-    for p in profiles:
-        uid = p["id"]
-        users.append({
-            "profile": p,
-            "revenuecat": rc_by_user.get(uid),
-            "subscription": sub_by_user.get(uid),
-            "onboarding": onboarding_by_user.get(uid),
-            "workout_count": count_by_user.get(uid, 0),
-        })
-
-    return {"users": users, "total": total}
+    return {
+        "users": page_users,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
-@router.get("/{user_id}", dependencies=[Depends(_admin_enabled)])
+@router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
 
@@ -149,33 +398,7 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
     if not profile:
         raise HTTPException(status_code=404, detail="User not found")
 
-    rc = (
-        supa.table("revenuecat_users")
-        .select("*")
-        .eq("supabase_user_id", user_id)
-        .limit(1)
-        .execute()
-        .data
-    )
-
-    sub = (
-        supa.table("subscription_state")
-        .select("*")
-        .eq("user_id", user_id)
-        .order("updated_at", desc=True)
-        .limit(1)
-        .execute()
-        .data
-    )
-
-    onboarding = (
-        supa.table("profile_onboarding")
-        .select("*")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-        .data
-    )
+    user = _hydrate_users(supa, [profile[0]])[0]
 
     workouts = (
         supa.table("completed_workouts")
@@ -190,7 +413,18 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
 
     saved = (
         supa.table("saved_workouts")
-        .select("id, title, created_at")
+        .select("id, title, created_at, saved_at")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .limit(20)
+        .execute()
+        .data
+        or []
+    )
+
+    imports = (
+        supa.table("ingestion_jobs")
+        .select("id, source_url, status, created_at, updated_at")
         .eq("user_id", user_id)
         .order("created_at", desc=True)
         .limit(20)
@@ -200,10 +434,8 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
     )
 
     return {
-        "profile": profile[0],
-        "revenuecat": rc[0] if rc else None,
-        "subscription": sub[0] if sub else None,
-        "onboarding": onboarding[0] if onboarding else None,
+        **user,
         "recent_workouts": workouts,
         "saved_routines": saved,
+        "recent_imports": imports,
     }

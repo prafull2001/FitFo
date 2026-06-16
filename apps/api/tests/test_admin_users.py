@@ -1,0 +1,334 @@
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routers import admin_users
+
+
+class _FakeResult:
+    def __init__(self, data: list[dict[str, Any]]) -> None:
+        self.data = data
+
+
+class _FakeQuery:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = rows
+        self._eq_filters: list[tuple[str, Any]] = []
+        self._in_filters: list[tuple[str, set[Any]]] = []
+        self._search: Optional[str] = None
+        self._order: Optional[tuple[str, bool]] = None
+        self._limit: Optional[int] = None
+        self._range: Optional[tuple[int, int]] = None
+
+    def select(self, *_args: Any, **_kwargs: Any) -> "_FakeQuery":
+        return self
+
+    def eq(self, column: str, value: Any) -> "_FakeQuery":
+        self._eq_filters.append((column, value))
+        return self
+
+    def in_(self, column: str, values: list[Any]) -> "_FakeQuery":
+        self._in_filters.append((column, set(values)))
+        return self
+
+    def or_(self, expression: str) -> "_FakeQuery":
+        marker = ".ilike.%"
+        if marker in expression:
+            self._search = expression.split(marker, 1)[1].split("%", 1)[0]
+        return self
+
+    def order(self, column: str, *, desc: bool = False) -> "_FakeQuery":
+        self._order = (column, desc)
+        return self
+
+    def limit(self, count: int) -> "_FakeQuery":
+        self._limit = count
+        return self
+
+    def range(self, start: int, end: int) -> "_FakeQuery":
+        self._range = (start, end)
+        return self
+
+    def execute(self) -> _FakeResult:
+        rows = [dict(row) for row in self._rows]
+
+        for column, value in self._eq_filters:
+            rows = [row for row in rows if row.get(column) == value]
+        for column, values in self._in_filters:
+            rows = [row for row in rows if row.get(column) in values]
+        if self._search:
+            needle = self._search.lower()
+            fields = ("full_name", "username", "phone", "email", "instagram_handle")
+            rows = [
+                row
+                for row in rows
+                if any(needle in str(row.get(field) or "").lower() for field in fields)
+            ]
+        if self._order:
+            column, desc = self._order
+            rows.sort(key=lambda row: row.get(column) or "", reverse=desc)
+        if self._range:
+            start, end = self._range
+            rows = rows[start : end + 1]
+        if self._limit is not None:
+            rows = rows[: self._limit]
+
+        return _FakeResult(rows)
+
+
+class _FakeSupabase:
+    def __init__(self) -> None:
+        self.tables: dict[str, list[dict[str, Any]]] = {
+            "profiles": [
+                {
+                    "id": "user-a",
+                    "full_name": "Alice Lifter",
+                    "username": "alice",
+                    "instagram_handle": "Alice.Fit",
+                    "phone": "+15555550100",
+                    "email": "alice@example.com",
+                    "apple_user_id": "apple-a",
+                    "avatar_url": None,
+                    "free_access_started_at": None,
+                    "creator_pass_code": None,
+                    "creator_pass_redeemed_at": None,
+                    "creator_code_trial_code": None,
+                    "creator_code_trial_expires_at": None,
+                    "created_at": "2026-06-01T00:00:00Z",
+                    "updated_at": "2026-06-10T00:00:00Z",
+                },
+                {
+                    "id": "user-b",
+                    "full_name": "Nora NoIG",
+                    "username": "nora",
+                    "instagram_handle": None,
+                    "phone": "+15555550200",
+                    "email": "nora@example.com",
+                    "apple_user_id": None,
+                    "avatar_url": None,
+                    "free_access_started_at": None,
+                    "creator_pass_code": "TEAM",
+                    "creator_pass_redeemed_at": "2026-06-04T00:00:00Z",
+                    "creator_code_trial_code": None,
+                    "creator_code_trial_expires_at": None,
+                    "created_at": "2026-06-02T00:00:00Z",
+                    "updated_at": "2026-06-02T00:00:00Z",
+                },
+                {
+                    "id": "user-c",
+                    "full_name": "Cal Importer",
+                    "username": "cal",
+                    "instagram_handle": "cal.training",
+                    "phone": "+15555550300",
+                    "email": "cal@example.com",
+                    "apple_user_id": None,
+                    "avatar_url": None,
+                    "free_access_started_at": None,
+                    "creator_pass_code": None,
+                    "creator_pass_redeemed_at": None,
+                    "creator_code_trial_code": None,
+                    "creator_code_trial_expires_at": None,
+                    "created_at": "2026-06-03T00:00:00Z",
+                    "updated_at": "2026-06-03T00:00:00Z",
+                },
+            ],
+            "revenuecat_users": [
+                {
+                    "supabase_user_id": "user-a",
+                    "subscription_status": "active",
+                    "product_id": "fitfo_premium_annual",
+                    "trial_started_at": "2026-06-01T00:00:00Z",
+                    "expires_at": "2026-07-01T00:00:00Z",
+                    "last_event_type": "RENEWAL",
+                    "last_event_at": "2026-06-10T00:00:00Z",
+                }
+            ],
+            "subscription_state": [
+                {
+                    "user_id": "user-a",
+                    "status": "active",
+                    "period_type": "normal",
+                    "product_id": "fitfo_premium_annual",
+                    "trial_start_at": "2026-06-01T00:00:00Z",
+                    "trial_end_at": "2026-06-08T00:00:00Z",
+                    "current_period_start_at": "2026-06-08T00:00:00Z",
+                    "current_period_end_at": "2026-07-08T00:00:00Z",
+                    "next_charge_amount_micros": 5990000,
+                    "next_charge_currency": "USD",
+                    "cancel_reason": None,
+                    "cancelled_at": None,
+                    "last_event_type": "RENEWAL",
+                    "last_event_at": "2026-06-10T00:00:00Z",
+                    "updated_at": "2026-06-10T00:00:00Z",
+                }
+            ],
+            "profile_onboarding": [
+                {
+                    "user_id": "user-a",
+                    "goals": ["build_muscle"],
+                    "sex": "female",
+                    "training_split": "ppl",
+                    "days_per_week": 5,
+                    "weight_lbs": 145,
+                    "height_inches": 66,
+                    "experience_level": "intermediate",
+                    "age": 29,
+                    "completed_at": "2026-06-01T01:00:00Z",
+                }
+            ],
+            "completed_workouts": [
+                {
+                    "id": "workout-a-1",
+                    "user_id": "user-a",
+                    "title": "Push",
+                    "completed_at": "2026-06-11T00:00:00Z",
+                    "created_at": "2026-06-11T00:00:00Z",
+                    "updated_at": "2026-06-11T00:00:00Z",
+                },
+                {
+                    "id": "workout-a-2",
+                    "user_id": "user-a",
+                    "title": "Pull",
+                    "completed_at": "2026-06-12T00:00:00Z",
+                    "created_at": "2026-06-12T00:00:00Z",
+                    "updated_at": "2026-06-12T00:00:00Z",
+                },
+                {
+                    "id": "workout-c-1",
+                    "user_id": "user-c",
+                    "title": "Legs",
+                    "completed_at": "2026-06-09T00:00:00Z",
+                    "created_at": "2026-06-09T00:00:00Z",
+                    "updated_at": "2026-06-09T00:00:00Z",
+                },
+            ],
+            "saved_workouts": [
+                {
+                    "id": "saved-a",
+                    "user_id": "user-a",
+                    "title": "Saved Push",
+                    "saved_at": "2026-06-05T00:00:00Z",
+                    "created_at": "2026-06-05T00:00:00Z",
+                    "updated_at": "2026-06-05T00:00:00Z",
+                }
+            ],
+            "ingestion_jobs": [
+                {
+                    "id": "job-a",
+                    "user_id": "user-a",
+                    "source_url": "https://instagram.com/reel/a",
+                    "status": "complete",
+                    "created_at": "2026-06-06T00:00:00Z",
+                    "updated_at": "2026-06-06T00:00:00Z",
+                },
+                {
+                    "id": "job-c-1",
+                    "user_id": "user-c",
+                    "source_url": "https://instagram.com/reel/c1",
+                    "status": "complete",
+                    "created_at": "2026-06-07T00:00:00Z",
+                    "updated_at": "2026-06-07T00:00:00Z",
+                },
+                {
+                    "id": "job-c-2",
+                    "user_id": "user-c",
+                    "source_url": "https://instagram.com/reel/c2",
+                    "status": "failed",
+                    "created_at": "2026-06-08T00:00:00Z",
+                    "updated_at": "2026-06-08T00:00:00Z",
+                },
+            ],
+        }
+
+    def table(self, name: str) -> _FakeQuery:
+        return _FakeQuery(self.tables[name])
+
+
+def _enable_admin(monkeypatch: Any) -> None:
+    monkeypatch.setenv("ADMIN_USERS_ENABLED", "1")
+    monkeypatch.setenv("ADMIN_API_TOKEN", "test-admin-token")
+    monkeypatch.setattr(admin_users, "get_supabase", lambda: _FakeSupabase())
+
+
+def test_disabled_admin_route_returns_503(monkeypatch: Any) -> None:
+    monkeypatch.setenv("ADMIN_USERS_ENABLED", "0")
+    monkeypatch.setenv("ADMIN_API_TOKEN", "test-admin-token")
+    client = TestClient(app)
+
+    response = client.get("/admin/users", headers={"X-Admin-Token": "test-admin-token"})
+
+    assert response.status_code == 503
+
+
+def test_missing_or_wrong_admin_token_returns_401(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    missing = client.get("/admin/users")
+    wrong = client.get("/admin/users", headers={"X-Admin-Token": "wrong"})
+
+    assert missing.status_code == 401
+    assert wrong.status_code == 401
+
+
+def test_list_users_supports_search_sort_and_filters(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?sort=workouts&direction=desc&has_instagram=true",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert [item["profile"]["id"] for item in body["users"]] == ["user-a", "user-c"]
+    assert body["users"][0]["activity"]["workout_count"] == 2
+    assert body["users"][0]["activity"]["import_count"] == 1
+    assert body["users"][0]["outreach"]["instagram_dm_url"] == (
+        "https://ig.me/m/alice.fit"
+    )
+
+    search = client.get(
+        "/admin/users?search=nora",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert search.status_code == 200
+    assert search.json()["total"] == 1
+    assert search.json()["users"][0]["profile"]["id"] == "user-b"
+
+    active = client.get(
+        "/admin/users?subscription_status=active",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert active.status_code == 200
+    assert active.json()["total"] == 1
+    assert active.json()["users"][0]["profile"]["id"] == "user-a"
+
+
+def test_get_user_detail_returns_activity_and_recent_rows(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users/user-a",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile"]["id"] == "user-a"
+    assert body["activity"]["workout_count"] == 2
+    assert body["activity"]["saved_count"] == 1
+    assert body["activity"]["import_count"] == 1
+    assert body["outreach"]["instagram_dm_url"] == "https://ig.me/m/alice.fit"
+    assert [item["id"] for item in body["recent_workouts"]] == [
+        "workout-a-2",
+        "workout-a-1",
+    ]
+    assert body["saved_routines"][0]["id"] == "saved-a"
+    assert body["recent_imports"][0]["id"] == "job-a"
