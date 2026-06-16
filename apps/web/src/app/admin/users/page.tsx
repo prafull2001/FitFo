@@ -8,6 +8,13 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const ADMIN_USERS_API = "/api/admin/users";
 const PAGE_SIZE = 50;
+const INSTAGRAM_DM_MESSAGE = `Hey bro, this is Nirv from the Fitfo team.
+
+Just wanted to reach out personally and see if you've got any feedback. What's working, what's not, what you wanna see us build next.
+
+We're just getting started and your support genuinely means a lot.
+
+Appreciate you and keep crushing it 🤝`;
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -208,6 +215,26 @@ function filterToQuery(value: TernaryFilter): string | null {
   if (value === "yes") return "true";
   if (value === "no") return "false";
   return null;
+}
+
+function openInstagramDmWithMessage(
+  event: React.MouseEvent<HTMLAnchorElement>,
+  href: string,
+  options: { stopPropagation?: boolean } = {},
+): void {
+  event.preventDefault();
+  if (options.stopPropagation) {
+    event.stopPropagation();
+  }
+
+  void navigator.clipboard?.writeText(INSTAGRAM_DM_MESSAGE).catch(() => {
+    // Instagram does not expose a reliable DM-prefill URL; opening the thread
+    // still works if clipboard access is blocked by the browser.
+  });
+
+  const dmUrl = new URL(href);
+  dmUrl.searchParams.set("text", INSTAGRAM_DM_MESSAGE);
+  window.open(dmUrl.toString(), "_blank", "noopener,noreferrer");
 }
 
 async function readApiError(res: Response): Promise<string> {
@@ -774,7 +801,12 @@ function UserRow({
                 href={u.outreach.instagram_dm_url}
                 target="_blank"
                 rel="noreferrer noopener"
-                onClick={(event) => event.stopPropagation()}
+                title="Copy message and open Instagram DM"
+                onClick={(event) =>
+                  openInstagramDmWithMessage(event, u.outreach.instagram_dm_url!, {
+                    stopPropagation: true,
+                  })
+                }
                 className="rounded-full border border-border-soft px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:border-primary/40"
               >
                 DM
@@ -869,7 +901,17 @@ function UserDetail({ detail }: { detail: DetailUser }) {
 
         <div className="mt-5 flex flex-wrap gap-2">
           {detail.outreach.instagram_dm_url ? (
-            <ExternalPill href={detail.outreach.instagram_dm_url} label="DM" />
+            <ExternalPill
+              href={detail.outreach.instagram_dm_url}
+              label="DM"
+              onClick={(event) =>
+                openInstagramDmWithMessage(
+                  event,
+                  detail.outreach.instagram_dm_url!,
+                )
+              }
+              title="Copy message and open Instagram DM"
+            />
           ) : null}
           {detail.outreach.instagram_profile_url ? (
             <ExternalPill
@@ -1035,12 +1077,24 @@ function UserDetail({ detail }: { detail: DetailUser }) {
   );
 }
 
-function ExternalPill({ href, label }: { href: string; label: string }) {
+function ExternalPill({
+  href,
+  label,
+  onClick,
+  title,
+}: {
+  href: string;
+  label: string;
+  onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+  title?: string;
+}) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer noopener"
+      title={title}
+      onClick={onClick}
       className="rounded-full border border-border-soft bg-surface-raised px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:border-primary/40"
     >
       {label}
