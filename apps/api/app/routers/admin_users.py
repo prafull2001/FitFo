@@ -75,7 +75,8 @@ def _max_iso(*values: Any) -> Optional[str]:
 def _safe_rows(query: Any) -> list[dict[str, Any]]:
     try:
         return _execute_rows(query)
-    except Exception:
+    except Exception as exc:
+        logger.warning("admin users related-table query failed: %s", exc)
         return []
 
 
@@ -99,6 +100,8 @@ def _execute_rows(query: Any, *, attempts: int = 3) -> list[dict[str, Any]]:
 # keeps the in-memory sort/filter bounded if the user base grows very large.
 _PROFILE_PAGE_SIZE = 1000
 _PROFILE_FETCH_CAP = 100_000
+_RELATED_PAGE_SIZE = 1000
+_RELATED_IN_CHUNK_SIZE = 200
 
 
 def _build_profiles_query(supa: Any, needle: str) -> Any:
@@ -223,10 +226,99 @@ def _rows_by_user(
     user_ids: list[str],
     *,
     user_column: str = "user_id",
+    raise_on_error: bool = False,
 ) -> list[dict[str, Any]]:
     if not user_ids:
         return []
-    return _safe_rows(supa.table(table).select(select).in_(user_column, user_ids))
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    unique_user_ids = []
+    for user_id in user_ids:
+        if user_id not in seen:
+            seen.add(user_id)
+            unique_user_ids.append(user_id)
+
+    for chunk_start in range(0, len(unique_user_ids), _RELATED_IN_CHUNK_SIZE):
+        chunk = unique_user_ids[chunk_start : chunk_start + _RELATED_IN_CHUNK_SIZE]
+        offset = 0
+        while True:
+            try:
+                query = (
+                    supa.table(table)
+                    .select(select)
+                    .in_(user_column, chunk)
+                    .order(user_column)
+                    .order("created_at")
+                    .range(offset, offset + _RELATED_PAGE_SIZE - 1)
+                )
+                page = (
+                    _execute_rows(query) if raise_on_error else _safe_rows(query)
+                )
+            except Exception:
+                if raise_on_error:
+                    raise
+                logger.warning(
+                    "admin users %s query failed for %s",
+                    table,
+                    user_column,
+                    exc_info=True,
+                )
+                break
+            if not page:
+                break
+            rows.extend(page)
+            if len(page) < _RELATED_PAGE_SIZE:
+                break
+            offset += _RELATED_PAGE_SIZE
+    return rows
+
+
+def _row_user_id(row: dict[str, Any], *columns: str) -> str:
+    for column in columns:
+        value = row.get(column)
+        if value:
+            return str(value)
+    return ""
+
+
+def _is_imported_saved_workout(row: dict[str, Any]) -> bool:
+    return bool(
+        row.get("job_id")
+        or (isinstance(row.get("source_url"), str) and row["source_url"].strip())
+    )
+
+
+def _revenuecat_rows_by_user(
+    supa: Any,
+    user_ids: list[str],
+) -> dict[str, dict[str, Any]]:
+    try:
+        rows = _rows_by_user(
+            supa,
+            "revenuecat_users",
+            "*",
+            user_ids,
+            raise_on_error=True,
+        )
+    except Exception:
+        # Older local installs used `supabase_user_id`; the production admin
+        # table uses `user_id`. Keep the fallback so the dashboard survives
+        # either schema during deploys/migrations.
+        rows = _rows_by_user(
+            supa,
+            "revenuecat_users",
+            "*",
+            user_ids,
+            user_column="supabase_user_id",
+        )
+
+    rc_by_user: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        uid = _row_user_id(row, "user_id", "supabase_user_id")
+        if uid:
+            rc_by_user[uid] = row
+    return rc_by_user
 
 
 def _resolved_subscription_status(user: dict[str, Any]) -> str:
@@ -287,6 +379,14 @@ def _activity_for_users(
         for uid in user_ids
     }
 
+    def mark_active(uid: str, *values: Any) -> None:
+        if uid not in activity:
+            return
+        activity[uid]["last_active_at"] = _max_iso(
+            activity[uid]["last_active_at"],
+            *values,
+        )
+
     completed_rows = _rows_by_user(
         supa,
         "completed_workouts",
@@ -294,7 +394,7 @@ def _activity_for_users(
         user_ids,
     )
     for row in completed_rows:
-        uid = str(row.get("user_id") or "")
+        uid = _row_user_id(row, "user_id")
         if uid not in activity:
             continue
         activity[uid]["workout_count"] += 1
@@ -304,38 +404,44 @@ def _activity_for_users(
             row.get("created_at"),
             row.get("updated_at"),
         )
+        mark_active(uid, activity[uid]["last_workout_at"])
 
     saved_rows = _rows_by_user(
         supa,
         "saved_workouts",
-        "user_id, saved_at, created_at, updated_at",
+        "user_id, job_id, source_url, saved_at, created_at, updated_at",
         user_ids,
     )
     for row in saved_rows:
-        uid = str(row.get("user_id") or "")
+        uid = _row_user_id(row, "user_id")
         if uid not in activity:
             continue
         activity[uid]["saved_count"] += 1
-        activity[uid]["last_import_at"] = _max_iso(
-            activity[uid]["last_import_at"],
+        saved_at = _max_iso(
             row.get("saved_at"),
             row.get("created_at"),
             row.get("updated_at"),
         )
-
-    import_rows = _rows_by_user(
-        supa,
-        "ingestion_jobs",
-        "user_id, created_at, updated_at",
-        user_ids,
-    )
-    for row in import_rows:
-        uid = str(row.get("user_id") or "")
-        if uid not in activity:
+        mark_active(uid, saved_at)
+        if not _is_imported_saved_workout(row):
             continue
         activity[uid]["import_count"] += 1
         activity[uid]["last_import_at"] = _max_iso(
             activity[uid]["last_import_at"],
+            saved_at,
+        )
+        mark_active(uid, activity[uid]["last_import_at"])
+
+    scheduled_rows = _rows_by_user(
+        supa,
+        "scheduled_workouts",
+        "user_id, scheduled_for, created_at, updated_at",
+        user_ids,
+    )
+    for row in scheduled_rows:
+        uid = _row_user_id(row, "user_id")
+        mark_active(
+            uid,
             row.get("created_at"),
             row.get("updated_at"),
         )
@@ -345,9 +451,9 @@ def _activity_for_users(
         if uid not in activity:
             continue
         activity[uid]["last_active_at"] = _max_iso(
+            profile.get("created_at"),
             profile.get("updated_at"),
-            activity[uid]["last_workout_at"],
-            activity[uid]["last_import_at"],
+            activity[uid]["last_active_at"],
         )
 
     return activity
@@ -362,14 +468,7 @@ def _hydrate_users(
 
     user_ids = [str(p["id"]) for p in profiles if p.get("id")]
 
-    rc_rows = _rows_by_user(
-        supa,
-        "revenuecat_users",
-        "*",
-        user_ids,
-        user_column="supabase_user_id",
-    )
-    rc_by_user = {str(r["supabase_user_id"]): r for r in rc_rows}
+    rc_by_user = _revenuecat_rows_by_user(supa, user_ids)
 
     sub_rows = _rows_by_user(supa, "subscription_state", "*", user_ids)
     sub_by_user: dict[str, Any] = {}
@@ -384,7 +483,11 @@ def _hydrate_users(
             sub_by_user[uid] = sub
 
     onboarding_rows = _rows_by_user(supa, "profile_onboarding", "*", user_ids)
-    onboarding_by_user = {str(o["user_id"]): o for o in onboarding_rows}
+    onboarding_by_user = {
+        _row_user_id(row, "user_id"): row
+        for row in onboarding_rows
+        if _row_user_id(row, "user_id")
+    }
 
     activity_by_user = _activity_for_users(supa, profiles)
 
@@ -599,16 +702,29 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
         or []
     )
 
-    imports = (
-        supa.table("ingestion_jobs")
-        .select("id, source_url, status, created_at, updated_at")
+    saved_import_rows = (
+        supa.table("saved_workouts")
+        .select("id, title, job_id, source_url, saved_at, created_at, updated_at")
         .eq("user_id", user_id)
-        .order("created_at", desc=True)
-        .limit(20)
+        .order("saved_at", desc=True)
+        .limit(100)
         .execute()
         .data
         or []
     )
+    imports = [
+        {
+            "id": row.get("id"),
+            "title": row.get("title"),
+            "job_id": row.get("job_id"),
+            "source_url": row.get("source_url"),
+            "status": "saved",
+            "created_at": row.get("saved_at") or row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+        }
+        for row in saved_import_rows
+        if _is_imported_saved_workout(row)
+    ][:20]
 
     return {
         **user,
