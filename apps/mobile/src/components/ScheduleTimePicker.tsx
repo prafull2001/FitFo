@@ -1,5 +1,12 @@
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  useMemo,
+  useState } from "react";
+import { Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "./LocalizedText";
 
 import {
   DEFAULT_SCHEDULE_TIME_MINUTES,

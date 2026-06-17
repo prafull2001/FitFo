@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,10 +13,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
@@ -23,6 +26,10 @@ import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { getTheme, type ThemeMode } from "../theme";
 import type { UserProfile } from "../types";
+import {
+  SUPPORTED_LANGUAGES,
+  useLocalization,
+} from "../lib/localization";
 
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 const USERNAME_DEBOUNCE_MS = 350;
@@ -74,6 +81,7 @@ export function ProfileScreen({
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const posthog = usePostHog();
+  const { language, setLanguage } = useLocalization();
 
   const handleSuggestFeatures = () => {
     openFeatureSuggestion((event) => posthog.capture(event));
@@ -136,6 +144,7 @@ export function ProfileScreen({
   const styles = createStyles(theme);
   // Username modal state
   const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
+  const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [draftUsername, setDraftUsername] = useState(profile.username ?? "");
   const [usernameAvailability, setUsernameAvailability] = useState<
     "idle" | "checking" | "available" | "taken" | "error"
@@ -209,6 +218,9 @@ export function ProfileScreen({
   const displayName = hasGenericName && profile.username
     ? `@${profile.username}`
     : profile.full_name;
+  const selectedLanguage =
+    SUPPORTED_LANGUAGES.find((option) => option.code === language) ??
+    SUPPORTED_LANGUAGES[0];
 
   const initials = profile.full_name
     .split(" ")
@@ -373,6 +385,22 @@ export function ProfileScreen({
             />
           </View>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setIsLanguageModalOpen(true)}
+          style={styles.infoCard}
+        >
+          <View style={styles.infoIcon}>
+            <Ionicons color={theme.colors.primary} name="globe-outline" size={18} />
+          </View>
+          <View style={styles.infoCopy}>
+            <Text style={styles.infoTitle}>Language</Text>
+            <Text translate={false} style={styles.infoBody}>
+              {selectedLanguage.nativeName}
+            </Text>
+          </View>
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        </Pressable>
         {onEditOnboarding ? (
           <Pressable onPress={onEditOnboarding} style={styles.infoCard}>
             <View style={styles.infoIcon}>
@@ -554,6 +582,74 @@ export function ProfileScreen({
               </View>
             </View>
           </KeyboardAvoidingView>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setIsLanguageModalOpen(false)}
+        transparent
+        visible={isLanguageModalOpen}
+      >
+        <View style={styles.modalOuter}>
+          <Pressable
+            onPress={() => setIsLanguageModalOpen(false)}
+            style={styles.modalBackdrop}
+          />
+          <View style={styles.modalRoot}>
+            <View style={[styles.modalCard, styles.languageModalCard]}>
+              <Text style={styles.modalTitle}>App language</Text>
+              <Text style={styles.modalCaption}>
+                Fitfo will keep using this language across the app.
+              </Text>
+              <ScrollView
+                contentContainerStyle={styles.languageModalContent}
+                showsVerticalScrollIndicator={false}
+                style={styles.languageModalList}
+              >
+                {SUPPORTED_LANGUAGES.map((option) => {
+                  const active = option.code === language;
+                  return (
+                    <Pressable
+                      accessibilityLabel={`Use ${option.englishName}`}
+                      accessibilityRole="button"
+                      key={option.code}
+                      onPress={() => {
+                        void setLanguage(option.code);
+                        setIsLanguageModalOpen(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.languageOptionRow,
+                        active ? styles.languageOptionRowActive : null,
+                        pressed ? styles.languageOptionRowPressed : null,
+                      ]}
+                    >
+                      <View style={styles.languageOptionCopy}>
+                        <Text translate={false} style={styles.languageOptionNative}>
+                          {option.nativeName}
+                        </Text>
+                        {language === "en" ? (
+                          <Text translate={false} style={styles.languageOptionEnglish}>
+                            {option.englishName}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View
+                        style={[
+                          styles.languageOptionCheck,
+                          active ? styles.languageOptionCheckActive : null,
+                        ]}
+                      >
+                        {active ? (
+                          <Ionicons color={theme.colors.surface} name="checkmark" size={14} />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
         </View>
       </Modal>
     </>
@@ -982,6 +1078,72 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "400",
       lineHeight: 20,
       marginTop: -6,
+    },
+    languageModalCard: {
+      maxHeight: "82%",
+      paddingBottom: 18,
+    },
+    languageModalList: {
+      marginHorizontal: -4,
+    },
+    languageModalContent: {
+      gap: 10,
+      paddingHorizontal: 4,
+      paddingBottom: 4,
+    },
+    languageOptionRow: {
+      minHeight: 62,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    languageOptionRowActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.10)",
+    },
+    languageOptionRowPressed: {
+      opacity: 0.88,
+      transform: [{ scale: 0.99 }],
+    },
+    languageOptionCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    languageOptionNative: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 16,
+      fontWeight: "800",
+      lineHeight: 21,
+    },
+    languageOptionEnglish: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 12,
+      fontWeight: "500",
+      lineHeight: 17,
+    },
+    languageOptionCheck: {
+      width: 26,
+      height: 26,
+      borderRadius: 999,
+      borderWidth: 1.5,
+      borderColor: theme.colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    languageOptionCheckActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.primary,
     },
     modalInput: {
       marginTop: 4,

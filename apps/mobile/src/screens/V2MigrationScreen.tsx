@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState } from "react";
 import {
   ActivityIndicator,
   Image,
   type ImageSourcePropType,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { MeasurementUnitsToggle } from "../components/MeasurementUnitsToggle";

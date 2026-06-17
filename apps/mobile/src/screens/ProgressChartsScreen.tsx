@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
   type ReactNode,
-} from "react";
+  } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,10 +16,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 

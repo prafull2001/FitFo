@@ -5,7 +5,7 @@ import {
   useState,
   type Dispatch,
   type SetStateAction,
-} from "react";
+  } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -17,10 +17,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState } from "react";
 import {
   Alert,
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { getWorkoutImage } from "../lib/workoutImages";
 import Svg, { Circle } from "react-native-svg";

@@ -2,10 +2,10 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 

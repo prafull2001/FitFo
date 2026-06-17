@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import {
   ActivityIndicator,
@@ -8,10 +13,10 @@ import {
   Linking,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "./src/components/LocalizedText";
 import {
   SafeAreaProvider,
   SafeAreaView,
@@ -238,6 +243,7 @@ import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmation
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
+import { LocalizationProvider } from "./src/lib/localization";
 import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
@@ -293,7 +299,7 @@ interface ScheduledConfirmationState {
   origin: "share" | "manual";
 }
 
-const AUTH_LANDING_AUTH_INDEX = 9;
+const AUTH_LANDING_AUTH_INDEX = 10;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -5161,6 +5167,7 @@ export default function App() {
       : undefined;
 
   return (
+    <LocalizationProvider>
     <PostHogProvider
       autocapture={{ captureTouches: true, captureScreens: false }}
       client={posthog}
@@ -5622,6 +5629,7 @@ export default function App() {
     </GestureHandlerRootView>
     </SafeAreaProvider>
     </PostHogProvider>
+    </LocalizationProvider>
   );
 }
 

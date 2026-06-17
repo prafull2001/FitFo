@@ -5,7 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
-} from "react";
+  } from "react";
 import {
   Image,
   type LayoutChangeEvent,
@@ -14,11 +14,11 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   UIManager,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { getWorkoutImage } from "../lib/workoutImages";
 

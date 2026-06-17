@@ -1,5 +1,11 @@
 import React, { useState, useRef, useEffect } from "react";
-import { View, Text, Pressable, StyleSheet, Image } from "react-native";
+import {
+  View,
+  Pressable,
+  StyleSheet,
+  Image,
+} from "react-native";
+import { Text } from "../LocalizedText";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";

@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
   View,
-  Text,
   Pressable,
-  TextInput,
   ScrollView,
   StyleSheet,
   Animated,
 } from "react-native";
+import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";

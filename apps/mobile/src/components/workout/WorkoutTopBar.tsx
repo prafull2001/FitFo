@@ -1,5 +1,11 @@
 import React, { type RefObject } from "react";
-import { View, Text, Pressable, StyleSheet, Image } from "react-native";
+import {
+  View,
+  Pressable,
+  StyleSheet,
+  Image,
+} from "react-native";
+import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import {
   getImportSourceIconColor,

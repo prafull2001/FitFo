@@ -2,12 +2,12 @@ import React, { useRef, useEffect } from "react";
 import {
   Modal,
   View,
-  Text,
   Pressable,
   ScrollView,
   StyleSheet,
   Animated,
 } from "react-native";
+import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";

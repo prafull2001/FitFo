@@ -1,5 +1,10 @@
-import { forwardRef } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import {
+  forwardRef } from "react";
+import { Image,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../LocalizedText";
 
 import { F } from "../../lib/fonts";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";

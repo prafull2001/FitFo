@@ -1,12 +1,13 @@
-import { useState } from "react";
+import {
+  useState } from "react";
 import {
   ActivityIndicator,
   Modal,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { F } from "../../lib/fonts";

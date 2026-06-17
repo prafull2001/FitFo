@@ -3,12 +3,11 @@ import {
   Linking,
   Modal,
   View,
-  Text,
   Pressable,
-  TextInput,
   StyleSheet,
   Animated,
 } from "react-native";
+import { Text, TextInput } from "../LocalizedText";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 import {

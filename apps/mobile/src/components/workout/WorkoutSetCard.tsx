@@ -3,12 +3,11 @@ import {
   Keyboard,
   Modal,
   View,
-  Text,
-  TextInput,
   Pressable,
   StyleSheet,
   type KeyboardTypeOptions,
 } from "react-native";
+import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import Animated, {

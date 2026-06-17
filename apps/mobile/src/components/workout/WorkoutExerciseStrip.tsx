@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import {
+  View,
+  Pressable,
+  StyleSheet,
+} from "react-native";
+import { Text } from "../LocalizedText";
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";

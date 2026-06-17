@@ -41,10 +41,22 @@ import type {
 } from "../types";
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
+const LOCAL_DEV_API_BASE = "http://localhost:8000";
 
 export interface AppVersionRequirementsResponse {
   minimum_supported_version: string;
   update_required: boolean;
+}
+
+export interface TranslationBatchRequest {
+  targetLanguage: string;
+  targetLanguageName?: string;
+  strings: string[];
+}
+
+export interface TranslationBatchResponse {
+  target_language: string;
+  translations: Record<string, string>;
 }
 
 export async function fetchAppVersionRequirements(params: {
@@ -56,6 +68,40 @@ export async function fetchAppVersionRequirements(params: {
     platform: params.platform,
   });
   return request<AppVersionRequirementsResponse>(`/app/version?${query}`);
+}
+
+export async function translateAppStrings(
+  params: TranslationBatchRequest,
+): Promise<TranslationBatchResponse> {
+  const init: RequestOptions = {
+    method: "POST",
+    body: JSON.stringify({
+      target_language: params.targetLanguage,
+      target_language_name: params.targetLanguageName,
+      strings: params.strings,
+    }),
+    retries: 1,
+    timeoutMs: 45_000,
+  };
+
+  try {
+    return await request<TranslationBatchResponse>("/app/translations", init);
+  } catch (error) {
+    if (
+      __DEV__ &&
+      error instanceof ApiError &&
+      error.status === 404 &&
+      API_BASE !== LOCAL_DEV_API_BASE
+    ) {
+      return request<TranslationBatchResponse>("/app/translations", {
+        ...init,
+        apiBaseUrl: LOCAL_DEV_API_BASE,
+        retries: 0,
+        timeoutMs: 12_000,
+      });
+    }
+    throw error;
+  }
 }
 
 // ─── Paywall / IAP policy (App Store Guideline 3.1.1) ──────────────────────
@@ -167,6 +213,7 @@ function messageFromValidationDetail(detail: unknown): string | null {
 
 interface RequestOptions extends RequestInit {
   accessToken?: string;
+  apiBaseUrl?: string;
   /**
    * Number of *additional* attempts for transient failures. Defaults to a
    * small retry budget for idempotent (GET/HEAD) requests and 0 for
@@ -219,17 +266,25 @@ async function performFetch(
   }
 
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const apiBaseUrl = init?.apiBaseUrl ?? API_BASE;
+  const {
+    accessToken,
+    apiBaseUrl: _apiBaseUrl,
+    retries: _retries,
+    timeoutMs: _timeoutMs,
+    ...fetchInit
+  } = init ?? {};
 
   try {
-    return await fetch(`${API_BASE}${path}`, {
-      ...init,
+    return await fetch(`${apiBaseUrl}${path}`, {
+      ...fetchInit,
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(init?.accessToken
-          ? { Authorization: `Bearer ${init.accessToken}` }
+        ...(accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
           : {}),
-        ...init?.headers,
+        ...fetchInit.headers,
       },
     });
   } finally {

@@ -1,4 +1,11 @@
-import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Linking,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../components/LocalizedText";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { F } from "../lib/fonts";
