@@ -54,6 +54,7 @@ interface SavedWorkoutsScreenProps {
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
+  onOpenCreatorWorkouts: () => void;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
   onOpenSavedList: () => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
@@ -702,6 +703,7 @@ export function SavedWorkoutsScreen({
   isScheduleLoading,
   onAddWorkout,
   onBuildCustomProgram,
+  onOpenCreatorWorkouts,
   onOpenCompletedSession,
   onOpenSavedList,
   onOpenWorkout,
@@ -948,6 +950,27 @@ export function SavedWorkoutsScreen({
       ) : null}
 
       <View>
+      <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open creator workouts"
+          onPress={onOpenCreatorWorkouts}
+          style={({ pressed }) => [
+            styles.listRow,
+            pressed ? styles.bentoPressed : null,
+          ]}
+        >
+          <Ionicons color={accent} name="people-outline" size={20} />
+          <View style={styles.listRowTextBlock}>
+            <Text numberOfLines={1} style={styles.listRowTitle}>
+              Creator Workouts
+            </Text>
+            <Text numberOfLines={1} style={styles.listRowSub}>
+              Browse coach-built programs
+            </Text>
+          </View>
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        </Pressable>
+        <View style={styles.listRowDivider} />
         <SavedLibraryBento
           onMeasured={onSavedWorkoutsCardMeasured}
           onPress={onOpenSavedList}
@@ -955,6 +978,8 @@ export function SavedWorkoutsScreen({
           tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
         />
         <View style={styles.listRowDivider} />
+        
+        
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={

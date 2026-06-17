@@ -226,6 +226,9 @@ import {
 } from "./src/screens/SavedWorkoutDetailScreen";
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
+import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
+import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
+import { getCreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
 import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmationScreen";
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
@@ -595,6 +598,10 @@ export default function App() {
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
+  const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
+  const [selectedCreatorWorkoutsId, setSelectedCreatorWorkoutsId] = useState<
+    string | null
+  >(null);
   const [activeSession, setActiveSession] = useState<ActiveSessionPreview | null>(
     null,
   );
@@ -4894,6 +4901,31 @@ export default function App() {
     }
 
     if (activeTab === "saved") {
+      const selectedCreator = selectedCreatorWorkoutsId
+        ? getCreatorWorkoutCatalog(selectedCreatorWorkoutsId)
+        : undefined;
+      if (selectedCreator) {
+        return (
+          <CreatorWorkoutLibraryScreen
+            creator={selectedCreator}
+            onBack={() => setSelectedCreatorWorkoutsId(null)}
+            onOpenWorkout={handleOpenSavedRoutine}
+            onStartSession={handleStartSessionWithPreview}
+            themeMode={themeMode}
+          />
+        );
+      }
+      if (isCreatorWorkoutsVisible) {
+        return (
+          <CreatorWorkoutsScreen
+            onBack={() => setIsCreatorWorkoutsVisible(false)}
+            onOpenCreator={(creator) =>
+              setSelectedCreatorWorkoutsId(creator.id)
+            }
+            themeMode={themeMode}
+          />
+        );
+      }
       if (isSavedLibraryVisible) {
         return (
           <SavedLibraryScreen
@@ -4942,6 +4974,10 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
+          onOpenCreatorWorkouts={() => {
+            setIsCreatorWorkoutsVisible(true);
+            setSelectedCreatorWorkoutsId(null);
+          }}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
           onSavedWorkoutsCardMeasured={(rect) => {
             if (hubTourStep === "saved_card") {
