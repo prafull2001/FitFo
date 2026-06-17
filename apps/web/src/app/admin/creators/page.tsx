@@ -84,7 +84,7 @@ export default function AdminCreatorsPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-12">
+    <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
       <header className="mb-8">
         <h1 className="font-display text-3xl font-bold">Creators</h1>
         <p className="mt-2 text-text-secondary">
