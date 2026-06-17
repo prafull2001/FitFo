@@ -441,8 +441,7 @@ export function buildCreatorWorkoutCatalogFromApi(
         profileUrls: profileUrlsFor(creator.platform, creator.handle),
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
-    })
-    .filter((creator) => creator.workouts.length > 0);
+    });
 }
 
 export function createCreatorWorkoutPreview(

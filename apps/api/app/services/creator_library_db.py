@@ -411,11 +411,12 @@ def bulk_review_workouts(
 
 def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
     """
-    Public mobile feed: approved + ready workouts grouped by their creator.
+    Public mobile feed: creators grouped with their approved + ready workouts.
 
-    Workouts with no assigned creator are skipped (the mobile catalog is
-    creator-centric). Thumbnails are signed on read. Ordered newest-first
-    within each creator; creators ordered by handle.
+    Every row in ``creators`` is included so the Coaches list can surface a
+    coach before their first workout is approved. Workouts with no assigned
+    creator are skipped. Thumbnails are signed on read. Creators ordered by
+    handle; workouts newest-first within each creator.
     """
     supa = get_supabase()
     rows = (
@@ -458,6 +459,26 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
                 "equipment": row.get("equipment") or [],
             }
         )
+
+    # Coaches without approved workouts yet still appear in the mobile feed.
+    all_creators = (
+        supa.table("creators")
+        .select("id, handle, display_name, platform, avatar_url")
+        .order("handle", desc=False)
+        .execute()
+    )
+    for creator in all_creators.data or []:
+        cid = creator.get("id")
+        if not cid or cid in grouped:
+            continue
+        grouped[cid] = {
+            "id": cid,
+            "handle": creator.get("handle"),
+            "display_name": creator.get("display_name"),
+            "platform": creator.get("platform"),
+            "avatar_url": creator.get("avatar_url"),
+            "workouts": [],
+        }
 
     return sorted(grouped.values(), key=lambda c: (c.get("handle") or ""))
 

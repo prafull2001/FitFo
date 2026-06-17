@@ -220,7 +220,18 @@ export function CreatorWorkoutsScreen({
       </View>
 
       <View style={styles.coachCard}>
-        {catalog.map((creator, index) => (
+        {loading && catalog.length === 0 ? (
+          <View style={styles.coachEmpty}>
+            <ActivityIndicator color={accent} />
+          </View>
+        ) : catalog.length === 0 ? (
+          <View style={styles.coachEmpty}>
+            <Text style={styles.stateText}>
+              No coaches yet. Check back soon.
+            </Text>
+          </View>
+        ) : (
+          catalog.map((creator, index) => (
           <Pressable
             key={creator.id}
             accessibilityRole="button"
@@ -250,7 +261,8 @@ export function CreatorWorkoutsScreen({
               size={18}
             />
           </Pressable>
-        ))}
+          ))
+        )}
       </View>
     </ScrollView>
   );
@@ -456,6 +468,12 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: theme.colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
+    },
+    coachEmpty: {
+      paddingVertical: 32,
+      paddingHorizontal: 20,
+      alignItems: "center",
+      justifyContent: "center",
     },
     coachRow: {
       flexDirection: "row",
