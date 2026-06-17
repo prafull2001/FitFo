@@ -18,6 +18,7 @@ import {
   retryWorkout,
   reviewWorkout,
   updateCreator,
+  uploadCreatorAvatar,
 } from "@/lib/library";
 
 const ADMIN_ENABLED =
@@ -132,6 +133,7 @@ function LibraryPageInner() {
   // Inline "edit creator" panel (shown when a creator filter is active).
   const [creatorEdit, setCreatorEdit] = useState<CreatorEdit | null>(null);
   const [savingCreator, setSavingCreator] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [creatorSaved, setCreatorSaved] = useState(false);
   const populatedCreatorIdRef = useRef<string | null>(null);
 
@@ -283,6 +285,30 @@ function LibraryPageInner() {
     }
   };
 
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeCreator) return;
+    e.target.value = "";
+    setUploadingAvatar(true);
+    setCreatorSaved(false);
+    setError(null);
+    try {
+      const updated = await uploadCreatorAvatar(activeCreator.id, file);
+      setCreatorEdit((prev) =>
+        prev
+          ? { ...prev, avatar_url: updated.avatar_url ?? prev.avatar_url }
+          : prev,
+      );
+      const r = await listCreators();
+      setCreators(r.items);
+      setCreatorSaved(true);
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const submitIngest = async () => {
     const urls = urlsText
       .split(/[\n,]/)
@@ -394,12 +420,30 @@ function LibraryPageInner() {
         <section className="mb-8 rounded-2xl border border-border bg-surface p-5">
           <h2 className="mb-3 font-display text-lg font-semibold">Edit creator</h2>
           <div className="flex gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={creatorEdit.avatar_url || "/logo.png"}
-              alt=""
-              className="h-16 w-16 shrink-0 rounded-full bg-surface-muted object-cover"
-            />
+            <div className="flex shrink-0 flex-col items-center gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={creatorEdit.avatar_url || "/logo.png"}
+                alt=""
+                className="h-16 w-16 rounded-full bg-surface-muted object-cover"
+              />
+              <label
+                className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary ${
+                  uploadingAvatar || savingCreator
+                    ? "pointer-events-none opacity-50"
+                    : ""
+                }`}
+              >
+                {uploadingAvatar ? "Uploading…" : "Upload photo"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={handleAvatarUpload}
+                  disabled={uploadingAvatar || savingCreator}
+                />
+              </label>
+            </div>
             <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-sm text-text-secondary">
                 Platform
@@ -448,7 +492,7 @@ function LibraryPageInner() {
                   disabled={savingCreator}
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+              <label className="flex flex-col gap-1 text-sm text-text-secondary sm:col-span-2">
                 Avatar URL
                 <input
                   className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
@@ -458,8 +502,8 @@ function LibraryPageInner() {
                       p ? { ...p, avatar_url: e.target.value } : p,
                     )
                   }
-                  placeholder="https://…/avatar.jpg"
-                  disabled={savingCreator}
+                  placeholder="https://…/avatar.jpg — or upload a photo"
+                  disabled={savingCreator || uploadingAvatar}
                 />
               </label>
             </div>

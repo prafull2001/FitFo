@@ -143,6 +143,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function requestMultipart<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(body);
+      message = parsed.detail || message;
+    } catch {
+      if (body) message = body;
+    }
+    throw new LibraryApiError(res.status, message);
+  }
+  return res.json() as Promise<T>;
+}
+
 // ─── creators ─────────────────────────────────────────────────────────────
 
 export async function listCreators(): Promise<{ items: Creator[] }> {
@@ -177,6 +196,18 @@ export async function updateCreator(
       method: "PATCH",
       body: JSON.stringify(args),
     },
+  );
+}
+
+export async function uploadCreatorAvatar(
+  creatorId: string,
+  file: File,
+): Promise<Omit<Creator, "counts">> {
+  const form = new FormData();
+  form.append("file", file);
+  return requestMultipart<Omit<Creator, "counts">>(
+    `/admin/library/creators/${creatorId}/avatar`,
+    form,
   );
 }
 

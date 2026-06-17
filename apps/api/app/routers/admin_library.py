@@ -18,7 +18,7 @@ import logging
 import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.services import creator_library_db, job_queue
@@ -122,6 +122,37 @@ async def update_creator(creator_id: str, body: UpdateCreatorRequest) -> dict[st
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/creators/{creator_id}/avatar", dependencies=[Depends(_admin_enabled)])
+async def upload_creator_avatar(
+    creator_id: str,
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Upload a JPEG/PNG/WebP from disk and set ``creators.avatar_url``."""
+    try:
+        raw = await file.read()
+        if len(raw) > creator_library_db.AVATAR_MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Photo must be smaller than 2.5 MB.",
+            )
+        public_url = creator_library_db.upload_creator_avatar_bytes(creator_id, raw)
+        return creator_library_db.update_creator(
+            creator_id,
+            fields={"avatar_url": public_url},
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to upload avatar: {exc}",
+        ) from exc
 
 
 # ─── workouts ───────────────────────────────────────────────────────────

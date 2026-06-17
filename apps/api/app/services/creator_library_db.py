@@ -11,8 +11,12 @@ pasted creator video links into reviewable, taggable workouts.
 from typing import Any, Optional
 
 from app.services.supabase_db import (
+    AVATAR_MAX_UPLOAD_BYTES,
     create_signed_download_url_for_path,
+    detect_profile_image_payload,
     get_supabase,
+    profile_avatar_public_url,
+    upload_bytes_to_storage,
 )
 
 
@@ -93,6 +97,33 @@ def create_creator(
     if not result.data:
         raise RuntimeError("Supabase insert (creators) returned no data")
     return result.data[0]
+
+
+def _avatar_bucket() -> str:
+    import os
+
+    return (os.environ.get("SUPABASE_AVATAR_BUCKET") or "profile-avatars").strip()
+
+
+def creator_avatar_storage_path(creator_id: str) -> str:
+    return f"creators/{creator_id}/avatar"
+
+
+def upload_creator_avatar_bytes(creator_id: str, data: bytes) -> str:
+    """Store a validated JPEG/PNG/WebP in Supabase and return its public URL."""
+    if len(data) > AVATAR_MAX_UPLOAD_BYTES:
+        raise ValueError("Photo must be smaller than 2.5 MB.")
+    content_type = detect_profile_image_payload(data)
+    bucket = _avatar_bucket()
+    path = creator_avatar_storage_path(creator_id)
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
 _CREATOR_UPDATE_FIELDS = {"platform", "handle", "display_name", "avatar_url", "notes"}
