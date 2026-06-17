@@ -365,8 +365,28 @@ const SPECIALTY_BY_GOAL: Record<string, string> = {
   recovery: "Recovery",
 };
 
+const COACH_TYPE_LABELS: Record<string, string> = {
+  hypertrophy: "Hypertrophy",
+  strength: "Strength",
+  athletic: "Athletic",
+  hybrid: "Hybrid",
+  bodybuilding: "Bodybuilding",
+  powerlifting: "Powerlifting",
+  calisthenics: "Calisthenics",
+  fat_loss: "Fat loss",
+  mobility: "Mobility",
+  general_fitness: "General fitness",
+  mindset: "Mindset",
+  recovery: "Recovery",
+};
+
 function titleCase(value: string): string {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
+}
+
+function formatCoachType(type: string | null | undefined): string {
+  if (!type) return "";
+  return COACH_TYPE_LABELS[type] ?? titleCase(type.replaceAll("_", " "));
 }
 
 function deriveSpecialty(workouts: CreatorWorkoutApiCreator["workouts"]): string {
@@ -409,6 +429,21 @@ function profileUrlsFor(
   return [`https://www.tiktok.com/@${clean}`];
 }
 
+function buildProfileUrls(creator: CreatorWorkoutApiCreator): string[] {
+  const links = creator.social_links ?? {};
+  const urls: string[] = [];
+  for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
+    const url = links[key];
+    if (typeof url === "string" && url.trim()) {
+      urls.push(url.trim());
+    }
+  }
+  if (urls.length > 0) {
+    return urls;
+  }
+  return profileUrlsFor(creator.platform, creator.handle);
+}
+
 export function buildCreatorWorkoutCatalogFromApi(
   creators: CreatorWorkoutApiCreator[],
 ): CreatorWorkoutCatalog[] {
@@ -435,10 +470,16 @@ export function buildCreatorWorkoutCatalogFromApi(
       return {
         id: creator.id,
         name: creator.display_name || creator.handle || "Creator",
-        specialty: deriveSpecialty(creator.workouts),
+        specialty:
+          formatCoachType(creator.coach_type) ||
+          deriveSpecialty(creator.workouts) ||
+          "Coach",
         handle: (creator.handle || "").replace(/^@/, ""),
         avatar,
-        profileUrls: profileUrlsFor(creator.platform, creator.handle),
+        profileUrls: buildProfileUrls(creator),
+        accent: creator.accent_color ?? undefined,
+        tagline: creator.tagline ?? undefined,
+        bio: creator.bio ?? undefined,
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
     });

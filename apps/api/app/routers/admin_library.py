@@ -44,6 +44,21 @@ class CreateCreatorRequest(BaseModel):
     handle: str = Field(..., min_length=1, max_length=128)
     display_name: Optional[str] = Field(None, max_length=256)
     avatar_url: Optional[str] = Field(None, max_length=2048)
+    coach_type: Optional[str] = Field(None, max_length=64)
+    tagline: Optional[str] = Field(None, max_length=512)
+    bio: Optional[str] = Field(None, max_length=4000)
+    accent_color: Optional[str] = Field(None, max_length=32)
+    location: Optional[str] = Field(None, max_length=256)
+    years_coaching: Optional[int] = Field(None, ge=0, le=80)
+    audience: Optional[str] = Field(None, max_length=512)
+    certifications: Optional[list[str]] = None
+    specialties: Optional[list[str]] = None
+    training_styles: Optional[list[str]] = None
+    social_links: Optional[dict[str, Any]] = None
+    featured: Optional[bool] = None
+    sort_order: Optional[int] = None
+    metadata: Optional[dict[str, Any]] = None
+    notes: Optional[str] = None
 
 
 class UpdateCreatorRequest(BaseModel):
@@ -51,6 +66,20 @@ class UpdateCreatorRequest(BaseModel):
     handle: Optional[str] = Field(None, min_length=1, max_length=128)
     display_name: Optional[str] = Field(None, max_length=256)
     avatar_url: Optional[str] = Field(None, max_length=2048)
+    coach_type: Optional[str] = Field(None, max_length=64)
+    tagline: Optional[str] = Field(None, max_length=512)
+    bio: Optional[str] = Field(None, max_length=4000)
+    accent_color: Optional[str] = Field(None, max_length=32)
+    location: Optional[str] = Field(None, max_length=256)
+    years_coaching: Optional[int] = Field(None, ge=0, le=80)
+    audience: Optional[str] = Field(None, max_length=512)
+    certifications: Optional[list[str]] = None
+    specialties: Optional[list[str]] = None
+    training_styles: Optional[list[str]] = None
+    social_links: Optional[dict[str, Any]] = None
+    featured: Optional[bool] = None
+    sort_order: Optional[int] = None
+    metadata: Optional[dict[str, Any]] = None
     notes: Optional[str] = None
 
 
@@ -98,11 +127,13 @@ async def list_creators() -> dict[str, Any]:
 @router.post("/creators", dependencies=[Depends(_admin_enabled)])
 async def create_creator(body: CreateCreatorRequest) -> dict[str, Any]:
     try:
+        payload = body.model_dump(exclude_unset=True)
+        platform = payload.pop("platform")
+        handle = payload.pop("handle")
         creator = creator_library_db.create_creator(
-            platform=body.platform,
-            handle=body.handle,
-            display_name=body.display_name,
-            avatar_url=body.avatar_url,
+            platform=platform,
+            handle=handle,
+            profile=payload or None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

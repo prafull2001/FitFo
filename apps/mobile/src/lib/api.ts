@@ -1008,6 +1008,20 @@ export interface CreatorWorkoutApiCreator {
   display_name: string | null;
   platform: string | null;
   avatar_url: string | null;
+  coach_type?: string | null;
+  tagline?: string | null;
+  bio?: string | null;
+  accent_color?: string | null;
+  location?: string | null;
+  years_coaching?: number | null;
+  audience?: string | null;
+  certifications?: string[];
+  specialties?: string[];
+  training_styles?: string[];
+  social_links?: Record<string, string | null>;
+  featured?: boolean;
+  sort_order?: number;
+  metadata?: Record<string, unknown>;
   workouts: CreatorWorkoutApiEntry[];
 }
 

@@ -22,6 +22,61 @@ from app.services.supabase_db import (
 
 # ─── creators ───────────────────────────────────────────────────────────
 
+_CREATOR_PROFILE_SELECT = (
+    "id, handle, display_name, platform, avatar_url, notes, "
+    "coach_type, tagline, bio, accent_color, location, years_coaching, "
+    "audience, certifications, specialties, training_styles, social_links, "
+    "featured, sort_order, metadata"
+)
+
+_CREATOR_UPDATE_FIELDS = {
+    "platform",
+    "handle",
+    "display_name",
+    "avatar_url",
+    "notes",
+    "coach_type",
+    "tagline",
+    "bio",
+    "accent_color",
+    "location",
+    "years_coaching",
+    "audience",
+    "certifications",
+    "specialties",
+    "training_styles",
+    "social_links",
+    "featured",
+    "sort_order",
+    "metadata",
+}
+
+
+def _creator_public_payload(creator: dict[str, Any]) -> dict[str, Any]:
+    """Shape a ``creators`` row for the public mobile feed (no admin counts)."""
+    return {
+        "id": creator["id"],
+        "handle": creator.get("handle"),
+        "display_name": creator.get("display_name"),
+        "platform": creator.get("platform"),
+        "avatar_url": creator.get("avatar_url"),
+        "coach_type": creator.get("coach_type"),
+        "tagline": creator.get("tagline"),
+        "bio": creator.get("bio"),
+        "accent_color": creator.get("accent_color"),
+        "location": creator.get("location"),
+        "years_coaching": creator.get("years_coaching"),
+        "audience": creator.get("audience"),
+        "certifications": creator.get("certifications") or [],
+        "specialties": creator.get("specialties") or [],
+        "training_styles": creator.get("training_styles") or [],
+        "social_links": creator.get("social_links") or {},
+        "featured": bool(creator.get("featured")),
+        "sort_order": creator.get("sort_order") or 0,
+        "metadata": creator.get("metadata") or {},
+        "workouts": [],
+    }
+
 
 def list_creators_with_counts() -> list[dict[str, Any]]:
     """
@@ -69,6 +124,7 @@ def create_creator(
     handle: str,
     display_name: Optional[str] = None,
     avatar_url: Optional[str] = None,
+    profile: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Insert or fetch a creator row keyed by (platform, handle)."""
     supa = get_supabase()
@@ -92,6 +148,10 @@ def create_creator(
         payload["display_name"] = display_name
     if avatar_url is not None:
         payload["avatar_url"] = avatar_url
+    if profile:
+        for key, value in profile.items():
+            if key in _CREATOR_UPDATE_FIELDS:
+                payload[key] = value
 
     result = supa.table("creators").insert(payload).execute()
     if not result.data:
@@ -124,9 +184,6 @@ def upload_creator_avatar_bytes(creator_id: str, data: bytes) -> str:
         upsert=True,
     )
     return profile_avatar_public_url(bucket=bucket, object_path=path)
-
-
-_CREATOR_UPDATE_FIELDS = {"platform", "handle", "display_name", "avatar_url", "notes"}
 
 
 def update_creator(creator_id: str, *, fields: dict[str, Any]) -> dict[str, Any]:
@@ -421,7 +478,7 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
     supa = get_supabase()
     rows = (
         supa.table("library_workouts")
-        .select("*, creators(id, handle, display_name, platform, avatar_url)")
+        .select(f"*, creators({_CREATOR_PROFILE_SELECT})")
         .eq("approval_status", "approved")
         .eq("processing_status", "ready")
         .order("created_at", desc=True)
@@ -436,14 +493,7 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
         cid = creator["id"]
         bucket = grouped.get(cid)
         if bucket is None:
-            bucket = {
-                "id": cid,
-                "handle": creator.get("handle"),
-                "display_name": creator.get("display_name"),
-                "platform": creator.get("platform"),
-                "avatar_url": creator.get("avatar_url"),
-                "workouts": [],
-            }
+            bucket = _creator_public_payload(creator)
             grouped[cid] = bucket
         bucket["workouts"].append(
             {
@@ -463,7 +513,7 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
     # Coaches without approved workouts yet still appear in the mobile feed.
     all_creators = (
         supa.table("creators")
-        .select("id, handle, display_name, platform, avatar_url")
+        .select(_CREATOR_PROFILE_SELECT)
         .order("handle", desc=False)
         .execute()
     )
@@ -471,16 +521,16 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
         cid = creator.get("id")
         if not cid or cid in grouped:
             continue
-        grouped[cid] = {
-            "id": cid,
-            "handle": creator.get("handle"),
-            "display_name": creator.get("display_name"),
-            "platform": creator.get("platform"),
-            "avatar_url": creator.get("avatar_url"),
-            "workouts": [],
-        }
+        grouped[cid] = _creator_public_payload(creator)
 
-    return sorted(grouped.values(), key=lambda c: (c.get("handle") or ""))
+    return sorted(
+        grouped.values(),
+        key=lambda c: (
+            not bool(c.get("featured")),
+            c.get("sort_order") or 0,
+            c.get("handle") or "",
+        ),
+    )
 
 
 def requeue_workout(workout_id: str) -> dict[str, Any]:

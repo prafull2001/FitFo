@@ -26,6 +26,42 @@ export const GOALS = [
   "recovery",
 ] as const;
 
+export const COACH_TYPES = [
+  "hypertrophy",
+  "strength",
+  "athletic",
+  "hybrid",
+  "bodybuilding",
+  "powerlifting",
+  "calisthenics",
+  "fat_loss",
+  "mobility",
+  "general_fitness",
+  "mindset",
+  "recovery",
+] as const;
+
+export const TRAINING_STYLES = [
+  "push_pull_legs",
+  "upper_lower",
+  "full_body",
+  "bro_split",
+  "powerbuilding",
+  "functional",
+  "hiit",
+  "sport_specific",
+  "bodyweight",
+  "machine_focused",
+] as const;
+
+export const CREATOR_FOCUS_AREAS = [
+  ...MUSCLE_GROUPS,
+  "full_body",
+  "conditioning",
+  "core",
+  "glutes",
+] as const;
+
 export type ProcessingStatus =
   | "queued"
   | "fetching"
@@ -99,6 +135,13 @@ export interface CreatorCounts {
   ready: number;
 }
 
+export interface CreatorSocialLinks {
+  instagram?: string | null;
+  tiktok?: string | null;
+  youtube?: string | null;
+  website?: string | null;
+}
+
 export interface Creator {
   id: string;
   platform: string;
@@ -106,10 +149,46 @@ export interface Creator {
   display_name: string | null;
   avatar_url: string | null;
   notes: string | null;
+  coach_type?: string | null;
+  tagline?: string | null;
+  bio?: string | null;
+  accent_color?: string | null;
+  location?: string | null;
+  years_coaching?: number | null;
+  audience?: string | null;
+  certifications?: string[];
+  specialties?: string[];
+  training_styles?: string[];
+  social_links?: CreatorSocialLinks;
+  featured?: boolean;
+  sort_order?: number;
+  metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
   counts: CreatorCounts;
 }
+
+export type CreatorProfileUpdate = {
+  platform?: string;
+  handle?: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  notes?: string | null;
+  coach_type?: string | null;
+  tagline?: string | null;
+  bio?: string | null;
+  accent_color?: string | null;
+  location?: string | null;
+  years_coaching?: number | null;
+  audience?: string | null;
+  certifications?: string[];
+  specialties?: string[];
+  training_styles?: string[];
+  social_links?: CreatorSocialLinks;
+  featured?: boolean;
+  sort_order?: number;
+  metadata?: Record<string, unknown>;
+};
 
 export class LibraryApiError extends Error {
   constructor(
@@ -182,13 +261,7 @@ export async function createCreator(args: {
 
 export async function updateCreator(
   creatorId: string,
-  args: {
-    platform?: string;
-    handle?: string;
-    display_name?: string | null;
-    avatar_url?: string | null;
-    notes?: string | null;
-  },
+  args: CreatorProfileUpdate,
 ): Promise<Omit<Creator, "counts">> {
   return request<Omit<Creator, "counts">>(
     `/admin/library/creators/${creatorId}`,

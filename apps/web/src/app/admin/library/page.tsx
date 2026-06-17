@@ -20,19 +20,16 @@ import {
   updateCreator,
   uploadCreatorAvatar,
 } from "@/lib/library";
+import {
+  CreatorProfileEditor,
+  creatorToEditState,
+  editStateToUpdate,
+  type CreatorEditState,
+} from "@/components/admin/CreatorProfileEditor";
 
 const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "1" ||
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
-
-const PLATFORMS = ["tiktok", "instagram"] as const;
-
-interface CreatorEdit {
-  platform: string;
-  handle: string;
-  display_name: string;
-  avatar_url: string;
-}
 
 // Filter tabs map to a (processing_status[], approval_status[]) query.
 type FilterKey =
@@ -131,9 +128,10 @@ function LibraryPageInner() {
   const [creators, setCreators] = useState<Creator[]>([]);
 
   // Inline "edit creator" panel (shown when a creator filter is active).
-  const [creatorEdit, setCreatorEdit] = useState<CreatorEdit | null>(null);
+  const [creatorEdit, setCreatorEdit] = useState<CreatorEditState | null>(null);
   const [savingCreator, setSavingCreator] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarUploadError, setAvatarUploadError] = useState<string | null>(null);
   const [creatorSaved, setCreatorSaved] = useState(false);
   const populatedCreatorIdRef = useRef<string | null>(null);
 
@@ -192,12 +190,7 @@ function LibraryPageInner() {
     }
     if (populatedCreatorIdRef.current === current.id) return;
     populatedCreatorIdRef.current = current.id;
-    setCreatorEdit({
-      platform: current.platform,
-      handle: current.handle,
-      display_name: current.display_name ?? "",
-      avatar_url: current.avatar_url ?? "",
-    });
+    setCreatorEdit(creatorToEditState(current));
   }, [creatorIdFilter, creators]);
 
   // Live polling while anything is in flight.
@@ -265,16 +258,16 @@ function LibraryPageInner() {
       setError("Handle can't be empty.");
       return;
     }
+    const parsed = editStateToUpdate(creatorEdit);
+    if ("error" in parsed) {
+      setError(parsed.error);
+      return;
+    }
     setSavingCreator(true);
     setCreatorSaved(false);
     setError(null);
     try {
-      await updateCreator(activeCreator.id, {
-        platform: creatorEdit.platform,
-        handle: creatorEdit.handle.trim(),
-        display_name: creatorEdit.display_name.trim() || null,
-        avatar_url: creatorEdit.avatar_url.trim() || null,
-      });
+      await updateCreator(activeCreator.id, parsed.update);
       const r = await listCreators();
       setCreators(r.items);
       setCreatorSaved(true);
@@ -285,13 +278,25 @@ function LibraryPageInner() {
     }
   };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !activeCreator) return;
-    e.target.value = "";
+  const handleAvatarUpload = async (file: File) => {
+    if (!activeCreator) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      setAvatarUploadError(
+        file.type === "image/heic" || file.type === "image/heif"
+          ? "HEIC photos are not supported. Export as JPEG or PNG first."
+          : "Use a JPEG, PNG, or WebP photo.",
+      );
+      return;
+    }
+    if (file.size > 2_621_440) {
+      setAvatarUploadError("Photo must be smaller than 2.5 MB.");
+      return;
+    }
     setUploadingAvatar(true);
     setCreatorSaved(false);
     setError(null);
+    setAvatarUploadError(null);
     try {
       const updated = await uploadCreatorAvatar(activeCreator.id, file);
       setCreatorEdit((prev) =>
@@ -303,7 +308,10 @@ function LibraryPageInner() {
       setCreators(r.items);
       setCreatorSaved(true);
     } catch (exc) {
-      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+      const message =
+        exc instanceof LibraryApiError ? exc.message : String(exc);
+      setAvatarUploadError(message);
+      setError(message);
     } finally {
       setUploadingAvatar(false);
     }
@@ -418,97 +426,18 @@ function LibraryPageInner() {
       {/* Edit creator (only when a single creator is in focus) */}
       {activeCreator && creatorEdit && (
         <section className="mb-8 rounded-2xl border border-border bg-surface p-5">
-          <h2 className="mb-3 font-display text-lg font-semibold">Edit creator</h2>
-          <div className="flex gap-4">
-            <div className="flex shrink-0 flex-col items-center gap-2">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={creatorEdit.avatar_url || "/logo.png"}
-                alt=""
-                className="h-16 w-16 rounded-full bg-surface-muted object-cover"
-              />
-              <label
-                className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary ${
-                  uploadingAvatar || savingCreator
-                    ? "pointer-events-none opacity-50"
-                    : ""
-                }`}
-              >
-                {uploadingAvatar ? "Uploading…" : "Upload photo"}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={handleAvatarUpload}
-                  disabled={uploadingAvatar || savingCreator}
-                />
-              </label>
-            </div>
-            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm text-text-secondary">
-                Platform
-                <select
-                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary"
-                  value={creatorEdit.platform}
-                  onChange={(e) =>
-                    setCreatorEdit((p) =>
-                      p ? { ...p, platform: e.target.value } : p,
-                    )
-                  }
-                  disabled={savingCreator}
-                >
-                  {PLATFORMS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-text-secondary">
-                Handle
-                <input
-                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
-                  value={creatorEdit.handle}
-                  onChange={(e) =>
-                    setCreatorEdit((p) =>
-                      p ? { ...p, handle: e.target.value } : p,
-                    )
-                  }
-                  placeholder="jacoboestreichercoaching"
-                  disabled={savingCreator}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-text-secondary">
-                Display name
-                <input
-                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
-                  value={creatorEdit.display_name}
-                  onChange={(e) =>
-                    setCreatorEdit((p) =>
-                      p ? { ...p, display_name: e.target.value } : p,
-                    )
-                  }
-                  placeholder="Jacob Oestreicher"
-                  disabled={savingCreator}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-text-secondary sm:col-span-2">
-                Avatar URL
-                <input
-                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
-                  value={creatorEdit.avatar_url}
-                  onChange={(e) =>
-                    setCreatorEdit((p) =>
-                      p ? { ...p, avatar_url: e.target.value } : p,
-                    )
-                  }
-                  placeholder="https://…/avatar.jpg — or upload a photo"
-                  disabled={savingCreator || uploadingAvatar}
-                />
-              </label>
-            </div>
-          </div>
-          <div className="mt-4 flex items-center gap-3">
+          <h2 className="mb-4 font-display text-lg font-semibold">Edit creator</h2>
+          <CreatorProfileEditor
+            edit={creatorEdit}
+            onChange={(patch) =>
+              setCreatorEdit((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+            onUploadPhoto={handleAvatarUpload}
+            uploadingAvatar={uploadingAvatar}
+            avatarUploadError={avatarUploadError}
+            disabled={savingCreator}
+          />
+          <div className="mt-6 flex items-center gap-3">
             <button
               onClick={saveCreator}
               disabled={savingCreator || !creatorEdit.handle.trim()}
