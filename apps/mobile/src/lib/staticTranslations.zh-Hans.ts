@@ -205,6 +205,10 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "Coach": "教练",
   "Coach Notes": "教练笔记",
   "Coaches to follow": "关注的教练",
+  "Coaches you follow": "你关注的教练",
+  "You haven't followed any coaches yet. Open a coach and tap Follow to add them here.":
+    "你还没有关注任何教练。打开教练主页并点击关注即可添加到这里。",
+  "No more coaches to discover right now.": "暂时没有更多可发现的教练。",
   "Code sent to": "验证码已发送至",
   "Coming Soon": "敬请期待",
   "Compiling workout": "正在编译锻炼计划",

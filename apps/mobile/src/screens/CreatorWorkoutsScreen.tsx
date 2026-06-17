@@ -14,11 +14,16 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrandAccent } from "../components/WorkoutCard";
 import {
+  coachSpecialtyLabel,
+  coachWorkoutsMeta,
   createCreatorWorkoutPreview,
+  pickSpotlightCreators,
   type CreatorWorkoutCatalog,
   type CreatorWorkoutCatalogEntry,
 } from "../lib/creatorWorkouts";
 import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
+import { useFollowedCreators } from "../hooks/useFollowedCreators";
+import { creatorMatchesFollow } from "../lib/followedCreatorsStorage";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -29,6 +34,7 @@ interface CreatorWorkoutsScreenProps {
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
+  userId?: string | null;
 }
 
 interface ShelfItem {
@@ -38,11 +44,90 @@ interface ShelfItem {
   routine: SavedRoutinePreview;
 }
 
+function CoachListCard({
+  creators,
+  emptyMessage,
+  loading,
+  onOpenCreator,
+  styles,
+  theme,
+}: {
+  creators: CreatorWorkoutCatalog[];
+  emptyMessage: string;
+  loading: boolean;
+  onOpenCreator: (creator: CreatorWorkoutCatalog) => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const accent = getBrandAccent(theme);
+
+  if (loading && creators.length === 0) {
+    return (
+      <View style={styles.coachCard}>
+        <View style={styles.coachEmpty}>
+          <ActivityIndicator color={accent} />
+        </View>
+      </View>
+    );
+  }
+
+  if (creators.length === 0) {
+    return (
+      <View style={styles.coachCard}>
+        <View style={styles.coachEmpty}>
+          <Text style={styles.stateText}>{emptyMessage}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.coachCard}>
+      {creators.map((creator, index) => {
+        const avatar =
+          pickSpotlightCreators([creator], { limit: 1 })[0]?.source ??
+          creator.avatar;
+        return (
+          <Pressable
+            key={creator.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${creator.name}'s page`}
+            onPress={() => onOpenCreator(creator)}
+            style={({ pressed }) => [
+              styles.coachRow,
+              index > 0 ? styles.coachRowDivider : null,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Image source={avatar} style={styles.coachAvatar} />
+            <View style={styles.coachTextBlock}>
+              <Text numberOfLines={1} style={styles.coachName}>
+                {creator.name}
+              </Text>
+              <Text numberOfLines={1} style={styles.coachMeta}>
+                {coachSpecialtyLabel(creator.specialty)}
+                {"  ·  "}
+                {coachWorkoutsMeta(creator.workouts.length)}
+              </Text>
+            </View>
+            <Ionicons
+              color={theme.colors.textMuted}
+              name="chevron-forward"
+              size={18}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function CreatorWorkoutsScreen({
   onBack,
   onOpenCreator,
   onOpenWorkout,
   themeMode = "dark",
+  userId = null,
 }: CreatorWorkoutsScreenProps) {
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
@@ -50,6 +135,17 @@ export function CreatorWorkoutsScreen({
   const styles = createStyles(theme, accent);
 
   const { catalog, loading } = useCreatorWorkoutCatalog();
+  const { followedRefs } = useFollowedCreators(userId);
+
+  const followedCreators = useMemo(
+    () => catalog.filter((creator) => creatorMatchesFollow(creator, followedRefs)),
+    [catalog, followedRefs],
+  );
+
+  const discoverCreators = useMemo(
+    () => catalog.filter((creator) => !creatorMatchesFollow(creator, followedRefs)),
+    [catalog, followedRefs],
+  );
 
   const shelf = useMemo<ShelfItem[]>(() => {
     const items: ShelfItem[] = [];
@@ -216,54 +312,30 @@ export function CreatorWorkoutsScreen({
       ) : null}
 
       <View style={[styles.shelfHeader, styles.coachesHeader]}>
-        <Text style={styles.shelfTitle}>Coaches to follow</Text>
+        <Text style={styles.shelfTitle}>Coaches you follow</Text>
       </View>
 
-      <View style={styles.coachCard}>
-        {loading && catalog.length === 0 ? (
-          <View style={styles.coachEmpty}>
-            <ActivityIndicator color={accent} />
-          </View>
-        ) : catalog.length === 0 ? (
-          <View style={styles.coachEmpty}>
-            <Text style={styles.stateText}>
-              No coaches yet. Check back soon.
-            </Text>
-          </View>
-        ) : (
-          catalog.map((creator, index) => (
-          <Pressable
-            key={creator.id}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${creator.name}'s page`}
-            onPress={() => onOpenCreator(creator)}
-            style={({ pressed }) => [
-              styles.coachRow,
-              index > 0 ? styles.coachRowDivider : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Image source={creator.avatar} style={styles.coachAvatar} />
-            <View style={styles.coachTextBlock}>
-              <Text numberOfLines={1} style={styles.coachName}>
-                {creator.name}
-              </Text>
-              <Text numberOfLines={1} style={styles.coachMeta}>
-                {creator.specialty}
-                {"  ·  "}
-                {creator.workouts.length}{" "}
-                {creator.workouts.length === 1 ? "workout" : "workouts"}
-              </Text>
-            </View>
-            <Ionicons
-              color={theme.colors.textMuted}
-              name="chevron-forward"
-              size={18}
-            />
-          </Pressable>
-          ))
-        )}
+      <CoachListCard
+        creators={followedCreators}
+        emptyMessage="You haven't followed any coaches yet. Open a coach and tap Follow to add them here."
+        loading={loading}
+        onOpenCreator={onOpenCreator}
+        styles={styles}
+        theme={theme}
+      />
+
+      <View style={[styles.shelfHeader, styles.coachesHeader]}>
+        <Text style={styles.shelfTitle}>Discover Coaches</Text>
       </View>
+
+      <CoachListCard
+        creators={discoverCreators}
+        emptyMessage="No more coaches to discover right now."
+        loading={loading}
+        onOpenCreator={onOpenCreator}
+        styles={styles}
+        theme={theme}
+      />
     </ScrollView>
   );
 }

@@ -321,6 +321,34 @@ export function pickSpotlightCreators(
   }));
 }
 
+export function coachSpecialtyLabel(specialty?: string): string {
+  const trimmed = specialty?.trim();
+  return trimmed && trimmed !== "Coach" ? trimmed : "Coach";
+}
+
+export function coachWorkoutsMeta(count: number): string {
+  if (count <= 0) return "Programs coming soon";
+  return `${count} ${count === 1 ? "workout" : "workouts"}`;
+}
+
+export function formatCreatorHandle(handle: string): string {
+  const clean = handle.replace(/^@/, "").trim();
+  return clean ? `@${clean}` : "@creator";
+}
+
+export function coachTaglinePlaceholder(tagline?: string): string {
+  return (
+    tagline?.trim() || "Programs and coaching content coming soon."
+  );
+}
+
+export function coachBioPlaceholder(bio?: string): string {
+  return (
+    bio?.trim() ||
+    "This coach is setting up their profile. Check back soon for bio and program details."
+  );
+}
+
 const MUSCLE_GROUP_LABELS: Record<string, string> = {
   chest: "Chest",
   back: "Back",

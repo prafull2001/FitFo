@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   } from "react";
 import {
   Image,
@@ -281,6 +282,65 @@ function CompletedTodayWorkoutRow({
   );
 }
 
+function TodayWorkoutHubCard({
+  accessibilityLabel,
+  eyebrowRight,
+  leading,
+  onPress,
+  subtitle,
+  theme,
+  title,
+}: {
+  accessibilityLabel: string;
+  eyebrowRight?: string | null;
+  leading: ReactNode;
+  onPress: () => void;
+  subtitle: string;
+  theme: ReturnType<typeof getTheme>;
+  title: string;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.todayHubCard,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      {leading}
+      <View style={styles.creatorSpotlightText}>
+        <View style={styles.todayHubEyebrowRow}>
+          <View style={styles.creatorSpotlightEyebrowRow}>
+            <View
+              style={[styles.creatorSpotlightDot, { backgroundColor: accent }]}
+            />
+            <Text style={[styles.creatorSpotlightEyebrow, { color: accent }]}>
+              START TODAY&apos;S WORKOUT
+            </Text>
+          </View>
+          {eyebrowRight ? (
+            <Text style={styles.todayHubEyebrowRight}>{eyebrowRight}</Text>
+          ) : null}
+        </View>
+        <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
+          {title}
+        </Text>
+        <Text numberOfLines={2} style={styles.creatorSpotlightSub}>
+          {subtitle}
+        </Text>
+      </View>
+      <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
+        <Ionicons color="#FFFFFF" name="arrow-forward" size={18} />
+      </View>
+    </Pressable>
+  );
+}
+
 function StartTodayWorkoutRow({
   onPress,
   routine,
@@ -301,52 +361,52 @@ function StartTodayWorkoutRow({
   );
   const thumbSource = getWorkoutImage(routine.title, exercises);
 
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Start today's workout: ${routine.title}`}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.todayWorkoutCard,
-        pressed ? styles.bentoPressed : null,
-      ]}
-    >
-      <View style={styles.resumeWorkoutTopRow}>
-        <View style={styles.todayWorkoutBadge}>
-          <View style={[styles.todayWorkoutBadgeDot, { backgroundColor: accent }]} />
-          <Text style={[styles.todayWorkoutBadgeText, { color: accent }]}>
-            Today
-          </Text>
-        </View>
-        {timeLabel ? (
-          <Text style={styles.resumeWorkoutElapsed}>{timeLabel}</Text>
-        ) : null}
-      </View>
+  const leading = thumbSource ? (
+    <View style={styles.todayHubThumb}>
+      <Image source={thumbSource} style={styles.todayHubThumbImage} />
+    </View>
+  ) : (
+    <View style={[styles.todayHubIconWrap, { borderColor: accent }]}>
+      <Ionicons color={accent} name="play" size={18} />
+    </View>
+  );
 
-      <View style={styles.resumeWorkoutMainRow}>
-        {thumbSource ? (
-          <View style={styles.workoutThumb}>
-            <Image source={thumbSource} style={styles.workoutThumbImage} />
-          </View>
-        ) : (
-          <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
-            <Ionicons color="#FFFFFF" name="play" size={18} />
-          </View>
-        )}
-        <View style={styles.resumeWorkoutCopy}>
-          <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
-            {routine.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
-            {routine.metaLeft} • {routine.metaRight}
-          </Text>
+  return (
+    <TodayWorkoutHubCard
+      accessibilityLabel={`Start today's workout: ${routine.title}`}
+      eyebrowRight={timeLabel}
+      leading={leading}
+      onPress={onPress}
+      subtitle={`${routine.metaLeft} · ${routine.metaRight}`}
+      theme={theme}
+      title={routine.title}
+    />
+  );
+}
+
+function StartTodayWorkoutEmpty({
+  onPress,
+  theme,
+}: {
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+
+  return (
+    <TodayWorkoutHubCard
+      accessibilityLabel="Add or schedule today's workout"
+      leading={
+        <View style={styles.todayHubIconWrap}>
+          <Ionicons color={accent} name="calendar-outline" size={20} />
         </View>
-        <View style={[styles.resumeWorkoutCta, { backgroundColor: accent }]}>
-          <Text style={styles.resumeWorkoutCtaText}>Start</Text>
-          <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
-        </View>
-      </View>
-    </Pressable>
+      }
+      onPress={onPress}
+      subtitle="Import or schedule one for today"
+      theme={theme}
+      title="Nothing scheduled yet"
+    />
   );
 }
 
@@ -1014,7 +1074,9 @@ export function SavedWorkoutsScreen({
           routine={todayScheduledWorkout}
           theme={theme}
         />
-      ) : null}
+      ) : (
+        <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
+      )}
 
       <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
 
@@ -1742,6 +1804,52 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 19,
       alignItems: "center",
       justifyContent: "center",
+    },
+    todayHubCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 20,
+      paddingVertical: 15,
+      paddingHorizontal: 16,
+      marginBottom: 0,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
+    todayHubEyebrowRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    todayHubEyebrowRight: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 12,
+    },
+    todayHubIconWrap: {
+      width: 46,
+      height: 46,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    todayHubThumb: {
+      width: 46,
+      height: 46,
+      borderRadius: 14,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    todayHubThumbImage: {
+      width: "100%",
+      height: "100%",
     },
     listRow: {
       flexDirection: "row",

@@ -1,6 +1,6 @@
 import {
   useMemo,
-  useState } from "react";
+} from "react";
 import {
   Image,
   Pressable,
@@ -15,12 +15,18 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { WorkoutCard } from "../components/WorkoutCard";
 import {
+  coachBioPlaceholder,
+  coachSpecialtyLabel,
+  coachTaglinePlaceholder,
+  coachWorkoutsMeta,
   createCreatorWorkoutPreview,
+  formatCreatorHandle,
   getCreatorSocialLinks,
   getCreatorStats,
   openCreatorProfileUrl,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
+import { useFollowedCreators } from "../hooks/useFollowedCreators";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -31,6 +37,7 @@ interface CreatorWorkoutLibraryScreenProps {
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
+  userId?: string | null;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -54,6 +61,7 @@ export function CreatorWorkoutLibraryScreen({
   onOpenWorkout,
   onStartSession,
   themeMode = "dark",
+  userId = null,
 }: CreatorWorkoutLibraryScreenProps) {
   const theme = getTheme(themeMode);
   // Per-creator hue is used only for ambient identity (hero glow + badge);
@@ -64,7 +72,8 @@ export function CreatorWorkoutLibraryScreen({
   const { width: screenWidth } = useWindowDimensions();
   const heroHeight = Math.min(Math.round(screenWidth * 1.02), 460);
   const styles = createStyles(theme);
-  const [isFollowing, setIsFollowing] = useState(false);
+  const { isFollowing, toggleFollowing } = useFollowedCreators(userId);
+  const following = isFollowing(creator);
 
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
   const social = useMemo(() => getCreatorSocialLinks(creator), [creator]);
@@ -76,9 +85,10 @@ export function CreatorWorkoutLibraryScreen({
     [creator],
   );
 
-  const workoutCountLabel = `${stats.workoutCount} ${
-    stats.workoutCount === 1 ? "workout" : "workouts"
-  }`;
+  const workoutCountLabel = coachWorkoutsMeta(stats.workoutCount);
+  const tagline = coachTaglinePlaceholder(creator.tagline);
+  const bio = coachBioPlaceholder(creator.bio);
+  const specialtyLabel = coachSpecialtyLabel(creator.specialty);
 
   return (
     <ScrollView
@@ -131,23 +141,21 @@ export function CreatorWorkoutLibraryScreen({
               <Ionicons color="#FFFFFF" name="checkmark" size={11} />
             </View>
             <Text style={styles.verifiedLabel}>
-              {creator.specialty} coach
+              {specialtyLabel} coach
             </Text>
           </View>
           <Text numberOfLines={1} style={styles.heroName}>
             {creator.name}
           </Text>
-          {creator.tagline ? (
-            <Text numberOfLines={2} style={styles.heroTagline}>
-              {creator.tagline}
-            </Text>
-          ) : null}
+          <Text numberOfLines={2} style={styles.heroTagline}>
+            {tagline}
+          </Text>
         </View>
       </View>
 
       <View style={styles.body}>
         <Text style={styles.metaLine}>
-          {creator.handle}
+          {formatCreatorHandle(creator.handle)}
           {"  ·  "}
           {workoutCountLabel}
         </Text>
@@ -156,29 +164,29 @@ export function CreatorWorkoutLibraryScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              isFollowing ? `Following ${creator.name}` : `Follow ${creator.name}`
+              following ? `Following ${creator.name}` : `Follow ${creator.name}`
             }
-            onPress={() => setIsFollowing((prev) => !prev)}
+            onPress={() => void toggleFollowing(creator)}
             style={({ pressed }) => [
               styles.followButton,
-              isFollowing
+              following
                 ? styles.followingButton
                 : { backgroundColor: brand, borderColor: brand },
               pressed ? styles.pressed : null,
             ]}
           >
             <Ionicons
-              color={isFollowing ? theme.colors.textPrimary : "#FFFFFF"}
-              name={isFollowing ? "checkmark" : "add"}
+              color={following ? theme.colors.textPrimary : "#FFFFFF"}
+              name={following ? "checkmark" : "add"}
               size={16}
             />
             <Text
               style={[
                 styles.followText,
-                isFollowing ? styles.followingText : null,
+                following ? styles.followingText : null,
               ]}
             >
-              {isFollowing ? "Following" : "Follow"}
+              {following ? "Following" : "Follow"}
             </Text>
           </Pressable>
 
@@ -222,12 +230,10 @@ export function CreatorWorkoutLibraryScreen({
 
         </View>
 
-        {creator.bio ? (
-          <View style={styles.aboutBlock}>
-            <Text style={styles.sectionLabel}>About</Text>
-            <Text style={styles.aboutText}>{creator.bio}</Text>
-          </View>
-        ) : null}
+        <View style={styles.aboutBlock}>
+          <Text style={styles.sectionLabel}>About</Text>
+          <Text style={styles.aboutText}>{bio}</Text>
+        </View>
 
         {stats.muscleGroups.length > 0 ? (
           <View style={styles.chipRow}>
@@ -244,20 +250,35 @@ export function CreatorWorkoutLibraryScreen({
         </Text>
 
         <View style={styles.workoutList}>
-          {creator.workouts.map((workout, index) => {
-            const routine = routines[index];
-            return (
-              <View key={workout.id} style={styles.workoutCardWrap}>
-                <WorkoutCard
-                  accent="saved"
-                  onOpen={() => onOpenWorkout(routine)}
-                  onStart={() => onStartSession(routine)}
-                  routine={routine}
-                  theme={theme}
-                />
-              </View>
-            );
-          })}
+          {creator.workouts.length === 0 ? (
+            <View style={styles.emptyPrograms}>
+              <Ionicons
+                color={theme.colors.textMuted}
+                name="barbell-outline"
+                size={28}
+              />
+              <Text style={styles.emptyProgramsTitle}>Programs coming soon</Text>
+              <Text style={styles.emptyProgramsText}>
+                Workouts will show up here once this coach's library is
+                approved and live.
+              </Text>
+            </View>
+          ) : (
+            creator.workouts.map((workout, index) => {
+              const routine = routines[index];
+              return (
+                <View key={workout.id} style={styles.workoutCardWrap}>
+                  <WorkoutCard
+                    accent="saved"
+                    onOpen={() => onOpenWorkout(routine)}
+                    onStart={() => onStartSession(routine)}
+                    routine={routine}
+                    theme={theme}
+                  />
+                </View>
+              );
+            })
+          )}
         </View>
       </View>
     </ScrollView>
@@ -440,6 +461,32 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     workoutList: {
       gap: 12,
+    },
+    emptyPrograms: {
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 36,
+      paddingHorizontal: 24,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    emptyProgramsTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    emptyProgramsText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
     workoutCardWrap: {
       width: "100%",
