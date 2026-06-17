@@ -74,7 +74,10 @@ interface RestState {
 interface ActiveWorkoutScreenProps {
   session: ActiveSessionPreview;
   onBack: () => void;
-  onFinish: (session: ActiveSessionPreview) => void;
+  onFinish: (
+    session: ActiveSessionPreview,
+    difficulty?: string | null,
+  ) => void;
   /** Keeps the parent `activeSession` in sync while logging sets. */
   onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
   /** Renames the in-progress workout (persisted on the parent session). */
@@ -549,13 +552,16 @@ export function ActiveWorkoutScreen({
     [],
   );
 
-  const handleFinish = useCallback(() => {
-    const updatedSession: ActiveSessionPreview = {
-      ...session,
-      exercises,
-    };
-    onFinish(updatedSession);
-  }, [session, exercises, onFinish]);
+  const handleFinish = useCallback(
+    (difficulty: string | null) => {
+      const updatedSession: ActiveSessionPreview = {
+        ...session,
+        exercises,
+      };
+      onFinish(updatedSession, difficulty);
+    },
+    [session, exercises, onFinish],
+  );
 
   // ── Rest overlay info ───────────────────────────────────────────────────────
   const restNextCursor = useMemo(

@@ -794,35 +794,48 @@ export function AddWorkoutModal({
                     <Text style={styles.optionTitle}>Manual</Text>
                     <Text style={styles.optionSubtitle}>Build from scratch</Text>
                   </Pressable>
-
-                  {showProgramOption ? (
-                    <Pressable
-                      accessibilityLabel={
-                        hasCustomProgram
-                          ? "View custom workout program"
-                          : "Build custom workout program"
-                      }
-                      accessibilityRole="button"
-                      onPress={onBuildCustomProgram}
-                      style={({ pressed }) => [
-                        styles.optionCard,
-                        pressed ? styles.optionCardPressed : null,
-                      ]}
-                    >
-                      <View style={styles.optionIconCircle}>
-                        <Ionicons
-                          color={theme.colors.primary}
-                          name="barbell-outline"
-                          size={24}
-                        />
-                      </View>
-                      <Text style={styles.optionTitle}>Program</Text>
-                      <Text style={styles.optionSubtitle}>
-                        {hasCustomProgram ? "View your plan" : "Tailored to you"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
                 </View>
+
+                {showProgramOption ? (
+                  <Pressable
+                    accessibilityLabel={
+                      hasCustomProgram
+                        ? "View custom workout program"
+                        : "Build custom workout program"
+                    }
+                    accessibilityRole="button"
+                    onPress={onBuildCustomProgram}
+                    style={({ pressed }) => [
+                      styles.programBanner,
+                      pressed ? styles.programBannerPressed : null,
+                    ]}
+                  >
+                    <View style={styles.programBannerIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="barbell-outline"
+                        size={24}
+                      />
+                    </View>
+                    <View style={styles.programBannerText}>
+                      <Text style={styles.programBannerTitle}>
+                        {hasCustomProgram ? "Your program" : "Custom program"}
+                      </Text>
+                      <Text style={styles.programBannerSubtitle}>
+                        {hasCustomProgram
+                          ? "Edit, restart, or delete"
+                          : "Built around your goals and schedule"}
+                      </Text>
+                    </View>
+                    <View style={styles.programBannerChevron}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="chevron-forward"
+                        size={18}
+                      />
+                    </View>
+                  </Pressable>
+                ) : null}
               </>
             ) : null}
 
@@ -1305,7 +1318,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flexDirection: "row",
       alignItems: "center",
       gap: 10,
-      marginTop: 28,
+      marginTop: 20,
     },
     orDividerLine: {
       flex: 1,
@@ -1395,11 +1408,70 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
           ? "rgba(255, 111, 34, 0.16)"
           : "rgba(71, 88, 240, 0.10)",
     },
+    programBanner: {
+      marginTop: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 20,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.07)"
+          : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "#161616" : theme.colors.surface,
+    },
+    programBannerPressed: {
+      opacity: 0.85,
+    },
+    programBannerIcon: {
+      width: 46,
+      height: 46,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
+    },
+    programBannerText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    programBannerTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 17,
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    programBannerSubtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 13,
+      fontWeight: "500",
+    },
+    programBannerChevron: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.16)"
+          : "rgba(71, 88, 240, 0.10)",
+    },
     optionGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
       gap: 12,
-      marginTop: 18,
+      marginTop: 12,
     },
     optionCard: {
       flexBasis: "47%",
@@ -1448,6 +1520,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 12,
       fontWeight: "500",
       textAlign: "center",
+      marginTop: -6,
     },
     footerSection: {
       marginTop: 16,

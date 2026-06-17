@@ -215,6 +215,28 @@ function createDefaultWorkoutPlan(title: string): WorkoutPlan {
   };
 }
 
+function estimateWorkoutMinutes(plan: WorkoutPlan | null | undefined): number | null {
+  if (!plan) {
+    return null;
+  }
+  let totalSeconds = 0;
+  for (const block of plan.blocks || []) {
+    for (const exercise of block.exercises || []) {
+      const sets = exercise.sets ?? 1;
+      const workSeconds =
+        exercise.duration_sec != null
+          ? exercise.duration_sec
+          : (exercise.reps ?? 10) * 4;
+      const restSeconds = exercise.rest_sec ?? 60;
+      totalSeconds += sets * (workSeconds + restSeconds);
+    }
+  }
+  if (totalSeconds <= 0) {
+    return null;
+  }
+  return Math.max(1, Math.round(totalSeconds / 60));
+}
+
 function ensurePlanHasBlock(plan: WorkoutPlan): WorkoutPlan {
   if (plan.blocks.length > 0) {
     return plan;
@@ -508,8 +530,8 @@ export function SavedWorkoutDetailScreen({
     isScheduled: Boolean(routine.scheduledWorkoutId),
   });
   const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
-  const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
   const heroMetaLeft = displayMetaLeft ?? "";
+  const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
 
   return (
     <>
@@ -534,13 +556,6 @@ export function SavedWorkoutDetailScreen({
       </View>
 
       <View style={styles.heroCard}>
-        {displayBadgeLabel ? (
-          <View style={styles.heroBadgeRow}>
-            <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>{displayBadgeLabel}</Text>
-            </View>
-          </View>
-        ) : null}
         {canEdit ? (
           <View style={styles.titleBlock}>
             <InlineEditableText
@@ -621,28 +636,10 @@ export function SavedWorkoutDetailScreen({
             )}
           </View>
           <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Details</Text>
-            {canEdit ? (
-              <InlineEditableText
-                value={routine.metaRight || ""}
-                onSave={(next) => {
-                  if (next === routine.metaRight) {
-                    return;
-                  }
-                  onUpdate?.({ metaRight: next });
-                }}
-                placeholder="Details"
-                maxLength={120}
-                textStyle={styles.heroStatValue}
-                themeMode={themeMode}
-                commitOnUnmount
-                hideHint
-              />
-            ) : displayMetaRight ? (
-              <Text style={styles.heroStatValue}>{displayMetaRight}</Text>
-            ) : (
-              <Text style={styles.heroStatValue}>—</Text>
-            )}
+            <Text style={styles.heroStatLabel}>Est. time</Text>
+            <Text style={styles.heroStatValue}>
+              {estimatedMinutes != null ? `~${estimatedMinutes} min` : "—"}
+            </Text>
           </View>
         </View>
       </View>
@@ -1184,23 +1181,6 @@ export function SavedWorkoutDetailScreen({
         ) : null}
       </View>
 
-      {isAiGenerated ? (
-        <View style={styles.aiDisclosureCard}>
-          <View style={styles.aiDisclosureHeader}>
-            <View style={styles.aiDisclosureBadge}>
-              <Text style={styles.aiDisclosureBadgeText}>AI-Parsed</Text>
-            </View>
-            <Pressable onPress={handleReportWorkout} hitSlop={10}>
-              <Text style={styles.aiDisclosureReport}>Report an issue</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.aiDisclosureBody}>
-            This workout was auto-extracted from a video by our AI. Sets, reps,
-            and exercise names may be inaccurate, verify before training and
-            adjust weights to what&apos;s safe for you.
-          </Text>
-        </View>
-      ) : null}
     </ScrollView>
 
       <ExercisePickerSheet

@@ -213,6 +213,7 @@ export function LogsScreen({
             Your <Text style={styles.titleAccent}>progress.</Text>
           </Text>
         </View>
+        <Text style={styles.subtitle}>Track your strength. See your growth.</Text>
       </View>
 
       {activeWorkout ? (
@@ -257,7 +258,7 @@ export function LogsScreen({
       {showStartWorkoutEmpty ? (
         <View style={styles.feedbackCard}>
           <View style={styles.startWorkoutIconWrap}>
-            <Ionicons color={theme.colors.primary} name="barbell-outline" size={24} />
+            <Ionicons color={theme.colors.primary} name="barbell-outline" size={30} />
           </View>
           <Text style={styles.feedbackTitle}>
             {activeWorkout ? "Finish your first workout" : "Start your first workout"}
@@ -270,10 +271,12 @@ export function LogsScreen({
           {activeWorkout ? (
             <Pressable onPress={onResumeWorkout} style={styles.retryButton}>
               <Text style={styles.retryButtonText}>Resume workout</Text>
+              <Ionicons color={theme.colors.surface} name="chevron-forward" size={16} />
             </Pressable>
           ) : onStartWorkout ? (
             <Pressable onPress={onStartWorkout} style={styles.retryButton}>
               <Text style={styles.retryButtonText}>Start workout</Text>
+              <Ionicons color={theme.colors.surface} name="chevron-forward" size={16} />
             </Pressable>
           ) : null}
         </View>
@@ -514,6 +517,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleAccent: {
       color: theme.colors.primary,
     },
+    subtitle: {
+      marginTop: 8,
+      color: theme.colors.textSecondary,
+      fontSize: 15,
+      lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     totalLiftCard: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -729,18 +740,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     feedbackCard: {
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surface,
-      padding: 24,
+      paddingHorizontal: 24,
+      paddingVertical: 36,
       alignItems: "center",
-      gap: 10,
+      gap: 14,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
     feedbackTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 20,
+      fontSize: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      letterSpacing: -0.4,
       textAlign: "center",
     },
     feedbackBody: {
@@ -749,32 +762,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      marginTop: -3,
+      marginTop: -6,
       textAlign: "center",
+      maxWidth: 300,
     },
     startWorkoutIconWrap: {
-      width: 52,
-      height: 52,
-      borderRadius: 16,
+      width: 80,
+      height: 80,
+      borderRadius: 40,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.08)",
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      marginBottom: 4,
     },
     retryButton: {
-      marginTop: 4,
+      marginTop: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
-      paddingHorizontal: 16,
-      paddingVertical: 10,
+      paddingHorizontal: 28,
+      paddingVertical: 15,
     },
     retryButtonText: {
       color: theme.colors.surface,
-      fontSize: 13,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontWeight: "800",
     },
     sessionList: {
       gap: 12,

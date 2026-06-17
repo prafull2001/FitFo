@@ -3363,7 +3363,7 @@ export default function App() {
   );
 
   const handleFinishWorkout = useCallback(
-    async (finishedSession?: ActiveSessionPreview) => {
+    async (finishedSession?: ActiveSessionPreview, difficulty?: string | null) => {
       const session = finishedSession ?? activeSession;
       const durationSec = session
         ? Math.round((Date.now() - session.startedAt) / 1000)
@@ -3408,7 +3408,11 @@ export default function App() {
 
       const optimisticId = `optimistic-${session.startedAt}`;
       if (currentUser?.id) {
-        const optimistic = createOptimisticCompletedWorkoutRecord(session, currentUser.id);
+        const optimistic = createOptimisticCompletedWorkoutRecord(
+          session,
+          currentUser.id,
+          difficulty,
+        );
         setCompletedWorkouts((current) => [
           optimistic,
           ...current.filter((record) => record.id !== optimisticId),
@@ -3419,7 +3423,7 @@ export default function App() {
         // Persist the finished session to the current authenticated account before showing it in history.
         const completed = await createCompletedWorkout(
           accessToken,
-          buildCompletedWorkoutRequest(session),
+          buildCompletedWorkoutRequest(session, difficulty),
         );
         setCompletedWorkouts((current) => [
           completed,
@@ -3435,6 +3439,7 @@ export default function App() {
           title: completed.title ?? null,
           duration_seconds: durationSec > 0 ? durationSec : null,
           exercise_count: completed.exercises?.length ?? null,
+          difficulty: difficulty ?? null,
         });
 
         const remainingScheduled = scheduledWorkoutIdToComplete

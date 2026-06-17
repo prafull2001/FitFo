@@ -1678,8 +1678,9 @@ export function formatCompletedWorkoutDate(value: string): string {
 export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,
+  difficulty?: string | null,
 ): CompletedWorkoutRecord {
-  const request = buildCompletedWorkoutRequest(session);
+  const request = buildCompletedWorkoutRequest(session, difficulty);
   return {
     id: `optimistic-${session.startedAt}`,
     user_id: userId,
@@ -1705,6 +1706,7 @@ export function createOptimisticCompletedWorkoutRecord(
 
 export function buildCompletedWorkoutRequest(
   session: ActiveSessionPreview,
+  difficulty?: string | null,
 ): CompletedWorkoutCreateRequest {
   const tags = [
     session.workoutPlan?.workout_type,
@@ -1720,6 +1722,7 @@ export function buildCompletedWorkoutRequest(
     summary: null,
     exercises: session.exercises,
     workout_plan: session.workoutPlan ?? null,
+    difficulty: difficulty ?? null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),
     completed_at: new Date().toISOString(),

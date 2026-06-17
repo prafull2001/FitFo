@@ -35,6 +35,7 @@ import {
   getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
+import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -430,6 +431,66 @@ function formatCalendarSubtitle(date: Date): string {
   const suffix = y !== thisYear ? `, ${y}` : "";
   const dayName = WEEKDAY_LABELS_LONG[reference.getDay()] ?? "";
   return `${dayName}, ${MONTH_LABELS[reference.getMonth()]} ${reference.getDate()}${suffix}`;
+}
+
+function CreatorSpotlightCard({
+  onPress,
+  theme,
+}: {
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const avatars = useMemo(
+    () => CREATOR_WORKOUT_CATALOG.slice(0, 3).map((creator) => creator.avatar),
+    [],
+  );
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Browse creator workouts"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.creatorSpotlight,
+        pressed ? styles.creatorSpotlightPressed : null,
+      ]}
+    >
+      <View style={styles.creatorSpotlightAvatars}>
+        {avatars.map((avatar, index) => (
+          <Image
+            key={index}
+            source={avatar}
+            style={[
+              styles.creatorSpotlightAvatar,
+              index > 0 ? styles.creatorSpotlightAvatarStacked : null,
+              { zIndex: avatars.length - index },
+            ]}
+          />
+        ))}
+      </View>
+      <View style={styles.creatorSpotlightText}>
+        <View style={styles.creatorSpotlightEyebrowRow}>
+          <View
+            style={[styles.creatorSpotlightDot, { backgroundColor: accent }]}
+          />
+          <Text style={[styles.creatorSpotlightEyebrow, { color: accent }]}>
+            FEATURED CREATORS
+          </Text>
+        </View>
+        <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
+          Train with creators
+        </Text>
+        <Text numberOfLines={1} style={styles.creatorSpotlightSub}>
+          Coach-built programs
+        </Text>
+      </View>
+      <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
+        <Ionicons color="#FFFFFF" name="arrow-forward" size={18} />
+      </View>
+    </Pressable>
+  );
 }
 
 function SavedLibraryBento({
@@ -961,28 +1022,9 @@ export function SavedWorkoutsScreen({
         />
       ) : null}
 
+      <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
+
       <View>
-      <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open creator workouts"
-          onPress={onOpenCreatorWorkouts}
-          style={({ pressed }) => [
-            styles.listRow,
-            pressed ? styles.bentoPressed : null,
-          ]}
-        >
-          <Ionicons color={accent} name="people-outline" size={20} />
-          <View style={styles.listRowTextBlock}>
-            <Text numberOfLines={1} style={styles.listRowTitle}>
-              Creator Workouts
-            </Text>
-            <Text numberOfLines={1} style={styles.listRowSub}>
-              Browse coach-built programs
-            </Text>
-          </View>
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-        </Pressable>
-        <View style={styles.listRowDivider} />
         <SavedLibraryBento
           onMeasured={onSavedWorkoutsCardMeasured}
           onPress={onOpenSavedList}
@@ -1645,6 +1687,83 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
     },
 
+    creatorSpotlight: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 20,
+      paddingVertical: 15,
+      paddingHorizontal: 16,
+      marginBottom: 10,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.32)"
+          : "rgba(71, 88, 240, 0.20)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.07)",
+    },
+    creatorSpotlightPressed: {
+      opacity: 0.85,
+    },
+    creatorSpotlightAvatars: {
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    creatorSpotlightAvatar: {
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      borderWidth: 2,
+      borderColor: theme.mode === "dark" ? "#161616" : theme.colors.surface,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    creatorSpotlightAvatarStacked: {
+      marginLeft: -14,
+    },
+    creatorSpotlightText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    creatorSpotlightEyebrowRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    creatorSpotlightDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+    },
+    creatorSpotlightEyebrow: {
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 10,
+      letterSpacing: 1.2,
+    },
+    creatorSpotlightTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 17,
+      letterSpacing: -0.3,
+    },
+    creatorSpotlightSub: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 13,
+    },
+    creatorSpotlightCta: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     listRow: {
       flexDirection: "row",
       alignItems: "center",

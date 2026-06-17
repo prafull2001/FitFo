@@ -16,9 +16,15 @@ const C = darkColors;
 interface WorkoutFinishModalProps {
   exercises: ActiveExercisePreview[];
   elapsed: number;
-  onConfirm: () => void;
+  onConfirm: (difficulty: string | null) => void;
   onCancel: () => void;
 }
+
+const DIFFICULTY_OPTIONS: { value: string; label: string }[] = [
+  { value: "Easy", label: "Easy" },
+  { value: "Moderate", label: "Moderate" },
+  { value: "Hard", label: "Hard" },
+];
 
 export default function WorkoutFinishModal({
   exercises,
@@ -33,6 +39,7 @@ export default function WorkoutFinishModal({
     (n, ex) => n + ex.sets.filter((s) => s.skipped).length,
     0,
   );
+  const [difficulty, setDifficulty] = React.useState<string | null>(null);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
@@ -53,6 +60,41 @@ export default function WorkoutFinishModal({
             />
           </View>
 
+          <View style={styles.difficultyBlock}>
+            <Text style={styles.difficultyPrompt}>How hard was that?</Text>
+            <View style={styles.difficultyRow}>
+              {DIFFICULTY_OPTIONS.map((option) => {
+                const selected = difficulty === option.value;
+                return (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Difficulty ${option.label}`}
+                    onPress={() =>
+                      setDifficulty((prev) =>
+                        prev === option.value ? null : option.value,
+                      )
+                    }
+                    style={[
+                      styles.difficultyChip,
+                      selected ? styles.difficultyChipActive : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.difficultyChipText,
+                        selected ? styles.difficultyChipTextActive : null,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           {skippedCount > 0 ? (
             <View style={styles.skippedWarning}>
               <Text style={styles.skippedText}>
@@ -61,7 +103,7 @@ export default function WorkoutFinishModal({
             </View>
           ) : null}
 
-          <Pressable onPress={onConfirm} style={styles.confirmBtn}>
+          <Pressable onPress={() => onConfirm(difficulty)} style={styles.confirmBtn}>
             <Text style={styles.confirmBtnText}>Save & finish</Text>
           </Pressable>
           <Pressable onPress={onCancel} style={styles.cancelBtn}>
@@ -155,6 +197,42 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     color: C.textMuted,
     marginTop: 2,
+  },
+  difficultyBlock: {
+    gap: 8,
+  },
+  difficultyPrompt: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 0.2,
+    color: C.textMuted,
+    textAlign: "center",
+  },
+  difficultyRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  difficultyChip: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    alignItems: "center",
+  },
+  difficultyChipActive: {
+    backgroundColor: C.primary,
+    borderColor: C.primary,
+  },
+  difficultyChipText: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    letterSpacing: 0.2,
+    color: C.textPrimary,
+  },
+  difficultyChipTextActive: {
+    color: "#fff",
   },
   skippedWarning: {
     paddingVertical: 8,

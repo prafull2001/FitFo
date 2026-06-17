@@ -331,7 +331,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      marginBottom: 6,
+      marginBottom: 1,
     },
     featuredTitleRow: {
       flexDirection: "row",
