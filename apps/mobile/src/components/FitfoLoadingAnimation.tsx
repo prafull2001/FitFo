@@ -1,5 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState } from "react";
+import { StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { Text } from "./LocalizedText";
 import Svg, {
   Circle,
   ClipPath,

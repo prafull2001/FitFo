@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from "react";
 import {
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { Text } from "./LocalizedText";
 
 import { getTheme, type ThemeMode } from "../theme";
 

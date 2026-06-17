@@ -2,10 +2,10 @@ import React from "react";
 import {
   Modal,
   View,
-  Text,
   Pressable,
   StyleSheet,
 } from "react-native";
+import { Text } from "../LocalizedText";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";

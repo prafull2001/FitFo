@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useRef } from "react";
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  useEffect,
+  useMemo,
+  useRef } from "react";
+import { Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";

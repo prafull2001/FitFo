@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import {
+  useEffect,
+  useRef } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import {
@@ -8,9 +10,9 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "./LocalizedText";
 
 import {
   FIRST_HUB_TIP_MODAL_BODY,

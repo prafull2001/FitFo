@@ -6,8 +6,14 @@ import {
   useState,
   type Dispatch,
   type SetStateAction,
-} from "react";
-import { Keyboard, Linking, View, StyleSheet, Text, Pressable } from "react-native";
+  } from "react";
+import { Keyboard,
+  Linking,
+  View,
+  StyleSheet,
+  Pressable,
+} from "react-native";
+import { Text } from "../components/LocalizedText";
 
 import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";

@@ -4,9 +4,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "../LocalizedText";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 

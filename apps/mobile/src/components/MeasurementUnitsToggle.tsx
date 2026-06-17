@@ -1,4 +1,9 @@
-import { StyleSheet, Switch, Text, View } from "react-native";
+import {
+  StyleSheet,
+  Switch,
+  View,
+} from "react-native";
+import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../theme";

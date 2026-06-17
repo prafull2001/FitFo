@@ -1,0 +1,107 @@
+import {
+  Fragment,
+  forwardRef,
+  isValidElement,
+  type ElementRef,
+  type ReactNode,
+} from "react";
+import {
+  Text as NativeText,
+  TextInput as NativeTextInput,
+  type TextInputProps,
+  type TextProps,
+} from "react-native";
+
+import { useLocalization } from "../lib/localization";
+
+type NativeTextInputRef = ElementRef<typeof NativeTextInput>;
+
+interface LocalizedTextProps extends TextProps {
+  translate?: boolean;
+}
+
+interface LocalizedTextInputProps extends TextInputProps {
+  translatePlaceholder?: boolean;
+}
+
+function preserveOuterWhitespace(source: string, translated: string): string {
+  const leading = source.match(/^\s*/)?.[0] ?? "";
+  const trailing = source.match(/\s*$/)?.[0] ?? "";
+  return `${leading}${translated.trim()}${trailing}`;
+}
+
+function localizeString(source: string, translateString: (value: string) => string): string {
+  const core = source.trim();
+  if (!core) {
+    return source;
+  }
+  return preserveOuterWhitespace(source, translateString(core));
+}
+
+function isPrimitiveTextNode(node: ReactNode): node is string | number {
+  return typeof node === "string" || typeof node === "number";
+}
+
+function localizeNode(
+  node: ReactNode,
+  translateString: (value: string) => string,
+): ReactNode {
+  if (typeof node === "string") {
+    return localizeString(node, translateString);
+  }
+  if (typeof node === "number" || node == null || typeof node === "boolean") {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    if (node.every(isPrimitiveTextNode)) {
+      return localizeString(node.map((part) => String(part)).join(""), translateString);
+    }
+    return node.map((child, index) => {
+      if (isValidElement(child)) {
+        return child;
+      }
+      return (
+        <Fragment key={index}>
+          {localizeNode(child, translateString)}
+        </Fragment>
+      );
+    });
+  }
+  return node;
+}
+
+export function Text({
+  children,
+  translate = true,
+  ...props
+}: LocalizedTextProps) {
+  const { translateString } = useLocalization();
+  return (
+    <NativeText {...props}>
+      {translate ? localizeNode(children, translateString) : children}
+    </NativeText>
+  );
+}
+
+export type TextInput = NativeTextInputRef;
+
+export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>(
+  function TextInput(
+    { placeholder, translatePlaceholder = true, ...props },
+    ref,
+  ) {
+    const { translateString } = useLocalization();
+    const localizedPlaceholder =
+      translatePlaceholder && typeof placeholder === "string"
+        ? localizeString(placeholder, translateString)
+        : placeholder;
+
+    return (
+      <NativeTextInput
+        {...props}
+        ref={ref}
+        placeholder={localizedPlaceholder}
+      />
+    );
+  },
+);

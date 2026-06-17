@@ -1,5 +1,9 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import {
+  View,
+  StyleSheet,
+} from "react-native";
+import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";

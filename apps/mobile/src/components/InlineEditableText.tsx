@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState } from "react";
 import type { ReactNode } from "react";
 import {
   Keyboard,
   Pressable,
   StyleSheet,
-  Text,
-  TextInput,
   View,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { Text, TextInput } from "./LocalizedText";
 
 import { getTheme, type ThemeMode } from "../theme";
 

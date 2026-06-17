@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from "react";
 import {
   Animated,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { ExerciseThumb } from "./workout/ExerciseThumb";

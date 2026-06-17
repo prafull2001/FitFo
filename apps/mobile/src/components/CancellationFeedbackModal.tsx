@@ -6,7 +6,11 @@
  * to Apple Subscriptions.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -17,10 +21,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
+import { Text, TextInput } from "./LocalizedText";
 import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 

@@ -1,4 +1,13 @@
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Image,
@@ -12,14 +21,13 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   type StyleProp,
   type TextStyle,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
+import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
@@ -53,13 +61,19 @@ import {
 } from "../lib/measurementUnitStorage";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AuthMode, OnboardingGoal, OnboardingSex, SaveOnboardingRequest } from "../types";
+import {
+  SUPPORTED_LANGUAGES,
+  type LanguageCode,
+  useLocalization,
+} from "../lib/localization";
+import { ONBOARDING_TRANSLATION_SOURCES } from "../lib/translationSources";
 
-const AUTH_SLIDE_INDEX = 9;
+const AUTH_SLIDE_INDEX = 10;
 const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
 const AGE_ITEM_WIDTH = 56;
 const AGE_ITEM_GAP = 8;
 const AGE_SNAP_INTERVAL = AGE_ITEM_WIDTH + AGE_ITEM_GAP;
-const TRY_DEMO_SLIDE_INDEX = 6;
+const TRY_DEMO_SLIDE_INDEX = 7;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -185,6 +199,433 @@ const sexOptions: Array<{ label: string; sub: string; value: OnboardingSex }> = 
   { label: "Female", sub: "She / her", value: "female" },
 ];
 
+type LanguageScreenCopy = {
+  continue: string;
+  error: string;
+  preparing: string;
+  preparingBody: string;
+  retry: string;
+  subtitle: string;
+  title: string;
+};
+
+const LANGUAGE_SCREEN_COPY: Record<LanguageCode, LanguageScreenCopy> = {
+  en: {
+    title: "Choose your language.",
+    subtitle: "Fitfo will keep using this language across the app.",
+    continue: "Continue",
+    preparing: "Preparing language...",
+    preparingBody: "Preparing your language...",
+    retry: "Try again",
+    error: "Could not prepare this language. Check your connection and try again.",
+  },
+  es: {
+    title: "Elige tu idioma.",
+    subtitle: "Fitfo seguirá usando este idioma en toda la app.",
+    continue: "Continuar",
+    preparing: "Preparando idioma...",
+    preparingBody: "Preparando tu idioma...",
+    retry: "Intentar de nuevo",
+    error: "No se pudo preparar este idioma. Revisa tu conexión e inténtalo de nuevo.",
+  },
+  fr: {
+    title: "Choisis ta langue.",
+    subtitle: "Fitfo continuera d'utiliser cette langue dans toute l'app.",
+    continue: "Continuer",
+    preparing: "Préparation de la langue...",
+    preparingBody: "Préparation de ta langue...",
+    retry: "Réessayer",
+    error: "Impossible de préparer cette langue. Vérifie ta connexion et réessaie.",
+  },
+  pt: {
+    title: "Escolha seu idioma.",
+    subtitle: "O Fitfo continuará usando este idioma em todo o app.",
+    continue: "Continuar",
+    preparing: "Preparando idioma...",
+    preparingBody: "Preparando seu idioma...",
+    retry: "Tentar novamente",
+    error: "Não foi possível preparar este idioma. Verifique sua conexão e tente novamente.",
+  },
+  de: {
+    title: "Wähle deine Sprache.",
+    subtitle: "Fitfo verwendet diese Sprache in der gesamten App.",
+    continue: "Weiter",
+    preparing: "Sprache wird vorbereitet...",
+    preparingBody: "Deine Sprache wird vorbereitet...",
+    retry: "Erneut versuchen",
+    error: "Diese Sprache konnte nicht vorbereitet werden. Prüfe deine Verbindung und versuche es erneut.",
+  },
+  "zh-Hans": {
+    title: "选择你的语言。",
+    subtitle: "Fitfo 将在整个应用中使用此语言。",
+    continue: "继续",
+    preparing: "正在准备语言...",
+    preparingBody: "正在准备你的语言...",
+    retry: "重试",
+    error: "无法准备此语言。请检查网络连接后重试。",
+  },
+  "zh-Hant": {
+    title: "選擇你的語言。",
+    subtitle: "Fitfo 將在整個 App 中使用此語言。",
+    continue: "繼續",
+    preparing: "正在準備語言...",
+    preparingBody: "正在準備你的語言...",
+    retry: "重試",
+    error: "無法準備此語言。請檢查連線後再試。",
+  },
+  ja: {
+    title: "言語を選択してください。",
+    subtitle: "Fitfo はアプリ全体でこの言語を使い続けます。",
+    continue: "続ける",
+    preparing: "言語を準備中...",
+    preparingBody: "言語を準備しています...",
+    retry: "もう一度試す",
+    error: "この言語を準備できませんでした。接続を確認してもう一度お試しください。",
+  },
+  ko: {
+    title: "언어를 선택하세요.",
+    subtitle: "Fitfo는 앱 전체에서 이 언어를 계속 사용합니다.",
+    continue: "계속",
+    preparing: "언어 준비 중...",
+    preparingBody: "언어를 준비하는 중...",
+    retry: "다시 시도",
+    error: "이 언어를 준비하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+  },
+  hi: {
+    title: "अपनी भाषा चुनें।",
+    subtitle: "Fitfo पूरे ऐप में इसी भाषा का उपयोग करेगा।",
+    continue: "जारी रखें",
+    preparing: "भाषा तैयार हो रही है...",
+    preparingBody: "आपकी भाषा तैयार हो रही है...",
+    retry: "फिर कोशिश करें",
+    error: "यह भाषा तैयार नहीं हो सकी। अपना कनेक्शन जांचें और फिर कोशिश करें।",
+  },
+  ar: {
+    title: "اختر لغتك.",
+    subtitle: "سيستخدم Fitfo هذه اللغة في التطبيق كله.",
+    continue: "متابعة",
+    preparing: "جار تجهيز اللغة...",
+    preparingBody: "جار تجهيز لغتك...",
+    retry: "حاول مرة أخرى",
+    error: "تعذر تجهيز هذه اللغة. تحقق من اتصالك وحاول مرة أخرى.",
+  },
+  bn: {
+    title: "আপনার ভাষা বেছে নিন।",
+    subtitle: "Fitfo পুরো অ্যাপে এই ভাষা ব্যবহার করবে।",
+    continue: "চালিয়ে যান",
+    preparing: "ভাষা প্রস্তুত হচ্ছে...",
+    preparingBody: "আপনার ভাষা প্রস্তুত হচ্ছে...",
+    retry: "আবার চেষ্টা করুন",
+    error: "এই ভাষা প্রস্তুত করা যায়নি। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
+  },
+  ru: {
+    title: "Выберите язык.",
+    subtitle: "Fitfo будет использовать этот язык во всем приложении.",
+    continue: "Продолжить",
+    preparing: "Подготовка языка...",
+    preparingBody: "Подготавливаем ваш язык...",
+    retry: "Повторить",
+    error: "Не удалось подготовить этот язык. Проверьте подключение и попробуйте снова.",
+  },
+  it: {
+    title: "Scegli la tua lingua.",
+    subtitle: "Fitfo continuerà a usare questa lingua in tutta l'app.",
+    continue: "Continua",
+    preparing: "Preparazione lingua...",
+    preparingBody: "Preparazione della tua lingua...",
+    retry: "Riprova",
+    error: "Non è stato possibile preparare questa lingua. Controlla la connessione e riprova.",
+  },
+  nl: {
+    title: "Kies je taal.",
+    subtitle: "Fitfo blijft deze taal in de hele app gebruiken.",
+    continue: "Doorgaan",
+    preparing: "Taal voorbereiden...",
+    preparingBody: "Je taal voorbereiden...",
+    retry: "Opnieuw proberen",
+    error: "Kan deze taal niet voorbereiden. Controleer je verbinding en probeer opnieuw.",
+  },
+  sv: {
+    title: "Välj ditt språk.",
+    subtitle: "Fitfo kommer att använda det här språket i hela appen.",
+    continue: "Fortsätt",
+    preparing: "Förbereder språk...",
+    preparingBody: "Förbereder ditt språk...",
+    retry: "Försök igen",
+    error: "Det gick inte att förbereda språket. Kontrollera anslutningen och försök igen.",
+  },
+  no: {
+    title: "Velg språket ditt.",
+    subtitle: "Fitfo kommer til å bruke dette språket i hele appen.",
+    continue: "Fortsett",
+    preparing: "Forbereder språk...",
+    preparingBody: "Forbereder språket ditt...",
+    retry: "Prøv igjen",
+    error: "Kunne ikke forberede dette språket. Sjekk tilkoblingen og prøv igjen.",
+  },
+  da: {
+    title: "Vælg dit sprog.",
+    subtitle: "Fitfo bliver ved med at bruge dette sprog i hele appen.",
+    continue: "Fortsæt",
+    preparing: "Forbereder sprog...",
+    preparingBody: "Forbereder dit sprog...",
+    retry: "Prøv igen",
+    error: "Kunne ikke forberede dette sprog. Tjek forbindelsen, og prøv igen.",
+  },
+  fi: {
+    title: "Valitse kielesi.",
+    subtitle: "Fitfo käyttää tätä kieltä koko sovelluksessa.",
+    continue: "Jatka",
+    preparing: "Valmistellaan kieltä...",
+    preparingBody: "Valmistellaan kieltäsi...",
+    retry: "Yritä uudelleen",
+    error: "Tätä kieltä ei voitu valmistella. Tarkista yhteys ja yritä uudelleen.",
+  },
+  pl: {
+    title: "Wybierz język.",
+    subtitle: "Fitfo będzie używać tego języka w całej aplikacji.",
+    continue: "Kontynuuj",
+    preparing: "Przygotowywanie języka...",
+    preparingBody: "Przygotowujemy Twój język...",
+    retry: "Spróbuj ponownie",
+    error: "Nie udało się przygotować tego języka. Sprawdź połączenie i spróbuj ponownie.",
+  },
+  tr: {
+    title: "Dilini seç.",
+    subtitle: "Fitfo uygulama genelinde bu dili kullanmaya devam edecek.",
+    continue: "Devam et",
+    preparing: "Dil hazırlanıyor...",
+    preparingBody: "Dilin hazırlanıyor...",
+    retry: "Tekrar dene",
+    error: "Bu dil hazırlanamadı. Bağlantını kontrol edip tekrar dene.",
+  },
+  vi: {
+    title: "Chọn ngôn ngữ của bạn.",
+    subtitle: "Fitfo sẽ tiếp tục dùng ngôn ngữ này trong toàn bộ ứng dụng.",
+    continue: "Tiếp tục",
+    preparing: "Đang chuẩn bị ngôn ngữ...",
+    preparingBody: "Đang chuẩn bị ngôn ngữ của bạn...",
+    retry: "Thử lại",
+    error: "Không thể chuẩn bị ngôn ngữ này. Kiểm tra kết nối rồi thử lại.",
+  },
+  th: {
+    title: "เลือกภาษาของคุณ.",
+    subtitle: "Fitfo จะใช้ภาษานี้ทั่วทั้งแอป.",
+    continue: "ดำเนินการต่อ",
+    preparing: "กำลังเตรียมภาษา...",
+    preparingBody: "กำลังเตรียมภาษาของคุณ...",
+    retry: "ลองอีกครั้ง",
+    error: "ไม่สามารถเตรียมภาษานี้ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง.",
+  },
+  id: {
+    title: "Pilih bahasa Anda.",
+    subtitle: "Fitfo akan tetap menggunakan bahasa ini di seluruh aplikasi.",
+    continue: "Lanjutkan",
+    preparing: "Menyiapkan bahasa...",
+    preparingBody: "Menyiapkan bahasa Anda...",
+    retry: "Coba lagi",
+    error: "Tidak dapat menyiapkan bahasa ini. Periksa koneksi Anda dan coba lagi.",
+  },
+  ms: {
+    title: "Pilih bahasa anda.",
+    subtitle: "Fitfo akan terus menggunakan bahasa ini di seluruh aplikasi.",
+    continue: "Teruskan",
+    preparing: "Menyediakan bahasa...",
+    preparingBody: "Menyediakan bahasa anda...",
+    retry: "Cuba lagi",
+    error: "Tidak dapat menyediakan bahasa ini. Semak sambungan anda dan cuba lagi.",
+  },
+  tl: {
+    title: "Piliin ang wika mo.",
+    subtitle: "Patuloy na gagamitin ng Fitfo ang wikang ito sa buong app.",
+    continue: "Magpatuloy",
+    preparing: "Inihahanda ang wika...",
+    preparingBody: "Inihahanda ang wika mo...",
+    retry: "Subukan muli",
+    error: "Hindi maihanda ang wikang ito. Tingnan ang koneksyon at subukan muli.",
+  },
+  uk: {
+    title: "Оберіть мову.",
+    subtitle: "Fitfo використовуватиме цю мову в усьому застосунку.",
+    continue: "Продовжити",
+    preparing: "Підготовка мови...",
+    preparingBody: "Готуємо вашу мову...",
+    retry: "Спробувати ще раз",
+    error: "Не вдалося підготувати цю мову. Перевірте з'єднання та спробуйте ще раз.",
+  },
+  el: {
+    title: "Επίλεξε τη γλώσσα σου.",
+    subtitle: "Το Fitfo θα χρησιμοποιεί αυτή τη γλώσσα σε όλη την εφαρμογή.",
+    continue: "Συνέχεια",
+    preparing: "Προετοιμασία γλώσσας...",
+    preparingBody: "Προετοιμάζουμε τη γλώσσα σου...",
+    retry: "Δοκίμασε ξανά",
+    error: "Δεν ήταν δυνατή η προετοιμασία αυτής της γλώσσας. Έλεγξε τη σύνδεση και δοκίμασε ξανά.",
+  },
+  he: {
+    title: "בחר את השפה שלך.",
+    subtitle: "Fitfo תמשיך להשתמש בשפה הזו בכל האפליקציה.",
+    continue: "המשך",
+    preparing: "מכין את השפה...",
+    preparingBody: "מכין את השפה שלך...",
+    retry: "נסה שוב",
+    error: "לא ניתן להכין את השפה הזו. בדוק את החיבור ונסה שוב.",
+  },
+  fa: {
+    title: "زبان خود را انتخاب کنید.",
+    subtitle: "Fitfo از این زبان در سراسر برنامه استفاده خواهد کرد.",
+    continue: "ادامه",
+    preparing: "در حال آماده سازی زبان...",
+    preparingBody: "در حال آماده سازی زبان شما...",
+    retry: "دوباره تلاش کنید",
+    error: "آماده سازی این زبان ممکن نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.",
+  },
+  ur: {
+    title: "اپنی زبان منتخب کریں۔",
+    subtitle: "Fitfo پوری ایپ میں یہی زبان استعمال کرے گا۔",
+    continue: "جاری رکھیں",
+    preparing: "زبان تیار ہو رہی ہے...",
+    preparingBody: "آپ کی زبان تیار ہو رہی ہے...",
+    retry: "دوبارہ کوشش کریں",
+    error: "یہ زبان تیار نہیں ہو سکی۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+  },
+  ta: {
+    title: "உங்கள் மொழியைத் தேர்வுசெய்க.",
+    subtitle: "Fitfo முழு பயன்பாட்டிலும் இந்த மொழியை பயன்படுத்தும்.",
+    continue: "தொடரவும்",
+    preparing: "மொழி தயாராகிறது...",
+    preparingBody: "உங்கள் மொழி தயாராகிறது...",
+    retry: "மீண்டும் முயற்சி செய்க",
+    error: "இந்த மொழியை தயாரிக்க முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சி செய்க.",
+  },
+  te: {
+    title: "మీ భాషను ఎంచుకోండి.",
+    subtitle: "Fitfo మొత్తం యాప్‌లో ఈ భాషనే ఉపయోగిస్తుంది.",
+    continue: "కొనసాగించు",
+    preparing: "భాష సిద్ధమవుతోంది...",
+    preparingBody: "మీ భాష సిద్ధమవుతోంది...",
+    retry: "మళ్లీ ప్రయత్నించండి",
+    error: "ఈ భాషను సిద్ధం చేయలేకపోయాం. కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
+  },
+  mr: {
+    title: "तुमची भाषा निवडा.",
+    subtitle: "Fitfo संपूर्ण अॅपमध्ये हीच भाषा वापरेल.",
+    continue: "सुरू ठेवा",
+    preparing: "भाषा तयार होत आहे...",
+    preparingBody: "तुमची भाषा तयार होत आहे...",
+    retry: "पुन्हा प्रयत्न करा",
+    error: "ही भाषा तयार करता आली नाही. तुमचे कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.",
+  },
+  gu: {
+    title: "તમારી ભાષા પસંદ કરો.",
+    subtitle: "Fitfo આખી એપમાં આ ભાષાનો ઉપયોગ કરશે.",
+    continue: "ચાલુ રાખો",
+    preparing: "ભાષા તૈયાર થઈ રહી છે...",
+    preparingBody: "તમારી ભાષા તૈયાર થઈ રહી છે...",
+    retry: "ફરી પ્રયાસ કરો",
+    error: "આ ભાષા તૈયાર કરી શકાઈ નથી. તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.",
+  },
+  pa: {
+    title: "ਆਪਣੀ ਭਾਸ਼ਾ ਚੁਣੋ।",
+    subtitle: "Fitfo ਪੂਰੀ ਐਪ ਵਿੱਚ ਇਹੀ ਭਾਸ਼ਾ ਵਰਤੇਗਾ।",
+    continue: "ਜਾਰੀ ਰੱਖੋ",
+    preparing: "ਭਾਸ਼ਾ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...",
+    preparingBody: "ਤੁਹਾਡੀ ਭਾਸ਼ਾ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...",
+    retry: "ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ",
+    error: "ਇਹ ਭਾਸ਼ਾ ਤਿਆਰ ਨਹੀਂ ਹੋ ਸਕੀ। ਆਪਣਾ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  },
+  ro: {
+    title: "Alege limba.",
+    subtitle: "Fitfo va folosi această limbă în toată aplicația.",
+    continue: "Continuă",
+    preparing: "Se pregătește limba...",
+    preparingBody: "Se pregătește limba ta...",
+    retry: "Încearcă din nou",
+    error: "Nu s-a putut pregăti această limbă. Verifică conexiunea și încearcă din nou.",
+  },
+  cs: {
+    title: "Vyberte jazyk.",
+    subtitle: "Fitfo bude tento jazyk používat v celé aplikaci.",
+    continue: "Pokračovat",
+    preparing: "Připravuje se jazyk...",
+    preparingBody: "Připravujeme váš jazyk...",
+    retry: "Zkusit znovu",
+    error: "Tento jazyk se nepodařilo připravit. Zkontrolujte připojení a zkuste to znovu.",
+  },
+  hu: {
+    title: "Válaszd ki a nyelved.",
+    subtitle: "A Fitfo ezt a nyelvet fogja használni az egész alkalmazásban.",
+    continue: "Folytatás",
+    preparing: "Nyelv előkészítése...",
+    preparingBody: "A nyelved előkészítése...",
+    retry: "Próbáld újra",
+    error: "Nem sikerült előkészíteni ezt a nyelvet. Ellenőrizd a kapcsolatot, és próbáld újra.",
+  },
+  sk: {
+    title: "Vyber si jazyk.",
+    subtitle: "Fitfo bude tento jazyk používať v celej aplikácii.",
+    continue: "Pokračovať",
+    preparing: "Pripravuje sa jazyk...",
+    preparingBody: "Pripravujeme tvoj jazyk...",
+    retry: "Skúsiť znova",
+    error: "Tento jazyk sa nepodarilo pripraviť. Skontroluj pripojenie a skús to znova.",
+  },
+  hr: {
+    title: "Odaberi jezik.",
+    subtitle: "Fitfo će koristiti ovaj jezik u cijeloj aplikaciji.",
+    continue: "Nastavi",
+    preparing: "Priprema jezika...",
+    preparingBody: "Pripremamo tvoj jezik...",
+    retry: "Pokušaj ponovno",
+    error: "Nije moguće pripremiti ovaj jezik. Provjeri vezu i pokušaj ponovno.",
+  },
+  sr: {
+    title: "Izaberi jezik.",
+    subtitle: "Fitfo će koristiti ovaj jezik u celoj aplikaciji.",
+    continue: "Nastavi",
+    preparing: "Priprema jezika...",
+    preparingBody: "Pripremamo tvoj jezik...",
+    retry: "Pokušaj ponovo",
+    error: "Nije moguće pripremiti ovaj jezik. Proveri vezu i pokušaj ponovo.",
+  },
+  bg: {
+    title: "Изберете език.",
+    subtitle: "Fitfo ще използва този език в цялото приложение.",
+    continue: "Продължи",
+    preparing: "Подготвяне на езика...",
+    preparingBody: "Подготвяме вашия език...",
+    retry: "Опитай отново",
+    error: "Този език не можа да бъде подготвен. Проверете връзката и опитайте отново.",
+  },
+  ca: {
+    title: "Tria el teu idioma.",
+    subtitle: "Fitfo continuarà utilitzant aquest idioma a tota l'app.",
+    continue: "Continua",
+    preparing: "Preparant idioma...",
+    preparingBody: "Preparant el teu idioma...",
+    retry: "Torna-ho a provar",
+    error: "No s'ha pogut preparar aquest idioma. Comprova la connexió i torna-ho a provar.",
+  },
+  sw: {
+    title: "Chagua lugha yako.",
+    subtitle: "Fitfo itaendelea kutumia lugha hii kwenye programu yote.",
+    continue: "Endelea",
+    preparing: "Inaandaa lugha...",
+    preparingBody: "Inaandaa lugha yako...",
+    retry: "Jaribu tena",
+    error: "Haikuweza kuandaa lugha hii. Angalia muunganisho wako na ujaribu tena.",
+  },
+  am: {
+    title: "ቋንቋዎን ይምረጡ።",
+    subtitle: "Fitfo በመተግበሪያው ሁሉ ይህን ቋንቋ ይጠቀማል።",
+    continue: "ቀጥል",
+    preparing: "ቋንቋ በመዘጋጀት ላይ...",
+    preparingBody: "ቋንቋዎ በመዘጋጀት ላይ...",
+    retry: "እንደገና ይሞክሩ",
+    error: "ይህን ቋንቋ ማዘጋጀት አልተቻለም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
+  },
+};
+
 function getBirthDatePartsFromPayload(payload?: SaveOnboardingRequest | null) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload?.birth_date ?? "");
   if (!match) {
@@ -254,8 +695,16 @@ export function AuthLandingScreen({
   const tryDemoTight = windowHeight < 720;
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
+  const { language, preloadTranslations, setLanguage } = useLocalization();
   const scrollRef = useRef<ScrollView>(null);
   const ageScrollRef = useRef<ScrollView>(null);
+  const themePromptCompletedRef = useRef(false);
+  const languagePreloadRequestRef = useRef(0);
+  const [languagePreload, setLanguagePreload] = useState<{
+    code: string;
+    status: "idle" | "loading" | "ready" | "error";
+  }>({ code: "en", status: "ready" });
+  const languageScreenCopy = LANGUAGE_SCREEN_COPY[language];
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
     initialOnboardingPayload,
@@ -567,7 +1016,7 @@ export function AuthLandingScreen({
     const next = Math.round(event.nativeEvent.contentOffset.x / width);
     if (next !== activeIndex) {
       // Dismiss any keyboard left over from the previous slide's TextInput
-      // (e.g. step 4 number-pad, step 8 phone-pad). Without this, iOS keeps
+      // (e.g. step 5 number-pad, step 9 phone-pad). Without this, iOS keeps
       // the keyboard up over slides that don't have focused inputs.
       Keyboard.dismiss();
       onChangeIndex(next);
@@ -581,10 +1030,59 @@ export function AuthLandingScreen({
     }
     onChangeIndex(clamped);
   };
+  const beginLanguagePreload = useCallback(
+    (code: string) => {
+      const requestId = languagePreloadRequestRef.current + 1;
+      languagePreloadRequestRef.current = requestId;
+
+      if (code === "en") {
+        setLanguagePreload({ code, status: "ready" });
+        return;
+      }
+
+      setLanguagePreload({ code, status: "loading" });
+      void preloadTranslations(ONBOARDING_TRANSLATION_SOURCES, code).then((ready) => {
+        if (languagePreloadRequestRef.current !== requestId) {
+          return;
+        }
+        setLanguagePreload({ code, status: ready ? "ready" : "error" });
+      });
+    },
+    [preloadTranslations],
+  );
+  const handleSelectLanguage = useCallback(
+    (code: string) => {
+      void setLanguage(code);
+      beginLanguagePreload(code);
+    },
+    [beginLanguagePreload, setLanguage],
+  );
+  const selectedLanguagePreloadStatus =
+    languagePreload.code === language ? languagePreload.status : "idle";
+  const handleLanguageContinue = () => {
+    if (
+      language !== "en" &&
+      selectedLanguagePreloadStatus !== "loading" &&
+      selectedLanguagePreloadStatus !== "ready"
+    ) {
+      beginLanguagePreload(language);
+    }
+    next();
+  };
   const next = () => {
     if (onCompleteReview && activeIndex >= AUTH_SLIDE_INDEX - 1) {
       Keyboard.dismiss();
       onCompleteReview();
+      return;
+    }
+    if (
+      activeIndex === 1 &&
+      onThemeModeChange &&
+      !isReviewMode &&
+      !themePromptCompletedRef.current
+    ) {
+      Keyboard.dismiss();
+      setIsThemeModalVisible(true);
       return;
     }
     goTo(activeIndex + 1);
@@ -592,16 +1090,29 @@ export function AuthLandingScreen({
   const back = () => goTo(activeIndex - 1);
 
   const handleGetStarted = () => {
-    if (onThemeModeChange && !isReviewMode) {
-      setIsThemeModalVisible(true);
-      return;
-    }
-    next();
+    goTo(1);
   };
 
+  useEffect(() => {
+    if (activeIndex !== 1 || language === "en") {
+      return;
+    }
+    if (languagePreload.code === language && languagePreload.status !== "idle") {
+      return;
+    }
+    beginLanguagePreload(language);
+  }, [
+    activeIndex,
+    beginLanguagePreload,
+    language,
+    languagePreload.code,
+    languagePreload.status,
+  ]);
+
   const handleThemeModalContinue = () => {
+    themePromptCompletedRef.current = true;
     setIsThemeModalVisible(false);
-    next();
+    goTo(activeIndex + 1);
   };
 
   const handleUnitSystemChange = (nextSystem: MeasurementUnitSystem) => {
@@ -749,8 +1260,78 @@ export function AuthLandingScreen({
 
         <StepSlide
           back={back}
-          canContinue={hasValidBirthDate}
+          canContinue={selectedLanguagePreloadStatus !== "loading"}
+          continueLabel={
+            selectedLanguagePreloadStatus === "loading"
+              ? languageScreenCopy.preparing
+              : languageScreenCopy.continue
+          }
           index={1}
+          next={handleLanguageContinue}
+          title={languageScreenCopy.title}
+          subtitle={languageScreenCopy.subtitle}
+          translateCopy={false}
+          width={width}
+          overlay={
+            selectedLanguagePreloadStatus === "loading" ? (
+              <View style={styles.languageLoadingOverlay}>
+                <View style={styles.languageLoadingCard}>
+                  <ActivityIndicator color={colors.accent} size="large" />
+                  <Text translate={false} style={styles.languageLoadingText}>
+                    {languageScreenCopy.preparingBody}
+                  </Text>
+                </View>
+              </View>
+            ) : null
+          }
+        >
+          <View style={styles.languageList}>
+            {SUPPORTED_LANGUAGES.map((option) => {
+              const active = language === option.code;
+              return (
+                <Pressable
+                  accessibilityLabel={option.nativeName}
+                  accessibilityRole="button"
+                  key={option.code}
+                  onPress={() => {
+                    handleSelectLanguage(option.code);
+                  }}
+                  style={({ pressed }) => [
+                    styles.languageRow,
+                    active && styles.languageRowActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.languageCopy}>
+                    <Text translate={false} style={styles.languageNative}>
+                      {option.nativeName}
+                    </Text>
+                    {language === "en" ? (
+                      <Text translate={false} style={styles.languageEnglish}>
+                        {option.englishName}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={[styles.languageCheck, active && styles.languageCheckActive]}>
+                    {active ? (
+                      <Ionicons color={colors.onAccent} name="checkmark" size={15} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+            {selectedLanguagePreloadStatus === "loading" ? (
+              <Text translate={false} style={styles.languageStatusText}>
+                {languageScreenCopy.preparingBody}
+              </Text>
+            ) : null}
+          </View>
+        </StepSlide>
+
+        <StepSlide
+          back={back}
+          canContinue={hasValidBirthDate}
+          index={2}
           next={next}
           title="When's your birthday?"
           subtitle="We'll use this for age-based defaults."
@@ -821,7 +1402,7 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue={Boolean(sex)}
-          index={2}
+          index={3}
           next={next}
           title="What's your sex?"
           subtitle="Used for creator-style previews and personalization."
@@ -843,7 +1424,7 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue={selectedGoals.length > 0}
-          index={3}
+          index={4}
           next={next}
           title="What drives you?"
           subtitle="Pick all that fit. Fitfo will bias your setup around these goals."
@@ -869,7 +1450,7 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue={hasValidWeight && hasValidHeight}
-          index={4}
+          index={5}
           next={next}
           title="Height and weight"
           subtitle="This gives progress charts a baseline. You can edit it any time."
@@ -919,7 +1500,7 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
-          index={5}
+          index={6}
           next={next}
           title="Pick your username."
           subtitle="This handle is unique to you. We'll lock it in when you sign up."
@@ -980,7 +1561,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={6}
+          index={7}
           next={next}
           showContinue={tryStage === "workout"}
           title="Take it for a spin."
@@ -1269,7 +1850,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={7}
+          index={8}
           next={next}
           title="Multi-month programs. Scheduled."
           subtitle="Build a program from your goals. Fitfo drops every session on your calendar and nudges you when it's time."
@@ -1282,7 +1863,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={8}
+          index={9}
           next={next}
           title="A coach that reads your body."
           subtitle="Open chat. The coach already sees what's ready, what's still recovering, and what to hit next."
@@ -1503,22 +2084,28 @@ function StepSlide({
   canContinue,
   children,
   compact,
+  continueLabel = "Continue",
   index,
   next,
+  overlay,
   showContinue = true,
   subtitle,
   title,
+  translateCopy = true,
   width,
 }: {
   back: () => void;
   canContinue: boolean;
   children: ReactNode;
   compact?: boolean;
+  continueLabel?: string;
   index: number;
   next: () => void;
+  overlay?: ReactNode;
   showContinue?: boolean;
   subtitle: string;
   title: string;
+  translateCopy?: boolean;
   width: number;
 }) {
   const { colors, styles } = useAuthTheme();
@@ -1534,18 +2121,24 @@ function StepSlide({
         ]}
       >
         <View style={styles.progressShell}>
-          <Text style={styles.progressText}>
-            Step {index} of {ONBOARDING_STEP_COUNT}
+          <Text translate={false} style={styles.progressText}>
+            {index} / {ONBOARDING_STEP_COUNT}
           </Text>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${(index / ONBOARDING_STEP_COUNT) * 100}%` }]} />
           </View>
         </View>
         <View style={styles.stepHeader}>
-          <Text style={[styles.stepTitle, onboardingTight && styles.stepTitleTight]}>
+          <Text
+            translate={translateCopy}
+            style={[styles.stepTitle, onboardingTight && styles.stepTitleTight]}
+          >
             {title}
           </Text>
-          <Text style={[styles.bodyText, onboardingTight && styles.stepSubtitleTight]}>
+          <Text
+            translate={translateCopy}
+            style={[styles.bodyText, onboardingTight && styles.stepSubtitleTight]}
+          >
             {subtitle}
           </Text>
         </View>
@@ -1560,11 +2153,19 @@ function StepSlide({
         >
           {children}
         </ScrollView>
+        {overlay}
         <View style={styles.footer}>
           <Pressable onPress={back} style={styles.backButton}>
             <Ionicons color={colors.text} name="arrow-back" size={18} />
           </Pressable>
-          {showContinue ? <PrimaryButton disabled={!canContinue} label="Continue" onPress={next} /> : null}
+          {showContinue ? (
+            <PrimaryButton
+              disabled={!canContinue}
+              label={continueLabel}
+              onPress={next}
+              translateLabel={translateCopy}
+            />
+          ) : null}
         </View>
       </View>
     </View>
@@ -1576,11 +2177,13 @@ function PrimaryButton({
   label,
   onPress,
   style,
+  translateLabel = true,
 }: {
   disabled?: boolean;
   label: string;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
+  translateLabel?: boolean;
 }) {
   const { colors, styles } = useAuthTheme();
   return (
@@ -1594,7 +2197,9 @@ function PrimaryButton({
         pressed && styles.pressed,
       ]}
     >
-      <Text style={styles.primaryButtonText}>{label}</Text>
+      <Text translate={translateLabel} style={styles.primaryButtonText}>
+        {label}
+      </Text>
       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
     </Pressable>
   );
@@ -2448,6 +3053,7 @@ function createAuthStyles(colors: AuthColors) {
     paddingBottom: Platform.OS === "ios" ? 24 : 20,
     paddingHorizontal: 24,
     paddingTop: Platform.OS === "ios" ? 58 : 34,
+    position: "relative",
   },
   stepSlideCompact: {
     gap: 12,
@@ -2626,6 +3232,105 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 11,
     letterSpacing: 1.4,
     textTransform: "uppercase",
+  },
+  languageList: {
+    gap: 10,
+    paddingBottom: 10,
+  },
+  languageRow: {
+    minHeight: 68,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  languageRowActive: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  languageCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  languageNative: {
+    color: colors.text,
+    fontFamily: F.black,
+    fontSize: 17,
+    lineHeight: 22,
+  },
+  languageEnglish: {
+    color: colors.textSecondary,
+    fontFamily: F.bold,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  languageCheck: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  languageCheckActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  languageStatusText: {
+    color: colors.textSecondary,
+    fontFamily: F.bold,
+    fontSize: 12,
+    lineHeight: 17,
+    paddingHorizontal: 4,
+    textAlign: "center",
+  },
+  languageLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    backgroundColor: colors.isDark
+      ? "rgba(0, 0, 0, 0.42)"
+      : "rgba(246, 247, 252, 0.52)",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    zIndex: 20,
+  },
+  languageLoadingCard: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 28,
+    borderWidth: 1,
+    gap: 12,
+    justifyContent: "center",
+    minHeight: 126,
+    paddingHorizontal: 22,
+    paddingVertical: 20,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: colors.isDark ? 0.34 : 0.16,
+    shadowRadius: 28,
+    width: "78%",
+  },
+  languageLoadingText: {
+    color: colors.text,
+    fontFamily: F.bold,
+    fontSize: 14,
+    lineHeight: 19,
+    textAlign: "center",
+  },
+  languageErrorText: {
+    color: colors.error,
+    fontFamily: F.bold,
+    fontSize: 12,
+    lineHeight: 17,
+    paddingHorizontal: 4,
+    textAlign: "center",
   },
   optionList: {
     gap: 10,

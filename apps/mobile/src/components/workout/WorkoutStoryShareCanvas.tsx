@@ -1,5 +1,10 @@
-import { forwardRef } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import {
+  forwardRef } from "react";
+import { Image,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../LocalizedText";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { F } from "../../lib/fonts";
