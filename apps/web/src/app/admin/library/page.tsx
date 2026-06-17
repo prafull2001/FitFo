@@ -17,11 +17,21 @@ import {
   listWorkouts,
   retryWorkout,
   reviewWorkout,
+  updateCreator,
 } from "@/lib/library";
 
 const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "1" ||
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
+
+const PLATFORMS = ["tiktok", "instagram"] as const;
+
+interface CreatorEdit {
+  platform: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string;
+}
 
 // Filter tabs map to a (processing_status[], approval_status[]) query.
 type FilterKey =
@@ -119,6 +129,12 @@ function LibraryPageInner() {
   // Creators (for the ingest dropdown)
   const [creators, setCreators] = useState<Creator[]>([]);
 
+  // Inline "edit creator" panel (shown when a creator filter is active).
+  const [creatorEdit, setCreatorEdit] = useState<CreatorEdit | null>(null);
+  const [savingCreator, setSavingCreator] = useState(false);
+  const [creatorSaved, setCreatorSaved] = useState(false);
+  const populatedCreatorIdRef = useRef<string | null>(null);
+
   // Ingest panel
   const [urlsText, setUrlsText] = useState("");
   const [ingestCreatorId, setIngestCreatorId] = useState<string>(
@@ -160,6 +176,27 @@ function LibraryPageInner() {
       .then((r) => setCreators(r.items))
       .catch(() => {});
   }, []);
+
+  // Seed the edit form whenever the active creator becomes known / changes.
+  // Guarded by id so refetches don't clobber in-progress edits.
+  useEffect(() => {
+    const current = creatorIdFilter
+      ? creators.find((c) => c.id === creatorIdFilter)
+      : null;
+    if (!current) {
+      populatedCreatorIdRef.current = null;
+      setCreatorEdit(null);
+      return;
+    }
+    if (populatedCreatorIdRef.current === current.id) return;
+    populatedCreatorIdRef.current = current.id;
+    setCreatorEdit({
+      platform: current.platform,
+      handle: current.handle,
+      display_name: current.display_name ?? "",
+      avatar_url: current.avatar_url ?? "",
+    });
+  }, [creatorIdFilter, creators]);
 
   // Live polling while anything is in flight.
   const inFlight = useMemo(
@@ -218,6 +255,32 @@ function LibraryPageInner() {
         : [...current, value];
       return { ...prev, [id]: { ...existing, [field]: next } };
     });
+  };
+
+  const saveCreator = async () => {
+    if (!activeCreator || !creatorEdit || savingCreator) return;
+    if (!creatorEdit.handle.trim()) {
+      setError("Handle can't be empty.");
+      return;
+    }
+    setSavingCreator(true);
+    setCreatorSaved(false);
+    setError(null);
+    try {
+      await updateCreator(activeCreator.id, {
+        platform: creatorEdit.platform,
+        handle: creatorEdit.handle.trim(),
+        display_name: creatorEdit.display_name.trim() || null,
+        avatar_url: creatorEdit.avatar_url.trim() || null,
+      });
+      const r = await listCreators();
+      setCreators(r.items);
+      setCreatorSaved(true);
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setSavingCreator(false);
+    }
   };
 
   const submitIngest = async () => {
@@ -305,7 +368,7 @@ function LibraryPageInner() {
   const readyCount = workouts.filter((w) => w.processing_status === "ready").length;
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-12">
+    <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
       <header className="mb-8">
         <h1 className="font-display text-3xl font-bold">
           Workout library{activeCreator ? ` · @${activeCreator.handle}` : ""}
@@ -325,6 +388,96 @@ function LibraryPageInner() {
           )}
         </nav>
       </header>
+
+      {/* Edit creator (only when a single creator is in focus) */}
+      {activeCreator && creatorEdit && (
+        <section className="mb-8 rounded-2xl border border-border bg-surface p-5">
+          <h2 className="mb-3 font-display text-lg font-semibold">Edit creator</h2>
+          <div className="flex gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={creatorEdit.avatar_url || "/logo.png"}
+              alt=""
+              className="h-16 w-16 shrink-0 rounded-full bg-surface-muted object-cover"
+            />
+            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                Platform
+                <select
+                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary"
+                  value={creatorEdit.platform}
+                  onChange={(e) =>
+                    setCreatorEdit((p) =>
+                      p ? { ...p, platform: e.target.value } : p,
+                    )
+                  }
+                  disabled={savingCreator}
+                >
+                  {PLATFORMS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                Handle
+                <input
+                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
+                  value={creatorEdit.handle}
+                  onChange={(e) =>
+                    setCreatorEdit((p) =>
+                      p ? { ...p, handle: e.target.value } : p,
+                    )
+                  }
+                  placeholder="jacoboestreichercoaching"
+                  disabled={savingCreator}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                Display name
+                <input
+                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
+                  value={creatorEdit.display_name}
+                  onChange={(e) =>
+                    setCreatorEdit((p) =>
+                      p ? { ...p, display_name: e.target.value } : p,
+                    )
+                  }
+                  placeholder="Jacob Oestreicher"
+                  disabled={savingCreator}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-text-secondary">
+                Avatar URL
+                <input
+                  className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
+                  value={creatorEdit.avatar_url}
+                  onChange={(e) =>
+                    setCreatorEdit((p) =>
+                      p ? { ...p, avatar_url: e.target.value } : p,
+                    )
+                  }
+                  placeholder="https://…/avatar.jpg"
+                  disabled={savingCreator}
+                />
+              </label>
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-3">
+            <button
+              onClick={saveCreator}
+              disabled={savingCreator || !creatorEdit.handle.trim()}
+              className="cta-lift rounded-lg bg-primary px-4 py-2 font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {savingCreator ? "Saving…" : "Save creator"}
+            </button>
+            {creatorSaved && (
+              <span className="text-sm text-emerald-400">Saved ✓</span>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Ingest */}
       <section className="mb-8 rounded-2xl border border-border bg-surface p-5">
@@ -624,7 +777,7 @@ function LibraryPageInner() {
 
 export default function AdminLibraryPage() {
   return (
-    <Suspense fallback={<main className="mx-auto max-w-5xl px-6 py-12" />}>
+    <Suspense fallback={<main className="mx-auto min-h-screen max-w-5xl px-6 py-12" />}>
       <LibraryPageInner />
     </Suspense>
   );

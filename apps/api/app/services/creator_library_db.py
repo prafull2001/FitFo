@@ -95,6 +95,37 @@ def create_creator(
     return result.data[0]
 
 
+_CREATOR_UPDATE_FIELDS = {"platform", "handle", "display_name", "avatar_url", "notes"}
+
+
+def update_creator(creator_id: str, *, fields: dict[str, Any]) -> dict[str, Any]:
+    """
+    Patch an existing creator's editable info. Only whitelisted columns are
+    touched; `handle` is normalized the same way as on insert. Surfaces a
+    ValueError on bad input and RuntimeError when the row doesn't exist.
+    """
+    patch: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key not in _CREATOR_UPDATE_FIELDS:
+            continue
+        if key == "handle" and isinstance(value, str):
+            cleaned = value.lstrip("@").strip().lower()
+            if not cleaned:
+                raise ValueError("Empty creator handle")
+            patch[key] = cleaned
+        else:
+            patch[key] = value
+
+    if not patch:
+        raise ValueError("No creator fields to update")
+
+    supa = get_supabase()
+    result = supa.table("creators").update(patch).eq("id", creator_id).execute()
+    if not result.data:
+        raise RuntimeError(f"creator {creator_id} not found")
+    return result.data[0]
+
+
 # ─── library_workouts ───────────────────────────────────────────────────
 
 

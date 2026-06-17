@@ -161,6 +161,25 @@ export async function createCreator(args: {
   });
 }
 
+export async function updateCreator(
+  creatorId: string,
+  args: {
+    platform?: string;
+    handle?: string;
+    display_name?: string | null;
+    avatar_url?: string | null;
+    notes?: string | null;
+  },
+): Promise<Omit<Creator, "counts">> {
+  return request<Omit<Creator, "counts">>(
+    `/admin/library/creators/${creatorId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(args),
+    },
+  );
+}
+
 // ─── workouts ─────────────────────────────────────────────────────────────
 
 export interface IngestResponse {

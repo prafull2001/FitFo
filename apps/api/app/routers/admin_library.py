@@ -46,6 +46,14 @@ class CreateCreatorRequest(BaseModel):
     avatar_url: Optional[str] = Field(None, max_length=2048)
 
 
+class UpdateCreatorRequest(BaseModel):
+    platform: Optional[str] = Field(None, min_length=1, max_length=32)
+    handle: Optional[str] = Field(None, min_length=1, max_length=128)
+    display_name: Optional[str] = Field(None, max_length=256)
+    avatar_url: Optional[str] = Field(None, max_length=2048)
+    notes: Optional[str] = None
+
+
 class IngestRequest(BaseModel):
     urls: list[str] = Field(..., min_length=1, max_length=100)
     creator_id: Optional[str] = None
@@ -99,6 +107,21 @@ async def create_creator(body: CreateCreatorRequest) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return creator
+
+
+@router.patch("/creators/{creator_id}", dependencies=[Depends(_admin_enabled)])
+async def update_creator(creator_id: str, body: UpdateCreatorRequest) -> dict[str, Any]:
+    # Only fields the client actually sent are patched, so omitting a field
+    # leaves it untouched (vs. clearing it).
+    fields = body.model_dump(exclude_unset=True)
+    if not fields:
+        raise HTTPException(status_code=400, detail="No creator fields to update")
+    try:
+        return creator_library_db.update_creator(creator_id, fields=fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ─── workouts ───────────────────────────────────────────────────────────
