@@ -1,5 +1,10 @@
-import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
+import { titleCase } from "../../lib/fitfo";
 import { suggestRestSecondsForExercise } from "../../lib/exerciseRest";
+import type {
+  ActiveExercisePreview,
+  ActiveSetPreview,
+  WorkoutExercise,
+} from "../../types";
 
 export type Cursor = { exerciseIndex: number; setIndex: number };
 
@@ -236,4 +241,33 @@ export function applyExerciseSwap(
       ),
     };
   });
+}
+
+export function createActiveExercisePreviewFromWorkoutExercise(
+  exercise: WorkoutExercise,
+): ActiveExercisePreview {
+  const id = `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const setCount = Math.max(1, exercise.sets ?? 3);
+  const targetDurationSec = exercise.duration_sec ?? null;
+  const sets: ActiveSetPreview[] = Array.from({ length: setCount }, (_, setIndex) => ({
+    id: `${id}-set-${setIndex + 1}`,
+    label: `Set ${setIndex + 1}`,
+    targetReps: targetDurationSec != null ? null : (exercise.reps ?? 10),
+    targetDurationSec,
+    loggedWeight: "",
+    loggedReps: "",
+    rir: "",
+    completed: false,
+  }));
+
+  return {
+    id,
+    name: titleCase(exercise.name) || exercise.name,
+    subtitle: "",
+    blockName: "Accessory",
+    notes: exercise.notes ?? null,
+    restSeconds:
+      exercise.rest_sec ?? suggestRestSecondsForExercise(exercise.name),
+    sets,
+  };
 }

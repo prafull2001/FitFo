@@ -36,7 +36,7 @@ const leftTabs: TabConfig[] = [
   },
   {
     key: "logs",
-    label: "Logs",
+    label: "Progress",
     icon: "bar-chart-outline",
     activeIcon: "bar-chart",
   },

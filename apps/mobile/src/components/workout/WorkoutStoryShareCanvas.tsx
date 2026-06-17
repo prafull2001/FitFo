@@ -3,11 +3,14 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { F } from "../../lib/fonts";
+import {
+  STORY_LAYOUT_HEIGHT,
+  STORY_LAYOUT_WIDTH,
+} from "../../lib/storyShareLayout";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 
 /** Logical layout size — captured at 1080×1920 for Instagram Stories. */
-export const STORY_LAYOUT_WIDTH = 360;
-export const STORY_LAYOUT_HEIGHT = 640;
+export { STORY_LAYOUT_HEIGHT, STORY_LAYOUT_WIDTH } from "../../lib/storyShareLayout";
 
 interface WorkoutStoryShareCanvasProps {
   backgroundUri: string;

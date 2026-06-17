@@ -10,6 +10,7 @@ import {
 import { Keyboard, Linking, View, StyleSheet, Text, Pressable } from "react-native";
 
 import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
+import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
 import { suggestRestSecondsForExercise } from "../lib/exerciseRest";
@@ -19,6 +20,7 @@ import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
   ActiveSetPreview,
+  WorkoutExercise,
 } from "../types";
 import type { MeasurementUnitSystem } from "../lib/measurementUnits";
 import type { WorkoutContext as ChatWorkoutContext } from "../lib/chat";
@@ -31,6 +33,8 @@ import {
   applyExerciseJumpNavigation,
   applyExerciseSwap,
   applySetNavigation,
+  createActiveExercisePreviewFromWorkoutExercise,
+  resolveExerciseJumpCursor,
   formatClock,
   computeVolume,
 } from "../components/workout/workoutUtils";
@@ -180,6 +184,7 @@ export function ActiveWorkoutScreen({
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
+  const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -563,6 +568,9 @@ export function ActiveWorkoutScreen({
   const restNextSetLabel = restNextCursor
     ? `Set ${restNextCursor.setIndex + 1} of ${exercises[restNextCursor.exerciseIndex]?.sets.length ?? 0}`
     : "";
+  const restNextExerciseId = restNextCursor
+    ? exercises[restNextCursor.exerciseIndex]?.id ?? null
+    : null;
 
   // ── Editing exercise ────────────────────────────────────────────────────────
   const editingExercise = useMemo(
@@ -594,6 +602,31 @@ export function ActiveWorkoutScreen({
     setExercises((prev) => applyExerciseSwap(prev, exerciseId, nextName));
     setSwappingExerciseId(null);
   }, []);
+
+  const handleBrowseExercises = useCallback(() => {
+    setShowOverview(false);
+    setIsExercisePickerVisible(true);
+  }, []);
+
+  const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
+    const newExercise = createActiveExercisePreviewFromWorkoutExercise(exercise);
+    setExercises((prev) => {
+      const next = [...prev, newExercise];
+      const target = resolveExerciseJumpCursor(next, next.length - 1);
+      if (!target) {
+        return next;
+      }
+      return applySetNavigation(next, target);
+    });
+    setIsExercisePickerVisible(false);
+    setRestState(null);
+    setShowFinish(false);
+  }, []);
+
+  const existingExerciseNames = useMemo(
+    () => exercises.map((exercise) => exercise.name),
+    [exercises],
+  );
 
   const C = darkColors;
 
@@ -720,6 +753,11 @@ export function ActiveWorkoutScreen({
           onDone={() => setRestState(null)}
           onSkip={() => setRestState(null)}
           onCoach={() => setCoachOpen(true)}
+          onSwitchExercise={
+            restNextExerciseId
+              ? () => openSwapSheet(restNextExerciseId)
+              : undefined
+          }
         />
       ) : null}
 
@@ -772,58 +810,81 @@ export function ActiveWorkoutScreen({
             setShowOverview(false);
             setEditingExerciseId(id);
           }}
+          onSwapExercise={(id) => {
+            setShowOverview(false);
+            openSwapSheet(id);
+          }}
           onRemoveExercise={(id) => {
             setExercises((prev) => prev.filter((e) => e.id !== id));
           }}
           onRename={(next) => onRenameWorkout?.(next)}
           onReorder={setExercises}
+          onBrowseExercises={handleBrowseExercises}
           onAddExercise={(name) => {
-            setExercises((prev) => [
-              ...prev,
-              {
-                id: `ex-${Date.now()}`,
-                name,
-                subtitle: "",
-                blockName: "Accessory",
-                notes: null,
-                restSeconds: suggestRestSecondsForExercise(name),
-                sets: [
-                  {
-                    id: `s-new-${Date.now()}-1`,
-                    label: "Set 1",
-                    targetReps: 10,
-                    targetDurationSec: null,
-                    loggedWeight: "",
-                    loggedReps: "",
-                    rir: "",
-                    completed: false,
-                  },
-                  {
-                    id: `s-new-${Date.now()}-2`,
-                    label: "Set 2",
-                    targetReps: 10,
-                    targetDurationSec: null,
-                    loggedWeight: "",
-                    loggedReps: "",
-                    rir: "",
-                    completed: false,
-                  },
-                  {
-                    id: `s-new-${Date.now()}-3`,
-                    label: "Set 3",
-                    targetReps: 10,
-                    targetDurationSec: null,
-                    loggedWeight: "",
-                    loggedReps: "",
-                    rir: "",
-                    completed: false,
-                  },
-                ],
-              },
-            ]);
+            const ts = Date.now();
+            setExercises((prev) => {
+              const next = [
+                ...prev,
+                {
+                  id: `ex-${ts}`,
+                  name,
+                  subtitle: "",
+                  blockName: "Accessory",
+                  notes: null,
+                  restSeconds: suggestRestSecondsForExercise(name),
+                  sets: [
+                    {
+                      id: `s-new-${ts}-1`,
+                      label: "Set 1",
+                      targetReps: 10,
+                      targetDurationSec: null,
+                      loggedWeight: "",
+                      loggedReps: "",
+                      rir: "",
+                      completed: false,
+                    },
+                    {
+                      id: `s-new-${ts}-2`,
+                      label: "Set 2",
+                      targetReps: 10,
+                      targetDurationSec: null,
+                      loggedWeight: "",
+                      loggedReps: "",
+                      rir: "",
+                      completed: false,
+                    },
+                    {
+                      id: `s-new-${ts}-3`,
+                      label: "Set 3",
+                      targetReps: 10,
+                      targetDurationSec: null,
+                      loggedWeight: "",
+                      loggedReps: "",
+                      rir: "",
+                      completed: false,
+                    },
+                  ],
+                },
+              ];
+              const target = resolveExerciseJumpCursor(next, next.length - 1);
+              if (!target) {
+                return next;
+              }
+              return applySetNavigation(next, target);
+            });
+            setRestState(null);
+            setShowFinish(false);
           }}
         />
       ) : null}
+
+      <ExercisePickerSheet
+        visible={isExercisePickerVisible}
+        onClose={() => setIsExercisePickerVisible(false)}
+        onSelect={handleExercisePicked}
+        excludeNames={existingExerciseNames}
+        themeMode={themeMode}
+      />
 
       {/* Finish modal */}
       {showFinish ? (

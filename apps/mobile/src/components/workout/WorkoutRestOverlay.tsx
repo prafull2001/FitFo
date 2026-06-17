@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { View, Text, Pressable, StyleSheet, Image } from "react-native";
 import Svg, { Circle } from "react-native-svg";
+import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
@@ -19,6 +20,8 @@ interface WorkoutRestOverlayProps {
   onDone: () => void;
   onSkip: () => void;
   onCoach?: () => void;
+  /** Opens swap/substitute flow for the upcoming exercise. */
+  onSwitchExercise?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -28,6 +31,7 @@ export default function WorkoutRestOverlay({
   onDone,
   onSkip,
   onCoach,
+  onSwitchExercise,
 }: WorkoutRestOverlayProps) {
   const startedAtRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -131,11 +135,31 @@ export default function WorkoutRestOverlay({
         </View>
 
         {/* Up next card */}
-        <View style={styles.upNextCard}>
+        <Pressable
+          accessibilityRole={onSwitchExercise ? "button" : undefined}
+          accessibilityLabel={
+            onSwitchExercise
+              ? `Up next: ${exerciseName}. ${nextSetLabel}. Tap to swap exercise.`
+              : undefined
+          }
+          disabled={!onSwitchExercise}
+          onPress={onSwitchExercise}
+          style={({ pressed }) => [
+            styles.upNextCard,
+            onSwitchExercise ? styles.upNextCardInteractive : null,
+            pressed && onSwitchExercise ? styles.upNextCardPressed : null,
+          ]}
+        >
           <Text style={styles.upNextLabel}>UP NEXT</Text>
           <Text style={styles.upNextExercise}>{exerciseName}</Text>
           <Text style={styles.upNextSet}>{nextSetLabel}</Text>
-        </View>
+          {onSwitchExercise ? (
+            <View style={styles.swapRow}>
+              <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
+              <Text style={styles.swapRowText}>Swap exercise</Text>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
 
       {/* Continue button */}
@@ -267,6 +291,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.borderSoft,
     minWidth: 240,
+    gap: 2,
+  },
+  upNextCardInteractive: {
+    borderColor: "rgba(255, 111, 34, 0.35)",
+  },
+  upNextCardPressed: {
+    opacity: 0.92,
+    transform: [{ scale: 0.99 }],
   },
   upNextLabel: {
     fontFamily: F.bold,
@@ -285,6 +317,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: C.textMuted,
     marginTop: 2,
+  },
+  swapRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 111, 34, 0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 111, 34, 0.28)",
+  },
+  swapRowText: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    color: C.primaryBright,
   },
   continueBtn: {
     paddingVertical: 15,

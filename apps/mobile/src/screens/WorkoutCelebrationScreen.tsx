@@ -1,8 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,11 +11,8 @@ import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
-import WorkoutStoryShareCanvas, {
-  STORY_LAYOUT_HEIGHT,
-  STORY_LAYOUT_WIDTH,
-} from "../components/workout/WorkoutStoryShareCanvas";
-import { shareStoryToInstagramStories, isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
+import { StoryShareComposeModal } from "../components/workout/StoryShareComposeModal";
+import { isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
   type WorkoutProgressInsightKind,
@@ -77,10 +71,9 @@ export function WorkoutCelebrationScreen({
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets.bottom);
-  const storyCaptureRef = useRef<View>(null);
-  const storyCaptureReadyRef = useRef<(() => void) | null>(null);
-  const [isSharing, setIsSharing] = useState(false);
-  const [shareBackgroundUri, setShareBackgroundUri] = useState<string | null>(null);
+  const [composeBackgroundUri, setComposeBackgroundUri] = useState<string | null>(
+    null,
+  );
   const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
@@ -98,21 +91,6 @@ export function WorkoutCelebrationScreen({
       }),
     [liftSnapshots, priorWorkouts, workout],
   );
-
-  useEffect(() => {
-    if (!shareBackgroundUri) {
-      return;
-    }
-
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        storyCaptureReadyRef.current?.();
-        storyCaptureReadyRef.current = null;
-      });
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [shareBackgroundUri]);
 
   useEffect(() => {
     posthog.capture("workout_celebration_viewed", {
@@ -133,56 +111,8 @@ export function WorkoutCelebrationScreen({
     workout.id,
   ]);
 
-  const completeShare = async (backgroundImageUri: string) => {
-    setIsSharing(true);
-
-    posthog.capture("workout_share_started", {
-      workout_id: workout.id,
-      has_top_lift: Boolean(stats.topLift),
-      has_pr: stats.hasPersonalRecord,
-      has_background_photo: true,
-    });
-
-    try {
-      await Image.prefetch(backgroundImageUri);
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          storyCaptureReadyRef.current = null;
-          reject(new Error("story_capture_timeout"));
-        }, 5000);
-        storyCaptureReadyRef.current = () => {
-          clearTimeout(timeout);
-          resolve();
-        };
-        setShareBackgroundUri(backgroundImageUri);
-      });
-
-      const result = await shareStoryToInstagramStories(storyCaptureRef);
-
-      if (result.ok) {
-        posthog.capture("workout_share_completed", {
-          workout_id: workout.id,
-          destination: "instagram_stories",
-        });
-        return;
-      }
-
-      posthog.capture("workout_share_failed", {
-        workout_id: workout.id,
-        reason: result.reason,
-      });
-
-      Alert.alert("Could not share", result.message);
-    } catch {
-      Alert.alert("Could not share", "Could not prepare your story image. Try again.");
-    } finally {
-      setShareBackgroundUri(null);
-      setIsSharing(false);
-    }
-  };
-
   const handleShare = () => {
-    if (isSharing) {
+    if (composeBackgroundUri) {
       return;
     }
     setPhotoSourceModalVisible(true);
@@ -306,7 +236,7 @@ export function WorkoutCelebrationScreen({
 
       <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
-          snap your pic, we&apos;ll add your stats on top. tag{" "}
+          snap your pic, drag your stats into place, then share. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it. might repost.
         </Text>
@@ -314,26 +244,22 @@ export function WorkoutCelebrationScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Share workout to Instagram Stories"
-          disabled={isSharing || !instagramShareAvailable}
-          onPress={() => {
-            void handleShare();
-          }}
+          disabled={composeBackgroundUri != null || !instagramShareAvailable}
+          onPress={handleShare}
           style={({ pressed }) => [
             styles.shareButton,
             pressed ? styles.shareButtonPressed : null,
-            isSharing || !instagramShareAvailable ? styles.shareButtonDisabled : null,
+            composeBackgroundUri != null || !instagramShareAvailable
+              ? styles.shareButtonDisabled
+              : null,
           ]}
         >
-          {isSharing ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <>
-              <Ionicons color="#fff" name="logo-instagram" size={20} />
-              <Text style={styles.shareButtonText}>
-                {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
-              </Text>
-            </>
-          )}
+          <>
+            <Ionicons color="#fff" name="logo-instagram" size={20} />
+            <Text style={styles.shareButtonText}>
+              {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
+            </Text>
+          </>
         </Pressable>
 
         {!instagramShareAvailable ? (
@@ -352,21 +278,31 @@ export function WorkoutCelebrationScreen({
         </Pressable>
       </View>
 
-      <View pointerEvents="none" style={styles.offscreenStory}>
-        {shareBackgroundUri ? (
-          <WorkoutStoryShareCanvas
-            ref={storyCaptureRef}
-            backgroundUri={shareBackgroundUri}
-            stats={stats}
-          />
-        ) : null}
-      </View>
+      <StoryShareComposeModal
+        backgroundUri={composeBackgroundUri ?? ""}
+        onClose={() => setComposeBackgroundUri(null)}
+        onShared={() => {
+          posthog.capture("workout_share_completed", {
+            workout_id: workout.id,
+            destination: "instagram_stories",
+          });
+        }}
+        stats={stats}
+        themeMode={themeMode}
+        visible={composeBackgroundUri != null}
+      />
 
       <StoryPhotoSourceModal
         onClose={() => setPhotoSourceModalVisible(false)}
         onPhotoPicked={(uri) => {
           setPhotoSourceModalVisible(false);
-          void completeShare(uri);
+          posthog.capture("workout_share_started", {
+            workout_id: workout.id,
+            has_top_lift: Boolean(stats.topLift),
+            has_pr: stats.hasPersonalRecord,
+            has_background_photo: true,
+          });
+          setComposeBackgroundUri(uri);
         }}
         themeMode={themeMode}
         visible={photoSourceModalVisible}
@@ -652,12 +588,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontSize: 15,
       color: theme.colors.textPrimary,
       letterSpacing: 0.2,
-    },
-    offscreenStory: {
-      left: -5000,
-      position: "absolute",
-      top: 0,
-      width: STORY_LAYOUT_WIDTH,
-      height: STORY_LAYOUT_HEIGHT,
     },
   });

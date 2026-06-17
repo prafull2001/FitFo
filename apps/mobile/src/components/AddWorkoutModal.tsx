@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import * as Clipboard from "expo-clipboard";
 
@@ -34,10 +34,6 @@ interface AddWorkoutModalProps {
   isSubmitting: boolean;
   isScheduling?: boolean;
   isSaving?: boolean;
-  /** True while a CSV file upload+parse is in flight. Disables the CSV button + URL form. */
-  isImportingCsv?: boolean;
-  /** Inline status banner shown under the CSV button (success or error). */
-  csvImportStatus?: { kind: "success" | "error"; message: string } | null;
   job: JobResponse | null;
   /** Canonical job id we're polling (must match job.id whenever job is shown). */
   ingestionJobId?: string | null;
@@ -60,8 +56,6 @@ interface AddWorkoutModalProps {
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
   onBuildCustomProgram?: () => void;
-  /** Open Apple Files / DocumentPicker and upload the selected CSV. */
-  onImportFromCsv?: () => void;
   onSaveImported: () => void;
   onScheduleImported: (
     scheduledFor: string,
@@ -166,8 +160,6 @@ export function AddWorkoutModal({
   isSubmitting,
   isScheduling = false,
   isSaving = false,
-  isImportingCsv = false,
-  csvImportStatus = null,
   job,
   routine,
   error,
@@ -175,7 +167,6 @@ export function AddWorkoutModal({
   onSubmit,
   onCreateManual,
   onBuildCustomProgram,
-  onImportFromCsv,
   onSaveImported,
   onScheduleImported,
   onStartImported,
@@ -280,16 +271,15 @@ export function AddWorkoutModal({
   const availableMethodCount =
     (accessToken && onVoiceWorkoutDraft ? 1 : 0) +
     1 +
-    (onImportFromCsv ? 1 : 0) +
     (shouldShowProgramChip ? 1 : 0);
   const shouldWrapMethodChips = availableMethodCount > 3;
   const handleImportClipboardUrl = useCallback(() => {
-    if (!clipboardUrl || isImportingCsv) {
+    if (!clipboardUrl) {
       return;
     }
     setUrl(clipboardUrl);
     onSubmit(clipboardUrl);
-  }, [clipboardUrl, isImportingCsv, onSubmit]);
+  }, [clipboardUrl, onSubmit]);
   const handlePasteFromClipboard = useCallback(async () => {
     try {
       const clipboardText = (await Clipboard.getStringAsync()).trim();
@@ -586,7 +576,7 @@ export function AddWorkoutModal({
             ) : !hasImportedWorkout ? (
               <>
                 <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
-                  Add a workout
+                  Create a workout
                 </Text>
                 {!showClipboardCard ? (
                   <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
@@ -613,17 +603,15 @@ export function AddWorkoutModal({
                     </View>
 
                     <Pressable
-                      disabled={isImportingCsv}
                       onPress={handleImportClipboardUrl}
                       style={({ pressed }) => [
                         styles.primaryButton,
                         styles.clipboardImportButton,
-                        isImportingCsv ? styles.primaryButtonDisabled : null,
                         pressed ? styles.primaryButtonPressed : null,
                       ]}
                     >
                       <View style={styles.buttonRow}>
-                        <Ionicons color="#111111" name="flash" size={18} />
+                        <Ionicons color="#111111" name="download-outline" size={18} />
                         <Text
                           style={[
                             styles.primaryButtonText,
@@ -691,18 +679,18 @@ export function AddWorkoutModal({
                     </View>
 
                     <Pressable
-                      disabled={!trimmedUrl || isImportingCsv}
+                      disabled={!trimmedUrl}
                       onPress={() => onSubmit(trimmedUrl)}
                       style={({ pressed }) => [
                         styles.primaryButton,
-                        (!trimmedUrl || isImportingCsv) && styles.primaryButtonDisabled,
+                        !trimmedUrl && styles.primaryButtonDisabled,
                         pressed ? styles.primaryButtonPressed : null,
                       ]}
                     >
                       <View style={styles.buttonRow}>
                         <Ionicons
                           color="#111111"
-                          name="flash"
+                          name="download-outline"
                           size={18}
                         />
                         <Text
@@ -763,29 +751,6 @@ export function AddWorkoutModal({
                     <Text style={styles.methodChipText}>Manual</Text>
                   </Pressable>
 
-                  {onImportFromCsv ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={isImportingCsv}
-                      onPress={onImportFromCsv}
-                      style={({ pressed }) => [
-                        styles.methodChip,
-                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
-                        isImportingCsv ? styles.methodChipDisabled : null,
-                        pressed ? styles.methodChipPressed : null,
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        color={theme.colors.primary}
-                        name="file-delimited-outline"
-                        size={23}
-                      />
-                      <Text style={styles.methodChipText}>
-                        {isImportingCsv ? "Importing" : "CSV"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-
                   {shouldShowProgramChip ? (
                     <Pressable
                       accessibilityLabel="View custom workout program"
@@ -806,28 +771,6 @@ export function AddWorkoutModal({
                     </Pressable>
                   ) : null}
                 </View>
-
-                {csvImportStatus ? (
-                  <View
-                    style={[
-                      styles.csvStatusCard,
-                      csvImportStatus.kind === "success"
-                        ? styles.csvStatusCardSuccess
-                        : styles.csvStatusCardError,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.csvStatusText,
-                        csvImportStatus.kind === "success"
-                          ? styles.csvStatusTextSuccess
-                          : styles.csvStatusTextError,
-                      ]}
-                    >
-                      {csvImportStatus.message}
-                    </Text>
-                  </View>
-                ) : null}
               </>
             ) : null}
 
@@ -1364,9 +1307,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     methodChipPressed: {
       opacity: 0.78,
     },
-    methodChipDisabled: {
-      opacity: 0.55,
-    },
     methodChipText: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
@@ -1827,33 +1767,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-    },
-    csvStatusCard: {
-      marginTop: 10,
-      borderRadius: 14,
-      borderWidth: 1,
-      paddingVertical: 10,
-      paddingHorizontal: 14,
-    },
-    csvStatusCardSuccess: {
-      backgroundColor: theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
-    },
-    csvStatusCardError: {
-      backgroundColor: "rgba(220, 38, 38, 0.08)",
-      borderColor: "rgba(220, 38, 38, 0.35)",
-    },
-    csvStatusText: {
-      fontFamily: "Satoshi-Medium",
-      fontSize: 14,
-      fontWeight: "500",
-      lineHeight: 20,
-    },
-    csvStatusTextSuccess: {
-      color: theme.colors.textPrimary,
-    },
-    csvStatusTextError: {
-      color: theme.colors.error,
     },
   });
 };

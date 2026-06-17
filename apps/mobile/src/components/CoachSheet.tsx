@@ -93,6 +93,14 @@ function clipReferenceSnippet(snippet: string, maxLen: number): string {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
+const MAX_COACH_REFERENCES_DISPLAY = 2;
+
+function topCoachReferences(citations: readonly ChatCitation[]): ChatCitation[] {
+  return [...citations]
+    .sort((left, right) => left.index - right.index)
+    .slice(0, MAX_COACH_REFERENCES_DISPLAY);
+}
+
 function renderFeatureFeedbackBody(
   content: string,
   linkLabel: string,
@@ -349,6 +357,9 @@ export default function CoachSheet({
       }
       if (inline.kind === "citation") {
         const cite = citationLookup(citations, inline.index);
+        if (!cite) {
+          return null;
+        }
         const url = resolveCoachCitationTapUrl(
           workoutRef.current?.source_url,
           cite?.source_url,
@@ -500,9 +511,9 @@ export default function CoachSheet({
                     </View>
                   );
                 }
-                const sortedAssistantCitations =
+                const displayedAssistantCitations =
                   message.citations && message.citations.length > 0
-                    ? [...message.citations].sort((a, b) => a.index - b.index)
+                    ? topCoachReferences(message.citations)
                     : [];
                 if (message.variant === "feature_feedback") {
                   return (
@@ -550,10 +561,14 @@ export default function CoachSheet({
                     >
                       <Text style={styles.setRecommendationLabel}>Next set</Text>
                       <View style={[styles.assistantBubble, styles.setRecommendationBubble]}>
-                        {renderMarkdown(message.content, `m${idx}`, message.citations)}
-                        {sortedAssistantCitations.length > 0 ? (
+                        {renderMarkdown(
+                          message.content,
+                          `m${idx}`,
+                          displayedAssistantCitations,
+                        )}
+                        {displayedAssistantCitations.length > 0 ? (
                           <CoachReferences
-                            citations={sortedAssistantCitations}
+                            citations={displayedAssistantCitations}
                             onOpenReference={(citationIndex, tapUrl) => {
                               posthog.capture("coach_reference_open", {
                                 citation_index: citationIndex,
@@ -580,10 +595,14 @@ export default function CoachSheet({
                     style={styles.assistantRow}
                   >
                     <View style={styles.assistantBubble}>
-                      {renderMarkdown(message.content, `m${idx}`, message.citations)}
-                      {sortedAssistantCitations.length > 0 ? (
+                      {renderMarkdown(
+                        message.content,
+                        `m${idx}`,
+                        displayedAssistantCitations,
+                      )}
+                      {displayedAssistantCitations.length > 0 ? (
                         <CoachReferences
-                          citations={sortedAssistantCitations}
+                          citations={displayedAssistantCitations}
                           onOpenReference={(citationIndex, tapUrl) => {
                             posthog.capture("coach_reference_open", {
                               citation_index: citationIndex,

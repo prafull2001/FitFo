@@ -927,6 +927,18 @@ export function SavedWorkoutsScreen({
           <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
           <Text style={styles.title}>Workouts</Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add workout"
+          hitSlop={10}
+          onPress={onAddWorkout}
+          style={({ pressed }) => [
+            styles.headerAddButton,
+            pressed ? styles.bentoPressed : null,
+          ]}
+        >
+          <Ionicons color={accent} name="add" size={24} />
+        </Pressable>
       </View>
 
       {activeWorkout ? (
@@ -1124,42 +1136,6 @@ export function SavedWorkoutsScreen({
             );
           })}
         </ScrollView>
-
-        <View style={styles.calendarActionsSectionDivider} />
-
-        <View style={styles.calendarActionsRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Create workout"
-            onPress={onAddWorkout}
-            style={({ pressed }) => [
-              styles.calendarActionButton,
-              pressed && styles.bentoPressed,
-            ]}
-          >
-            <Ionicons color={accent} name="add" size={18} />
-            <Text style={[styles.calendarActionText, { color: accent }]}>
-              Create workout
-            </Text>
-          </Pressable>
-          <View style={styles.calendarActionDivider} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Browse library"
-            onPress={onOpenSavedList}
-            style={({ pressed }) => [
-              styles.calendarActionButton,
-              pressed && styles.bentoPressed,
-            ]}
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name="library-outline"
-              size={18}
-            />
-            <Text style={styles.calendarActionText}>Browse library</Text>
-          </Pressable>
-        </View>
         </View>
 
         {isScheduleLoading ? (
@@ -1412,6 +1388,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleBlock: {
       gap: 8,
       flex: 1,
+    },
+    headerAddButton: {
+      width: 40,
+      height: 40,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.1)"
+          : "rgba(20, 32, 85, 0.1)",
+      ...theme.shadows.softCard,
     },
     eyebrow: {
       fontSize: 11,
@@ -1805,35 +1795,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     stripDayDotPlaceholder: {
       width: 4,
       height: 4,
-    },
-
-    calendarActionsSectionDivider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: theme.colors.borderSoft,
-    },
-    calendarActionsRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingVertical: 6,
-      marginBottom: 6,
-    },
-    calendarActionButton: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-    },
-    calendarActionDivider: {
-      width: StyleSheet.hairlineWidth,
-      height: 28,
-      backgroundColor: theme.colors.borderSoft,
-    },
-    calendarActionText: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
 
     libraryBento: {

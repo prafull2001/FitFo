@@ -47,6 +47,7 @@ interface LogsScreenProps {
   /** Row id matching an in-flight delete (shows spinner instead of trash). */
   deletingCompletedWorkoutId?: string | null;
   workouts: CompletedWorkoutRecord[];
+  onStartWorkout?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -95,6 +96,7 @@ export function LogsScreen({
   onRetry,
   onScheduleAgain,
   onStartFromCompleted,
+  onStartWorkout,
   schedulingWorkoutId = null,
   workouts,
   themeMode = "light",
@@ -190,6 +192,8 @@ export function LogsScreen({
   const usingPreviewCharts =
     LOGS_PREVIEW_ENABLED && !isLoading && !error && workouts.length === 0;
   const chartWorkouts = usingPreviewCharts ? LOGS_PREVIEW_WORKOUTS : workouts;
+  const showStartWorkoutEmpty =
+    workouts.length === 0 && !usingPreviewCharts && !isLoading;
 
   return (
     <ScrollView
@@ -206,7 +210,7 @@ export function LogsScreen({
         <Text style={styles.eyebrow}>History</Text>
         <View style={styles.titleRow}>
           <Text style={styles.title}>
-            Your <Text style={styles.titleAccent}>logs.</Text>
+            Your <Text style={styles.titleAccent}>progress.</Text>
           </Text>
         </View>
       </View>
@@ -250,33 +254,41 @@ export function LogsScreen({
         </View>
       ) : null}
 
-      <StrengthProgressionSection
-        completedWorkouts={chartWorkouts}
-        themeMode={themeMode}
-      />
+      {showStartWorkoutEmpty ? (
+        <View style={styles.feedbackCard}>
+          <View style={styles.startWorkoutIconWrap}>
+            <Ionicons color={theme.colors.primary} name="barbell-outline" size={24} />
+          </View>
+          <Text style={styles.feedbackTitle}>
+            {activeWorkout ? "Finish your first workout" : "Start your first workout"}
+          </Text>
+          <Text style={styles.feedbackBody}>
+            {activeWorkout
+              ? "Complete your session and your strength charts, trends, and history will show up here."
+              : "Log a session to unlock strength charts, volume trends, and workout history."}
+          </Text>
+          {activeWorkout ? (
+            <Pressable onPress={onResumeWorkout} style={styles.retryButton}>
+              <Text style={styles.retryButtonText}>Resume workout</Text>
+            </Pressable>
+          ) : onStartWorkout ? (
+            <Pressable onPress={onStartWorkout} style={styles.retryButton}>
+              <Text style={styles.retryButtonText}>Start workout</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : (
+        <StrengthProgressionSection
+          completedWorkouts={chartWorkouts}
+          themeMode={themeMode}
+        />
+      )}
 
+      {workouts.length > 0 ? (
       <View style={styles.recentSessionsSection}>
         <Text style={styles.pastSessionsLabel}>Past sessions</Text>
 
-        {isLoading ? (
-          <View style={styles.feedbackCard}>
-            <ActivityIndicator color={theme.colors.primary} size="small" />
-            <Text style={styles.feedbackTitle}>Loading workout history</Text>
-            <Text style={styles.feedbackBody}>
-              Syncing completed workouts from your Fitfo account.
-            </Text>
-          </View>
-        ) : error ? (
-          <View style={styles.feedbackCard}>
-            <Ionicons color={theme.colors.error} name="alert-circle-outline" size={20} />
-            <Text style={styles.feedbackTitle}>Couldn&apos;t load workout history</Text>
-            <Text style={styles.feedbackBody}>{error}</Text>
-            <Pressable onPress={onRetry} style={styles.retryButton}>
-              <Text style={styles.retryButtonText}>Try Again</Text>
-            </Pressable>
-          </View>
-        ) : workouts.length > 0 ? (
-          <View style={styles.sessionList}>
+        <View style={styles.sessionList}>
             {workouts.map((item) => {
               const displayTitle = getRoutineDisplayTitle({
                 sourceUrl: item.source_url,
@@ -411,17 +423,9 @@ export function LogsScreen({
                 </View>
               );
             })}
-          </View>
-        ) : (
-          <View style={styles.feedbackCard}>
-            <Ionicons color={theme.colors.primary} name="receipt-outline" size={20} />
-            <Text style={styles.feedbackTitle}>No workout logs yet</Text>
-            <Text style={styles.feedbackBody}>
-              Finish a workout and it will show up here with a full summary you can reopen later.
-            </Text>
-          </View>
-        )}
+        </View>
       </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -598,7 +602,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     activeWorkoutBody: {
       color: theme.colors.surface,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       fontSize: 14,
       lineHeight: 21,
     },
@@ -742,7 +747,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      marginTop: -3,
       textAlign: "center",
+    },
+    startWorkoutIconWrap: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
     },
     retryButton: {
       marginTop: 4,

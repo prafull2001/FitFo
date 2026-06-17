@@ -7,6 +7,7 @@ import type {
   MuscleGroup,
   OnboardingGoal,
   ScheduledWorkoutCreateRequest,
+  ScheduledWorkoutRecord,
   WorkoutExercise,
   WorkoutPlan,
 } from "../types";
@@ -693,4 +694,87 @@ export function isStoredProgramFeedbackDue(
   }
   const endMs = Date.parse(`${record.endDateIso}T23:59:59`);
   return Number.isFinite(endMs) && now.getTime() > endMs;
+}
+
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) {
+    return isoDate;
+  }
+  const [, year, month, day] = match;
+  const next = new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  next.setDate(next.getDate() + days);
+  return toIsoDate(next);
+}
+
+export function daysBetweenIsoDates(fromIso: string, toIso: string): number {
+  const matchFrom = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromIso.trim());
+  const matchTo = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toIso.trim());
+  if (!matchFrom || !matchTo) {
+    return 0;
+  }
+  const from = new Date(
+    Number.parseInt(matchFrom[1], 10),
+    Number.parseInt(matchFrom[2], 10) - 1,
+    Number.parseInt(matchFrom[3], 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  const to = new Date(
+    Number.parseInt(matchTo[1], 10),
+    Number.parseInt(matchTo[2], 10) - 1,
+    Number.parseInt(matchTo[3], 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+export interface CustomProgramTailShiftUpdate {
+  id: string;
+  scheduled_for: string;
+}
+
+/** Push later custom-program sessions forward when one session moves later. */
+export function getCustomProgramTailShiftUpdates(
+  rows: readonly ScheduledWorkoutRecord[],
+  movedWorkoutId: string,
+  originalDateIso: string,
+  targetDateIso: string,
+): CustomProgramTailShiftUpdate[] {
+  const dayDelta = daysBetweenIsoDates(originalDateIso, targetDateIso);
+  if (dayDelta <= 0) {
+    return [];
+  }
+
+  return rows
+    .filter(
+      (row) =>
+        row.badge_label === CUSTOM_PROGRAM_BADGE_LABEL &&
+        row.status === "scheduled" &&
+        row.id !== movedWorkoutId &&
+        row.scheduled_for > originalDateIso,
+    )
+    .map((row) => ({
+      id: row.id,
+      scheduled_for: addDaysToIsoDate(row.scheduled_for, dayDelta),
+    }));
+}
+
+export function isCustomProgramScheduledWorkout(
+  badgeLabel: string | null | undefined,
+): boolean {
+  return badgeLabel === CUSTOM_PROGRAM_BADGE_LABEL;
 }

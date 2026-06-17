@@ -5,10 +5,18 @@ import type { RefObject } from "react";
 import type { View } from "react-native";
 
 import { APP_STORE_URL } from "./storeUrls";
+import {
+  STORY_EXPORT_HEIGHT,
+  STORY_EXPORT_WIDTH,
+} from "./storyShareLayout";
 
 const FITFO_SOURCE_APPLICATION = "com.fitfo.mobile";
-export const INSTAGRAM_STORY_EXPORT_WIDTH = 1080;
-export const INSTAGRAM_STORY_EXPORT_HEIGHT = 1920;
+export {
+  STORY_EXPORT_HEIGHT,
+  STORY_EXPORT_WIDTH,
+  STORY_LAYOUT_HEIGHT,
+  STORY_LAYOUT_WIDTH,
+} from "./storyShareLayout";
 
 export type InstagramShareResult =
   | { ok: true }
@@ -44,9 +52,33 @@ async function loadShareModule() {
   }
 }
 
-export async function shareStoryToInstagramStories(
+export async function captureStoryStickerImage(
   captureTarget: RefObject<View | null>,
-): Promise<InstagramShareResult> {
+): Promise<string | null> {
+  if (!captureTarget.current) {
+    return null;
+  }
+
+  try {
+    return await captureRef(captureTarget, {
+      format: "png",
+      quality: 1,
+      result: "tmpfile",
+      width: STORY_EXPORT_WIDTH,
+      height: STORY_EXPORT_HEIGHT,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function shareStoryToInstagramStories({
+  backgroundImageUri,
+  stickerImageUri,
+}: {
+  backgroundImageUri: string;
+  stickerImageUri: string;
+}): Promise<InstagramShareResult> {
   if (!isInstagramStoriesShareAvailable()) {
     return {
       ok: false,
@@ -66,7 +98,7 @@ export async function shareStoryToInstagramStories(
     };
   }
 
-  if (!captureTarget.current) {
+  if (!backgroundImageUri || !stickerImageUri) {
     return {
       ok: false,
       reason: "capture_failed",
@@ -74,28 +106,12 @@ export async function shareStoryToInstagramStories(
     };
   }
 
-  let storyUri: string;
-  try {
-    storyUri = await captureRef(captureTarget, {
-      format: "png",
-      quality: 1,
-      result: "tmpfile",
-      width: INSTAGRAM_STORY_EXPORT_WIDTH,
-      height: INSTAGRAM_STORY_EXPORT_HEIGHT,
-    });
-  } catch {
-    return {
-      ok: false,
-      reason: "capture_failed",
-      message: "Could not render your story image.",
-    };
-  }
-
   try {
     await shareModule.default.shareSingle({
       social: shareModule.Social.InstagramStories,
       appId: FITFO_SOURCE_APPLICATION,
-      backgroundImage: normalizeFileUri(storyUri),
+      backgroundImage: normalizeFileUri(backgroundImageUri),
+      stickerImage: normalizeFileUri(stickerImageUri),
       attributionURL: APP_STORE_URL,
     });
     return { ok: true };

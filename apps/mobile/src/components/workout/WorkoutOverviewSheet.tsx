@@ -36,8 +36,11 @@ interface WorkoutOverviewSheetProps {
   sourceUrl?: string | null;
   onClose: () => void;
   onEditExercise: (id: string) => void;
+  onSwapExercise?: (id: string) => void;
   onRemoveExercise: (id: string) => void;
   onAddExercise: (name: string) => void;
+  /** Opens the catalog picker; preferred over the inline name field when set. */
+  onBrowseExercises?: () => void;
   onReorder: (exercises: ActiveExercisePreview[]) => void;
   /** Rename the overall workout. Called with the trimmed, non-empty title. */
   onRename: (title: string) => void;
@@ -49,8 +52,10 @@ export default function WorkoutOverviewSheet({
   sourceUrl,
   onClose,
   onEditExercise,
+  onSwapExercise,
   onRemoveExercise,
   onAddExercise,
+  onBrowseExercises,
   onReorder,
   onRename,
 }: WorkoutOverviewSheetProps) {
@@ -196,6 +201,17 @@ export default function WorkoutOverviewSheet({
             </View>
           ) : (
             <>
+              {onSwapExercise ? (
+                <Pressable
+                  onPress={() => onSwapExercise(ex.id)}
+                  style={styles.swapBtn}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Swap exercise"
+                >
+                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={16} />
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => onEditExercise(ex.id)}
                 style={styles.editBtn}
@@ -232,7 +248,7 @@ export default function WorkoutOverviewSheet({
         </View>
       );
     },
-    [confirmRemoveId, onEditExercise, onRemoveExercise],
+    [confirmRemoveId, onEditExercise, onRemoveExercise, onSwapExercise],
   );
 
   const renderFooter = () =>
@@ -275,16 +291,37 @@ export default function WorkoutOverviewSheet({
       </View>
     ) : (
       <Pressable
-        onPress={() => setAdding(true)}
-        style={styles.addExerciseBtn}
+        onPress={() => {
+          if (onBrowseExercises) {
+            onBrowseExercises();
+            return;
+          }
+          setAdding(true);
+        }}
+        style={({ pressed }) => [
+          styles.addExerciseBtn,
+          pressed ? styles.addExerciseBtnPressed : null,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="Add exercise"
       >
         <View style={styles.addExerciseBadge}>
           <Text style={styles.addExercisePlus}>+</Text>
         </View>
         <View>
           <Text style={styles.addExerciseTitle}>Add exercise</Text>
-          <Text style={styles.addExerciseHint}>Append to this workout</Text>
+          <Text style={styles.addExerciseHint}>
+            {onBrowseExercises ? "Browse catalog" : "Append to this workout"}
+          </Text>
         </View>
+        {onBrowseExercises ? (
+          <Ionicons
+            color={C.textMuted}
+            name="chevron-forward"
+            size={16}
+            style={styles.addExerciseChevron}
+          />
+        ) : null}
       </Pressable>
     );
 
@@ -294,87 +331,92 @@ export default function WorkoutOverviewSheet({
           the gesture-handler tree here — without this, the DraggableFlatList
           drag gesture never reaches the recognizer. */}
       <GestureHandlerRootView style={styles.modalRoot}>
-        <Pressable style={styles.backdrop} onPress={onClose}>
+        <View style={styles.backdrop}>
+          <Pressable
+            accessibilityLabel="Close workout overview"
+            onPress={onClose}
+            style={styles.backdropPress}
+          />
           <Animated.View
             style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
           >
-            <Pressable>
-              <View style={styles.handle} />
+            <View style={styles.handle} />
 
-              <View style={styles.sheetHeader}>
-                <View style={styles.sheetHeaderText}>
-                  <Text style={styles.sheetEyebrow}>WORKOUT</Text>
-                  {editingTitle ? (
-                    <TextInput
-                      ref={titleInputRef}
-                      value={titleDraft}
-                      onChangeText={setTitleDraft}
-                      onSubmitEditing={commitTitle}
-                      onBlur={commitTitle}
-                      returnKeyType="done"
-                      maxLength={200}
-                      placeholder="Workout name"
-                      placeholderTextColor={C.textMuted}
-                      style={styles.titleInput}
-                      accessibilityLabel="Edit workout name"
+            <View style={styles.sheetHeader}>
+              <View style={styles.sheetHeaderText}>
+                <Text style={styles.sheetEyebrow}>WORKOUT</Text>
+                {editingTitle ? (
+                  <TextInput
+                    ref={titleInputRef}
+                    value={titleDraft}
+                    onChangeText={setTitleDraft}
+                    onSubmitEditing={commitTitle}
+                    onBlur={commitTitle}
+                    returnKeyType="done"
+                    maxLength={200}
+                    placeholder="Workout name"
+                    placeholderTextColor={C.textMuted}
+                    style={styles.titleInput}
+                    accessibilityLabel="Edit workout name"
+                  />
+                ) : (
+                  <Pressable
+                    onPress={() => setEditingTitle(true)}
+                    style={styles.titleRow}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit workout name"
+                  >
+                    <Text style={styles.sheetTitle} numberOfLines={1}>
+                      {title}
+                    </Text>
+                    <Ionicons
+                      color={C.textMuted}
+                      name="pencil"
+                      size={13}
+                      style={styles.titlePencil}
                     />
-                  ) : (
-                    <Pressable
-                      onPress={() => setEditingTitle(true)}
-                      style={styles.titleRow}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel="Edit workout name"
-                    >
-                      <Text style={styles.sheetTitle} numberOfLines={1}>
-                        {title}
-                      </Text>
-                      <Ionicons
-                        color={C.textMuted}
-                        name="pencil"
-                        size={13}
-                        style={styles.titlePencil}
-                      />
-                    </Pressable>
-                  )}
-                  {sourceUrl ? (
-                    <Pressable
-                      onPress={() => {
-                        Linking.openURL(sourceUrl).catch(() => undefined);
-                      }}
-                      style={styles.sourceLink}
-                      hitSlop={6}
-                      accessibilityRole="link"
-                      accessibilityLabel="Open original source video"
-                    >
-                      <Ionicons color={sourceIconColor} name={sourceIconName} size={14} />
-                      <Text style={styles.sourceLinkText}>View original</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-                <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-                  <Text style={styles.closeBtnText}>✕</Text>
-                </Pressable>
+                  </Pressable>
+                )}
+                {sourceUrl ? (
+                  <Pressable
+                    onPress={() => {
+                      Linking.openURL(sourceUrl).catch(() => undefined);
+                    }}
+                    style={styles.sourceLink}
+                    hitSlop={6}
+                    accessibilityRole="link"
+                    accessibilityLabel="Open original source video"
+                  >
+                    <Ionicons color={sourceIconColor} name={sourceIconName} size={14} />
+                    <Text style={styles.sourceLinkText}>View original</Text>
+                  </Pressable>
+                ) : null}
               </View>
+              <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+                <Text style={styles.closeBtnText}>✕</Text>
+              </Pressable>
+            </View>
 
-              <DraggableFlatList
-                data={exercises}
-                keyExtractor={(item) => item.id}
-                renderItem={renderItem}
-                onDragBegin={() => setConfirmRemoveId(null)}
-                onDragEnd={({ data, from, to }) => {
-                  if (from !== to) {
-                    onReorder(data);
-                  }
-                }}
-                activationDistance={8}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.list}
-                ListFooterComponent={renderFooter}
-              />
-            </Pressable>
+            <DraggableFlatList
+              data={exercises}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              onDragBegin={() => setConfirmRemoveId(null)}
+              onDragEnd={({ data, from, to }) => {
+                if (from !== to) {
+                  onReorder(data);
+                }
+              }}
+              activationDistance={8}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.list}
+              style={styles.listScroll}
+            />
+
+            {renderFooter()}
           </Animated.View>
-        </Pressable>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -389,6 +431,9 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.7)",
     justifyContent: "flex-end",
   },
+  backdropPress: {
+    ...StyleSheet.absoluteFillObject,
+  },
   sheet: {
     backgroundColor: C.surface,
     borderTopLeftRadius: 28,
@@ -400,6 +445,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 34,
     maxHeight: "88%",
+    gap: 8,
   },
   handle: {
     width: 38,
@@ -488,6 +534,11 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: 8,
+    paddingBottom: 4,
+  },
+  listScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   exerciseRow: {
     flexDirection: "row",
@@ -575,6 +626,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
     gap: 3,
+  },
+  swapBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(255, 111, 34, 0.35)",
+    backgroundColor: "rgba(255, 111, 34, 0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   editBtn: {
     width: 32,
@@ -707,6 +769,10 @@ const styles = StyleSheet.create({
     borderColor: C.borderSoft,
     marginTop: 4,
   },
+  addExerciseBtnPressed: {
+    opacity: 0.9,
+    backgroundColor: C.surfaceMuted,
+  },
   addExerciseBadge: {
     width: 32,
     height: 32,
@@ -731,5 +797,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: C.textMuted,
     marginTop: 1,
+  },
+  addExerciseChevron: {
+    marginLeft: "auto",
   },
 });

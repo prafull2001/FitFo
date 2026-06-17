@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
-import * as StoreReview from "expo-store-review";
 import {
   ActivityIndicator,
   Alert,
@@ -20,11 +19,15 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as DocumentPicker from "expo-document-picker";
 import { useFonts } from "expo-font";
 import { PostHogProvider } from "posthog-react-native";
 
 import { posthog } from "./src/lib/posthog";
+import {
+  getWorkoutCompletionRatio,
+  maybePromptStoreReviewAfterWorkout,
+  qualifiesForStoreReviewPrompt,
+} from "./src/lib/storeReviewPrompt";
 import { applyDefaultFont } from "./src/lib/fonts";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
@@ -90,7 +93,6 @@ import {
   fetchLiftLatestSnapshot,
   getCompletedWorkout,
   getCurrentUser,
-  importWorkoutsFromCsv,
   listBodyWeightEntries,
   listCompletedWorkouts,
   listSavedWorkouts,
@@ -126,7 +128,10 @@ import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   buildCustomProgramScheduledWorkouts,
   createCustomProgramBuildResult,
+  daysBetweenIsoDates,
   deleteStoredCustomProgramRecord,
+  getCustomProgramTailShiftUpdates,
+  isCustomProgramScheduledWorkout,
   readStoredCustomProgramRecord,
   storeCustomProgramRecord,
   type CustomProgramBuildResult,
@@ -291,7 +296,6 @@ interface ScheduledConfirmationState {
 const AUTH_LANDING_AUTH_INDEX = 9;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
-const STORE_REVIEW_COMPLETION_RATIO_THRESHOLD = 0.7;
 
 function waitForAddWorkoutModalDismissal() {
   return new Promise<void>((resolve) => {
@@ -344,10 +348,6 @@ function isRejectedAuthSessionError(error: unknown): boolean {
   );
 }
 
-function getStoreReviewPromptStorageKey(userId: string) {
-  return `@fitfo/store-review-prompted/${userId}`;
-}
-
 function getCoachCoachmarkStorageKey(userId: string) {
   return `@fitfo:coach-coachmark-shown:${userId}`;
 }
@@ -378,23 +378,6 @@ function mergeProgramGoalsIntoOnboarding(
     merged.add(goal);
   }
   return Array.from(merged);
-}
-
-function getWorkoutCompletionRatio(session: ActiveSessionPreview) {
-  const totalSetCount = session.exercises.reduce(
-    (count, exercise) => count + exercise.sets.length,
-    0,
-  );
-  if (totalSetCount === 0) {
-    return 0;
-  }
-
-  const completedSetCount = session.exercises.reduce(
-    (count, exercise) =>
-      count + exercise.sets.filter((set) => set.completed).length,
-    0,
-  );
-  return completedSetCount / totalSetCount;
 }
 
 function formatRelativeLiftHistoryDate(value: string | null | undefined): string | null {
@@ -618,6 +601,7 @@ export default function App() {
     durationSec: number;
     streakDays: number;
     nextSession: NextSessionSummary | null;
+    promptStoreReview: boolean;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -664,10 +648,6 @@ export default function App() {
   const [isSchedulingAgain, setIsSchedulingAgain] = useState(false);
   const [scheduleAgainError, setScheduleAgainError] = useState<string | null>(null);
   const [isSavingImportedWorkout, setIsSavingImportedWorkout] = useState(false);
-  const [isImportingCsv, setIsImportingCsv] = useState(false);
-  const [csvImportStatus, setCsvImportStatus] = useState<
-    { kind: "success" | "error"; message: string } | null
-  >(null);
   const [isCancellationFeedbackVisible, setIsCancellationFeedbackVisible] =
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
@@ -745,7 +725,6 @@ export default function App() {
   const handledNativeShareUrls = useRef(new Set<string>());
   const handledImportLaunchNotificationRef = useRef(false);
   const pendingPostPaywallWelcomeRef = useRef(false);
-  const storeReviewPromptQueuedUserIdsRef = useRef(new Set<string>());
   // Tracks any pending post-close cleanup of AddWorkoutModal so we can cancel
   // it if the user re-opens the modal before the cleanup fires (otherwise a
   // late reset would wipe out freshly re-populated state).
@@ -1219,7 +1198,6 @@ export default function App() {
     setIsAddWorkoutVisible(false);
     setSharedIngestUrl(null);
     setIsShareDrivenIngest(false);
-    setCsvImportStatus(null);
     resetImportFlow();
   }, [cancelPendingAddWorkoutCleanup, resetImportFlow]);
 
@@ -1228,7 +1206,6 @@ export default function App() {
     setIsAddWorkoutVisible(true);
     setSharedIngestUrl(null);
     setIsShareDrivenIngest(false);
-    setCsvImportStatus(null);
     resetImportFlow();
   }, [cancelPendingAddWorkoutCleanup, resetImportFlow]);
 
@@ -2341,108 +2318,6 @@ export default function App() {
     workout,
   ]);
 
-  const handleImportFromCsv = useCallback(async () => {
-    if (!accessToken || isImportingCsv) {
-      return;
-    }
-
-    setCsvImportStatus(null);
-
-    let pick: DocumentPicker.DocumentPickerResult;
-    try {
-      // iOS Files / iCloud Drive: DocumentPicker resolves with `canceled: true`
-      // when the user backs out. `multiple: false` matches the spec (one file
-      // at a time); `copyToCacheDirectory` ensures the URI we send up is
-      // readable by the multipart uploader.
-      pick = await DocumentPicker.getDocumentAsync({
-        type: ["text/csv", "text/comma-separated-values", "public.comma-separated-values-text", "*/*"],
-        multiple: false,
-        copyToCacheDirectory: true,
-      });
-    } catch (error) {
-      setCsvImportStatus({
-        kind: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Couldn't open the file picker. Try again in a moment.",
-      });
-      return;
-    }
-
-    if (pick.canceled) {
-      return;
-    }
-
-    const asset = pick.assets?.[0];
-    if (!asset) {
-      return;
-    }
-
-    const lowerName = (asset.name || "").toLowerCase();
-    if (lowerName && !lowerName.endsWith(".csv")) {
-      setCsvImportStatus({
-        kind: "error",
-        message: "Please choose a .csv file exported from your workout tracker.",
-      });
-      return;
-    }
-
-    setIsImportingCsv(true);
-    try {
-      const result = await importWorkoutsFromCsv(accessToken, {
-        uri: asset.uri,
-        name: asset.name ?? null,
-        mimeType: asset.mimeType ?? null,
-        size: asset.size ?? null,
-      });
-
-      const importedPreviews = result.workouts.map((workout) =>
-        createSavedRoutinePreviewFromRecord(workout.saved_workout),
-      );
-
-      if (importedPreviews.length > 0) {
-        setSavedWorkouts((current) => {
-          const newIds = new Set(importedPreviews.map((preview) => preview.id));
-          const withoutDuplicates = current.filter((item) => !newIds.has(item.id));
-          return [...importedPreviews, ...withoutDuplicates];
-        });
-        setSavedWorkoutsError(null);
-      }
-
-      posthog.capture("csv_workouts_imported", {
-        source_app: result.source_app,
-        source_file_name: result.source_file_name,
-        workouts_count: result.imported_workouts_count,
-        sets_count: result.imported_sets_count,
-      });
-
-      const summary =
-        result.imported_workouts_count === 1
-          ? "Imported 1 workout"
-          : `Imported ${result.imported_workouts_count} workouts`;
-      setCsvImportStatus({ kind: "success", message: `${summary} from CSV.` });
-      setActiveTab("saved");
-
-      // Brief delay so the user sees the success card before the modal fades
-      // out — same pattern as the schedule/save flows.
-      setTimeout(() => {
-        setIsAddWorkoutVisible(false);
-        setCsvImportStatus(null);
-      }, 900);
-    } catch (error) {
-      setCsvImportStatus({
-        kind: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Couldn't import that CSV. Make sure it's a Hevy/Strong export.",
-      });
-    } finally {
-      setIsImportingCsv(false);
-    }
-  }, [accessToken, isImportingCsv]);
-
   /**
    * Wraps RevenueCat's customer-center entry point with a "why are you
    * canceling?" intermediary. The modal is only shown for users who actually
@@ -2851,11 +2726,17 @@ export default function App() {
     async (
       scheduledFor: string,
       scheduledTimeMinutes: number,
-      options?: { swapWith?: ScheduledWorkoutRecord },
+      options?: { swapWith?: ScheduledWorkoutRecord; postponeProgramTail?: boolean },
     ) => {
       if (!accessToken || !scheduleAgainTarget) {
         return;
       }
+
+      const scheduledWorkoutId =
+        scheduleAgainTarget.scheduledWorkoutId?.trim() ||
+        (scheduleAgainTarget.mode === "reschedule"
+          ? scheduleAgainTarget.id
+          : null);
 
       setIsSchedulingAgain(true);
       setScheduleAgainError(null);
@@ -2885,10 +2766,20 @@ export default function App() {
         );
       };
       try {
-        if (scheduleAgainTarget.scheduledWorkoutId) {
+        if (scheduledWorkoutId) {
+          const tailShiftUpdates =
+            options?.postponeProgramTail &&
+            scheduleAgainTarget.initialScheduledFor
+              ? getCustomProgramTailShiftUpdates(
+                  scheduledWorkoutsRef.current,
+                  scheduledWorkoutId,
+                  scheduleAgainTarget.initialScheduledFor,
+                  scheduledFor,
+                )
+              : [];
           const scheduled = await updateScheduledWorkout(
             accessToken,
-            scheduleAgainTarget.scheduledWorkoutId,
+            scheduledWorkoutId,
             {
               scheduled_for: scheduledFor,
               scheduled_time_minutes: scheduledTimeMinutes,
@@ -2908,15 +2799,33 @@ export default function App() {
               },
             );
           }
+          const shiftedRows: ScheduledWorkoutRecord[] = [];
+          for (const update of tailShiftUpdates) {
+            const existing = scheduledWorkoutsRef.current.find(
+              (row) => row.id === update.id,
+            );
+            const shifted = await updateScheduledWorkout(accessToken, update.id, {
+              scheduled_for: update.scheduled_for,
+              scheduled_time_minutes:
+                existing?.scheduled_time_minutes ?? scheduledTimeMinutes,
+            });
+            shiftedRows.push(shifted);
+            void cancelWorkoutReminder(update.id);
+            void scheduleWorkoutReminder(shifted);
+          }
+          const shiftedIds = new Set(shiftedRows.map((row) => row.id));
           setScheduledWorkouts((current) => {
             const withoutDuplicate = current.filter(
               (item) =>
-                item.id !== scheduled.id && item.id !== (swapped?.id ?? null),
+                item.id !== scheduled.id &&
+                item.id !== (swapped?.id ?? null) &&
+                !shiftedIds.has(item.id),
             );
             return [
               ...withoutDuplicate,
               scheduled,
               ...(swapped ? [swapped] : []),
+              ...shiftedRows,
             ].sort((left, right) => {
               const dateCompare = left.scheduled_for.localeCompare(
                 right.scheduled_for,
@@ -2930,7 +2839,7 @@ export default function App() {
               );
             });
           });
-          void cancelWorkoutReminder(scheduleAgainTarget.scheduledWorkoutId);
+          void cancelWorkoutReminder(scheduledWorkoutId);
           void scheduleWorkoutReminder(scheduled);
           if (swapped) {
             void cancelWorkoutReminder(swapped.id);
@@ -3056,14 +2965,65 @@ export default function App() {
         return;
       }
 
-      if (scheduleAgainTarget.scheduledWorkoutId) {
+      const scheduledWorkoutId =
+        scheduleAgainTarget.scheduledWorkoutId?.trim() ||
+        (scheduleAgainTarget.mode === "reschedule"
+          ? scheduleAgainTarget.id
+          : null);
+      const isCustomProgramReschedule =
+        scheduleAgainTarget.mode === "reschedule" &&
+        isCustomProgramScheduledWorkout(scheduleAgainTarget.badgeLabel);
+      const initialScheduledFor = scheduleAgainTarget.initialScheduledFor;
+      const isForwardProgramMove =
+        isCustomProgramReschedule &&
+        Boolean(initialScheduledFor) &&
+        daysBetweenIsoDates(initialScheduledFor!, scheduledFor) > 0;
+
+      if (scheduledWorkoutId) {
         const conflict = scheduledWorkoutsRef.current.find(
           (row) =>
             row.status === "scheduled" &&
             row.scheduled_for === scheduledFor &&
-            row.id !== scheduleAgainTarget.scheduledWorkoutId,
+            row.id !== scheduledWorkoutId,
         );
         if (conflict) {
+          if (isForwardProgramMove) {
+            const buttons: Array<{
+              text: string;
+              style?: "default" | "cancel" | "destructive";
+              onPress?: () => void;
+            }> = [
+              {
+                text: "Pick another day",
+                style: "cancel",
+              },
+              {
+                text: "Postpone program",
+                onPress: () => {
+                  void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
+                    postponeProgramTail: true,
+                  });
+                },
+              },
+            ];
+            if (initialScheduledFor) {
+              buttons.splice(1, 0, {
+                text: "Swap",
+                onPress: () => {
+                  void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
+                    swapWith: conflict,
+                  });
+                },
+              });
+            }
+            Alert.alert(
+              "Workout already scheduled",
+              `You already have ${conflict.title} on this day. Postpone the rest of your program so nothing stacks on the same day.`,
+              buttons,
+            );
+            return;
+          }
+
           const buttons: Array<{
             text: string;
             style?: "default" | "cancel" | "destructive";
@@ -3080,7 +3040,7 @@ export default function App() {
               },
             },
           ];
-          if (scheduleAgainTarget.initialScheduledFor) {
+          if (initialScheduledFor) {
             buttons.splice(1, 0, {
               text: "Swap",
               onPress: () => {
@@ -3402,67 +3362,6 @@ export default function App() {
     ],
   );
 
-  const maybeRequestStoreReviewAfterFirstWorkout = useCallback(
-    async (userId: string) => {
-      if (storeReviewPromptQueuedUserIdsRef.current.has(userId)) {
-        return;
-      }
-
-      try {
-        const storageKey = getStoreReviewPromptStorageKey(userId);
-        const alreadyPrompted = await AsyncStorage.getItem(storageKey);
-        if (alreadyPrompted === "1") {
-          return;
-        }
-
-        const canRequestReview = await StoreReview.hasAction();
-        if (!canRequestReview) {
-          return;
-        }
-
-        storeReviewPromptQueuedUserIdsRef.current.add(userId);
-        await AsyncStorage.setItem(storageKey, "1");
-        posthog.capture("store_review_prompt_shown", {
-          trigger: "first_workout_completed",
-        });
-
-        setTimeout(() => {
-          InteractionManager.runAfterInteractions(() => {
-            Alert.alert("Loving Fitfo?", "Leave a review.", [
-              {
-                text: "Maybe Later",
-                style: "cancel",
-                onPress: () =>
-                  posthog.capture("store_review_prompt_dismissed", {
-                    trigger: "first_workout_completed",
-                  }),
-              },
-              {
-                text: "Leave Review",
-                onPress: () => {
-                  posthog.capture("store_review_requested", {
-                    trigger: "first_workout_completed",
-                  });
-                  void StoreReview.requestReview().catch((error) => {
-                    posthog.capture("store_review_request_failed", {
-                      message:
-                        error instanceof Error
-                          ? error.message
-                          : "Unknown store review error",
-                    });
-                  });
-                },
-              },
-            ]);
-          });
-        }, 1200);
-      } catch {
-        // Review prompts are opportunistic; never block workout completion.
-      }
-    },
-    [],
-  );
-
   const handleFinishWorkout = useCallback(
     async (finishedSession?: ActiveSessionPreview) => {
       const session = finishedSession ?? activeSession;
@@ -3472,10 +3371,13 @@ export default function App() {
       const scheduledWorkoutIdToComplete = session?.scheduledWorkoutId ?? null;
       const finishedCoachKey = session ? String(session.startedAt) : null;
       const shouldCompleteHubTour = hubTourStepRef.current === "finish_workout";
+      const completionRatio = session
+        ? getWorkoutCompletionRatio(session.exercises)
+        : 0;
       const shouldPromptForReview =
         Boolean(currentUser?.id) &&
         session != null &&
-        getWorkoutCompletionRatio(session) >= STORE_REVIEW_COMPLETION_RATIO_THRESHOLD;
+        qualifiesForStoreReviewPrompt(completionRatio);
 
       if (shouldCompleteHubTour) {
         void markHubTourComplete();
@@ -3548,10 +3450,8 @@ export default function App() {
           durationSec,
           streakDays,
           nextSession,
+          promptStoreReview: shouldPromptForReview,
         });
-        if (shouldPromptForReview && currentUser?.id) {
-          void maybeRequestStoreReviewAfterFirstWorkout(currentUser.id);
-        }
 
         if (scheduledWorkoutIdToComplete) {
           void cancelWorkoutReminder(scheduledWorkoutIdToComplete);
@@ -3589,10 +3489,28 @@ export default function App() {
       loadLatestLiftSnapshots,
       loadScheduledWorkouts,
       markHubTourComplete,
-      maybeRequestStoreReviewAfterFirstWorkout,
       savedWorkouts,
     ],
   );
+
+  useEffect(() => {
+    if (!workoutCelebration?.promptStoreReview || !currentUser?.id) {
+      return;
+    }
+
+    const completionRatio = getWorkoutCompletionRatio(
+      workoutCelebration.workout.exercises,
+    );
+    void maybePromptStoreReviewAfterWorkout({
+      userId: currentUser.id,
+      completionRatio,
+      trigger: "workout_completed",
+    });
+  }, [
+    currentUser?.id,
+    workoutCelebration?.promptStoreReview,
+    workoutCelebration?.workout.id,
+  ]);
 
   const applyAuthenticatedSession = useCallback(
     (profile: UserProfile, token: string) => {
@@ -5027,6 +4945,7 @@ export default function App() {
           }}
           onScheduleAgain={handleRequestScheduleAgainForCompleted}
           onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
+          onStartWorkout={handleOpenAddWorkout}
           schedulingWorkoutId={
             isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
           }
@@ -5041,6 +4960,7 @@ export default function App() {
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
           onOpenWorkouts={() => setActiveTab("saved")}
+          onStartWorkout={handleOpenAddWorkout}
           profile={currentUser}
           themeMode={themeMode}
         />
@@ -5532,11 +5452,9 @@ export default function App() {
       <AddWorkoutModal
         autoNotifyImports={autoNotifyImports}
         autoSubmit={isShareDrivenIngest}
-        csvImportStatus={csvImportStatus}
         error={importError}
         hasCustomProgram={Boolean(storedCustomProgram)}
         initialUrl={sharedIngestUrl}
-        isImportingCsv={isImportingCsv}
         isSaving={isSavingImportedWorkout}
         isScheduling={isSchedulingWorkout}
         isSubmitting={isExtractSubmitting}
@@ -5548,7 +5466,6 @@ export default function App() {
         onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleCreateManualWorkout}
-        onImportFromCsv={handleImportFromCsv}
         onSaveImported={handleSaveImportedWorkout}
         onScheduleImported={handleScheduleImportedWorkout}
         onStartImported={() => {

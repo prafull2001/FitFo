@@ -57,6 +57,7 @@ interface RecoveryMapScreenProps {
     },
   ) => Promise<CustomProgramBuildResult>;
   onOpenWorkouts?: () => void;
+  onStartWorkout?: () => void;
   profile?: UserProfile | null;
   themeMode?: ThemeMode;
 }
@@ -111,6 +112,7 @@ export function RecoveryMapScreen({
   completedWorkouts,
   onBuildCustomProgram,
   onOpenWorkouts,
+  onStartWorkout,
   profile = null,
   themeMode = "light",
 }: RecoveryMapScreenProps) {
@@ -421,7 +423,7 @@ export function RecoveryMapScreen({
       </View>
 
       {isAllReady ? (
-        <AllFreshCard onOpenWorkouts={onOpenWorkouts} themeMode={themeMode} />
+        <AllFreshCard onStartWorkout={onStartWorkout} themeMode={themeMode} />
       ) : (
         <NeedsAttentionCard
           onOpenStatusModal={() => setIsDemandStatusModalOpen(true)}
@@ -743,10 +745,10 @@ const radialGlowStyles = StyleSheet.create({
 });
 
 function AllFreshCard({
-  onOpenWorkouts,
+  onStartWorkout,
   themeMode,
 }: {
-  onOpenWorkouts?: () => void;
+  onStartWorkout?: () => void;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
@@ -770,8 +772,8 @@ function AllFreshCard({
           No meaningful recovery demand is detected from your logged sets.
         </Text>
       </View>
-      {onOpenWorkouts ? (
-        <Pressable onPress={onOpenWorkouts} style={styles.startWorkoutButton}>
+      {onStartWorkout ? (
+        <Pressable onPress={onStartWorkout} style={styles.startWorkoutButton}>
           <Ionicons color={theme.colors.surface} name="add" size={18} />
           <Text style={styles.startWorkoutText}>Start a workout</Text>
         </Pressable>

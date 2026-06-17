@@ -6,6 +6,8 @@ import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 
 const STICKER_WIDTH = 360;
 
+export const WORKOUT_SHARE_STICKER_WIDTH = STICKER_WIDTH;
+
 interface WorkoutShareStickerProps {
   stats: WorkoutShareStats;
 }
