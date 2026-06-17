@@ -4840,6 +4840,8 @@ export default function App() {
             onOpenCreator={(creator) =>
               setSelectedCreatorWorkoutsId(creator.id)
             }
+            onOpenWorkout={handleOpenSavedRoutine}
+            onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
           />
         );
