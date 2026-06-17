@@ -97,7 +97,7 @@ export function CreatorWorkoutsScreen({
         <Text style={[styles.eyebrow, { color: accent }]}>DISCOVER</Text>
         <Text style={styles.title}>Creator Workouts</Text>
         <Text style={styles.subtitle}>
-          Train with the coaches you follow. Free, just follow and start.
+          Train with the coaches you follow.
         </Text>
       </View>
 

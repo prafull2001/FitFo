@@ -35,8 +35,8 @@ import {
   getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
-import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
-import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
+import { pickSpotlightCreators, CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
+import { StackedCreatorAvatars } from "../components/StackedCreatorAvatars";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -443,13 +443,10 @@ function CreatorSpotlightCard({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const { catalog } = useCreatorWorkoutCatalog();
+  // Decorative chips: bundled avatars only so they never reload from network.
   const avatars = useMemo(
-    () =>
-      (catalog.length ? catalog : CREATOR_WORKOUT_CATALOG)
-        .slice(0, 3)
-        .map((creator) => creator.avatar),
-    [catalog],
+    () => pickSpotlightCreators(CREATOR_WORKOUT_CATALOG),
+    [],
   );
 
   return (
@@ -462,19 +459,11 @@ function CreatorSpotlightCard({
         pressed ? styles.creatorSpotlightPressed : null,
       ]}
     >
-      <View style={styles.creatorSpotlightAvatars}>
-        {avatars.map((avatar, index) => (
-          <Image
-            key={index}
-            source={avatar}
-            style={[
-              styles.creatorSpotlightAvatar,
-              index > 0 ? styles.creatorSpotlightAvatarStacked : null,
-              { zIndex: avatars.length - index },
-            ]}
-          />
-        ))}
-      </View>
+      <StackedCreatorAvatars
+        avatars={avatars}
+        borderColor={theme.mode === "dark" ? "#161616" : theme.colors.surface}
+        backgroundColor={theme.colors.surfaceMuted}
+      />
       <View style={styles.creatorSpotlightText}>
         <View style={styles.creatorSpotlightEyebrowRow}>
           <View
@@ -1712,21 +1701,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     creatorSpotlightPressed: {
       opacity: 0.85,
-    },
-    creatorSpotlightAvatars: {
-      flexDirection: "row",
-      alignItems: "center",
-    },
-    creatorSpotlightAvatar: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      borderWidth: 2,
-      borderColor: theme.mode === "dark" ? "#161616" : theme.colors.surface,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    creatorSpotlightAvatarStacked: {
-      marginLeft: -14,
     },
     creatorSpotlightText: {
       flex: 1,

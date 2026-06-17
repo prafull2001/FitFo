@@ -25,8 +25,9 @@ import {
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
-import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
+import { pickSpotlightCreators } from "../lib/creatorWorkouts";
 import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
+import { StackedCreatorAvatars } from "./StackedCreatorAvatars";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
@@ -280,10 +281,7 @@ export function AddWorkoutModal({
   const showProgramOption = onBuildCustomProgram != null;
   const { catalog: creatorCatalog } = useCreatorWorkoutCatalog();
   const creatorAvatars = useMemo(
-    () =>
-      (creatorCatalog.length ? creatorCatalog : CREATOR_WORKOUT_CATALOG)
-        .slice(0, 3)
-        .map((entry) => entry.avatar),
+    () => pickSpotlightCreators(creatorCatalog),
     [creatorCatalog],
   );
   const handleImportClipboardUrl = useCallback(() => {
@@ -729,19 +727,14 @@ export function AddWorkoutModal({
                       pressed ? styles.creatorBannerPressed : null,
                     ]}
                   >
-                    <View style={styles.creatorBannerAvatars}>
-                      {creatorAvatars.map((avatar, index) => (
-                        <Image
-                          key={index}
-                          source={avatar}
-                          style={[
-                            styles.creatorBannerAvatar,
-                            index > 0 ? styles.creatorBannerAvatarStacked : null,
-                            { zIndex: creatorAvatars.length - index },
-                          ]}
-                        />
-                      ))}
-                    </View>
+                    <StackedCreatorAvatars
+                      avatars={creatorAvatars}
+                      size={44}
+                      borderColor={
+                        theme.mode === "dark" ? "#161616" : theme.colors.surface
+                      }
+                      backgroundColor={theme.colors.surfaceMuted}
+                    />
                     <View style={styles.creatorBannerText}>
                       <Text style={styles.creatorBannerEyebrow}>FEATURED</Text>
                       <Text style={styles.creatorBannerTitle}>
@@ -1364,22 +1357,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     creatorBannerPressed: {
       opacity: 0.85,
-    },
-    creatorBannerAvatars: {
-      flexDirection: "row",
-      alignItems: "center",
-    },
-    creatorBannerAvatar: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      borderWidth: 2,
-      borderColor:
-        theme.mode === "dark" ? "#161616" : theme.colors.surface,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    creatorBannerAvatarStacked: {
-      marginLeft: -14,
     },
     creatorBannerText: {
       flex: 1,

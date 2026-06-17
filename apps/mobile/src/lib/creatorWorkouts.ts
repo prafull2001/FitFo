@@ -292,6 +292,35 @@ export function getCreatorWorkoutCatalog(
   return CREATOR_WORKOUT_CATALOG.find((creator) => creator.id === creatorId);
 }
 
+/** Stable avatar chips for spotlight banners — always prefer bundled assets. */
+const LOCAL_AVATAR_BY_HANDLE = new Map(
+  CREATOR_WORKOUT_CATALOG.map((creator) => [
+    creator.handle.replace(/^@/, "").toLowerCase(),
+    creator.avatar,
+  ]),
+);
+
+function stableSpotlightAvatar(
+  creator: CreatorWorkoutCatalog,
+): ImageSourcePropType {
+  const local = LOCAL_AVATAR_BY_HANDLE.get(
+    creator.handle.replace(/^@/, "").toLowerCase(),
+  );
+  return local ?? creator.avatar;
+}
+
+export function pickSpotlightCreators(
+  catalog: readonly CreatorWorkoutCatalog[],
+  options?: { limit?: number },
+): Array<{ id: string; source: ImageSourcePropType }> {
+  const limit = options?.limit ?? 3;
+  const source = catalog.length > 0 ? catalog : CREATOR_WORKOUT_CATALOG;
+  return source.slice(0, limit).map((creator) => ({
+    id: creator.id,
+    source: stableSpotlightAvatar(creator),
+  }));
+}
+
 const MUSCLE_GROUP_LABELS: Record<string, string> = {
   chest: "Chest",
   back: "Back",

@@ -3,14 +3,21 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
 
+/** Cropped hero export dimensions — container matches so nothing letterboxes. */
+const HERO_VIDEO_W = 1170;
+const HERO_VIDEO_H = 2532;
+const PHONE_WIDTH = 280;
+
 interface HeroDemoVideoProps {
-  /** Optional poster; omit when the image still shows unwanted device chrome. */
-  poster?: string;
+  poster: string;
   src: string;
   label: string;
 }
 
-/** Looping muted hero demo: gentle object-cover (~110%) so reels aren’t sheared off top/bottom. */
+/**
+ * Full-screen iOS recording shown as the phone itself. No nested PhoneFrame
+ * bezel — the clip already includes the status bar and app chrome.
+ */
 export function HeroDemoVideo({ poster, src, label }: HeroDemoVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
 
@@ -26,7 +33,7 @@ export function HeroDemoVideo({ poster, src, label }: HeroDemoVideoProps) {
       } else {
         el.muted = true;
         void el.play().catch(() => {
-          /* autoplay denied: keep poster / black */
+          /* autoplay blocked */
         });
       }
     };
@@ -38,29 +45,28 @@ export function HeroDemoVideo({ poster, src, label }: HeroDemoVideoProps) {
 
   return (
     <div
-      className="float relative mx-auto w-[min(268px,88vw)]"
+      className="float relative mx-auto"
       style={
         {
+          width: PHONE_WIDTH,
+          maxWidth: "88vw",
           "--float-rotate": "-3deg",
         } as CSSProperties
       }
     >
-      {/* Slightly taller than classic 9:16 + modest scale so object-cover trims less top/bottom */}
-      <div className="relative aspect-[9/16.85] w-full overflow-hidden rounded-[20px] bg-black shadow-[0_18px_52px_-32px_rgba(0,0,0,0.55)]">
+      <div
+        className="relative overflow-hidden rounded-[44px] border border-white/12 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.75),0_12px_36px_-16px_rgba(0,0,0,0.45)]"
+        style={{ aspectRatio: `${HERO_VIDEO_W} / ${HERO_VIDEO_H}` }}
+      >
         <video
           ref={ref}
           aria-label={label}
-          className="pointer-events-none absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2 object-cover object-[50%_50%]"
-          style={{
-            height: "110%",
-            minHeight: "100%",
-            width: "106%",
-          }}
+          className="absolute inset-0 h-full w-full object-cover"
           muted
           loop
           playsInline
           preload="metadata"
-          {...(poster ? { poster } : {})}
+          poster={poster}
         >
           <source src={src} type="video/mp4" />
         </video>

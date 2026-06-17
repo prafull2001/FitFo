@@ -27,7 +27,8 @@ const IMG = {
   session: "/assets/IMG_4967.PNG",
 } as const;
 
-const HERO_DEMO_MP4 = "/assets/my-workout.mp4";
+const HERO_DEMO_MP4 = "/assets/my-workout-hero.mp4";
+const HERO_DEMO_POSTER = "/assets/hero-poster.jpg";
 const STRIP_LOGO = "/assets/logo.png";
 
 /** 50k + 1.4M + 500k across Jacob, Nirv, and Nuno */
@@ -150,6 +151,7 @@ function Hero() {
               className="bg-orange-glow glow-breathe pointer-events-none absolute -inset-8 -z-10 scale-[1.06] opacity-90 sm:-inset-10"
             />
             <HeroDemoVideo
+              poster={HERO_DEMO_POSTER}
               src={HERO_DEMO_MP4}
               label="Fitfo turning a TikTok workout into sets and reps"
             />

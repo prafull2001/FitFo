@@ -16,6 +16,7 @@ fanned out across Celery workers so an admin can paste ~50 links and watch the
 batch fill in. One bad URL fails its own row and never blocks the rest.
 """
 
+import asyncio
 import logging
 import os
 import tempfile
@@ -329,3 +330,39 @@ async def process_library_workout(workout_id: str) -> None:
             )
         except Exception:
             pass
+
+
+def _inline_concurrency() -> int:
+    try:
+        value = int(os.environ.get("LIBRARY_INLINE_CONCURRENCY") or "3")
+    except ValueError:
+        value = 3
+    return max(1, min(value, 8))
+
+
+def _process_in_thread(workout_id: str) -> None:
+    """Run one workout's pipeline in its own event loop (called off-thread)."""
+    asyncio.run(process_library_workout(workout_id))
+
+
+async def process_library_batch(workout_ids: list[str]) -> None:
+    """
+    Process many queued workouts in-process with bounded concurrency.
+
+    This is the fallback path used when no Celery worker is available (e.g.
+    local dev, or any deploy without a running `imports` worker). Each item runs
+    in its own worker thread (via asyncio.to_thread) so the blocking ffmpeg /
+    subprocess steps never stall the API's event loop. A semaphore caps how many
+    run at once. Each id is isolated — one failure never affects the others,
+    since `process_library_workout` captures its own errors onto the row.
+    """
+    semaphore = asyncio.Semaphore(_inline_concurrency())
+
+    async def _run(workout_id: str) -> None:
+        async with semaphore:
+            try:
+                await asyncio.to_thread(_process_in_thread, workout_id)
+            except Exception:  # noqa: BLE001 - already captured on the row
+                _log.exception("[library:%s] inline batch item failed", workout_id)
+
+    await asyncio.gather(*(_run(wid) for wid in workout_ids))

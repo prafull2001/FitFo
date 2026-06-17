@@ -533,6 +533,20 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
     )
 
 
+def list_ids_by_processing_status(statuses: list[str], *, limit: int = 500) -> list[str]:
+    """Return library_workout ids in the given processing statuses (newest first)."""
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts")
+        .select("id")
+        .in_("processing_status", statuses)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return [row["id"] for row in (result.data or []) if row.get("id")]
+
+
 def requeue_workout(workout_id: str) -> dict[str, Any]:
     """Reset a failed (or any) row back to `queued` so the worker reprocesses."""
     supa = get_supabase()

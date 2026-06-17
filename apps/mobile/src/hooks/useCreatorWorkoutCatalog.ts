@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { getCreatorWorkouts } from "../lib/api";
 import {
@@ -14,37 +14,95 @@ export interface UseCreatorWorkoutCatalogReturn {
   refetch: () => Promise<void>;
 }
 
+const BUNDLED_CATALOG: CreatorWorkoutCatalog[] = [...CREATOR_WORKOUT_CATALOG];
+
+type CatalogSnapshot = {
+  catalog: CreatorWorkoutCatalog[];
+  loading: boolean;
+  error: string | null;
+};
+
+let snapshot: CatalogSnapshot = {
+  catalog: BUNDLED_CATALOG,
+  loading: true,
+  error: null,
+};
+
+let inflight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getSnapshot(): CatalogSnapshot {
+  return snapshot;
+}
+
+async function loadCatalog({ force = false }: { force?: boolean } = {}) {
+  if (inflight && !force) {
+    return inflight;
+  }
+
+  inflight = (async () => {
+    try {
+      const data = await getCreatorWorkouts();
+      const built = buildCreatorWorkoutCatalogFromApi(data.creators);
+      snapshot = {
+        catalog: built.length > 0 ? built : BUNDLED_CATALOG,
+        loading: false,
+        error: null,
+      };
+    } catch (err) {
+      snapshot = {
+        catalog: BUNDLED_CATALOG,
+        loading: false,
+        error: err instanceof Error ? err.message : "Failed to load creators",
+      };
+    } finally {
+      inflight = null;
+      emit();
+    }
+  })();
+
+  return inflight;
+}
+
+// Warm the shared cache once per app session.
+void loadCatalog();
+
 /**
  * Loads the admin-curated creator workouts from the backend and maps them to
  * the CreatorWorkoutCatalog shape the screens already consume.
  *
- * Falls back to the bundled static catalog only when the request fails, so an
- * outage never leaves the Creator Workouts screen blank. A successful-but-empty
- * response returns an empty catalog (the screens render their empty state).
+ * Uses a module-level cache so every screen shares one fetch and the bundled
+ * catalog is shown immediately (no empty → loading → API avatar flicker).
  */
 export function useCreatorWorkoutCatalog(): UseCreatorWorkoutCatalogReturn {
-  const [catalog, setCatalog] = useState<CreatorWorkoutCatalog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const refetch = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getCreatorWorkouts();
-      setCatalog(buildCreatorWorkoutCatalogFromApi(data.creators));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load creators");
-      // Graceful degradation: keep the screen usable during an outage.
-      setCatalog([...CREATOR_WORKOUT_CATALOG]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    void refetch();
-  }, [refetch]);
+    if (!state.loading && !inflight) {
+      return;
+    }
+    void loadCatalog();
+  }, [state.loading]);
 
-  return { catalog, loading, error, refetch };
+  const refetch = useCallback(async () => {
+    await loadCatalog({ force: true });
+  }, []);
+
+  return {
+    catalog: state.catalog,
+    loading: state.loading,
+    error: state.error,
+    refetch,
+  };
 }

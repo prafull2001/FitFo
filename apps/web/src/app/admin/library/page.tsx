@@ -15,6 +15,7 @@ import {
   ingestWorkouts,
   listCreators,
   listWorkouts,
+  processPending,
   retryWorkout,
   reviewWorkout,
   updateCreator,
@@ -399,6 +400,16 @@ function LibraryPageInner() {
     }
   };
 
+  const doProcessPending = async () => {
+    setError(null);
+    try {
+      await processPending(false);
+      await refresh();
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    }
+  };
+
   const readyCount = workouts.filter((w) => w.processing_status === "ready").length;
 
   return (
@@ -509,6 +520,14 @@ function LibraryPageInner() {
         )}
         {inFlight > 0 && (
           <span className="ml-2 animate-pulse text-primary">● live</span>
+        )}
+        {(counts.queued ?? 0) > 0 && (
+          <button
+            onClick={doProcessPending}
+            className="ml-auto rounded-lg border border-border px-3 py-1 text-sm text-text-secondary hover:text-text-primary"
+          >
+            Process queued ({counts.queued})
+          </button>
         )}
       </section>
 

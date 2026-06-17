@@ -18,10 +18,29 @@ import logging
 import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field
 
-from app.services import creator_library_db, job_queue
+from app.services import creator_library, creator_library_db, job_queue
+
+
+def _use_celery() -> bool:
+    """
+    Prefer Celery only when explicitly enabled AND a broker is configured.
+    Otherwise we process the batch in-process (BackgroundTasks) so ingestion
+    works without a separate worker — the common case for dev and small deploys.
+    """
+    if (os.environ.get("LIBRARY_USE_CELERY") or "").strip() != "1":
+        return False
+    return bool((os.environ.get("CELERY_BROKER_URL") or "").strip())
 
 _log = logging.getLogger(__name__)
 
@@ -91,6 +110,7 @@ class IngestRequest(BaseModel):
 class IngestResponse(BaseModel):
     queued: int
     enqueued: int
+    mode: str = "inline"  # "celery" | "inline"
     items: list[dict[str, Any]]
 
 
@@ -194,26 +214,45 @@ async def upload_creator_avatar(
     response_model=IngestResponse,
     dependencies=[Depends(_admin_enabled)],
 )
-async def ingest_workouts(body: IngestRequest) -> IngestResponse:
+async def ingest_workouts(
+    body: IngestRequest, background_tasks: BackgroundTasks
+) -> IngestResponse:
     """
-    Insert a queued row per URL and fan out one Celery job each. Returns
-    immediately — workers process in the background.
+    Insert a queued row per URL, then start processing. Returns immediately.
+
+    Processing path:
+    - Celery (when LIBRARY_USE_CELERY=1 and a broker is configured): one task
+      per URL, fanned out across workers.
+    - In-process (default): a single background task processes the batch with
+      bounded concurrency, so ingestion works without a separate worker.
     """
     rows = creator_library_db.insert_queued_workouts(
         body.urls, creator_id=body.creator_id
     )
+    ids = [row["id"] for row in rows]
 
-    enqueued = 0
-    for row in rows:
-        try:
-            job_queue.enqueue_library_job(row["id"])
-            enqueued += 1
-        except job_queue.JobQueueError as exc:
-            # Broker down: leave the row queued (it can be retried) but tell the
-            # caller fewer were enqueued than inserted.
-            _log.warning("enqueue_library_job failed for %s: %s", row.get("id"), exc)
+    if _use_celery():
+        enqueued = 0
+        failed: list[str] = []
+        for wid in ids:
+            try:
+                job_queue.enqueue_library_job(wid)
+                enqueued += 1
+            except job_queue.JobQueueError as exc:
+                _log.warning("enqueue_library_job failed for %s: %s", wid, exc)
+                failed.append(wid)
+        # Anything the broker rejected still gets processed in-process so it
+        # never sticks in `queued` forever.
+        if failed:
+            background_tasks.add_task(creator_library.process_library_batch, failed)
+        return IngestResponse(
+            queued=len(rows), enqueued=enqueued, mode="celery", items=rows
+        )
 
-    return IngestResponse(queued=len(rows), enqueued=enqueued, items=rows)
+    background_tasks.add_task(creator_library.process_library_batch, ids)
+    return IngestResponse(
+        queued=len(rows), enqueued=len(ids), mode="inline", items=rows
+    )
 
 
 @router.get("/workouts", dependencies=[Depends(_admin_enabled)])
@@ -302,15 +341,59 @@ async def bulk_review_workouts(body: BulkReviewRequest) -> BulkReviewResponse:
     return BulkReviewResponse(updated=updated)
 
 
+@router.post("/workouts/process-pending", dependencies=[Depends(_admin_enabled)])
+async def process_pending(
+    background_tasks: BackgroundTasks, include_failed: bool = False
+) -> dict[str, Any]:
+    """
+    Kick off processing for rows stuck in `queued` (e.g. enqueued before a
+    worker existed, or a broker hiccup). Optionally also reprocess `failed`.
+    """
+    statuses = ["queued"] + (["failed"] if include_failed else [])
+    ids = creator_library_db.list_ids_by_processing_status(statuses)
+    if not ids:
+        return {"scheduled": 0, "mode": "inline"}
+
+    if include_failed:
+        for wid in ids:
+            try:
+                creator_library_db.requeue_workout(wid)
+            except RuntimeError:
+                pass
+
+    if _use_celery():
+        scheduled = 0
+        failed: list[str] = []
+        for wid in ids:
+            try:
+                job_queue.enqueue_library_job(wid)
+                scheduled += 1
+            except job_queue.JobQueueError:
+                failed.append(wid)
+        if failed:
+            background_tasks.add_task(creator_library.process_library_batch, failed)
+        return {"scheduled": len(ids), "mode": "celery"}
+
+    background_tasks.add_task(creator_library.process_library_batch, ids)
+    return {"scheduled": len(ids), "mode": "inline"}
+
+
 @router.post("/workouts/{workout_id}/retry", dependencies=[Depends(_admin_enabled)])
-async def retry_workout(workout_id: str) -> dict[str, Any]:
-    """Reset a failed row to queued and re-enqueue it."""
+async def retry_workout(
+    workout_id: str, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    """Reset a failed row to queued and reprocess it (Celery or in-process)."""
     try:
         row = creator_library_db.requeue_workout(workout_id)
     except RuntimeError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    try:
-        job_queue.enqueue_library_job(workout_id)
-    except job_queue.JobQueueError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if _use_celery():
+        try:
+            job_queue.enqueue_library_job(workout_id)
+            return row
+        except job_queue.JobQueueError as exc:
+            _log.warning("retry enqueue failed for %s, running inline: %s", workout_id, exc)
+
+    background_tasks.add_task(creator_library.process_library_batch, [workout_id])
     return row

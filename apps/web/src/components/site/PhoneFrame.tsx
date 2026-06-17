@@ -29,6 +29,11 @@ interface PhoneFrameProps extends ComponentPropsWithoutRef<"div"> {
    * resting transform and as the baseline for the float keyframes.
    */
   rotate?: number;
+  /**
+   * Zoom factor for looping poster videos when the source file has baked-in
+   * letterboxing (common for screen recordings). Values > 1 crop the margins.
+   */
+  videoContentScale?: number;
 }
 
 /**
@@ -47,6 +52,7 @@ export function PhoneFrame({
   priority = false,
   float = false,
   rotate,
+  videoContentScale = 1,
   className = "",
   style,
   ...rest
@@ -89,6 +95,14 @@ export function PhoneFrame({
         } as CSSProperties)
       : undefined;
 
+  const videoScaleStyle: CSSProperties | undefined =
+    videoContentScale !== 1
+      ? {
+          transform: `scale(${videoContentScale})`,
+          transformOrigin: "center center",
+        }
+      : undefined;
+
   return (
     <div
       className={`relative mx-auto ${floatClass} ${className}`}
@@ -111,6 +125,7 @@ export function PhoneFrame({
               ref={videoRef}
               aria-label={alt}
               className="absolute inset-0 h-full w-full object-cover object-top"
+              style={videoScaleStyle}
               muted
               loop
               playsInline

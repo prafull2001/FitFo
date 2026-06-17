@@ -363,3 +363,14 @@ export async function retryWorkout(workoutId: string): Promise<LibraryWorkout> {
     method: "POST",
   });
 }
+
+export async function processPending(
+  includeFailed = false,
+): Promise<{ scheduled: number; mode: string }> {
+  const params = new URLSearchParams();
+  if (includeFailed) params.set("include_failed", "true");
+  return request<{ scheduled: number; mode: string }>(
+    `/admin/library/workouts/process-pending?${params.toString()}`,
+    { method: "POST" },
+  );
+}
