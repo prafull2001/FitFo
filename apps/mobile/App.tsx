@@ -5466,6 +5466,17 @@ export default function App() {
         onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleCreateManualWorkout}
+        onOpenCreatorWorkouts={() => {
+          handleCloseAddWorkout();
+          setIsActiveWorkoutVisible(false);
+          setSelectedSavedRoutine(null);
+          setSelectedCompletedWorkout(null);
+          setIsProfileVisible(false);
+          setIsSavedLibraryVisible(false);
+          setSelectedCreatorWorkoutsId(null);
+          setIsCreatorWorkoutsVisible(true);
+          setActiveTab("saved");
+        }}
         onSaveImported={handleSaveImportedWorkout}
         onScheduleImported={handleScheduleImportedWorkout}
         onStartImported={() => {

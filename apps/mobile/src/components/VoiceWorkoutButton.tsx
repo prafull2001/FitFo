@@ -34,10 +34,15 @@ export type VoiceWorkoutButtonProps = {
   onWorkoutDraftCreated: (draft: VoiceWorkoutDraft) => void;
   onError?: (error: string) => void;
   themeMode?: ThemeMode;
-  /** Compact icon-only button, or a wider labeled pill. */
-  variant?: "icon" | "pill";
+  /** Compact icon-only button, a labeled pill, or a column "card" tile. */
+  variant?: "icon" | "pill" | "card";
   label?: string;
   labelStyle?: StyleProp<TextStyle>;
+  /** Secondary line shown under the label in the "card" variant. */
+  sublabel?: string;
+  sublabelStyle?: StyleProp<TextStyle>;
+  /** Wraps the leading icon (e.g. a colored circle) in the "card" variant. */
+  iconWrapStyle?: StyleProp<ViewStyle>;
   disabled?: boolean;
   /** Override styling on the trigger button (e.g. full-width inside a modal). */
   style?: StyleProp<ViewStyle>;
@@ -65,6 +70,9 @@ export function VoiceWorkoutButton({
   variant = "icon",
   label = "Speak workout",
   labelStyle,
+  sublabel,
+  sublabelStyle,
+  iconWrapStyle,
   disabled = false,
   style,
 }: VoiceWorkoutButtonProps) {
@@ -301,7 +309,26 @@ export function VoiceWorkoutButton({
 
   return (
     <>
-      {variant === "pill" ? (
+      {variant === "card" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          disabled={disabled}
+          onPress={() => void beginRecording()}
+          style={({ pressed }) => [
+            styles.cardBtn,
+            disabled && styles.disabled,
+            pressed && styles.pressed,
+            style,
+          ]}
+        >
+          <View style={iconWrapStyle}>
+            <Ionicons name="mic" size={24} color={theme.colors.primary} />
+          </View>
+          <Text style={labelStyle}>{label}</Text>
+          {sublabel ? <Text style={sublabelStyle}>{sublabel}</Text> : null}
+        </Pressable>
+      ) : variant === "pill" ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
@@ -377,6 +404,10 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.borderSoft,
+    },
+    cardBtn: {
+      alignItems: "center",
+      justifyContent: "center",
     },
     pillLabel: {
       color: colors.textPrimary,

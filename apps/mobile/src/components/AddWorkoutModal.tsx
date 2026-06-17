@@ -12,8 +12,8 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { BlurView } from "expo-blur";
 import * as Clipboard from "expo-clipboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
 import {
@@ -21,6 +21,7 @@ import {
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
+import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
@@ -56,6 +57,8 @@ interface AddWorkoutModalProps {
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
   onBuildCustomProgram?: () => void;
+  /** Opens the creator-workouts catalog. Surfaced as a "Creators" option. */
+  onOpenCreatorWorkouts?: () => void;
   onSaveImported: () => void;
   onScheduleImported: (
     scheduledFor: string,
@@ -167,6 +170,7 @@ export function AddWorkoutModal({
   onSubmit,
   onCreateManual,
   onBuildCustomProgram,
+  onOpenCreatorWorkouts,
   onSaveImported,
   onScheduleImported,
   onStartImported,
@@ -206,9 +210,8 @@ export function AddWorkoutModal({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const { width: screenWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isCompactPhone = screenWidth <= 430;
-  const modalSideInset = screenWidth < 390 ? 14 : screenWidth <= 430 ? 16 : 18;
-  const modalCardWidth = screenWidth - modalSideInset * 2;
   const readClipboardSuggestion = useCallback(async () => {
     try {
       const clipboardText = await Clipboard.getStringAsync();
@@ -267,12 +270,13 @@ export function AddWorkoutModal({
     !hasDismissedClipboardSuggestion &&
     clipboardUrl != null;
   const clipboardUrlDisplay = clipboardUrl ? formatClipboardUrl(clipboardUrl) : "";
-  const shouldShowProgramChip = hasCustomProgram && onBuildCustomProgram != null;
-  const availableMethodCount =
-    (accessToken && onVoiceWorkoutDraft ? 1 : 0) +
-    1 +
-    (shouldShowProgramChip ? 1 : 0);
-  const shouldWrapMethodChips = availableMethodCount > 3;
+  const showVoiceOption = Boolean(accessToken && onVoiceWorkoutDraft);
+  const showCreatorOption = onOpenCreatorWorkouts != null;
+  const showProgramOption = onBuildCustomProgram != null;
+  const creatorAvatars = useMemo(
+    () => CREATOR_WORKOUT_CATALOG.slice(0, 3).map((entry) => entry.avatar),
+    [],
+  );
   const handleImportClipboardUrl = useCallback(() => {
     if (!clipboardUrl) {
       return;
@@ -440,29 +444,29 @@ export function AddWorkoutModal({
 
   return (
     <Modal
-      animationType="fade"
+      animationType="slide"
       visible={visible}
       transparent
       onRequestClose={onClose}
     >
-      <View style={[styles.overlay, { paddingHorizontal: modalSideInset }]}>
-        <BlurView
-          intensity={theme.mode === "dark" ? 24 : 18}
-          pointerEvents="none"
-          style={styles.backdropBlur}
-          tint={theme.mode === "dark" ? "dark" : "light"}
-        />
-        <View pointerEvents="none" style={styles.backdropScrim} />
-        <View
-          style={[
-            styles.card,
-            isCompactPhone ? styles.cardCompact : null,
-            { width: modalCardWidth, maxWidth: modalCardWidth },
-          ]}
-        >
-          <Pressable onPress={onClose} style={styles.closeButton}>
-            <Ionicons color={theme.colors.textMuted} name="close" size={18} />
-          </Pressable>
+      <View style={[styles.pageRoot, { paddingTop: insets.top }]}>
+        <View style={styles.pageSafeArea}>
+          <View style={styles.pageHeader}>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.headerCloseButton,
+                pressed ? styles.headerCloseButtonPressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="close" size={20} />
+            </Pressable>
+            <Text style={styles.headerTitle}>Create workout</Text>
+            <View style={styles.headerSpacer} />
+          </View>
 
           <ScrollView
             bounces={false}
@@ -576,11 +580,11 @@ export function AddWorkoutModal({
             ) : !hasImportedWorkout ? (
               <>
                 <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
-                  Create a workout
+                  How do you want to start?
                 </Text>
                 {!showClipboardCard ? (
                   <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
-                    Bring one in, or build from scratch.
+                    Pick the easiest way. We&apos;ll build the workout for you.
                   </Text>
                 ) : null}
 
@@ -706,68 +710,116 @@ export function AddWorkoutModal({
                   </View>
                 )}
 
+                {showCreatorOption ? (
+                  <Pressable
+                    accessibilityLabel="Browse creator workouts"
+                    accessibilityRole="button"
+                    onPress={onOpenCreatorWorkouts}
+                    style={({ pressed }) => [
+                      styles.creatorBanner,
+                      pressed ? styles.creatorBannerPressed : null,
+                    ]}
+                  >
+                    <View style={styles.creatorBannerAvatars}>
+                      {creatorAvatars.map((avatar, index) => (
+                        <Image
+                          key={index}
+                          source={avatar}
+                          style={[
+                            styles.creatorBannerAvatar,
+                            index > 0 ? styles.creatorBannerAvatarStacked : null,
+                            { zIndex: creatorAvatars.length - index },
+                          ]}
+                        />
+                      ))}
+                    </View>
+                    <View style={styles.creatorBannerText}>
+                      <Text style={styles.creatorBannerEyebrow}>FEATURED</Text>
+                      <Text style={styles.creatorBannerTitle}>
+                        Train with creators
+                      </Text>
+                      <Text style={styles.creatorBannerSubtitle}>
+                        Real programs from coaches you follow
+                      </Text>
+                    </View>
+                    <View style={styles.creatorBannerChevron}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="chevron-forward"
+                        size={18}
+                      />
+                    </View>
+                  </Pressable>
+                ) : null}
+
                 <View style={styles.orDividerRow}>
                   <View style={styles.orDividerLine} />
-                  <Text style={styles.orDividerText}>Or start from</Text>
+                  <Text style={styles.orDividerText}>Or start another way</Text>
                   <View style={styles.orDividerLine} />
                 </View>
 
-                <View
-                  style={[
-                    styles.methodGrid,
-                    shouldWrapMethodChips ? styles.methodGridWrapped : null,
-                  ]}
-                >
-                  {accessToken && onVoiceWorkoutDraft ? (
+                <View style={styles.optionGrid}>
+                  {showVoiceOption ? (
                     <VoiceWorkoutButton
                       source="create_modal"
-                      accessToken={accessToken}
-                      onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                      accessToken={accessToken as string}
+                      onWorkoutDraftCreated={onVoiceWorkoutDraft!}
                       themeMode={themeMode}
-                      variant="pill"
+                      variant="card"
                       label="Voice"
-                      labelStyle={styles.methodChipText}
-                      style={[
-                        styles.methodChip,
-                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
-                      ]}
+                      labelStyle={styles.optionTitle}
+                      sublabel="Just say it"
+                      sublabelStyle={styles.optionSubtitle}
+                      iconWrapStyle={styles.optionIconCircle}
+                      style={styles.optionCard}
                     />
                   ) : null}
 
                   <Pressable
+                    accessibilityLabel="Build a workout manually"
                     accessibilityRole="button"
                     onPress={onCreateManual}
                     style={({ pressed }) => [
-                      styles.methodChip,
-                      shouldWrapMethodChips ? styles.methodChipWrapped : null,
-                      pressed ? styles.methodChipPressed : null,
+                      styles.optionCard,
+                      pressed ? styles.optionCardPressed : null,
                     ]}
                   >
-                    <Ionicons
-                      color={theme.colors.primary}
-                      name="pencil-outline"
-                      size={22}
-                    />
-                    <Text style={styles.methodChipText}>Manual</Text>
+                    <View style={styles.optionIconCircle}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="create-outline"
+                        size={24}
+                      />
+                    </View>
+                    <Text style={styles.optionTitle}>Manual</Text>
+                    <Text style={styles.optionSubtitle}>Build from scratch</Text>
                   </Pressable>
 
-                  {shouldShowProgramChip ? (
+                  {showProgramOption ? (
                     <Pressable
-                      accessibilityLabel="View custom workout program"
+                      accessibilityLabel={
+                        hasCustomProgram
+                          ? "View custom workout program"
+                          : "Build custom workout program"
+                      }
                       accessibilityRole="button"
                       onPress={onBuildCustomProgram}
                       style={({ pressed }) => [
-                        styles.methodChip,
-                        shouldWrapMethodChips ? styles.methodChipWrapped : null,
-                        pressed ? styles.methodChipPressed : null,
+                        styles.optionCard,
+                        pressed ? styles.optionCardPressed : null,
                       ]}
                     >
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="barbell-outline"
-                        size={22}
-                      />
-                      <Text style={styles.methodChipText}>Program</Text>
+                      <View style={styles.optionIconCircle}>
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name="barbell-outline"
+                          size={24}
+                        />
+                      </View>
+                      <Text style={styles.optionTitle}>Program</Text>
+                      <Text style={styles.optionSubtitle}>
+                        {hasCustomProgram ? "View your plan" : "Tailored to you"}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -1018,62 +1070,58 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
   const previewDayBorder = theme.colors.borderSoft;
 
   return StyleSheet.create({
-    overlay: {
+    pageRoot: {
       flex: 1,
+      backgroundColor: theme.mode === "dark" ? "#0B0B0B" : theme.colors.background,
+    },
+    pageSafeArea: {
+      flex: 1,
+    },
+    pageHeader: {
+      flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 16,
+      justifyContent: "space-between",
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      paddingBottom: 6,
     },
-    backdropBlur: {
-      ...StyleSheet.absoluteFillObject,
-    },
-    backdropScrim: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(0, 0, 0, 0.62)" : theme.colors.overlay,
-    },
-    card: {
-      width: "100%",
-      maxHeight: "94%",
-      borderRadius: 24,
-      backgroundColor:
-        theme.mode === "dark" ? "#121212" : theme.colors.surface,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "transparent",
-      overflow: "hidden",
-      ...theme.shadows.card,
-    },
-    cardCompact: {
-      borderRadius: 22,
-    },
-    cardScroll: {
-      width: "100%",
-    },
-    cardContent: {
-      paddingHorizontal: 24,
-      paddingTop: 28,
-      paddingBottom: 24,
-    },
-    cardContentCompact: {
-      paddingHorizontal: 20,
-      paddingTop: 26,
-      paddingBottom: 22,
-    },
-    closeButton: {
-      position: "absolute",
-      top: 16,
-      right: 16,
-      zIndex: 2,
-      height: 32,
-      width: 32,
-      borderRadius: 16,
+    headerCloseButton: {
+      height: 38,
+      width: 38,
+      borderRadius: 19,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.06)"
           : theme.colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
+    },
+    headerCloseButtonPressed: {
+      opacity: 0.7,
+    },
+    headerTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
+    headerSpacer: {
+      width: 38,
+    },
+    cardScroll: {
+      width: "100%",
+      flex: 1,
+    },
+    cardContent: {
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      paddingBottom: 48,
+    },
+    cardContentCompact: {
+      paddingHorizontal: 18,
+      paddingTop: 12,
+      paddingBottom: 40,
     },
     title: {
       color: theme.colors.textPrimary,
@@ -1274,43 +1322,131 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       letterSpacing: 1.1,
       textTransform: "uppercase",
     },
-    methodGrid: {
+    creatorBanner: {
+      marginTop: 24,
       flexDirection: "row",
-      gap: 12,
-      marginTop: 20,
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 22,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.30)"
+          : "rgba(71, 88, 240, 0.20)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.07)",
     },
-    methodGridWrapped: {
-      flexWrap: "wrap",
+    creatorBannerPressed: {
+      opacity: 0.85,
     },
-    methodChip: {
+    creatorBannerAvatars: {
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    creatorBannerAvatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 2,
+      borderColor:
+        theme.mode === "dark" ? "#161616" : theme.colors.surface,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    creatorBannerAvatarStacked: {
+      marginLeft: -14,
+    },
+    creatorBannerText: {
       flex: 1,
       minWidth: 0,
-      minHeight: 100,
-      borderRadius: 18,
+      gap: 2,
+    },
+    creatorBannerEyebrow: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 10,
+      fontWeight: "800",
+      letterSpacing: 1.4,
+    },
+    creatorBannerTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 17,
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    creatorBannerSubtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 13,
+      fontWeight: "500",
+    },
+    creatorBannerChevron: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.16)"
+          : "rgba(71, 88, 240, 0.10)",
+    },
+    optionGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 12,
+      marginTop: 18,
+    },
+    optionCard: {
+      flexBasis: "47%",
+      flexGrow: 1,
+      minWidth: 0,
+      minHeight: 132,
+      borderRadius: 20,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.07)"
           : theme.colors.borderSoft,
       backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surfaceMuted,
+        theme.mode === "dark" ? "#161616" : theme.colors.surface,
       alignItems: "center",
       justifyContent: "center",
-      flexDirection: "column",
       gap: 10,
-      paddingHorizontal: 8,
-      paddingVertical: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 18,
+      ...theme.shadows.softCard,
     },
-    methodChipWrapped: {
-      flexBasis: "47%",
+    optionCardPressed: {
+      opacity: 0.82,
     },
-    methodChipPressed: {
-      opacity: 0.78,
+    optionIconCircle: {
+      width: 46,
+      height: 46,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
     },
-    methodChipText: {
+    optionTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 15,
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    optionSubtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 12,
+      fontWeight: "500",
       textAlign: "center",
     },
     footerSection: {

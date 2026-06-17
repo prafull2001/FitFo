@@ -1,3 +1,4 @@
+import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
 import { countExercisesInPlan } from "./fitfo";
@@ -18,7 +19,24 @@ export interface CreatorWorkoutCatalog {
   handle: string;
   avatar: ImageSourcePropType;
   profileUrls: readonly string[];
+  /** Signature color that gives each creator page its own identity. */
+  accent?: string;
+  /** Short, aspirational one-liner shown under the name. */
+  tagline?: string;
+  /** Longer "about" paragraph that makes the page feel human. */
+  bio?: string;
   workouts: readonly CreatorWorkoutCatalogEntry[];
+}
+
+export interface CreatorStats {
+  workoutCount: number;
+  exerciseCount: number;
+  muscleGroups: string[];
+}
+
+export interface CreatorSocialLinks {
+  tiktok: string | null;
+  instagram: string | null;
 }
 
 function metaForPlan(plan: WorkoutPlan): { metaLeft: string; metaRight: string } {
@@ -177,6 +195,9 @@ export const CREATOR_WORKOUT_CATALOG: readonly CreatorWorkoutCatalog[] = [
     specialty: "Hypertrophy",
     handle: "@jacoboestreichercoaching",
     avatar: require("../../assets/team/jacob.jpg"),
+    accent: "#FF6F22",
+    tagline: "Building muscle, one clean rep at a time.",
+    bio: "Jacob is a hypertrophy coach obsessed with the details that actually move the needle. Controlled reps, smart volume, and showing up. Run his splits to train the exact way he coaches his own clients.",
     profileUrls: [
       "https://www.tiktok.com/@jacoboestreichercoaching",
       "https://www.instagram.com/jacoboestreichercoaching",
@@ -204,6 +225,9 @@ export const CREATOR_WORKOUT_CATALOG: readonly CreatorWorkoutCatalog[] = [
     specialty: "Athletic",
     handle: "@nunoliftz",
     avatar: require("../../assets/team/nuno.png"),
+    accent: "#16C2A3",
+    tagline: "Train athletic. Move like it matters.",
+    bio: "Nuno blends strength and athleticism into sessions you feel the next day. His push and pull days stay simple, heavy, and effective, exactly how he trains himself.",
     profileUrls: [
       "https://www.tiktok.com/@nunoliftz",
       "https://www.instagram.com/nunoliftz",
@@ -231,6 +255,9 @@ export const CREATOR_WORKOUT_CATALOG: readonly CreatorWorkoutCatalog[] = [
     specialty: "Hybrid",
     handle: "@nirvdoesfitness",
     avatar: require("../../assets/team/nirv.png"),
+    accent: "#7C5CFC",
+    tagline: "Strong everywhere. Hybrid by design.",
+    bio: "Nirv trains for all of it: strength, size, and conditioning. These upper and lower days are the backbone of his hybrid approach, built to make you well-rounded and hard to break.",
     profileUrls: [
       "https://www.tiktok.com/@nirvdoesfitness",
       "https://www.instagram.com/nirvdoesfitness",
@@ -258,6 +285,63 @@ export function getCreatorWorkoutCatalog(
   creatorId: string,
 ): CreatorWorkoutCatalog | undefined {
   return CREATOR_WORKOUT_CATALOG.find((creator) => creator.id === creatorId);
+}
+
+const MUSCLE_GROUP_LABELS: Record<string, string> = {
+  chest: "Chest",
+  back: "Back",
+  shoulders: "Shoulders",
+  arms: "Arms",
+  legs: "Legs",
+  core: "Core",
+  glutes: "Glutes",
+  fullbody: "Full body",
+};
+
+function formatMuscleGroup(group: string): string {
+  return (
+    MUSCLE_GROUP_LABELS[group.toLowerCase()] ??
+    group.charAt(0).toUpperCase() + group.slice(1)
+  );
+}
+
+export function getCreatorStats(creator: CreatorWorkoutCatalog): CreatorStats {
+  const muscles = new Set<string>();
+  let exerciseCount = 0;
+  for (const workout of creator.workouts) {
+    exerciseCount += countExercisesInPlan(workout.plan);
+    for (const group of workout.plan.muscle_groups ?? []) {
+      muscles.add(formatMuscleGroup(group));
+    }
+  }
+  return {
+    workoutCount: creator.workouts.length,
+    exerciseCount,
+    muscleGroups: Array.from(muscles),
+  };
+}
+
+export function getCreatorSocialLinks(
+  creator: CreatorWorkoutCatalog,
+): CreatorSocialLinks {
+  let tiktok: string | null = null;
+  let instagram: string | null = null;
+  for (const url of creator.profileUrls) {
+    if (tiktok === null && url.includes("tiktok.com")) {
+      tiktok = url;
+    } else if (instagram === null && url.includes("instagram.com")) {
+      instagram = url;
+    }
+  }
+  return { tiktok, instagram };
+}
+
+export async function openCreatorProfileUrl(url: string): Promise<void> {
+  try {
+    await Linking.openURL(url);
+  } catch {
+    // Swallow: the link simply won't open if no handler is available.
+  }
 }
 
 export function createCreatorWorkoutPreview(
