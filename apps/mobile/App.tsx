@@ -3039,16 +3039,10 @@ export default function App() {
               text: "Pick another day",
               style: "cancel",
             },
-            {
-              text: "Stack both",
-              onPress: () => {
-                void performScheduleAgain(scheduledFor, scheduledTimeMinutes);
-              },
-            },
           ];
           if (initialScheduledFor) {
-            buttons.splice(1, 0, {
-              text: "Swap",
+            buttons.push({
+              text: "Swap days",
               onPress: () => {
                 void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
                   swapWith: conflict,
@@ -3056,9 +3050,15 @@ export default function App() {
               },
             });
           }
+          buttons.push({
+            text: "Schedule anyway",
+            onPress: () => {
+              void performScheduleAgain(scheduledFor, scheduledTimeMinutes);
+            },
+          });
           Alert.alert(
             "Workout already scheduled",
-            `You already have ${conflict.title} on this day.`,
+            `You already have "${conflict.title}" on this day. Swap days or pick a different day to avoid scheduling two workouts at once.`,
             buttons,
           );
           return;

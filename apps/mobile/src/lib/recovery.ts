@@ -24,6 +24,7 @@ export type RecoveryMuscle =
   | "forearms"
   | "abs"
   | "quads"
+  | "adductors"
   | "hamstrings"
   | "glutes"
   | "calves";
@@ -37,6 +38,7 @@ export const RECOVERY_MUSCLES: readonly RecoveryMuscle[] = [
   "forearms",
   "abs",
   "quads",
+  "adductors",
   "hamstrings",
   "glutes",
   "calves",
@@ -51,6 +53,7 @@ export const RECOVERY_MUSCLE_LABELS: Record<RecoveryMuscle, string> = {
   forearms: "Forearms",
   abs: "Abs",
   quads: "Quads",
+  adductors: "Adductors",
   hamstrings: "Hamstrings",
   glutes: "Glutes",
   calves: "Calves",
@@ -65,6 +68,7 @@ export const RECOVERY_MUSCLE_TO_BODY_SLUGS: Record<RecoveryMuscle, string[]> = {
   forearms: ["forearm"],
   abs: ["abs", "obliques"],
   quads: ["quadriceps"],
+  adductors: ["adductors"],
   hamstrings: ["hamstring"],
   glutes: ["gluteal", "abductors"],
   calves: ["calves"],
@@ -182,6 +186,14 @@ export type RecoveryMap = Record<RecoveryMuscle, MuscleRecoveryState>;
 
 type MuscleWeights = Partial<Record<RecoveryMuscle, number>>;
 
+export type RecoveryMuscleHitRole = "direct" | "secondary";
+
+export interface RecoveryMuscleHit {
+  muscle: RecoveryMuscle;
+  role: RecoveryMuscleHitRole;
+  weight: number;
+}
+
 const EXERCISE_MUSCLE_MAPPINGS: Array<{
   weights: MuscleWeights;
   patterns: RegExp[];
@@ -207,7 +219,7 @@ const EXERCISE_MUSCLE_MAPPINGS: Array<{
     ],
   },
   {
-    weights: { triceps: 0.75, chest: 0.6, shoulders: 0.25 },
+    weights: { chest: 0.75, triceps: 0.55, shoulders: 0.25 },
     patterns: [/\bdip(?:s)?\b/],
   },
   {
@@ -306,6 +318,10 @@ const EXERCISE_MUSCLE_MAPPINGS: Array<{
     patterns: [/\bleg\s*extensions?\b/, /\bquad(?:ricep)?s?\b/],
   },
   {
+    weights: { adductors: 1 },
+    patterns: [/\badduction\b/, /\badductor(?:s)?\b/],
+  },
+  {
     weights: { hamstrings: 1 },
     patterns: [/\bleg\s*curl(?:s)?\b/, /\bham(?:string)?\s*curl(?:s)?\b/, /\bnordic\s*curl(?:s)?\b/, /\bhamstring(?:s)?\b/],
   },
@@ -340,7 +356,7 @@ const COARSE_TO_RECOVERY: Record<MuscleGroup, RecoveryMuscle[]> = {
   back: ["back"],
   shoulders: ["shoulders"],
   arms: ["biceps", "triceps", "forearms"],
-  legs: ["quads", "hamstrings", "glutes", "calves"],
+  legs: ["quads", "adductors", "hamstrings", "glutes", "calves"],
 };
 
 function parsePositiveNumber(value: unknown): number | null {
@@ -388,6 +404,19 @@ function inferExerciseMuscleWeights(name: string | null | undefined): MuscleWeig
   return weights;
 }
 
+function mergeMuscleWeights(
+  target: MuscleWeights,
+  source: MuscleWeights,
+  fallbackWeight = 1,
+) {
+  for (const muscle of RECOVERY_MUSCLES) {
+    const weight = source[muscle];
+    if (weight != null && weight > 0) {
+      target[muscle] = Math.max(target[muscle] ?? 0, weight || fallbackWeight);
+    }
+  }
+}
+
 function coarseMuscleWeights(workoutPlan: WorkoutPlan | null | undefined): MuscleWeights {
   const weights: MuscleWeights = {};
   for (const group of workoutPlan?.muscle_groups || []) {
@@ -403,6 +432,40 @@ export function inferRecoveryMusclesFromExerciseName(
 ): RecoveryMuscle[] {
   const weights = inferExerciseMuscleWeights(name);
   return RECOVERY_MUSCLES.filter((muscle) => (weights[muscle] ?? 0) > 0);
+}
+
+export function inferRecoveryMuscleHitsFromWorkout(
+  workoutPlan: WorkoutPlan | null | undefined,
+): RecoveryMuscleHit[] {
+  const weights: MuscleWeights = {};
+  for (const block of workoutPlan?.blocks || []) {
+    for (const exercise of block?.exercises || []) {
+      mergeMuscleWeights(weights, inferExerciseMuscleWeights(exercise?.name));
+    }
+  }
+  if (Object.keys(weights).length === 0) {
+    mergeMuscleWeights(weights, coarseMuscleWeights(workoutPlan), 0.35);
+  }
+  return RECOVERY_MUSCLES.flatMap((muscle) => {
+    const weight = weights[muscle] ?? 0;
+    if (weight <= 0) {
+      return [];
+    }
+    const role: RecoveryMuscleHitRole =
+      weight >= 0.7 ? "direct" : "secondary";
+    return [
+      {
+        muscle,
+        role,
+        weight,
+      },
+    ];
+  }).sort((a, b) => {
+    if (a.role !== b.role) {
+      return a.role === "direct" ? -1 : 1;
+    }
+    return RECOVERY_MUSCLES.indexOf(a.muscle) - RECOVERY_MUSCLES.indexOf(b.muscle);
+  });
 }
 
 export function inferRecoveryMusclesFromWorkout(
