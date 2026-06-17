@@ -55,14 +55,12 @@ function commitSnapshot(
   refs: FollowedCreatorRef[],
   ready = true,
 ) {
-  const snapshot = ensureSnapshot(userId);
-  const changed =
-    snapshot.ready !== ready || !refsEqual(snapshot.refs, refs);
-  if (!changed) {
+  const current = ensureSnapshot(userId);
+  if (current.ready === ready && refsEqual(current.refs, refs)) {
     return;
   }
-  snapshot.refs = refs;
-  snapshot.ready = ready;
+  // Replace the snapshot object so useSyncExternalStore sees a new reference.
+  stores.set(userId, { refs, ready });
   emit();
 }
 
@@ -85,7 +83,8 @@ async function ensureLoaded(userId: string) {
       const refs = await readFollowedCreators(userId);
       commitSnapshot(userId, refs, true);
     } catch {
-      commitSnapshot(userId, snapshot.refs, true);
+      const snap = ensureSnapshot(userId);
+      commitSnapshot(userId, snap.refs, true);
     }
   })().finally(() => {
     inflight.delete(userId);
