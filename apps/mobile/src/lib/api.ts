@@ -37,6 +37,7 @@ import type {
   UsernameCheckResponse,
   VerifyOtpRequest,
   VerifyOtpResponse,
+  WorkoutPlan,
   WorkoutRow,
 } from "../types";
 
@@ -984,4 +985,37 @@ export async function deleteScheduledWorkout(
       accessToken,
     },
   );
+}
+
+// ─── creator workouts (public, admin-curated library) ──────────────────────
+
+export interface CreatorWorkoutApiEntry {
+  id: string;
+  title: string | null;
+  plan: WorkoutPlan | null;
+  caption: string | null;
+  source_url: string | null;
+  thumbnail_url: string | null;
+  workout_type: string | null;
+  muscle_groups: string[];
+  goals: string[];
+  equipment: string[];
+}
+
+export interface CreatorWorkoutApiCreator {
+  id: string;
+  handle: string | null;
+  display_name: string | null;
+  platform: string | null;
+  avatar_url: string | null;
+  workouts: CreatorWorkoutApiEntry[];
+}
+
+export interface CreatorWorkoutsResponse {
+  creators: CreatorWorkoutApiCreator[];
+}
+
+/** Public endpoint — approved creator workouts grouped by creator. No auth. */
+export async function getCreatorWorkouts(): Promise<CreatorWorkoutsResponse> {
+  return request<CreatorWorkoutsResponse>("/creator-workouts");
 }

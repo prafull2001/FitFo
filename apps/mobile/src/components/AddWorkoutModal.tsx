@@ -26,6 +26,7 @@ import {
 } from "./ScheduleTimePicker";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
 import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
+import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
@@ -277,9 +278,13 @@ export function AddWorkoutModal({
   const showVoiceOption = Boolean(accessToken && onVoiceWorkoutDraft);
   const showCreatorOption = onOpenCreatorWorkouts != null;
   const showProgramOption = onBuildCustomProgram != null;
+  const { catalog: creatorCatalog } = useCreatorWorkoutCatalog();
   const creatorAvatars = useMemo(
-    () => CREATOR_WORKOUT_CATALOG.slice(0, 3).map((entry) => entry.avatar),
-    [],
+    () =>
+      (creatorCatalog.length ? creatorCatalog : CREATOR_WORKOUT_CATALOG)
+        .slice(0, 3)
+        .map((entry) => entry.avatar),
+    [creatorCatalog],
   );
   const handleImportClipboardUrl = useCallback(() => {
     if (!clipboardUrl) {

@@ -22,6 +22,7 @@ from app.routers import (
     body_weight,
     chat,
     completed_workouts,
+    creator_workouts,
     csv_imports,
     ingest,
     jobs,
@@ -92,6 +93,7 @@ app.include_router(saved_workouts.router)
 app.include_router(voice_workouts.router)
 app.include_router(csv_imports.router)
 app.include_router(completed_workouts.router)
+app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(body_weight.router)
 app.include_router(scheduled_workouts.router)

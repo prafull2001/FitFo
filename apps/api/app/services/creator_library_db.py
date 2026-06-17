@@ -347,6 +347,59 @@ def bulk_review_workouts(
     return len(result.data or [])
 
 
+def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
+    """
+    Public mobile feed: approved + ready workouts grouped by their creator.
+
+    Workouts with no assigned creator are skipped (the mobile catalog is
+    creator-centric). Thumbnails are signed on read. Ordered newest-first
+    within each creator; creators ordered by handle.
+    """
+    supa = get_supabase()
+    rows = (
+        supa.table("library_workouts")
+        .select("*, creators(id, handle, display_name, platform, avatar_url)")
+        .eq("approval_status", "approved")
+        .eq("processing_status", "ready")
+        .order("created_at", desc=True)
+        .execute()
+    )
+
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows.data or []:
+        creator = row.get("creators")
+        if not isinstance(creator, dict) or not creator.get("id"):
+            continue
+        cid = creator["id"]
+        bucket = grouped.get(cid)
+        if bucket is None:
+            bucket = {
+                "id": cid,
+                "handle": creator.get("handle"),
+                "display_name": creator.get("display_name"),
+                "platform": creator.get("platform"),
+                "avatar_url": creator.get("avatar_url"),
+                "workouts": [],
+            }
+            grouped[cid] = bucket
+        bucket["workouts"].append(
+            {
+                "id": row["id"],
+                "title": row.get("title"),
+                "plan": row.get("plan"),
+                "caption": row.get("caption"),
+                "source_url": row.get("source_url"),
+                "thumbnail_url": _signed_thumbnail(row),
+                "workout_type": row.get("workout_type"),
+                "muscle_groups": row.get("muscle_groups") or [],
+                "goals": row.get("goals") or [],
+                "equipment": row.get("equipment") or [],
+            }
+        )
+
+    return sorted(grouped.values(), key=lambda c: (c.get("handle") or ""))
+
+
 def requeue_workout(workout_id: str) -> dict[str, Any]:
     """Reset a failed (or any) row back to `queued` so the worker reprocesses."""
     supa = get_supabase()

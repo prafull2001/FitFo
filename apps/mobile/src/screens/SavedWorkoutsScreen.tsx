@@ -36,6 +36,7 @@ import {
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import { CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
+import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -442,9 +443,13 @@ function CreatorSpotlightCard({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const { catalog } = useCreatorWorkoutCatalog();
   const avatars = useMemo(
-    () => CREATOR_WORKOUT_CATALOG.slice(0, 3).map((creator) => creator.avatar),
-    [],
+    () =>
+      (catalog.length ? catalog : CREATOR_WORKOUT_CATALOG)
+        .slice(0, 3)
+        .map((creator) => creator.avatar),
+    [catalog],
   );
 
   return (

@@ -1,18 +1,26 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
   Pressable,
   StyleSheet,
   Image,
+  Vibration,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import {
+  cancelRestCompleteCue,
+  scheduleRestCompleteCue,
+} from "../../lib/notifications";
 import { formatClock } from "./workoutUtils";
 
 const C = darkColors;
+// Short double-buzz when rest ends — the in-app cue that pairs with the
+// (suppressed-while-foreground) local notification.
+const REST_DONE_VIBRATION_PATTERN = [0, 240, 140, 240];
 const COACH_LOGO = require("../../../assets/coach.png");
 const RING = 110;
 const STROKE = 8;
@@ -42,17 +50,46 @@ export default function WorkoutRestOverlay({
   const startedAtRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
 
+  const remainingSecondsNow = useCallback(
+    () =>
+      Math.max(
+        0,
+        targetSeconds - Math.floor((Date.now() - startedAtRef.current) / 1000),
+      ),
+    [targetSeconds],
+  );
+
   useEffect(() => {
     const interval = setInterval(() => {
       const e = Math.floor((Date.now() - startedAtRef.current) / 1000);
       setElapsed(e);
       if (e >= targetSeconds) {
         clearInterval(interval);
+        // Foreground cue. The matching local notification is suppressed while
+        // the app is active, so cancel it to avoid a late banner if the user
+        // backgrounds the app right as rest ends.
+        Vibration.vibrate(REST_DONE_VIBRATION_PATTERN);
+        void cancelRestCompleteCue();
         onDone();
       }
     }, 250);
     return () => clearInterval(interval);
   }, [targetSeconds]);
+
+  // Schedule a local notification for when rest ends so a backgrounded / locked
+  // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).
+  useEffect(() => {
+    void scheduleRestCompleteCue({
+      secondsRemaining: remainingSecondsNow(),
+      nextExerciseName: exerciseName,
+      nextSetLabel,
+    });
+    return () => {
+      void cancelRestCompleteCue();
+    };
+    // Intentionally mount/unmount only; ±15s adjustments re-schedule directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const remaining = Math.max(0, targetSeconds - elapsed);
   const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
@@ -61,6 +98,11 @@ export default function WorkoutRestOverlay({
 
   const adjustTimer = (deltaSeconds: number) => {
     startedAtRef.current += deltaSeconds * 1000;
+    void scheduleRestCompleteCue({
+      secondsRemaining: remainingSecondsNow(),
+      nextExerciseName: exerciseName,
+      nextSetLabel,
+    });
   };
 
   return (

@@ -1,8 +1,11 @@
 import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
+import type { CreatorWorkoutApiCreator } from "./api";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
+
+const DEFAULT_CREATOR_AVATAR: ImageSourcePropType = require("../../assets/coach.png");
 
 export interface CreatorWorkoutCatalogEntry {
   id: string;
@@ -10,6 +13,8 @@ export interface CreatorWorkoutCatalogEntry {
   description: string;
   plan: WorkoutPlan;
   sourceUrl?: string | null;
+  /** Poster frame from the source video (DB-backed entries only). */
+  thumbnailUrl?: string | null;
 }
 
 export interface CreatorWorkoutCatalog {
@@ -344,6 +349,102 @@ export async function openCreatorProfileUrl(url: string): Promise<void> {
   }
 }
 
+// ─── DB-backed catalog ──────────────────────────────────────────────────────
+// Maps the public /creator-workouts API response into the same
+// CreatorWorkoutCatalog shape the screens already consume, so the UI is
+// unchanged. Display-only fields the DB doesn't have (accent, tagline, bio)
+// are left undefined; the screens already treat them as optional.
+
+const SPECIALTY_BY_GOAL: Record<string, string> = {
+  hypertrophy: "Hypertrophy",
+  strength: "Strength",
+  fat_loss: "Fat loss",
+  endurance: "Endurance",
+  mobility: "Mobility",
+  mindset: "Mindset",
+  recovery: "Recovery",
+};
+
+function titleCase(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
+}
+
+function deriveSpecialty(workouts: CreatorWorkoutApiCreator["workouts"]): string {
+  const tally = new Map<string, number>();
+  for (const workout of workouts) {
+    for (const goal of workout.goals ?? []) {
+      tally.set(goal, (tally.get(goal) ?? 0) + 1);
+    }
+  }
+  let top: string | null = null;
+  let topCount = 0;
+  for (const [goal, count] of tally) {
+    if (count > topCount) {
+      top = goal;
+      topCount = count;
+    }
+  }
+  return (top && SPECIALTY_BY_GOAL[top]) || "Coach";
+}
+
+function deriveDescription(
+  workout: CreatorWorkoutApiCreator["workouts"][number],
+): string {
+  const parts: string[] = [];
+  if (workout.workout_type) parts.push(titleCase(workout.workout_type));
+  const muscles = (workout.muscle_groups ?? []).map(formatMuscleGroup);
+  if (muscles.length) parts.push(muscles.slice(0, 3).join(", "));
+  return parts.join(" · ") || "Creator workout";
+}
+
+function profileUrlsFor(
+  platform: string | null,
+  handle: string | null,
+): string[] {
+  if (!handle) return [];
+  const clean = handle.replace(/^@/, "");
+  if (platform === "instagram") {
+    return [`https://www.instagram.com/${clean}`];
+  }
+  return [`https://www.tiktok.com/@${clean}`];
+}
+
+export function buildCreatorWorkoutCatalogFromApi(
+  creators: CreatorWorkoutApiCreator[],
+): CreatorWorkoutCatalog[] {
+  return creators
+    .map((creator) => {
+      const entries: CreatorWorkoutCatalogEntry[] = creator.workouts
+        .filter((workout) => Array.isArray(workout.plan?.blocks))
+        .map((workout) => ({
+          id: workout.id,
+          title: workout.title || "Untitled workout",
+          description: deriveDescription(workout),
+          plan: workout.plan as WorkoutPlan,
+          sourceUrl: workout.source_url,
+          thumbnailUrl: workout.thumbnail_url,
+        }));
+
+      const firstThumb = entries.find((entry) => entry.thumbnailUrl)?.thumbnailUrl;
+      const avatar: ImageSourcePropType = creator.avatar_url
+        ? { uri: creator.avatar_url }
+        : firstThumb
+          ? { uri: firstThumb }
+          : DEFAULT_CREATOR_AVATAR;
+
+      return {
+        id: creator.id,
+        name: creator.display_name || creator.handle || "Creator",
+        specialty: deriveSpecialty(creator.workouts),
+        handle: (creator.handle || "").replace(/^@/, ""),
+        avatar,
+        profileUrls: profileUrlsFor(creator.platform, creator.handle),
+        workouts: entries,
+      } satisfies CreatorWorkoutCatalog;
+    })
+    .filter((creator) => creator.workouts.length > 0);
+}
+
 export function createCreatorWorkoutPreview(
   creator: CreatorWorkoutCatalog,
   workout: CreatorWorkoutCatalogEntry,
@@ -358,5 +459,6 @@ export function createCreatorWorkoutPreview(
     badgeLabel: creator.name,
     workoutPlan: workout.plan,
     sourceUrl: workout.sourceUrl ?? null,
+    thumbnailUrl: workout.thumbnailUrl ?? null,
   };
 }

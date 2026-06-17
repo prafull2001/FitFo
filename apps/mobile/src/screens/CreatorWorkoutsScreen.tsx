@@ -1,6 +1,7 @@
 import {
   useMemo } from "react";
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -13,11 +14,11 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrandAccent } from "../components/WorkoutCard";
 import {
-  CREATOR_WORKOUT_CATALOG,
   createCreatorWorkoutPreview,
   type CreatorWorkoutCatalog,
   type CreatorWorkoutCatalogEntry,
 } from "../lib/creatorWorkouts";
+import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -48,9 +49,11 @@ export function CreatorWorkoutsScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = createStyles(theme, accent);
 
+  const { catalog, loading } = useCreatorWorkoutCatalog();
+
   const shelf = useMemo<ShelfItem[]>(() => {
     const items: ShelfItem[] = [];
-    for (const creator of CREATOR_WORKOUT_CATALOG) {
+    for (const creator of catalog) {
       for (const workout of creator.workouts) {
         items.push({
           key: `${creator.id}:${workout.id}`,
@@ -61,7 +64,7 @@ export function CreatorWorkoutsScreen({
       }
     }
     return items;
-  }, []);
+  }, [catalog]);
 
   const featured = shelf[0] ?? null;
   const trending = featured ? shelf.slice(1) : shelf;
@@ -97,6 +100,20 @@ export function CreatorWorkoutsScreen({
           Train with the coaches you follow. Free, just follow and start.
         </Text>
       </View>
+
+      {!featured && loading ? (
+        <View style={styles.stateBlock}>
+          <ActivityIndicator color={accent} />
+        </View>
+      ) : null}
+
+      {!featured && !loading ? (
+        <View style={styles.stateBlock}>
+          <Text style={styles.stateText}>
+            No creator workouts yet. Check back soon.
+          </Text>
+        </View>
+      ) : null}
 
       {featured ? (
         <Pressable
@@ -203,7 +220,7 @@ export function CreatorWorkoutsScreen({
       </View>
 
       <View style={styles.coachCard}>
-        {CREATOR_WORKOUT_CATALOG.map((creator, index) => (
+        {catalog.map((creator, index) => (
           <Pressable
             key={creator.id}
             accessibilityRole="button"
@@ -287,6 +304,19 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    stateBlock: {
+      marginHorizontal: 22,
+      paddingVertical: 48,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    stateText: {
+      color: theme.colors.textMuted,
+      fontSize: 15,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
     featured: {
       marginHorizontal: 22,

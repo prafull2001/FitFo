@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 
@@ -708,18 +708,125 @@ export async function syncGymScheduleNudgeIfNeeded(
 }
 
 /**
+ * Identifies the rest-timer "your rest is over" ping so the foreground handler
+ * can suppress it (the in-workout overlay already cues the user with a buzz)
+ * while still letting it fire on a backgrounded / locked phone.
+ */
+export const REST_TIMER_NOTIFICATION_KIND = "rest-timer-complete";
+
+/**
  * Wire up how the app handles an incoming notification while in the
  * foreground. Called once at module load so reminders show a banner/sound
  * instead of getting silently swallowed.
  */
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  handleNotification: async (notification) => {
+    const kind = notification?.request?.content?.data?.kind;
+    // While the app is open, the rest overlay already vibrates when rest ends,
+    // so a redundant banner/sound over the active workout would just be noise.
+    // The OS still delivers this normally when the app is backgrounded/locked.
+    if (
+      kind === REST_TIMER_NOTIFICATION_KIND &&
+      AppState.currentState === "active"
+    ) {
+      return {
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+      };
+    }
+    return {
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    };
+  },
 });
+
+// ─── Rest-timer completion cue ─────────────────────────────────────────────
+// A local notification scheduled to fire exactly when the active workout's
+// rest period ends, so a user who locks their phone (or swaps apps) between
+// sets still gets pinged to start the next one. Only one is ever pending at a
+// time; starting/adjusting a rest re-schedules and skipping/finishing cancels.
+
+let restTimerNotificationId: string | null = null;
+
+const REST_COMPLETE_TITLES = [
+  "Rest's up.",
+  "Back to work.",
+  "Time's up — go.",
+  "Next set's calling.",
+];
+
+/**
+ * Schedule (or re-schedule) the "rest is over" ping for `secondsRemaining`
+ * from now. Never prompts for permission mid-workout — if the user hasn't
+ * already granted alerts we silently skip (the overlay still buzzes in-app).
+ */
+export async function scheduleRestCompleteCue(args: {
+  secondsRemaining: number;
+  nextExerciseName?: string | null;
+  nextSetLabel?: string | null;
+}): Promise<void> {
+  await cancelRestCompleteCue();
+
+  const seconds = Math.round(args.secondsRemaining);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return;
+  }
+
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    if (!existing.granted) {
+      return;
+    }
+  } catch {
+    return;
+  }
+
+  await ensureReminderNotificationChannel();
+
+  const name = args.nextExerciseName?.trim();
+  const setLabel = args.nextSetLabel?.trim();
+  const body = name
+    ? setLabel
+      ? `Up next: ${name} — ${setLabel}.`
+      : `Up next: ${name}.`
+    : "Your rest is over. Back to the bar.";
+
+  try {
+    restTimerNotificationId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: pickRandom(REST_COMPLETE_TITLES),
+        body,
+        sound: "default",
+        data: { kind: REST_TIMER_NOTIFICATION_KIND },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds,
+      },
+    });
+  } catch {
+    restTimerNotificationId = null;
+  }
+}
+
+/** Drop any pending rest-timer ping (rest skipped, adjusted, or finished). */
+export async function cancelRestCompleteCue(): Promise<void> {
+  const id = restTimerNotificationId;
+  restTimerNotificationId = null;
+  if (!id) {
+    return;
+  }
+  try {
+    await Notifications.cancelScheduledNotificationAsync(id);
+  } catch {
+    // already fired or cancelled
+  }
+}
 
 // ─── Import-ready notifications ────────────────────────────────────────────
 // Fired when a long-running ingestion job finishes while the user is no
