@@ -24,6 +24,7 @@ celery_app.conf.update(
     task_routes={
         "run_ingestion_job": {"queue": _default_queue},
         "run_slideshow_job": {"queue": _default_queue},
+        "run_library_ingest_job": {"queue": _default_queue},
     },
     task_serializer="json",
     accept_content=["json"],

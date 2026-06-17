@@ -1,0 +1,361 @@
+from __future__ import annotations
+
+"""
+Supabase reads/writes for the admin creator-workout library.
+
+Mirrors the style of `corpus_db.py` / `supabase_db.py` (function-per-call,
+explicit kwargs, surface RuntimeErrors). Backs the admin pipeline that turns
+pasted creator video links into reviewable, taggable workouts.
+"""
+
+from typing import Any, Optional
+
+from app.services.supabase_db import (
+    create_signed_download_url_for_path,
+    get_supabase,
+)
+
+
+# ─── creators ───────────────────────────────────────────────────────────
+
+
+def list_creators_with_counts() -> list[dict[str, Any]]:
+    """
+    Return every creator plus a count of their library workouts by approval
+    status. Two queries (supabase-py has no clean GROUP BY) joined in Python —
+    creator volume is small.
+    """
+    supa = get_supabase()
+    creators = supa.table("creators").select("*").order("handle", desc=False).execute()
+    workouts = (
+        supa.table("library_workouts")
+        .select("creator_id, approval_status, processing_status")
+        .execute()
+    )
+
+    counts: dict[str, dict[str, int]] = {}
+    for row in workouts.data or []:
+        cid = row.get("creator_id")
+        if not cid:
+            continue
+        bucket = counts.setdefault(
+            cid, {"total": 0, "approved": 0, "pending": 0, "ready": 0}
+        )
+        bucket["total"] += 1
+        if row.get("approval_status") == "approved":
+            bucket["approved"] += 1
+        if row.get("approval_status") == "pending":
+            bucket["pending"] += 1
+        if row.get("processing_status") == "ready":
+            bucket["ready"] += 1
+
+    out: list[dict[str, Any]] = []
+    for creator in creators.data or []:
+        creator = dict(creator)
+        creator["counts"] = counts.get(
+            creator["id"], {"total": 0, "approved": 0, "pending": 0, "ready": 0}
+        )
+        out.append(creator)
+    return out
+
+
+def create_creator(
+    *,
+    platform: str,
+    handle: str,
+    display_name: Optional[str] = None,
+    avatar_url: Optional[str] = None,
+) -> dict[str, Any]:
+    """Insert or fetch a creator row keyed by (platform, handle)."""
+    supa = get_supabase()
+    cleaned_handle = handle.lstrip("@").strip().lower()
+    if not cleaned_handle:
+        raise ValueError("Empty creator handle")
+
+    existing = (
+        supa.table("creators")
+        .select("*")
+        .eq("platform", platform)
+        .eq("handle", cleaned_handle)
+        .limit(1)
+        .execute()
+    )
+    if existing.data:
+        return existing.data[0]
+
+    payload: dict[str, Any] = {"platform": platform, "handle": cleaned_handle}
+    if display_name is not None:
+        payload["display_name"] = display_name
+    if avatar_url is not None:
+        payload["avatar_url"] = avatar_url
+
+    result = supa.table("creators").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (creators) returned no data")
+    return result.data[0]
+
+
+# ─── library_workouts ───────────────────────────────────────────────────
+
+
+def insert_queued_workouts(
+    urls: list[str],
+    *,
+    creator_id: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """
+    Bulk-insert one `queued` row per URL. Dedupes within the batch. Rows start
+    with no platform_video_id (the worker fills it once resolved), so the
+    partial unique index never blocks the queue. The orchestrator skips
+    already-ingested videos by checking platform_video_id later.
+
+    `platform` is inferred per URL so a batch can mix TikTok + Instagram.
+    """
+    from app.services import url_detection
+
+    seen: set[str] = set()
+    payload: list[dict[str, Any]] = []
+    for raw in urls:
+        url = (raw or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        platform = url_detection.detect_source(url) or "tiktok"
+        row: dict[str, Any] = {
+            "source_url": url,
+            "platform": platform,
+            "processing_status": "queued",
+            "approval_status": "pending",
+        }
+        if creator_id:
+            row["creator_id"] = creator_id
+        payload.append(row)
+
+    if not payload:
+        return []
+    result = supa_insert("library_workouts", payload)
+    return result
+
+
+def supa_insert(table: str, payload: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    supa = get_supabase()
+    result = supa.table(table).insert(payload).execute()
+    if not result.data:
+        raise RuntimeError(f"Supabase insert ({table}) returned no data")
+    return list(result.data)
+
+
+def get_library_workout(workout_id: str) -> dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts").select("*").eq("id", workout_id).single().execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"library_workout {workout_id} not found")
+    return result.data
+
+
+def find_by_platform_video_id(
+    platform: str, platform_video_id: str
+) -> Optional[dict[str, Any]]:
+    """Used for idempotency: has this exact video already been ingested?"""
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts")
+        .select("*")
+        .eq("platform", platform)
+        .eq("platform_video_id", platform_video_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+_WORKER_FIELDS = {
+    "platform_video_id",
+    "title",
+    "plan",
+    "transcript",
+    "caption",
+    "thumbnail_path",
+    "thumbnail_url",
+    "workout_type",
+    "muscle_groups",
+    "goals",
+    "equipment",
+    "error",
+    "provider_meta",
+    "creator_id",
+    "approval_status",
+}
+
+
+def update_processing(
+    workout_id: str,
+    *,
+    processing_status: Optional[str] = None,
+    **fields: Any,
+) -> dict[str, Any]:
+    """Worker-side update: advance processing_status and write result fields."""
+    patch: dict[str, Any] = {}
+    if processing_status is not None:
+        patch["processing_status"] = processing_status
+    for key, value in fields.items():
+        if key in _WORKER_FIELDS and value is not None:
+            patch[key] = value
+    if not patch:
+        raise ValueError("No fields to update")
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts").update(patch).eq("id", workout_id).execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"library_workout {workout_id} not found")
+    return result.data[0]
+
+
+def _signed_thumbnail(row: dict[str, Any]) -> Optional[str]:
+    """A manual thumbnail_url wins; else sign the stored poster path."""
+    manual = row.get("thumbnail_url")
+    if isinstance(manual, str) and manual.startswith("http"):
+        return manual
+    import os
+
+    path = row.get("thumbnail_path")
+    if isinstance(path, str) and path.strip():
+        bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "raw-media").strip()
+        return create_signed_download_url_for_path(bucket=bucket, path=path.strip())
+    return None
+
+
+def _with_thumbnail(row: dict[str, Any]) -> dict[str, Any]:
+    row = dict(row)
+    row["thumbnail_display_url"] = _signed_thumbnail(row)
+    return row
+
+
+def list_library_workouts(
+    *,
+    processing_status: Optional[list[str]] = None,
+    approval_status: Optional[list[str]] = None,
+    creator_id: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    supa = get_supabase()
+    query = supa.table("library_workouts").select("*, creators(handle, display_name)")
+    if processing_status:
+        query = query.in_("processing_status", processing_status)
+    if approval_status:
+        query = query.in_("approval_status", approval_status)
+    if creator_id:
+        query = query.eq("creator_id", creator_id)
+    result = (
+        query.order("created_at", desc=True)
+        .range(offset, offset + limit - 1)
+        .execute()
+    )
+    return [_with_thumbnail(row) for row in (result.data or [])]
+
+
+def status_counts(creator_id: Optional[str] = None) -> dict[str, int]:
+    """
+    Aggregate processing + approval status counts for the live progress header.
+    """
+    supa = get_supabase()
+    query = supa.table("library_workouts").select(
+        "processing_status, approval_status"
+    )
+    if creator_id:
+        query = query.eq("creator_id", creator_id)
+    result = query.execute()
+
+    counts: dict[str, int] = {}
+    for row in result.data or []:
+        ps = row.get("processing_status")
+        if ps:
+            counts[ps] = counts.get(ps, 0) + 1
+        # Surface "pending approval but already processed" distinctly.
+        if ps == "ready" and row.get("approval_status") == "approved":
+            counts["approved"] = counts.get("approved", 0) + 1
+    return counts
+
+
+_REVIEW_ACTION_TO_STATUS = {
+    "approve": "approved",
+    "reject": "rejected",
+    "needs_review": "needs_review",
+}
+
+_REVIEW_EDIT_FIELDS = {
+    "title",
+    "plan",
+    "muscle_groups",
+    "goals",
+    "equipment",
+    "thumbnail_url",
+    "creator_id",
+}
+
+
+def review_workout(
+    workout_id: str,
+    *,
+    action: str,
+    edits: Optional[dict[str, Any]] = None,
+    reviewer_notes: Optional[str] = None,
+) -> dict[str, Any]:
+    """Apply an admin review action (approve / reject / needs_review) + edits."""
+    if action not in _REVIEW_ACTION_TO_STATUS:
+        raise ValueError(f"Unknown review action: {action}")
+    patch: dict[str, Any] = {"approval_status": _REVIEW_ACTION_TO_STATUS[action]}
+    if edits:
+        for key, value in edits.items():
+            if key in _REVIEW_EDIT_FIELDS:
+                patch[key] = value
+    if reviewer_notes is not None:
+        patch["reviewer_notes"] = reviewer_notes
+
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts").update(patch).eq("id", workout_id).execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"library_workout {workout_id} not found")
+    return _with_thumbnail(result.data[0])
+
+
+def bulk_review_workouts(
+    workout_ids: list[str],
+    *,
+    action: str,
+    reviewer_notes: Optional[str] = None,
+) -> int:
+    """Apply one review action to many workouts. Returns rows updated."""
+    if action not in _REVIEW_ACTION_TO_STATUS:
+        raise ValueError(f"Unknown review action: {action}")
+    cleaned = [str(i).strip() for i in workout_ids if str(i).strip()]
+    if not cleaned:
+        return 0
+    patch: dict[str, Any] = {"approval_status": _REVIEW_ACTION_TO_STATUS[action]}
+    if reviewer_notes is not None:
+        patch["reviewer_notes"] = reviewer_notes
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts").update(patch).in_("id", cleaned).execute()
+    )
+    return len(result.data or [])
+
+
+def requeue_workout(workout_id: str) -> dict[str, Any]:
+    """Reset a failed (or any) row back to `queued` so the worker reprocesses."""
+    supa = get_supabase()
+    result = (
+        supa.table("library_workouts")
+        .update({"processing_status": "queued", "error": None})
+        .eq("id", workout_id)
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"library_workout {workout_id} not found")
+    return result.data[0]

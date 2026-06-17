@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+"""
+Admin endpoints for the creator workout library.
+
+Gated by `CORPUS_ADMIN_ENABLED=1` (same flag as admin_corpus) — without it
+every route returns 503, so shipping this code can't accidentally expose admin
+actions. Auth-as-such is deferred; flip `_admin_enabled` to a profile-allowlist
+check when ready.
+
+The ingest endpoint is the "paste ~50 links and it just goes" entry point: it
+inserts one queued row per URL and enqueues one Celery task each, returning
+immediately. Workers (run_library_ingest_job) drive each row to `ready`; the
+admin UI polls list/counts to watch the batch fill in.
+"""
+
+import logging
+import os
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app.services import creator_library_db, job_queue
+
+_log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/admin/library", tags=["admin-library"])
+
+
+def _admin_enabled() -> None:
+    if (os.environ.get("CORPUS_ADMIN_ENABLED") or "").strip() != "1":
+        raise HTTPException(
+            status_code=503,
+            detail="Library admin is disabled. Set CORPUS_ADMIN_ENABLED=1 to enable.",
+        )
+
+
+# ─── schemas ────────────────────────────────────────────────────────────
+
+
+class CreateCreatorRequest(BaseModel):
+    platform: str = Field("tiktok", min_length=1, max_length=32)
+    handle: str = Field(..., min_length=1, max_length=128)
+    display_name: Optional[str] = Field(None, max_length=256)
+    avatar_url: Optional[str] = Field(None, max_length=2048)
+
+
+class IngestRequest(BaseModel):
+    urls: list[str] = Field(..., min_length=1, max_length=100)
+    creator_id: Optional[str] = None
+
+
+class IngestResponse(BaseModel):
+    queued: int
+    enqueued: int
+    items: list[dict[str, Any]]
+
+
+class ReviewRequest(BaseModel):
+    action: str = Field(..., description="approve | reject | needs_review")
+    title: Optional[str] = None
+    plan: Optional[dict[str, Any]] = None
+    muscle_groups: Optional[list[str]] = None
+    goals: Optional[list[str]] = None
+    equipment: Optional[list[str]] = None
+    thumbnail_url: Optional[str] = None
+    creator_id: Optional[str] = None
+    reviewer_notes: Optional[str] = None
+
+
+class BulkReviewRequest(BaseModel):
+    action: str = Field(..., description="approve | reject | needs_review")
+    ids: list[str] = Field(..., min_length=1, max_length=2000)
+    reviewer_notes: Optional[str] = None
+
+
+class BulkReviewResponse(BaseModel):
+    updated: int
+
+
+# ─── creators ───────────────────────────────────────────────────────────
+
+
+@router.get("/creators", dependencies=[Depends(_admin_enabled)])
+async def list_creators() -> dict[str, Any]:
+    return {"items": creator_library_db.list_creators_with_counts()}
+
+
+@router.post("/creators", dependencies=[Depends(_admin_enabled)])
+async def create_creator(body: CreateCreatorRequest) -> dict[str, Any]:
+    try:
+        creator = creator_library_db.create_creator(
+            platform=body.platform,
+            handle=body.handle,
+            display_name=body.display_name,
+            avatar_url=body.avatar_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return creator
+
+
+# ─── workouts ───────────────────────────────────────────────────────────
+
+
+@router.post(
+    "/workouts/ingest",
+    response_model=IngestResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def ingest_workouts(body: IngestRequest) -> IngestResponse:
+    """
+    Insert a queued row per URL and fan out one Celery job each. Returns
+    immediately — workers process in the background.
+    """
+    rows = creator_library_db.insert_queued_workouts(
+        body.urls, creator_id=body.creator_id
+    )
+
+    enqueued = 0
+    for row in rows:
+        try:
+            job_queue.enqueue_library_job(row["id"])
+            enqueued += 1
+        except job_queue.JobQueueError as exc:
+            # Broker down: leave the row queued (it can be retried) but tell the
+            # caller fewer were enqueued than inserted.
+            _log.warning("enqueue_library_job failed for %s: %s", row.get("id"), exc)
+
+    return IngestResponse(queued=len(rows), enqueued=enqueued, items=rows)
+
+
+@router.get("/workouts", dependencies=[Depends(_admin_enabled)])
+async def list_workouts(
+    processing_status: Optional[str] = None,
+    approval_status: Optional[str] = None,
+    creator_id: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """
+    List library workouts. `processing_status` / `approval_status` accept
+    comma-separated lists. Includes aggregate status counts for the live
+    progress header.
+    """
+
+    def _split(value: Optional[str]) -> Optional[list[str]]:
+        if not value:
+            return None
+        parts = [s.strip() for s in value.split(",") if s.strip()]
+        return parts or None
+
+    items = creator_library_db.list_library_workouts(
+        processing_status=_split(processing_status),
+        approval_status=_split(approval_status),
+        creator_id=creator_id,
+        limit=max(1, min(limit, 200)),
+        offset=max(0, offset),
+    )
+    return {
+        "items": items,
+        "counts": creator_library_db.status_counts(creator_id=creator_id),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.get("/workouts/{workout_id}", dependencies=[Depends(_admin_enabled)])
+async def get_workout(workout_id: str) -> dict[str, Any]:
+    try:
+        return creator_library_db.get_library_workout(workout_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/workouts/{workout_id}/review", dependencies=[Depends(_admin_enabled)])
+async def review_workout(workout_id: str, body: ReviewRequest) -> dict[str, Any]:
+    edits: dict[str, Any] = {}
+    for field in (
+        "title",
+        "plan",
+        "muscle_groups",
+        "goals",
+        "equipment",
+        "thumbnail_url",
+        "creator_id",
+    ):
+        value = getattr(body, field)
+        if value is not None:
+            edits[field] = value
+    try:
+        return creator_library_db.review_workout(
+            workout_id,
+            action=body.action,
+            edits=edits or None,
+            reviewer_notes=body.reviewer_notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/workouts/bulk-review",
+    response_model=BulkReviewResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def bulk_review_workouts(body: BulkReviewRequest) -> BulkReviewResponse:
+    try:
+        updated = creator_library_db.bulk_review_workouts(
+            body.ids, action=body.action, reviewer_notes=body.reviewer_notes
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BulkReviewResponse(updated=updated)
+
+
+@router.post("/workouts/{workout_id}/retry", dependencies=[Depends(_admin_enabled)])
+async def retry_workout(workout_id: str) -> dict[str, Any]:
+    """Reset a failed row to queued and re-enqueue it."""
+    try:
+        row = creator_library_db.requeue_workout(workout_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        job_queue.enqueue_library_job(workout_id)
+    except job_queue.JobQueueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return row

@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
     admin_corpus,
+    admin_library,
     admin_notifications,
     admin_users,
     app_config,
@@ -95,6 +96,7 @@ app.include_router(lift_history.router)
 app.include_router(body_weight.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
+app.include_router(admin_library.router)
 app.include_router(admin_users.router)
 app.include_router(admin_notifications.router)
 app.include_router(chat.router)

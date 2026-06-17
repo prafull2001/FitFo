@@ -167,17 +167,6 @@ export function BottomNav({
         <View style={styles.row}>
           <View style={styles.sideGroup}>{leftTabs.map(renderTab)}</View>
 
-          <Pressable
-            onPress={onImportWorkout}
-            style={({ pressed }) => [
-              styles.importButton,
-              pressed ? styles.importButtonPressed : null,
-            ]}
-            hitSlop={6}
-          >
-            <Ionicons color="#FFFFFF" name="add" size={24} />
-          </Pressable>
-
           <View style={styles.sideGroup}>{rightTabs.map(renderTab)}</View>
         </View>
       </BlurView>

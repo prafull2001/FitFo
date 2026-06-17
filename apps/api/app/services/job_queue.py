@@ -58,3 +58,33 @@ def enqueue_import_job(
 
     task_id = getattr(result, "id", None)
     return str(task_id or "")
+
+
+def enqueue_library_job(library_workout_id: str) -> str:
+    """Publish an admin library ingestion job to Celery and return the task id.
+
+    Mirrors `enqueue_import_job`: progress is tracked in Postgres
+    (library_workouts.processing_status), so this fails fast when the broker is
+    unavailable rather than retrying on the request path.
+    """
+    if _broker_url() is None:
+        raise JobQueueNotConfiguredError("CELERY_BROKER_URL is not configured")
+
+    try:
+        tasks = importlib.import_module("app.tasks")
+    except ModuleNotFoundError as exc:
+        if exc.name != "celery":
+            raise
+        raise JobQueueNotConfiguredError(
+            "Celery is not installed. Install requirements.txt and restart the API."
+        ) from exc
+
+    try:
+        result = tasks.run_library_ingest_job.apply_async(
+            args=[library_workout_id], retry=False
+        )
+    except Exception as exc:  # noqa: BLE001 - broker errors vary by transport
+        raise JobQueueError("Import queue is unavailable") from exc
+
+    task_id = getattr(result, "id", None)
+    return str(task_id or "")
