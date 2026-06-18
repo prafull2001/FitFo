@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 
-import type { CoachChatMessage } from "../components/CoachSheet";
+import type { CoachChatMessage } from "../types";
 import { sendChatMessage, type ChatTurn, type WorkoutContext } from "./chat";
 
 const SET_RECOMMENDATION_USER_MESSAGE =

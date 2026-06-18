@@ -15,7 +15,8 @@ import { Keyboard,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 
-import CoachSheet, { type CoachChatMessage } from "../components/CoachSheet";
+import CoachSheet from "../components/CoachSheet";
+import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
