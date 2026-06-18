@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from functools import lru_cache
 from typing import Iterable, Optional, Sequence
 
 # Coarse muscle groups mirror the app's `MuscleGroup` union
@@ -316,31 +315,86 @@ def normalize_equipment_list(values: Iterable[object]) -> list[str]:
     return out
 
 
-# ── Indexes (built once) ──────────────────────────────────────────────────────
+import logging
+import os
 
-@lru_cache(maxsize=1)
-def _by_id() -> dict[str, ExerciseEntry]:
-    return {entry.id: entry for entry in _CATALOG}
+_log = logging.getLogger(__name__)
+
+# ── Mutable catalog state (supports DB-backed loading) ────────────────────────
+
+_active_catalog: tuple[ExerciseEntry, ...] | None = None
+_index_by_id: dict[str, ExerciseEntry] | None = None
+_index_by_norm: dict[str, ExerciseEntry] | None = None
 
 
-@lru_cache(maxsize=1)
-def _by_norm() -> dict[str, ExerciseEntry]:
-    index: dict[str, ExerciseEntry] = {}
-    for entry in _CATALOG:
-        index.setdefault(normalize_name(entry.name), entry)
+def _build_indexes(catalog: tuple[ExerciseEntry, ...]) -> tuple[
+    dict[str, ExerciseEntry], dict[str, ExerciseEntry]
+]:
+    by_id: dict[str, ExerciseEntry] = {e.id: e for e in catalog}
+    by_norm: dict[str, ExerciseEntry] = {}
+    for entry in catalog:
+        by_norm.setdefault(normalize_name(entry.name), entry)
         for alias in entry.aliases:
-            index.setdefault(normalize_name(alias), entry)
-    return index
+            by_norm.setdefault(normalize_name(alias), entry)
+    return by_id, by_norm
+
+
+def _load_db_catalog() -> tuple[ExerciseEntry, ...]:
+    """Lazy import to avoid circular imports; fallback path stays pure."""
+    from app.services.exercise_catalog_db import load_approved_catalog
+    return load_approved_catalog()
+
+
+def _ensure_catalog() -> tuple[ExerciseEntry, ...]:
+    global _active_catalog, _index_by_id, _index_by_norm
+
+    if _active_catalog is not None:
+        return _active_catalog
+
+    use_db = os.environ.get("EXERCISE_CATALOG_FROM_DB", "").strip() == "1"
+    if use_db:
+        try:
+            catalog = _load_db_catalog()
+            if catalog:
+                _active_catalog = catalog
+                _index_by_id, _index_by_norm = _build_indexes(catalog)
+                return _active_catalog
+            _log.warning("exercise_catalog: DB returned empty catalog; using hardcoded fallback")
+        except Exception as exc:
+            _log.warning("exercise_catalog: DB load failed (%s); using hardcoded fallback", exc)
+
+    _active_catalog = _CATALOG
+    _index_by_id, _index_by_norm = _build_indexes(_CATALOG)
+    return _active_catalog
+
+
+def _reset_catalog_state() -> None:
+    """Reset loaded state. For testing and explicit cache invalidation."""
+    global _active_catalog, _index_by_id, _index_by_norm
+    _active_catalog = None
+    _index_by_id = None
+    _index_by_norm = None
 
 
 def get_catalog() -> tuple[ExerciseEntry, ...]:
-    return _CATALOG
+    return _ensure_catalog()
 
 
 def get_by_id(exercise_id: object) -> Optional[ExerciseEntry]:
-    if not isinstance(exercise_id, str):
+    _ensure_catalog()
+    if not isinstance(exercise_id, str) or _index_by_id is None:
         return None
-    return _by_id().get(exercise_id.strip())
+    return _index_by_id.get(exercise_id.strip())
+
+
+def _by_id() -> dict[str, ExerciseEntry]:
+    _ensure_catalog()
+    return _index_by_id or {}
+
+
+def _by_norm() -> dict[str, ExerciseEntry]:
+    _ensure_catalog()
+    return _index_by_norm or {}
 
 
 # ── Matching ──────────────────────────────────────────────────────────────────
@@ -388,7 +442,7 @@ def match_exercise(query: object, *, threshold: float = 0.5) -> Optional[Exercis
 
     best_entry: Optional[ExerciseEntry] = None
     best_score = 0.0
-    for entry in _CATALOG:
+    for entry in get_catalog():
         score = _fuzzy_score(norm, entry)
         if score > best_score:
             best_entry, best_score = entry, score
@@ -423,11 +477,12 @@ def filter_candidates(
         wanted = set(groups)
         if "abs" in wanted or "core" in wanted:
             wanted.update({"core"})
-        selected = [e for e in _CATALOG if e.coarse_group in wanted]
+        catalog = get_catalog()
+        selected = [e for e in catalog if e.coarse_group in wanted]
         if not selected:
-            selected = list(_CATALOG)
+            selected = list(catalog)
     else:
-        selected = list(_CATALOG)
+        selected = list(get_catalog())
 
     if allowed_equipment:
         usable = [

@@ -116,3 +116,55 @@ class FilterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import os
+from unittest.mock import patch
+
+
+class AdapterFlagTests(unittest.TestCase):
+    def setUp(self):
+        import app.data.exercise_catalog as _mod
+        _mod._reset_catalog_state()
+
+    def tearDown(self):
+        import app.data.exercise_catalog as _mod
+        _mod._reset_catalog_state()
+
+    def test_flag_off_uses_hardcoded_catalog(self):
+        import app.data.exercise_catalog as mod
+        os.environ.pop("EXERCISE_CATALOG_FROM_DB", None)
+        catalog = mod.get_catalog()
+        self.assertGreater(len(catalog), 0)
+        ids = {e.id for e in catalog}
+        self.assertIn("bb_bench_press", ids)
+
+    def test_flag_on_uses_db_catalog(self):
+        from app.data.exercise_catalog import ExerciseEntry
+        fake_entry = ExerciseEntry(
+            "fake_ex", "Fake Exercise", "chest", ("dumbbell",),
+            ("fake alias",), "isolation", 3, 10, 90
+        )
+        with patch.dict(os.environ, {"EXERCISE_CATALOG_FROM_DB": "1"}):
+            with patch(
+                "app.data.exercise_catalog._load_db_catalog",
+                return_value=(fake_entry,),
+            ):
+                import app.data.exercise_catalog as mod
+                mod._reset_catalog_state()
+                catalog = mod.get_catalog()
+        self.assertEqual(len(catalog), 1)
+        self.assertEqual(catalog[0].id, "fake_ex")
+
+    def test_flag_on_falls_back_when_db_fails(self):
+        with patch.dict(os.environ, {"EXERCISE_CATALOG_FROM_DB": "1"}):
+            with patch(
+                "app.data.exercise_catalog._load_db_catalog",
+                side_effect=RuntimeError("DB offline"),
+            ):
+                import app.data.exercise_catalog as mod
+                mod._reset_catalog_state()
+                catalog = mod.get_catalog()
+        self.assertGreater(len(catalog), 10)
+        ids = {e.id for e in catalog}
+        self.assertIn("bb_bench_press", ids)
