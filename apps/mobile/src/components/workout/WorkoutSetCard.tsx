@@ -21,6 +21,7 @@ import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
 import { resolveWorkoutFormCue } from "../../lib/exerciseFormCues";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
 
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
@@ -48,6 +49,7 @@ interface WorkoutSetCardProps {
   onEditExercise: () => void;
   lastLiftLabel?: string | null;
   personalRecordLabel?: string | null;
+  suggestedNextSet?: SuggestedNextSet | null;
   /**
    * Unit shown next to the weight input. Defaults to whatever the set was
    * already logged in (`set.weightUnit`), falling back to the athlete's
@@ -78,10 +80,14 @@ export default function WorkoutSetCard({
   onEditExercise,
   lastLiftLabel,
   personalRecordLabel,
+  suggestedNextSet,
   weightUnit = "lb",
 }: WorkoutSetCardProps) {
   const displayWeightUnit: "lb" | "kg" = set.weightUnit ?? weightUnit;
   const isTimed = set.targetDurationSec != null;
+  const suggestedWeightPlaceholder = suggestedNextSet?.weightText ?? "0";
+  const suggestedRepsPlaceholder =
+    suggestedNextSet?.repsText ?? (set.targetReps ? String(set.targetReps) : "0");
   const canCommit = isTimed
     ? Boolean(String(set.loggedReps).trim())
     : Boolean(String(set.loggedWeight).trim()) && Boolean(String(set.loggedReps).trim());
@@ -306,27 +312,34 @@ export default function WorkoutSetCard({
                 onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
               />
             ) : (
-              <View style={styles.inputRow}>
-                <BigInput
-                  inputRef={weightInputRef}
-                  label="WEIGHT"
-                  unit={displayWeightUnit}
-                  value={set.loggedWeight}
-                  placeholder="0"
-                  onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
-                  flex={1.2}
-                />
-                <View style={{ width: 8 }} />
-                <BigInput
-                  inputRef={repsInputRef}
-                  label="REPS"
-                  keyboardType="number-pad"
-                  unit={set.targetReps ? `/ ${set.targetReps}` : ""}
-                  value={set.loggedReps}
-                  placeholder={set.targetReps ? String(set.targetReps) : "0"}
-                  onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
-                  flex={1}
-                />
+              <View style={styles.inputBlock}>
+                {suggestedNextSet ? (
+                  <Text style={styles.recommendedLabel}>
+                    Recommended next set
+                  </Text>
+                ) : null}
+                <View style={styles.inputRow}>
+                  <BigInput
+                    inputRef={weightInputRef}
+                    label="WEIGHT"
+                    unit={displayWeightUnit}
+                    value={set.loggedWeight}
+                    placeholder={suggestedWeightPlaceholder}
+                    onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
+                    flex={1.2}
+                  />
+                  <View style={{ width: 8 }} />
+                  <BigInput
+                    inputRef={repsInputRef}
+                    label="REPS"
+                    keyboardType="number-pad"
+                    unit=""
+                    value={set.loggedReps}
+                    placeholder={suggestedRepsPlaceholder}
+                    onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+                    flex={1}
+                  />
+                </View>
               </View>
             )}
             <RirInput
@@ -767,6 +780,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 12,
     gap: 12,
+  },
+  inputBlock: {
+    gap: 6,
+  },
+  recommendedLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: C.textMuted,
+    textTransform: "uppercase",
   },
   inputRow: {
     flexDirection: "row",

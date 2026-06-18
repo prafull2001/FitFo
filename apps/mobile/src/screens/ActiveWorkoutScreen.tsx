@@ -27,6 +27,7 @@ import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
   ActiveSetPreview,
+  LiftLatestSetSnapshot,
   WorkoutExercise,
 } from "../types";
 import type { MeasurementUnitSystem } from "../lib/measurementUnits";
@@ -54,6 +55,10 @@ import {
   requestCoachSetRecommendation,
   resolveCoachSetRecommendationIntent,
 } from "../lib/coachSetRecommendation";
+import {
+  resolveSuggestedNextSetForWorkoutSet,
+  type SuggestedNextSet,
+} from "../lib/suggestedNextSet";
 import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
@@ -108,6 +113,10 @@ interface ActiveWorkoutScreenProps {
    */
   unitSystem?: MeasurementUnitSystem;
   resolveLastLiftLabel?: (exerciseName: string, setPositionOneBased: number) => string | null;
+  resolveHistoricalLiftSetSnapshot?: (
+    exerciseName: string,
+    setPositionOneBased: number,
+  ) => LiftLatestSetSnapshot | null;
   resolveExerciseLiftSummary?: (exerciseName: string) => {
     lastSessionLabel: string | null;
     personalRecordLabel: string | null;
@@ -179,6 +188,7 @@ export function ActiveWorkoutScreen({
   themeMode,
   unitSystem = "imperial",
   resolveLastLiftLabel,
+  resolveHistoricalLiftSetSnapshot,
   resolveExerciseLiftSummary,
   userId = null,
   accessToken = null,
@@ -421,6 +431,27 @@ export function ActiveWorkoutScreen({
       });
     },
     [cursor],
+  );
+
+  const resolveSetSuggestion = useCallback(
+    (
+      exercise: ActiveExercisePreview,
+      setIndex: number,
+    ): SuggestedNextSet | null =>
+      resolveSuggestedNextSetForWorkoutSet({
+        exercise,
+        setIndex,
+        displayUnit: preferredWeightUnit,
+        workoutType: session.workoutPlan?.workout_type,
+        historicalSet:
+          resolveHistoricalLiftSetSnapshot?.(exercise.name, setIndex + 1) ??
+          null,
+      }),
+    [
+      preferredWeightUnit,
+      resolveHistoricalLiftSetSnapshot,
+      session.workoutPlan?.workout_type,
+    ],
   );
 
   const logCurrentSet = useCallback(() => {
@@ -699,6 +730,10 @@ export function ActiveWorkoutScreen({
               .map((item, revIdx) => {
                 const stackIdx = stack.length - 1 - revIdx;
                 const isTop = stackIdx === 0;
+                const suggestedNextSet = resolveSetSuggestion(
+                  item.exercise,
+                  item.setIndex,
+                );
                 return (
                   <WorkoutSetCard
                     key={`${item.exercise.id}-${item.set.id}`}
@@ -716,7 +751,7 @@ export function ActiveWorkoutScreen({
                     onBack={isTop ? handleWorkoutBack : () => {}}
                     onWeightChange={
                       isTop
-                        ? (v) =>
+                        ? (v) => {
                             // Stamp the user's current preferred unit on every
                             // edit so the value's meaning is unambiguous when
                             // it lands in completed_workouts JSON. Existing
@@ -726,12 +761,15 @@ export function ActiveWorkoutScreen({
                               loggedWeight: v,
                               weightUnit:
                                 item.set.weightUnit ?? preferredWeightUnit,
-                            })
+                            });
+                          }
                         : () => {}
                     }
                     onRepsChange={
                       isTop
-                        ? (v) => updateCurrentSet({ loggedReps: v })
+                        ? (v) => {
+                            updateCurrentSet({ loggedReps: v });
+                          }
                         : () => {}
                     }
                     onRirChange={
@@ -762,6 +800,7 @@ export function ActiveWorkoutScreen({
                     personalRecordLabel={
                       resolveExerciseLiftSummary?.(item.exercise.name)?.personalRecordLabel ?? null
                     }
+                    suggestedNextSet={suggestedNextSet}
                     weightUnit={preferredWeightUnit}
                   />
                 );

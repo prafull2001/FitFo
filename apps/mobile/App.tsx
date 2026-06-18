@@ -234,6 +234,7 @@ import {
   readCoachConversations,
   writeCoachConversations,
 } from "./src/lib/coachConversationStorage";
+import { selectHistoricalSetSnapshot } from "./src/lib/suggestedNextSet";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -2094,6 +2095,24 @@ export default function App() {
       }
       const line = formatLastLiftSnapshotLine(snapshot);
       return line.trim() ? line : null;
+    },
+    [latestLiftSnapshotLookup],
+  );
+
+  const resolveHistoricalLiftSetSnapshot = useCallback(
+    (
+      exerciseName: string,
+      setPositionOneBased: number,
+    ): LiftLatestSetSnapshot | null => {
+      const key = normalizeExerciseKeyForLiftHistory(exerciseName);
+      if (!key) {
+        return null;
+      }
+      const snapshots = latestLiftSnapshotLookup.get(key);
+      return selectHistoricalSetSnapshot(
+        snapshots?.values(),
+        setPositionOneBased,
+      );
     },
     [latestLiftSnapshotLookup],
   );
@@ -5349,6 +5368,7 @@ export default function App() {
           }}
           onHubTourFinishButtonVisible={handleHubTourFinishButtonVisible}
           resolveLastLiftLabel={resolveLastLiftLabel}
+          resolveHistoricalLiftSetSnapshot={resolveHistoricalLiftSetSnapshot}
           resolveExerciseLiftSummary={resolveExerciseLiftSummary}
           themeMode={themeMode}
           unitSystem={unitSystem}
