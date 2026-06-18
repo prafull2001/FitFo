@@ -18,6 +18,7 @@ import {
   makeLastMessagePreview,
 } from "../lib/coachConversationStorage";
 import { F } from "../lib/fonts";
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, radii, type ThemeMode } from "../theme";
 import type { CoachChatMessage, CoachConversation } from "../types";
 import type { Dispatch, SetStateAction } from "react";
@@ -52,6 +53,7 @@ export function CoachScreen({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
+  const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
@@ -115,7 +117,7 @@ export function CoachScreen({
       : handleMessagesChange;
 
     return (
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.screen}>
         <View style={styles.detailHeader}>
           <Pressable
             onPress={() => setDetail(null)}
@@ -142,6 +144,7 @@ export function CoachScreen({
             userId={userId}
             accessToken={accessToken}
             onOpenSuggestFeatures={onOpenSuggestFeatures}
+            composerBottomInsetOverride={tabBarScrollPad}
           />
         </KeyboardAvoidingView>
       </View>
@@ -153,7 +156,7 @@ export function CoachScreen({
     activeWorkoutMessages !== null && activeWorkoutMessages.length > 0;
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={styles.screen}>
       <View style={styles.listHeader}>
         <Text style={styles.listTitle}>Coach</Text>
         <Pressable
