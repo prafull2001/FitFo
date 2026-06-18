@@ -361,7 +361,7 @@ function getCoachCoachmarkStorageKey(userId: string) {
 function trainingSplitForCustomProgram(
   frequency: CustomProgramConfig["frequency"],
 ): TrainingSplit {
-  if (frequency === 3) {
+  if (frequency <= 3) {
     return "full_body";
   }
   if (frequency === 4) {

@@ -188,7 +188,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "Chest, shoulders, and triceps from Jacob's hypertrophy split.": "Jacob 的增肌分割训练中的胸部、肩部和三头肌。",
   "Chest, triceps, and shoulders are still cooking from yesterday (~": "胸部、三头肌和肩部仍在恢复中（大约",
   "Chest/back, shoulders/arms, legs": "胸部/背部，肩部/手臂，腿部",
-  "Choose a weekly frequency from 3 to 7 days.": "选择每周锻炼频率，3 到 7 天。",
+  "Choose a weekly frequency from 2 to 7 days.": "选择每周锻炼频率，2 到 7 天。",
   "Choose from library": "从库中选择",
   "Choose the split that best matches your week.": "选择最适合你一周安排的训练分割。",
   "Choose the weekly frequency Fitfo should plan around.": "选择 Fitfo 应该根据其规划的每周锻炼频率。",

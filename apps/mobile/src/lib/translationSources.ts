@@ -341,7 +341,7 @@ export const APP_TRANSLATION_SOURCES = [
   "Chest, triceps, and shoulders are still cooking from yesterday (~",
   "Chest/back, shoulders/arms, legs",
   "Chin-Up",
-  "Choose a weekly frequency from 3 to 7 days.",
+  "Choose a weekly frequency from 2 to 7 days.",
   "Choose from library",
   "Choose the split that best matches your week.",
   "Choose the weekly frequency Fitfo should plan around.",

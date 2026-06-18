@@ -12,7 +12,7 @@ import type {
   WorkoutPlan,
 } from "../types";
 
-export type CustomProgramFrequency = 3 | 4 | 5 | 6 | 7;
+export type CustomProgramFrequency = 2 | 3 | 4 | 5 | 6 | 7;
 export type CustomProgramSupportedGoal = "build_muscle" | "lose_fat";
 export type CustomProgramWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type CustomProgramScheduleMode = "fixed" | "flexible";
@@ -61,6 +61,7 @@ interface WorkoutTemplate {
 }
 
 export const CUSTOM_PROGRAM_FREQUENCIES: readonly CustomProgramFrequency[] = [
+  2,
   3,
   4,
   5,
@@ -170,6 +171,30 @@ const PULL: WorkoutTemplate = {
 };
 
 const PROGRAM_TEMPLATES: Record<CustomProgramFrequency, WorkoutTemplate[]> = {
+  2: [
+    {
+      label: "Full Body 1",
+      muscleGroups: ["chest", "back", "shoulders", "arms", "legs"],
+      exercises: [
+        { name: "Machine Shoulder Press", restKind: "compound" },
+        { name: "Leg Extensions" },
+        { name: "Lat Pulldown", restKind: "compound" },
+        { name: "Pec Deck" },
+        { name: "Hammer Curl" },
+      ],
+    },
+    {
+      label: "Full Body 2",
+      muscleGroups: ["chest", "back", "shoulders", "arms", "legs"],
+      exercises: [
+        { name: "Hack Squat", restKind: "compound" },
+        { name: "Incline Machine Chest Press", restKind: "compound" },
+        { name: "T-Bar Row", restKind: "compound" },
+        { name: "Reverse Pec Deck" },
+        { name: "Cable Tricep Extension" },
+      ],
+    },
+  ],
   3: [
     {
       label: "Full Body",
@@ -294,6 +319,8 @@ export function getDefaultProgramWeekdays(
   frequency: CustomProgramFrequency,
 ): CustomProgramWeekday[] {
   switch (frequency) {
+    case 2:
+      return [1, 4];
     case 3:
       return [1, 4, 6];
     case 4:
@@ -335,6 +362,8 @@ export function formatProgramScheduleLabel(
 
 export function getProgramSplitLabel(frequency: CustomProgramFrequency): string {
   switch (frequency) {
+    case 2:
+      return "Full Body x 2";
     case 3:
       return "Full Body / Upper / Lower";
     case 4:
@@ -373,7 +402,7 @@ export function validateCustomProgramConfig(
   config: CustomProgramConfig,
 ): string | null {
   if (!CUSTOM_PROGRAM_FREQUENCIES.includes(config.frequency)) {
-    return "Choose a weekly frequency from 3 to 7 days.";
+    return "Choose a weekly frequency from 2 to 7 days.";
   }
   if (!config.goals.includes("build_muscle")) {
     return "Muscle Building is required for this program. Add it to continue, or check back soon for fat-loss-only programming.";

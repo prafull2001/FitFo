@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   addDaysToIsoDate,
+  buildCustomProgramScheduledWorkouts,
   daysBetweenIsoDates,
   getCustomProgramTailShiftUpdates,
+  getProgramSplitLabel,
 } from "./customProgram";
 import type { ScheduledWorkoutRecord } from "../types";
 
@@ -31,6 +33,30 @@ function makeScheduled(
     ...overrides,
   };
 }
+
+describe("customProgram builder", () => {
+  it("builds a 2-day full-body program", () => {
+    const requests = buildCustomProgramScheduledWorkouts(
+      {
+        frequency: 2,
+        goals: ["build_muscle"],
+        experienceLevel: "intermediate",
+        scheduleMode: "fixed",
+        weekdays: [1, 4],
+      },
+      { startDate: new Date(2026, 5, 15) },
+    );
+
+    expect(getProgramSplitLabel(2)).toBe("Full Body x 2");
+    expect(requests).toHaveLength(20);
+    expect(requests[0]?.scheduled_for).toBe("2026-06-15");
+    expect(requests[0]?.title).toBe("Fitfo Full Body 1");
+    expect(requests[1]?.scheduled_for).toBe("2026-06-18");
+    expect(requests[1]?.title).toBe("Fitfo Full Body 2");
+    expect(requests[2]?.scheduled_for).toBe("2026-06-22");
+    expect(requests[2]?.title).toBe("Fitfo Full Body 1");
+  });
+});
 
 describe("customProgram reschedule helpers", () => {
   it("adds days to iso dates", () => {
