@@ -213,6 +213,10 @@ import {
   isStarterDemoWorkoutTitle,
 } from "./src/lib/starterHubWelcome";
 import { checkIsWelcomeBackEligible } from "./src/lib/welcomeBack";
+import {
+  readCoachConversations,
+  writeCoachConversations,
+} from "./src/lib/coachConversationStorage";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -266,6 +270,7 @@ import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
 import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmationScreen";
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
+import { CoachScreen } from "./src/screens/CoachScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import { LocalizationProvider } from "./src/lib/localization";
 import type {
@@ -276,6 +281,7 @@ import type {
   BodyWeightEntryRecord,
   ChatCitation,
   CoachChatMessage,
+  CoachConversation,
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
   OnboardingGoal,
@@ -737,6 +743,7 @@ export default function App() {
   const [coachMessagesByStartedAt, setCoachMessagesByStartedAt] = useState<
     Record<string, CoachChatMessage[]>
   >({});
+  const [coachConversations, setCoachConversations] = useState<CoachConversation[]>([]);
   const [selectedCompletedWorkout, setSelectedCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
   const [workoutCelebration, setWorkoutCelebration] = useState<{
@@ -1238,6 +1245,7 @@ export default function App() {
     setIsProfileVisible(false);
     setIsCustomProgramVisible(false);
     setCoachMessagesByStartedAt({});
+    setCoachConversations([]);
     void LiveWorkoutActivity.end();
     setSelectedCompletedWorkout(null);
     setWorkoutCelebration(null);
@@ -1803,6 +1811,7 @@ export default function App() {
       setBodyWeightEntriesError(null);
       setUsernameError(null);
       setIsUsernameSubmitting(false);
+      setCoachConversations([]);
       hubPreviousTabRef.current = "saved";
       return;
     }
@@ -1813,6 +1822,9 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
     void loadLatestLiftSnapshots(accessToken);
     void loadBodyWeightEntries(accessToken);
+    void readCoachConversations(currentUser.id).then((stored) => {
+      setCoachConversations(stored);
+    });
   }, [
     accessToken,
     currentUser,
@@ -3786,6 +3798,27 @@ export default function App() {
       void LiveWorkoutActivity.end();
 
       if (finishedCoachKey) {
+        const finishedMessages = coachMessagesByStartedAt[finishedCoachKey];
+        if (finishedMessages && finishedMessages.length > 0 && currentUser?.id) {
+          const workoutTitle = session?.title ?? undefined;
+          const convId = String(finishedCoachKey);
+          const now = new Date().toISOString();
+          const newConv: CoachConversation = {
+            id: convId,
+            title: workoutTitle?.trim() || `Workout – ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+            lastMessagePreview: finishedMessages[finishedMessages.length - 1]?.content.slice(0, 60) ?? "",
+            updatedAt: now,
+            messages: finishedMessages,
+            type: "workout",
+            workoutTitle,
+          };
+          setCoachConversations((prev) => {
+            const filtered = prev.filter((c) => c.id !== convId);
+            const next = [newConv, ...filtered];
+            void writeCoachConversations(currentUser.id, next);
+            return next;
+          });
+        }
         setCoachMessagesByStartedAt((prev) => {
           if (!(finishedCoachKey in prev)) {
             return prev;
@@ -3887,6 +3920,7 @@ export default function App() {
       accessToken,
       activeSession,
       activationAnalyticsContext,
+      coachMessagesByStartedAt,
       completedWorkouts.length,
       completedWorkoutsLoaded,
       currentUser?.id,
@@ -5426,6 +5460,34 @@ export default function App() {
       );
     }
 
+    if (activeTab === "ai_coach") {
+      return (
+        <CoachScreen
+          conversations={coachConversations}
+          onConversationsChange={(next) => {
+            setCoachConversations(next);
+            if (currentUser?.id) {
+              void writeCoachConversations(currentUser.id, next);
+            }
+          }}
+          activeWorkoutMessages={activeWorkoutCoachMessages}
+          onActiveWorkoutMessagesChange={(update) =>
+            setCoachMessagesByStartedAt((prev) => {
+              const key = activeSession ? String(activeSession.startedAt) : null;
+              if (!key) return prev;
+              const current = prev[key] ?? [];
+              const next = typeof update === "function" ? update(current) : update;
+              return { ...prev, [key]: next };
+            })
+          }
+          themeMode={themeMode}
+          userId={currentUser?.id}
+          accessToken={accessToken}
+          onOpenSuggestFeatures={() => openFeatureSuggestion((event) => posthog.capture(event))}
+        />
+      );
+    }
+
     if (activeTab === "profile") {
       if (currentUser) {
         return (
@@ -5475,6 +5537,10 @@ export default function App() {
   };
 
   const importError = submitError || pollError;
+
+  const activeWorkoutCoachMessages = activeSession?.startedAt
+    ? (coachMessagesByStartedAt[String(activeSession.startedAt)] ?? null)
+    : null;
 
   const hubTourCoachmarkPlacement = useMemo<CoachmarkPlacement>(() => {
     return hubTourStep === "active_scroll" ? "topBanner" : "auto";
