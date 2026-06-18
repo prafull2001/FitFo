@@ -5068,6 +5068,10 @@ export default function App() {
     [],
   );
 
+  const activeWorkoutCoachMessages = activeSession?.startedAt
+    ? (coachMessagesByStartedAt[String(activeSession.startedAt)] ?? null)
+    : null;
+
   const renderAuthenticatedScreen = () => {
     if (activeSession && isActiveWorkoutVisible) {
       const activeCoachKey = String(activeSession.startedAt);
@@ -5537,10 +5541,6 @@ export default function App() {
   };
 
   const importError = submitError || pollError;
-
-  const activeWorkoutCoachMessages = activeSession?.startedAt
-    ? (coachMessagesByStartedAt[String(activeSession.startedAt)] ?? null)
-    : null;
 
   const hubTourCoachmarkPlacement = useMemo<CoachmarkPlacement>(() => {
     return hubTourStep === "active_scroll" ? "topBanner" : "auto";
