@@ -48,6 +48,32 @@ export const EQUIPMENT_LABELS: Record<EquipmentToken, string> = {
 
 export type EquipmentPresetId = "full_gym" | "home_dumbbells" | "bodyweight";
 
+export const EQUIPMENT_CATEGORIES: ReadonlyArray<{
+  label: string;
+  equipment: readonly EquipmentToken[];
+}> = [
+  {
+    label: "Free weights",
+    equipment: ["barbell", "dumbbell", "kettlebell", "ez bar"],
+  },
+  {
+    label: "Machines & cables",
+    equipment: ["machine", "cable", "smith machine"],
+  },
+  {
+    label: "Benches & bars",
+    equipment: ["bench", "pull-up bar", "dip station"],
+  },
+  {
+    label: "Bodyweight",
+    equipment: ["bodyweight"],
+  },
+  {
+    label: "Bands",
+    equipment: ["resistance band"],
+  },
+];
+
 export const EQUIPMENT_PRESETS: ReadonlyArray<{
   description: string;
   equipment: EquipmentToken[];
@@ -69,8 +95,8 @@ export const EQUIPMENT_PRESETS: ReadonlyArray<{
   {
     id: "bodyweight",
     label: "Bodyweight only",
-    description: "No weights, calisthenics and bands",
-    equipment: ["bodyweight", "pull-up bar", "resistance band"],
+    description: "Calisthenics, pull-up bar, dip station",
+    equipment: ["bodyweight", "pull-up bar", "dip station"],
   },
 ];
 

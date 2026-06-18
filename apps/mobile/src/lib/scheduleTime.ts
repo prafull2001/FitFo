@@ -113,3 +113,14 @@ export function formatScheduleDateLabel(scheduledFor: string): string {
     day: "numeric",
   });
 }
+
+/** Local calendar date (YYYY-MM-DD) for the day after `reference`. */
+export function getTomorrowIsoDate(reference = new Date()): string {
+  const tomorrow = new Date(reference);
+  tomorrow.setHours(12, 0, 0, 0);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const year = tomorrow.getFullYear();
+  const month = String(tomorrow.getMonth() + 1).padStart(2, "0");
+  const day = String(tomorrow.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}

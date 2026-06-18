@@ -86,6 +86,7 @@ interface ActiveWorkoutScreenProps {
   ) => void;
   /** Keeps the parent `activeSession` in sync while logging sets. */
   onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
+  onSetLogged?: (payload: { exerciseName: string; setIndex: number }) => void;
   /** Renames the in-progress workout (persisted on the parent session). */
   onRenameWorkout?: (title: string) => void;
   coachMessages: CoachChatMessage[];
@@ -167,6 +168,7 @@ export function ActiveWorkoutScreen({
   onFinish,
   onBack,
   onSessionUpdate,
+  onSetLogged,
   onRenameWorkout,
   coachMessages,
   setCoachMessages,
@@ -447,6 +449,11 @@ export function ActiveWorkoutScreen({
       return next;
     });
 
+    onSetLogged?.({
+      exerciseName: nextExercises[cursor.exerciseIndex]?.name ?? "Exercise",
+      setIndex: cursor.setIndex,
+    });
+
     const exerciseRestSeconds =
       nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
     if (exerciseRestSeconds > 0) {
@@ -486,6 +493,7 @@ export function ActiveWorkoutScreen({
     elapsed,
     globalRestSeconds,
     isPaused,
+    onSetLogged,
     preferredWeightUnit,
     session,
     setCoachMessages,

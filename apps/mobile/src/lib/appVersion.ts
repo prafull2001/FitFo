@@ -1,8 +1,11 @@
 import { Platform } from "react-native";
 import * as Application from "expo-application";
+import Constants from "expo-constants";
 
 const VERSION_PATTERN =
   /^v?(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?/;
+
+const DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION = "2.0.0";
 
 export function parseAppVersion(version: string): [number, number, number] {
   const cleaned = (version || "").trim();
@@ -27,6 +30,31 @@ export function isAppVersionBelow(current: string, minimum: string): boolean {
     return cMinor < mMinor;
   }
   return cPatch < mPatch;
+}
+
+/** Highest (strictest) semver between two version strings. */
+export function maxAppVersion(left: string, right: string): string {
+  if (isAppVersionBelow(left, right)) {
+    return right;
+  }
+  if (isAppVersionBelow(right, left)) {
+    return left;
+  }
+  return left;
+}
+
+export function getBundledMinimumSupportedVersion(): string {
+  const configured = Constants.expoConfig?.extra?.minimumSupportedVersion;
+  const trimmed =
+    typeof configured === "string" ? configured.trim() : "";
+  return trimmed || DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION;
+}
+
+export function isUpdateRequiredForVersion(
+  currentVersion: string,
+  minimumSupportedVersion: string,
+): boolean {
+  return isAppVersionBelow(currentVersion, minimumSupportedVersion);
 }
 
 export function getNativeAppVersion(): string {

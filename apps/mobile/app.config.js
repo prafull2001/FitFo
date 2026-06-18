@@ -5,7 +5,7 @@ export default {
   expo: {
     name: "Fitfo",
     slug: "fitfo-mobile",
-    version: "1.1.3",
+    version: "2.0.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -19,7 +19,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "42",
+      buildNumber: "43",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
@@ -38,7 +38,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 42,
+      versionCode: 43,
       intentFilters: [
         {
           action: "VIEW",
@@ -109,6 +109,8 @@ export default {
       "./plugins/withFitFoLiveActivity.js",
     ],
     extra: {
+      minimumSupportedVersion:
+        process.env.EXPO_PUBLIC_MINIMUM_SUPPORTED_VERSION ?? "2.0.0",
       posthogProjectToken: process.env.POSTHOG_PROJECT_TOKEN,
       posthogHost: process.env.POSTHOG_HOST,
       revenueCatAppleApiKey:

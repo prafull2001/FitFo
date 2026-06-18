@@ -129,6 +129,12 @@ export function WorkoutPreviewScreen({
 
   const plan = routine.workoutPlan;
   const muscleGroups = getMuscleGroupsForPlan(plan);
+  const muscleLineLabel = muscleGroups
+    .map((group) => MUSCLE_GROUP_LABELS[group])
+    .join(" · ");
+  const showMuscleLine =
+    muscleGroups.length > 0 &&
+    muscleLineLabel.trim().toLowerCase() !== routine.title.trim().toLowerCase();
   const muscleHits = useMemo(
     () => inferRecoveryMuscleHitsFromWorkout(plan),
     [plan],
@@ -233,12 +239,8 @@ export function WorkoutPreviewScreen({
         <View style={styles.heroBlock}>
           <Text style={styles.title}>{routine.title}</Text>
 
-          {muscleGroups.length > 0 ? (
-            <Text style={styles.muscleLine}>
-              {muscleGroups
-                .map((group) => MUSCLE_GROUP_LABELS[group])
-                .join(" · ")}
-            </Text>
+          {showMuscleLine ? (
+            <Text style={styles.muscleLine}>{muscleLineLabel}</Text>
           ) : null}
 
           {statPills.length > 0 ? (
@@ -283,7 +285,6 @@ export function WorkoutPreviewScreen({
               <Text style={[styles.sectionEyebrow, { color: accent }]}>
                 Exercises
               </Text>
-              <Text style={styles.exerciseCount}>{exercises.length}</Text>
             </View>
 
             <View style={styles.exerciseList}>
@@ -386,11 +387,6 @@ function WorkoutMuscleFocusCard({
           </Text>
           <Text style={styles.muscleMapSubtitle}>Direct and assisting muscles</Text>
         </View>
-        <View style={styles.muscleMapCountPill}>
-          <Text translate={false} style={styles.muscleMapCountText}>
-            {hits.length}
-          </Text>
-        </View>
       </View>
 
       <View style={styles.muscleLegendRow}>
@@ -431,7 +427,12 @@ function WorkoutMuscleFocusCard({
         </View>
       </View>
 
-      <View style={styles.targetMuscleRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.targetMuscleScroll}
+        contentContainerStyle={styles.targetMuscleRow}
+      >
         {hits.map((hit) => (
           <View
             key={hit.muscle}
@@ -458,7 +459,7 @@ function WorkoutMuscleFocusCard({
             </Text>
           </View>
         ))}
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -580,30 +581,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
-    muscleMapCountPill: {
-      minWidth: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 10,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : theme.colors.primaryLight,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.35)"
-          : "rgba(71, 88, 240, 0.18)",
-    },
-    muscleMapCountText: {
-      color: theme.colors.primary,
-      fontSize: 13,
-      lineHeight: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
     muscleLegendRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -649,11 +626,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 1.4,
       textTransform: "uppercase",
     },
+    targetMuscleScroll: {
+      marginTop: 10,
+    },
     targetMuscleRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
       gap: 8,
-      paddingTop: 2,
+      paddingRight: 4,
     },
     targetMuscleChip: {
       borderRadius: 999,
@@ -663,6 +642,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 6,
       borderWidth: 1,
+      flexShrink: 0,
     },
     targetMuscleChipDirect: {
       backgroundColor: "rgba(239, 68, 68, 0.12)",
@@ -688,9 +668,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     exerciseSectionHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
       paddingHorizontal: 2,
     },
     sectionEyebrow: {
@@ -699,12 +676,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 1.4,
       textTransform: "uppercase",
-    },
-    exerciseCount: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     exerciseList: {
       borderRadius: 20,

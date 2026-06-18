@@ -19,7 +19,10 @@ import {
   CUSTOM_PROGRAM_GOAL_OPTIONS,
   CUSTOM_PROGRAM_WEEKDAY_LABELS,
   formatProgramScheduleLabel,
+  formatProgramScheduleReviewLabel,
+  getDefaultProgramWeekdays,
   getProgramSplitLabel,
+  getProgramTrainingWeekPreview,
   getSupportedProgramGoalsFromOnboarding,
   isCustomProgramSupportedGoal,
   resolveProgramEquipment,
@@ -207,11 +210,6 @@ export function CustomProgramBuilderModal({
 
   const stepIndex = step === "complete" ? STEPS.length : STEPS.indexOf(step);
   const selectedWeekdays = weekdays;
-  const selectedWeekdayLabel = formatProgramScheduleLabel({
-    scheduleMode,
-    weekdays: selectedWeekdays,
-    frequency,
-  });
   const hasBuildMuscle = goals.includes("build_muscle");
   const hasFatLoss = goals.includes("lose_fat");
 
@@ -276,6 +274,14 @@ export function CustomProgramBuilderModal({
       }
       return sortProgramWeekdays([...current, weekday]);
     });
+    setError(null);
+  };
+
+  const goToStep = (target: BuilderStep) => {
+    if (isSubmitting) {
+      return;
+    }
+    setStep(target);
     setError(null);
   };
 
@@ -480,6 +486,90 @@ export function CustomProgramBuilderModal({
           <View style={styles.stack}>
             <Pressable
               onPress={() => {
+                setScheduleMode("fixed");
+                setWeekdays((current) =>
+                  current.length > 0
+                    ? current
+                    : getDefaultProgramWeekdays(frequency),
+                );
+                setError(null);
+              }}
+              style={[
+                styles.flexibleButton,
+                scheduleMode === "fixed" ? styles.flexibleButtonActive : null,
+              ]}
+            >
+              <Ionicons
+                color={
+                  scheduleMode === "fixed"
+                    ? theme.colors.surface
+                    : theme.colors.primary
+                }
+                name="calendar"
+                size={22}
+              />
+              <View style={styles.flexibleCopy}>
+                <Text
+                  style={[
+                    styles.flexibleTitle,
+                    scheduleMode === "fixed" ? styles.flexibleTitleActive : null,
+                  ]}
+                >
+                  Set gym days
+                </Text>
+                <Text
+                  style={[
+                    styles.flexibleSubtitle,
+                    scheduleMode === "fixed" ? styles.flexibleSubtitleActive : null,
+                  ]}
+                >
+                  I train on the same days each week.
+                </Text>
+              </View>
+              {scheduleMode === "fixed" ? (
+                <Ionicons color={theme.colors.surface} name="checkmark" size={18} />
+              ) : null}
+            </Pressable>
+
+            {scheduleMode === "fixed" ? (
+              <>
+                <View style={styles.weekdayGrid}>
+                  {sortProgramWeekdays(MONDAY_FIRST_WEEKDAYS).map((weekday) => {
+                    const active = selectedWeekdays.includes(weekday);
+                    const locked = !active && weekdays.length >= frequency;
+                    return (
+                      <Pressable
+                        key={weekday}
+                        disabled={locked}
+                        onPress={() => toggleWeekday(weekday)}
+                        style={[
+                          styles.weekdayButton,
+                          active ? styles.weekdayButtonActive : null,
+                          locked ? styles.weekdayButtonDisabled : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.weekdayText,
+                            active ? styles.weekdayTextActive : null,
+                          ]}
+                        >
+                          {CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.helperText}>
+                  {selectedWeekdays.length === 0
+                    ? "Tap days above to build your weekly schedule."
+                    : `${selectedWeekdays.length} of ${frequency} days selected.`}
+                </Text>
+              </>
+            ) : null}
+
+            <Pressable
+              onPress={() => {
                 setScheduleMode("flexible");
                 setWeekdays([]);
                 setError(null);
@@ -523,65 +613,31 @@ export function CustomProgramBuilderModal({
               ) : null}
             </Pressable>
 
-            {scheduleMode === "fixed" ? (
-              <>
-                <View style={styles.weekdayGrid}>
-                  {sortProgramWeekdays(MONDAY_FIRST_WEEKDAYS).map((weekday) => {
-                    const active = selectedWeekdays.includes(weekday);
-                    const locked = !active && weekdays.length >= frequency;
-                    return (
-                      <Pressable
-                        key={weekday}
-                        disabled={locked}
-                        onPress={() => toggleWeekday(weekday)}
-                        style={[
-                          styles.weekdayButton,
-                          active ? styles.weekdayButtonActive : null,
-                          locked ? styles.weekdayButtonDisabled : null,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.weekdayText,
-                            active ? styles.weekdayTextActive : null,
-                          ]}
-                        >
-                          {CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Text style={styles.helperText}>
-                  {selectedWeekdays.length === 0
-                    ? "Tap days above to build your weekly schedule."
-                    : `${selectedWeekdays.length} of ${frequency} days selected.`}
-                </Text>
-              </>
-            ) : (
+            {scheduleMode === "flexible" ? (
               <Text style={styles.helperText}>
                 We'll spread {frequency} sessions each week on your calendar.
                 You can move workouts anytime.
               </Text>
-            )}
+            ) : null}
           </View>
         );
       case "review":
         return (
-          <View style={styles.reviewPanel}>
-            <SummaryRow label="Frequency" value={`${frequency} days/week`} />
-            <SummaryRow label="Split" value={getProgramSplitLabel(frequency)} />
-            <SummaryRow
-              label="Goals"
-              value={hasFatLoss ? "Build Muscle + Lose Fat" : "Build Muscle"}
-            />
-            <SummaryRow label="Experience" value={experienceLevel} />
-            <SummaryRow
-              label="Equipment"
-              value={formatEquipmentSummary(availableEquipment)}
-            />
-            <SummaryRow label="Schedule" value={selectedWeekdayLabel} />
-          </View>
+          <ProgramReviewPanel
+            availableEquipment={availableEquipment}
+            config={config}
+            experienceLevel={experienceLevel}
+            frequency={frequency}
+            goalLabel={hasFatLoss ? "Build Muscle + Lose Fat" : "Build Muscle"}
+            onEditStep={goToStep}
+            scheduleLabel={formatProgramScheduleReviewLabel({
+              scheduleMode,
+              weekdays: selectedWeekdays,
+              frequency,
+            })}
+            splitLabel={getProgramSplitLabel(frequency)}
+            theme={theme}
+          />
         );
       case "complete":
         return (
@@ -642,12 +698,12 @@ export function CustomProgramBuilderModal({
               {step === "complete"
                 ? "Your multi-month program is already on the calendar."
                 : step === "review"
-                ? "This creates a multi-month calendar program."
+                ? "A multi-month calendar that progresses automatically. Here's how your week looks."
                 : step === "schedule"
                 ? scheduleMode === "flexible"
                   ? "No set gym days? We'll schedule around your week."
                   : `Pick ${frequency} days for your training week.`
-                : "Build Muscle is the launch program. More goals are on the way."}
+                : "We make the workout work with what you have."}
             </Text>
           </View>
 
@@ -818,34 +874,280 @@ function ReadyStat({
   );
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function formatExperienceLabel(level: ExperienceLevel): string {
+  return level.charAt(0).toUpperCase() + level.slice(1);
+}
+
+function ProgramReviewPanel({
+  availableEquipment,
+  config,
+  experienceLevel,
+  frequency,
+  goalLabel,
+  onEditStep,
+  scheduleLabel,
+  splitLabel,
+  theme,
+}: {
+  availableEquipment: EquipmentToken[];
+  config: CustomProgramConfig;
+  experienceLevel: ExperienceLevel;
+  frequency: CustomProgramFrequency;
+  goalLabel: string;
+  onEditStep: (step: BuilderStep) => void;
+  scheduleLabel: string;
+  splitLabel: string;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createReviewStyles(theme);
+  const weekPreview = useMemo(
+    () => getProgramTrainingWeekPreview(config),
+    [config],
+  );
+
   return (
-    <View style={summaryStyles.row}>
-      <Text style={summaryStyles.label}>{label}</Text>
-      <Text style={summaryStyles.value}>{value}</Text>
+    <View style={styles.wrap}>
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>Your training week</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.weekStrip}
+        >
+          {weekPreview.map((day) => (
+            <View
+              key={day.weekday}
+              style={[
+                styles.weekDayCard,
+                day.isRest ? styles.weekDayCardRest : styles.weekDayCardActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.weekDayLabel,
+                  day.isRest ? styles.weekDayLabelRest : null,
+                ]}
+              >
+                {day.dayShort}
+              </Text>
+              <Text
+                style={[
+                  styles.weekSessionLabel,
+                  day.isRest ? styles.weekSessionLabelRest : null,
+                ]}
+              >
+                {day.sessionLabel}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.setupHeader}>
+          <Text style={styles.sectionLabel}>Your setup</Text>
+          <Text style={styles.setupHint}>Tap any card to change</Text>
+        </View>
+
+        <View style={styles.setupGrid}>
+          <ReviewEditCard
+            label="Goal"
+            onPress={() => onEditStep("goals")}
+            styles={styles}
+            theme={theme}
+            value={goalLabel}
+          />
+          <ReviewEditCard
+            label="Experience"
+            onPress={() => onEditStep("experience")}
+            styles={styles}
+            theme={theme}
+            value={formatExperienceLabel(experienceLevel)}
+          />
+          <ReviewEditCard
+            label="Equipment"
+            onPress={() => onEditStep("equipment")}
+            styles={styles}
+            theme={theme}
+            value={formatEquipmentSummary(availableEquipment)}
+          />
+          <ReviewEditCard
+            label="Schedule"
+            onPress={() => onEditStep("schedule")}
+            styles={styles}
+            theme={theme}
+            value={scheduleLabel}
+          />
+          <ReviewEditCard
+            fullWidth
+            label={`Split · ${frequency} days / week`}
+            onPress={() => onEditStep("frequency")}
+            styles={styles}
+            theme={theme}
+            value={splitLabel}
+          />
+        </View>
+      </View>
     </View>
   );
 }
 
-const summaryStyles = StyleSheet.create({
-  row: {
-    gap: 4,
-  },
-  label: {
-    color: "#8A94B5",
-    fontSize: 11,
-    fontFamily: "Satoshi-Bold",
-    fontWeight: "800",
-    textTransform: "uppercase",
-  },
-  value: {
-    color: "#FFFFFF",
-    fontSize: 17,
-    fontFamily: "Satoshi-Bold",
-    fontWeight: "800",
-    textTransform: "capitalize",
-  },
-});
+function ReviewEditCard({
+  fullWidth = false,
+  label,
+  onPress,
+  styles,
+  theme,
+  value,
+}: {
+  fullWidth?: boolean;
+  label: string;
+  onPress: () => void;
+  styles: ReturnType<typeof createReviewStyles>;
+  theme: ReturnType<typeof getTheme>;
+  value: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Edit ${label}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.setupCard,
+        fullWidth ? styles.setupCardFull : null,
+        pressed ? styles.setupCardPressed : null,
+      ]}
+    >
+      <View style={styles.setupCardHeader}>
+        <Text style={styles.setupCardLabel}>{label}</Text>
+        <Ionicons color={theme.colors.textMuted} name="pencil" size={14} />
+      </View>
+      <Text numberOfLines={2} style={styles.setupCardValue}>
+        {value}
+      </Text>
+    </Pressable>
+  );
+}
+
+const createReviewStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    wrap: {
+      gap: 22,
+    },
+    section: {
+      gap: 14,
+    },
+    sectionLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    weekStrip: {
+      gap: 8,
+      paddingRight: 8,
+    },
+    weekDayCard: {
+      minWidth: 72,
+      borderRadius: 16,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 12,
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: theme.colors.surface,
+    },
+    weekDayCardActive: {
+      borderColor: theme.colors.primary,
+    },
+    weekDayCardRest: {
+      borderColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.03)"
+          : theme.colors.surfaceMuted,
+    },
+    weekDayLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1,
+    },
+    weekDayLabelRest: {
+      color: theme.colors.textMuted,
+    },
+    weekSessionLabel: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    weekSessionLabelRest: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    setupHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    setupHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    setupGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    setupCard: {
+      flexGrow: 1,
+      flexBasis: "47%",
+      borderRadius: 16,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 6,
+    },
+    setupCardFull: {
+      flexBasis: "100%",
+    },
+    setupCardPressed: {
+      opacity: 0.88,
+    },
+    setupCardHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    setupCardLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      flex: 1,
+    },
+    setupCardValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      lineHeight: 21,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+  });
 
 const createReadyStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
@@ -1278,17 +1580,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
-    },
-    reviewPanel: {
-      borderRadius: 22,
-      backgroundColor:
-        theme.mode === "dark" ? theme.colors.surface : theme.colors.primary,
-      padding: 18,
-      gap: 14,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? theme.colors.borderSoft : theme.colors.primary,
-      ...theme.shadows.card,
     },
     errorBox: {
       borderRadius: 16,

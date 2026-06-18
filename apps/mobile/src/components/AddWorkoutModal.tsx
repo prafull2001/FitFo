@@ -24,6 +24,7 @@ import {
   ScheduleTimePicker,
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
+import { GenerateTodayWorkoutSection } from "./GenerateTodayWorkoutSection";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
 import { pickSpotlightCreators } from "../lib/creatorWorkouts";
 import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
@@ -34,7 +35,7 @@ import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import { getTheme, type ThemeMode } from "../theme";
-import type { JobResponse, SavedRoutinePreview } from "../types";
+import type { JobResponse, SavedRoutinePreview, WorkoutPlan } from "../types";
 
 interface AddWorkoutModalProps {
   visible: boolean;
@@ -62,6 +63,8 @@ interface AddWorkoutModalProps {
   onClose: () => void;
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
+  onStartGeneratedToday?: (plan: WorkoutPlan, title: string) => void;
+  availableEquipment?: readonly string[];
   onBuildCustomProgram?: () => void;
   /** Opens the creator-workouts catalog. Surfaced as a "Creators" option. */
   onOpenCreatorWorkouts?: () => void;
@@ -175,6 +178,8 @@ export function AddWorkoutModal({
   onClose,
   onSubmit,
   onCreateManual,
+  onStartGeneratedToday,
+  availableEquipment = [],
   onBuildCustomProgram,
   onOpenCreatorWorkouts,
   onSaveImported,
@@ -482,6 +487,7 @@ export function AddWorkoutModal({
               isCompactPhone ? styles.cardContentCompact : null,
             ]}
             keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
             showsVerticalScrollIndicator={false}
             style={styles.cardScroll}
           >
@@ -586,13 +592,24 @@ export function AddWorkoutModal({
               </View>
             ) : !hasImportedWorkout ? (
               <>
-                <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
-                  How do you want to start?
-                </Text>
-                {!showClipboardCard ? (
+                {!onStartGeneratedToday ? (
+                  <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
+                    How do you want to start?
+                  </Text>
+                ) : null}
+                {!onStartGeneratedToday && !showClipboardCard ? (
                   <Text style={[styles.subtitle, isCompactPhone ? styles.subtitleCompact : null]}>
                     Pick the easiest way. We&apos;ll build the workout for you.
                   </Text>
+                ) : null}
+
+                {onStartGeneratedToday && !showClipboardCard ? (
+                  <View style={styles.importSectionHeader}>
+                    <Text style={styles.importSectionTitle}>Import a workout</Text>
+                    <Text style={styles.importSectionSubtitle}>
+                      Paste a TikTok or Instagram link
+                    </Text>
+                  </View>
                 ) : null}
 
                 {showClipboardCard ? (
@@ -647,7 +664,12 @@ export function AddWorkoutModal({
                     </Pressable>
                   </View>
                 ) : (
-                  <View style={styles.formBlock}>
+                  <View
+                    style={[
+                      styles.formBlock,
+                      onStartGeneratedToday ? styles.formBlockCompact : null,
+                    ]}
+                  >
                     <View style={styles.inputShell}>
                       <Ionicons
                         color={theme.colors.textMuted}
@@ -661,7 +683,9 @@ export function AddWorkoutModal({
                             pointerEvents="none"
                             style={styles.inputPlaceholder}
                           >
-                            Paste TikTok or IG link...
+                            {onStartGeneratedToday
+                              ? "Add link here..."
+                              : "Paste TikTok or IG link..."}
                           </Text>
                         ) : null}
                         <TextInput
@@ -754,12 +778,6 @@ export function AddWorkoutModal({
                   </Pressable>
                 ) : null}
 
-                <View style={styles.orDividerRow}>
-                  <View style={styles.orDividerLine} />
-                  <Text style={styles.orDividerText}>Or start another way</Text>
-                  <View style={styles.orDividerLine} />
-                </View>
-
                 <View style={styles.optionGrid}>
                   {showVoiceOption ? (
                     <VoiceWorkoutButton
@@ -837,6 +855,21 @@ export function AddWorkoutModal({
                       />
                     </View>
                   </Pressable>
+                ) : null}
+
+                {onStartGeneratedToday ? (
+                  <>
+                    <View style={styles.orDividerRow}>
+                      <View style={styles.orDividerLine} />
+                      <Text style={styles.orDividerText}>Or try quick start</Text>
+                      <View style={styles.orDividerLine} />
+                    </View>
+                    <GenerateTodayWorkoutSection
+                      availableEquipment={availableEquipment}
+                      onStartWorkout={onStartGeneratedToday}
+                      themeMode={themeMode}
+                    />
+                  </>
                 ) : null}
               </>
             ) : null}
@@ -1164,6 +1197,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 14,
       lineHeight: 20,
     },
+    secondarySectionEyebrow: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+      marginTop: 2,
+    },
+    importSectionHeader: {
+      gap: 4,
+    },
+    importSectionTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      lineHeight: 24,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.35,
+    },
+    importSectionSubtitle: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     clipboardCard: {
       marginTop: 28,
       borderRadius: 22,
@@ -1232,6 +1292,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       marginTop: 22,
       gap: 14,
     },
+    formBlockCompact: {
+      marginTop: 12,
+      gap: 12,
+    },
     inputShell: {
       minHeight: 62,
       borderRadius: 18,
@@ -1256,8 +1320,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     inputPlaceholder: {
       color: theme.colors.textMuted,
       fontFamily: "Satoshi-Medium",
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
+      letterSpacing: -0.1,
       left: 0,
       position: "absolute",
       right: 0,
@@ -1266,8 +1331,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       color: theme.colors.textPrimary,
       flex: 1,
       fontFamily: "Satoshi-Medium",
-      fontSize: 16,
+      fontSize: 15,
       fontWeight: "500",
+      letterSpacing: -0.1,
       minHeight: 20,
       paddingVertical: 0,
     },
@@ -1284,8 +1350,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     inlinePasteText: {
       color: theme.colors.primary,
       fontFamily: "Satoshi-Bold",
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: "800",
+      letterSpacing: 0.2,
     },
     primaryButton: {
       minHeight: 58,
@@ -1309,9 +1376,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     primaryButtonText: {
       color: "#111111",
-      fontSize: 16,
+      fontSize: 15,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      letterSpacing: -0.15,
     },
     primaryButtonTextCompact: {
       fontSize: 15,
@@ -1319,26 +1388,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     orDividerRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
-      marginTop: 20,
+      gap: 12,
+      marginTop: 24,
+      marginBottom: 2,
     },
     orDividerLine: {
       flex: 1,
       height: StyleSheet.hairlineWidth,
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
+          ? "rgba(255, 255, 255, 0.06)"
           : theme.colors.borderSoft,
     },
     orDividerText: {
-      color: theme.colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 1.1,
+      color:
+        theme.mode === "dark"
+          ? "rgba(142, 142, 147, 0.72)"
+          : theme.colors.textMuted,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 10,
+      fontWeight: "800",
+      letterSpacing: 1.5,
       textTransform: "uppercase",
     },
     creatorBanner: {
-      marginTop: 24,
+      marginTop: 20,
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
@@ -1361,26 +1435,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     creatorBannerText: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
+      gap: 3,
     },
     creatorBannerEyebrow: {
       color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: "Satoshi-Black",
       fontSize: 10,
-      fontWeight: "800",
+      fontWeight: "900",
       letterSpacing: 1.4,
+      textTransform: "uppercase",
     },
     creatorBannerTitle: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
-      fontSize: 17,
+      fontSize: 16,
+      lineHeight: 21,
       fontWeight: "800",
-      letterSpacing: -0.3,
+      letterSpacing: -0.25,
     },
     creatorBannerSubtitle: {
-      color: theme.colors.textMuted,
+      color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
-      fontSize: 13,
+      fontSize: 12,
+      lineHeight: 16,
       fontWeight: "500",
     },
     creatorBannerChevron: {

@@ -3,9 +3,9 @@ import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import {
+  EQUIPMENT_CATEGORIES,
   EQUIPMENT_LABELS,
   EQUIPMENT_PRESETS,
-  KNOWN_EQUIPMENT,
   normalizeEquipmentList,
   resolveActivePreset,
   type EquipmentPresetId,
@@ -17,6 +17,14 @@ interface EquipmentSelectorProps {
   onChange: (equipment: EquipmentToken[]) => void;
   selected: readonly string[];
   themeMode?: ThemeMode;
+}
+
+function chunkPairs<T>(items: readonly T[]): T[][] {
+  const pairs: T[][] = [];
+  for (let index = 0; index < items.length; index += 2) {
+    pairs.push(items.slice(index, index + 2) as T[]);
+  }
+  return pairs;
 }
 
 export function EquipmentSelector({
@@ -78,38 +86,52 @@ export function EquipmentSelector({
         })}
       </View>
 
-      <Text style={styles.sectionLabel}>Or pick individual equipment</Text>
-      <View style={styles.chipGrid}>
-        {KNOWN_EQUIPMENT.map((token) => {
-          const active = normalized.includes(token);
-          return (
-            <Pressable
-              key={token}
-              accessibilityRole="button"
-              accessibilityLabel={EQUIPMENT_LABELS[token]}
-              onPress={() => toggleToken(token)}
-              style={({ pressed }) => [
-                styles.chip,
-                active ? [styles.chipActive, { borderColor: accent }] : null,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              {active ? (
-                <Ionicons color={accent} name="checkmark-circle" size={14} />
-              ) : (
-                <Ionicons color={theme.colors.textMuted} name="ellipse-outline" size={14} />
-              )}
-              <Text
-                style={[
-                  styles.chipText,
-                  active ? { color: theme.colors.textPrimary } : null,
-                ]}
+      <View style={styles.categoryList}>
+        {EQUIPMENT_CATEGORIES.map((category) => (
+          <View key={category.label} style={styles.categoryBlock}>
+            <Text style={styles.categoryLabel}>{category.label}</Text>
+            {chunkPairs(category.equipment).map((row, rowIndex) => (
+              <View
+                key={`${category.label}-${rowIndex}`}
+                style={styles.chipRow}
               >
-                {EQUIPMENT_LABELS[token]}
-              </Text>
-            </Pressable>
-          );
-        })}
+                {row.map((token) => {
+                  const active = normalized.includes(token);
+                  return (
+                    <Pressable
+                      key={token}
+                      accessibilityRole="button"
+                      accessibilityLabel={EQUIPMENT_LABELS[token]}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => toggleToken(token)}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        active ? [styles.chipActive, { borderColor: accent }] : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      {active ? (
+                        <Ionicons color={accent} name="checkmark-circle" size={16} />
+                      ) : (
+                        <View style={styles.chipIconPlaceholder} />
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.chipText,
+                          active ? styles.chipTextActive : null,
+                        ]}
+                      >
+                        {EQUIPMENT_LABELS[token]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {row.length === 1 ? <View style={styles.chipSpacer} /> : null}
+              </View>
+            ))}
+          </View>
+        ))}
       </View>
 
       {normalized.length === 0 ? (
@@ -122,7 +144,7 @@ export function EquipmentSelector({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: {
-      gap: 14,
+      gap: 18,
     },
     presetList: {
       gap: 10,
@@ -156,41 +178,64 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       lineHeight: 18,
     },
-    sectionLabel: {
+    categoryList: {
+      gap: 16,
+    },
+    categoryBlock: {
+      gap: 8,
+    },
+    categoryLabel: {
       color: theme.colors.textMuted,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      fontSize: 12,
-      letterSpacing: 0.6,
+      fontSize: 11,
+      letterSpacing: 1.1,
       textTransform: "uppercase",
     },
-    chipGrid: {
+    chipRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
       gap: 8,
     },
     chip: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
+      gap: 8,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surface,
+      minHeight: 42,
       paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingVertical: 10,
+    },
+    chipSpacer: {
+      flex: 1,
     },
     chipActive: {
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
+          ? "rgba(255, 111, 34, 0.08)"
           : "rgba(71, 88, 240, 0.08)",
     },
+    chipIconPlaceholder: {
+      width: 16,
+      height: 16,
+    },
     chipText: {
+      flex: 1,
       color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
-      fontSize: 13,
+      fontSize: 14,
+    },
+    chipTextActive: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     hint: {
       color: theme.colors.textMuted,

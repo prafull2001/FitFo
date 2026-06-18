@@ -46,6 +46,8 @@ import type {
   CompletedWorkoutRecord,
   SavedRoutinePreview,
 } from "../types";
+import { getWorkoutEventContextFromRoutine } from "../lib/activationAnalytics";
+import type { WorkoutEventContext } from "../lib/activationAnalytics";
 
 interface SavedWorkoutsScreenProps {
   activeWorkout?: ActiveSessionPreview | null;
@@ -66,9 +68,11 @@ interface SavedWorkoutsScreenProps {
   onResumeWorkout: () => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
+  onScheduleTomorrow?: (workout: CompletedWorkoutRecord) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine?: SavedRoutinePreview) => void;
   onUnschedule: (scheduledWorkoutId: string) => void;
+  onWorkoutCardViewed?: (workout: WorkoutEventContext) => void;
   scheduledError: string | null;
   scheduledWorkouts: SavedRoutinePreview[];
   onSavedWorkoutsCardMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
@@ -279,6 +283,65 @@ function CompletedTodayWorkoutRow({
         ) : null}
       </View>
     </Pressable>
+  );
+}
+
+function CompletedTodayPlaceholder({
+  onScheduleTomorrow,
+  onViewSession,
+  theme,
+}: {
+  onScheduleTomorrow?: () => void;
+  onViewSession?: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+
+  return (
+    <View style={styles.completedTodayPlaceholderCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="View today's completed workout"
+        disabled={!onViewSession}
+        onPress={onViewSession}
+        style={({ pressed }) => [
+          styles.completedTodayMessageRow,
+          onViewSession && pressed ? styles.bentoPressed : null,
+        ]}
+      >
+        <View style={[styles.completedTodayIconWrap, { borderColor: accent }]}>
+          <Ionicons color={accent} name="checkmark" size={18} />
+        </View>
+        <Text style={styles.completedTodayMessage}>
+          You completed today's workout
+        </Text>
+        {onViewSession ? (
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        ) : null}
+      </Pressable>
+
+      {onScheduleTomorrow ? (
+        <>
+          <View style={styles.completedTodayDivider} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Schedule tomorrow's workout"
+            onPress={onScheduleTomorrow}
+            style={({ pressed }) => [
+              styles.completedTodayScheduleButton,
+              { backgroundColor: accent },
+              pressed ? styles.bentoPressed : null,
+            ]}
+          >
+            <Ionicons color="#FFFFFF" name="calendar-outline" size={18} />
+            <Text style={styles.completedTodayScheduleButtonText}>
+              Schedule tomorrow
+            </Text>
+          </Pressable>
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -714,9 +777,11 @@ export function SavedWorkoutsScreen({
   onResumeWorkout,
   onRetry,
   onScheduleWorkout,
+  onScheduleTomorrow,
   onRescheduleScheduledWorkout,
   onStartSession,
   onUnschedule,
+  onWorkoutCardViewed,
   onSavedWorkoutsCardMeasured,
   scheduledError,
   scheduledWorkouts,
@@ -814,6 +879,23 @@ export function SavedWorkoutsScreen({
     const list = completedByDate.get(todayIso) || [];
     return list[0] ?? null;
   }, [completedByDate, todayIso]);
+
+  const todayCardTrackedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!todayScheduledWorkout || !onWorkoutCardViewed) {
+      return;
+    }
+    if (todayCardTrackedRef.current === todayScheduledWorkout.id) {
+      return;
+    }
+    todayCardTrackedRef.current = todayScheduledWorkout.id;
+    onWorkoutCardViewed({
+      ...getWorkoutEventContextFromRoutine(todayScheduledWorkout, "hub_today"),
+      cardType: "start_today",
+      tab: "saved",
+    });
+  }, [onWorkoutCardViewed, todayScheduledWorkout]);
 
   const calendarStripItemWidth = Math.floor((screenWidth - 40) / 7);
 
@@ -965,40 +1047,41 @@ export function SavedWorkoutsScreen({
         <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
       )}
 
-      <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
+      <View style={styles.hubLinksBlock}>
+        <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
 
-      <View>
-        <SavedLibraryBento
-          onMeasured={onSavedWorkoutsCardMeasured}
-          onPress={onOpenSavedList}
-          theme={theme}
-          tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
-        />
-        <View style={styles.listRowDivider} />
-        
-        
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            hasCustomProgram ? "View custom workout program" : "Build custom workout program"
-          }
-          onPress={onBuildCustomProgram}
-          style={({ pressed }) => [
-            styles.listRow,
-            pressed ? styles.bentoPressed : null,
-          ]}
-        >
-          <Ionicons color={accent} name="barbell-outline" size={20} />
-          <View style={styles.listRowTextBlock}>
-            <Text numberOfLines={1} style={styles.listRowTitle}>
-              {hasCustomProgram ? "View Program" : "Build Custom Program"}
-            </Text>
-            <Text numberOfLines={1} style={styles.listRowSub}>
-              {hasCustomProgram ? "Edit, restart, or delete" : "Tailored to your goals"}
-            </Text>
-          </View>
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-        </Pressable>
+        <View style={styles.hubLinksList}>
+          <SavedLibraryBento
+            onMeasured={onSavedWorkoutsCardMeasured}
+            onPress={onOpenSavedList}
+            theme={theme}
+            tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
+          />
+          <View style={styles.listRowDivider} />
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              hasCustomProgram ? "View custom workout program" : "Build custom workout program"
+            }
+            onPress={onBuildCustomProgram}
+            style={({ pressed }) => [
+              styles.listRow,
+              pressed ? styles.bentoPressed : null,
+            ]}
+          >
+            <Ionicons color={accent} name="barbell-outline" size={20} />
+            <View style={styles.listRowTextBlock}>
+              <Text numberOfLines={1} style={styles.listRowTitle}>
+                {hasCustomProgram ? "View Program" : "Build Custom Program"}
+              </Text>
+              <Text numberOfLines={1} style={styles.listRowSub}>
+                {hasCustomProgram ? "Edit, restart, or delete" : "Tailored to your goals"}
+              </Text>
+            </View>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+          </Pressable>
+        </View>
       </View>
 
       {completedWorkoutsError ? (
@@ -1123,6 +1206,20 @@ export function SavedWorkoutsScreen({
         </ScrollView>
         </View>
 
+        {isViewingToday && !activeWorkout && todayCompletedWorkout ? (
+          <View style={styles.completedTodayUnderCalendar}>
+            <CompletedTodayPlaceholder
+              onScheduleTomorrow={
+                onScheduleTomorrow
+                  ? () => onScheduleTomorrow(todayCompletedWorkout)
+                  : undefined
+              }
+              onViewSession={() => onOpenCompletedSession(todayCompletedWorkout)}
+              theme={theme}
+            />
+          </View>
+        ) : null}
+
         {isScheduleLoading ? (
           <FeedbackCard
             body="Loading your scheduled workouts."
@@ -1210,6 +1307,13 @@ export function SavedWorkoutsScreen({
                     key={routine.id}
                     accent="scheduled"
                     onOpen={() => onOpenWorkout(routine)}
+                    onViewed={() =>
+                      onWorkoutCardViewed?.({
+                        ...getWorkoutEventContextFromRoutine(routine, "hub_calendar"),
+                        cardType: "calendar_scheduled",
+                        tab: "saved",
+                      })
+                    }
                     onRemove={
                       routine.scheduledWorkoutId
                         ? () => onUnschedule(routine.scheduledWorkoutId || routine.id)
@@ -1339,6 +1443,13 @@ export function SavedWorkoutsScreen({
                 key={`upcoming-${routine.id}`}
                 accent="scheduled"
                 onOpen={() => onOpenWorkout(routine)}
+                onViewed={() =>
+                  onWorkoutCardViewed?.({
+                    ...getWorkoutEventContextFromRoutine(routine, "hub_scheduled"),
+                    cardType: "upcoming",
+                    tab: "saved",
+                  })
+                }
                 onRemove={
                   routine.scheduledWorkoutId
                     ? () => onUnschedule(routine.scheduledWorkoutId || routine.id)
@@ -1371,7 +1482,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
-      gap: 16,
+      gap: 12,
     },
     headerRow: {
       flexDirection: "row",
@@ -1560,6 +1671,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
     },
+    completedTodayPlaceholderCard: {
+      borderRadius: 22,
+      padding: 16,
+      gap: 0,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.22)",
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
     completedTodayEyebrow: {
       color: theme.colors.textMuted,
       fontSize: 11,
@@ -1573,10 +1696,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 14,
     },
+    completedTodayMessageRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
     completedTodayIconWrap: {
       width: 36,
       height: 36,
-      borderRadius: 10,
+      borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
@@ -1616,6 +1744,39 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
       letterSpacing: -0.2,
     },
+    completedTodayMessage: {
+      flex: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    completedTodayDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
+      marginVertical: 14,
+    },
+    completedTodayUnderCalendar: {
+      marginTop: 10,
+    },
+    completedTodayScheduleButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      borderRadius: 16,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      width: "100%",
+    },
+    completedTodayScheduleButtonText: {
+      color: "#FFFFFF",
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
     todayWorkoutBadge: {
       flexDirection: "row",
       alignItems: "center",
@@ -1646,9 +1807,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 14,
       borderRadius: 20,
-      paddingVertical: 15,
+      paddingVertical: 12,
       paddingHorizontal: 16,
-      marginBottom: 10,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark"
@@ -1749,11 +1909,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: "100%",
       height: "100%",
     },
+    hubLinksBlock: {
+      gap: 0,
+    },
+    hubLinksList: {
+      marginTop: 12,
+    },
     listRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      paddingVertical: 14,
+      paddingVertical: 10,
       paddingHorizontal: 2,
     },
     listRowTextBlock: {
@@ -2076,7 +2242,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     section: {
       gap: 10,
       paddingHorizontal: 2,
-      marginTop: 8,
+      marginTop: 0,
     },
     sectionDivider: {
       flexDirection: "row",

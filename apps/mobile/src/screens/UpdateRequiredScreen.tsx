@@ -42,7 +42,7 @@ export function UpdateRequiredScreen({
         />
         <Text style={styles.title}>Update required</Text>
         <Text style={styles.body}>
-          Please update FitFo to continue.
+          Fitfo v2 is required. Update in the App Store to keep using Fitfo.
         </Text>
         {currentVersion ? (
           <Text style={styles.versionMeta}>Installed version {currentVersion}</Text>

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -115,6 +116,7 @@ export function WorkoutCard({
   onReschedule,
   onSchedule,
   onStart,
+  onViewed,
   removeLabel = "Unsave",
   routine,
   theme,
@@ -125,6 +127,7 @@ export function WorkoutCard({
   onReschedule?: () => void;
   onSchedule?: () => void;
   onStart: () => void;
+  onViewed?: () => void;
   removeLabel?: string;
   routine: SavedRoutinePreview;
   theme: ReturnType<typeof getTheme>;
@@ -145,6 +148,10 @@ export function WorkoutCard({
     : getRoutineBadgeLabelForDisplay(routine.badgeLabel, { isScheduled });
   const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
   const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
+
+  useEffect(() => {
+    onViewed?.();
+  }, [onViewed]);
 
   return (
     <Pressable

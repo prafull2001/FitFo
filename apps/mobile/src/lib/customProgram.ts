@@ -368,6 +368,64 @@ export function formatProgramScheduleLabel(
   return formatProgramWeekdayList(config.weekdays);
 }
 
+export function formatProgramScheduleReviewLabel(
+  config: Pick<CustomProgramConfig, "scheduleMode" | "weekdays" | "frequency">,
+): string {
+  if (config.scheduleMode === "flexible") {
+    return "Flexible days";
+  }
+  return formatProgramWeekdayList(config.weekdays);
+}
+
+export interface ProgramTrainingWeekDayPreview {
+  weekday: CustomProgramWeekday;
+  dayShort: string;
+  sessionLabel: string;
+  isRest: boolean;
+}
+
+export function getProgramTrainingWeekPreview(
+  config: Pick<CustomProgramConfig, "frequency" | "scheduleMode" | "weekdays">,
+): ProgramTrainingWeekDayPreview[] {
+  const templates = PROGRAM_TEMPLATES[config.frequency];
+  const trainingDays = new Set<CustomProgramWeekday>();
+
+  if (config.scheduleMode === "flexible") {
+    for (const weekday of MONDAY_FIRST_WEEKDAYS.slice(0, config.frequency)) {
+      trainingDays.add(weekday);
+    }
+  } else {
+    for (const weekday of sortProgramWeekdays(config.weekdays)) {
+      trainingDays.add(weekday);
+    }
+  }
+
+  const orderedTrainingDays = MONDAY_FIRST_WEEKDAYS.filter((day) =>
+    trainingDays.has(day),
+  );
+
+  return MONDAY_FIRST_WEEKDAYS.map((weekday) => {
+    const isRest = !trainingDays.has(weekday);
+    if (isRest) {
+      return {
+        weekday,
+        dayShort: CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short.toUpperCase(),
+        sessionLabel: "Rest",
+        isRest: true,
+      };
+    }
+
+    const sessionIndex = orderedTrainingDays.indexOf(weekday);
+    const template = templates[sessionIndex % templates.length];
+    return {
+      weekday,
+      dayShort: CUSTOM_PROGRAM_WEEKDAY_LABELS[weekday].short.toUpperCase(),
+      sessionLabel: template.label,
+      isRest: false,
+    };
+  });
+}
+
 export function getProgramSplitLabel(frequency: CustomProgramFrequency): string {
   switch (frequency) {
     case 2:

@@ -1,8 +1,12 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
-  useState } from "react";
-import { Pressable,
+  useRef,
+} from "react";
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   View,
@@ -13,10 +17,7 @@ import {
   DEFAULT_SCHEDULE_TIME_MINUTES,
   formatScheduleTimeMinutes,
   minutesFrom12h,
-  presetIdForMinutes,
-  SCHEDULE_TIME_PRESETS,
   splitMinutesTo12h,
-  type ScheduleTimePresetId,
 } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -26,10 +27,125 @@ interface ScheduleTimePickerProps {
   themeMode?: ThemeMode;
   /** Hide the section header row (when a parent already shows a combined summary). */
   hideHeader?: boolean;
+  /** @deprecated Presets removed — wheel picker is always shown. */
+  defaultToCustom?: boolean;
 }
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
-const CUSTOM_MINUTES = Array.from({ length: 60 }, (_, index) => index);
+const MINUTES = Array.from({ length: 60 }, (_, index) => index);
+const PERIODS = ["AM", "PM"] as const;
+const WHEEL_ITEM_HEIGHT = 44;
+const WHEEL_VISIBLE_ROWS = 5;
+
+function WheelColumn<T extends string | number>({
+  items,
+  selectedIndex,
+  onSelectIndex,
+  formatItem,
+  styles,
+  theme,
+  width,
+}: {
+  items: readonly T[];
+  selectedIndex: number;
+  onSelectIndex: (index: number) => void;
+  formatItem: (item: T) => string;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+  width: number;
+}) {
+  const scrollRef = useRef<ScrollView | null>(null);
+  const isUserScrollingRef = useRef(false);
+  const selectedIndexRef = useRef(selectedIndex);
+  const wheelHeight = WHEEL_ITEM_HEIGHT * WHEEL_VISIBLE_ROWS;
+  const edgePadding = (wheelHeight - WHEEL_ITEM_HEIGHT) / 2;
+
+  const scrollToIndex = useCallback(
+    (index: number, animated: boolean) => {
+      const clamped = Math.max(0, Math.min(items.length - 1, index));
+      scrollRef.current?.scrollTo({
+        y: clamped * WHEEL_ITEM_HEIGHT,
+        animated,
+      });
+    },
+    [items.length],
+  );
+
+  useEffect(() => {
+    selectedIndexRef.current = selectedIndex;
+    if (isUserScrollingRef.current) {
+      return;
+    }
+    const syncId = setTimeout(() => {
+      scrollToIndex(selectedIndex, false);
+    }, 0);
+    return () => clearTimeout(syncId);
+  }, [scrollToIndex, selectedIndex]);
+
+  const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const nextIndex = Math.round(
+      event.nativeEvent.contentOffset.y / WHEEL_ITEM_HEIGHT,
+    );
+    const clamped = Math.max(0, Math.min(items.length - 1, nextIndex));
+    selectedIndexRef.current = clamped;
+    scrollToIndex(clamped, true);
+    if (clamped !== selectedIndex) {
+      onSelectIndex(clamped);
+    }
+    setTimeout(() => {
+      isUserScrollingRef.current = false;
+    }, 120);
+  };
+
+  return (
+    <View style={[styles.wheelColumn, { width }]}>
+      <ScrollView
+        ref={scrollRef}
+        bounces={false}
+        decelerationRate="fast"
+        disableIntervalMomentum
+        nestedScrollEnabled
+        onScrollBeginDrag={() => {
+          isUserScrollingRef.current = true;
+        }}
+        onMomentumScrollEnd={handleScrollEnd}
+        onScrollEndDrag={handleScrollEnd}
+        showsVerticalScrollIndicator={false}
+        snapToAlignment="start"
+        snapToInterval={WHEEL_ITEM_HEIGHT}
+        style={{ height: wheelHeight, width }}
+        contentContainerStyle={{ paddingVertical: edgePadding }}
+      >
+        {items.map((item, index) => {
+          const isSelected = index === selectedIndex;
+          return (
+            <View key={`${String(item)}-${index}`} style={styles.wheelItem}>
+              <Text
+                style={[
+                  styles.wheelItemText,
+                  isSelected ? styles.wheelItemTextSelected : null,
+                ]}
+              >
+                {formatItem(item)}
+              </Text>
+            </View>
+          );
+        })}
+      </ScrollView>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.wheelSelectionOverlay,
+          {
+            top: edgePadding,
+            height: WHEEL_ITEM_HEIGHT,
+            borderColor: theme.colors.borderSoft,
+          },
+        ]}
+      />
+    </View>
+  );
+}
 
 export function ScheduleTimePicker({
   value,
@@ -39,39 +155,31 @@ export function ScheduleTimePicker({
 }: ScheduleTimePickerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const [mode, setMode] = useState<ScheduleTimePresetId>(() =>
-    presetIdForMinutes(value),
+  const parts = useMemo(() => splitMinutesTo12h(value), [value]);
+
+  const hourIndex = Math.max(
+    0,
+    HOURS_12.indexOf(parts.hour12 as (typeof HOURS_12)[number]),
   );
-  const customParts = useMemo(() => splitMinutesTo12h(value), [value]);
+  const minuteIndex = parts.minute;
+  const periodIndex = parts.period === "PM" ? 1 : 0;
 
-  useEffect(() => {
-    setMode(presetIdForMinutes(value));
-  }, [value]);
-
-  const selectPreset = (minutes: number, presetId: ScheduleTimePresetId) => {
-    setMode(presetId);
-    onChange(minutes);
-  };
-
-  const selectCustom = () => {
-    setMode("custom");
-    onChange(minutesFrom12h(customParts.hour12, customParts.minute, customParts.period));
-  };
-
-  const updateCustom = (
-    patch: Partial<{
+  const updateTime = useCallback(
+    (patch: Partial<{
       hour12: number;
       minute: number;
       period: "AM" | "PM";
-    }>,
-  ) => {
-    const next = {
-      hour12: patch.hour12 ?? customParts.hour12,
-      minute: patch.minute ?? customParts.minute,
-      period: patch.period ?? customParts.period,
-    };
-    onChange(minutesFrom12h(next.hour12, next.minute, next.period));
-  };
+    }>) => {
+      onChange(
+        minutesFrom12h(
+          patch.hour12 ?? parts.hour12,
+          patch.minute ?? parts.minute,
+          patch.period ?? parts.period,
+        ),
+      );
+    },
+    [onChange, parts.hour12, parts.minute, parts.period],
+  );
 
   return (
     <View style={styles.block}>
@@ -82,160 +190,48 @@ export function ScheduleTimePicker({
         </View>
       )}
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.presetStrip}
+      <View
+        onMoveShouldSetResponder={(_, gestureState) =>
+          Math.abs(gestureState.dy) > Math.abs(gestureState.dx)
+        }
+        onStartShouldSetResponder={() => true}
+        style={styles.wheelCard}
       >
-        {SCHEDULE_TIME_PRESETS.map((preset) => {
-          const isSelected = mode === preset.id;
-          return (
-            <Pressable
-              key={preset.id}
-              onPress={() => selectPreset(preset.minutes, preset.id)}
-              style={[styles.presetPill, isSelected ? styles.presetPillSelected : null]}
-            >
-              <Text
-                style={[
-                  styles.presetLabel,
-                  isSelected ? styles.presetLabelSelected : null,
-                ]}
-              >
-                {preset.label}
-              </Text>
-              <Text
-                style={[
-                  styles.presetSublabel,
-                  isSelected ? styles.presetSublabelSelected : null,
-                ]}
-              >
-                {preset.sublabel}
-              </Text>
-            </Pressable>
-          );
-        })}
-        <Pressable
-          onPress={selectCustom}
-          style={[styles.presetPill, mode === "custom" ? styles.presetPillSelected : null]}
-        >
-          <Text
-            style={[
-              styles.presetLabel,
-              mode === "custom" ? styles.presetLabelSelected : null,
-            ]}
-          >
-            Custom
-          </Text>
-          <Text
-            style={[
-              styles.presetSublabel,
-              mode === "custom" ? styles.presetSublabelSelected : null,
-            ]}
-          >
-            {mode === "custom"
-              ? formatScheduleTimeMinutes(value)
-              : "Pick exact time"}
-          </Text>
-        </Pressable>
-      </ScrollView>
-
-      {mode === "custom" ? (
-        <View style={styles.customBlock}>
-          <Text style={styles.customLabel}>Hour</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.customStrip}
-          >
-            {HOURS_12.map((hour) => {
-              const isSelected = customParts.hour12 === hour;
-              return (
-                <Pressable
-                  key={hour}
-                  onPress={() => {
-                    setMode("custom");
-                    updateCustom({ hour12: hour });
-                  }}
-                  style={[
-                    styles.customPill,
-                    isSelected ? styles.customPillSelected : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.customPillText,
-                      isSelected ? styles.customPillTextSelected : null,
-                    ]}
-                  >
-                    {hour}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <Text style={styles.customLabel}>Minute</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.customStrip}
-          >
-            {CUSTOM_MINUTES.map((minute) => {
-              const isSelected = customParts.minute === minute;
-              return (
-                <Pressable
-                  key={minute}
-                  onPress={() => {
-                    setMode("custom");
-                    updateCustom({ minute });
-                  }}
-                  style={[
-                    styles.customPill,
-                    isSelected ? styles.customPillSelected : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.customPillText,
-                      isSelected ? styles.customPillTextSelected : null,
-                    ]}
-                  >
-                    {String(minute).padStart(2, "0")}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.periodRow}>
-            {(["AM", "PM"] as const).map((period) => {
-              const isSelected = customParts.period === period;
-              return (
-                <Pressable
-                  key={period}
-                  onPress={() => {
-                    setMode("custom");
-                    updateCustom({ period });
-                  }}
-                  style={[
-                    styles.periodPill,
-                    isSelected ? styles.periodPillSelected : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.periodPillText,
-                      isSelected ? styles.periodPillTextSelected : null,
-                    ]}
-                  >
-                    {period}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+        <View style={styles.wheelRow}>
+          <WheelColumn
+            formatItem={(hour) => String(hour)}
+            items={HOURS_12}
+            onSelectIndex={(index) =>
+              updateTime({ hour12: HOURS_12[index] ?? parts.hour12 })
+            }
+            selectedIndex={hourIndex}
+            styles={styles}
+            theme={theme}
+            width={72}
+          />
+          <Text style={styles.wheelColon}>:</Text>
+          <WheelColumn
+            formatItem={(minute) => String(minute).padStart(2, "0")}
+            items={MINUTES}
+            onSelectIndex={(index) => updateTime({ minute: MINUTES[index] ?? 0 })}
+            selectedIndex={minuteIndex}
+            styles={styles}
+            theme={theme}
+            width={72}
+          />
+          <WheelColumn
+            formatItem={(period) => period}
+            items={PERIODS}
+            onSelectIndex={(index) =>
+              updateTime({ period: PERIODS[index] ?? parts.period })
+            }
+            selectedIndex={periodIndex}
+            styles={styles}
+            theme={theme}
+            width={64}
+          />
         </View>
-      ) : null}
+      </View>
     </View>
   );
 }
@@ -268,112 +264,58 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    presetStrip: {
-      gap: 8,
-      paddingVertical: 2,
-      paddingRight: 8,
-    },
-    presetPill: {
-      minWidth: 88,
-      borderRadius: 16,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      alignItems: "center",
+    wheelCard: {
+      borderRadius: 20,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-    },
-    presetPillSelected: {
-      backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
-    },
-    presetLabel: {
-      color: theme.colors.textPrimary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    presetLabelSelected: {
-      color: theme.colors.surface,
-    },
-    presetSublabel: {
-      marginTop: 2,
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-    },
-    presetSublabelSelected: {
-      color: theme.colors.surface,
-      opacity: 0.9,
-    },
-    customBlock: {
-      gap: 8,
-      marginTop: 2,
-      paddingTop: 4,
-      borderTopWidth: 1,
-      borderTopColor: theme.colors.borderSoft,
-    },
-    customLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.1,
-      textTransform: "uppercase",
-    },
-    customStrip: {
-      gap: 6,
-      paddingRight: 8,
-    },
-    customPill: {
-      minWidth: 44,
-      borderRadius: 12,
       paddingVertical: 8,
-      paddingHorizontal: 10,
-      alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 12,
     },
-    customPillSelected: {
-      backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
-    },
-    customPillText: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    customPillTextSelected: {
-      color: theme.colors.surface,
-    },
-    periodRow: {
+    wheelRow: {
       flexDirection: "row",
-      gap: 8,
-    },
-    periodPill: {
-      flex: 1,
-      minHeight: 40,
-      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      gap: 4,
     },
-    periodPillSelected: {
-      backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
+    wheelColumn: {
+      height: WHEEL_ITEM_HEIGHT * WHEEL_VISIBLE_ROWS,
+      overflow: "hidden",
+      position: "relative",
     },
-    periodPillText: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
+    wheelItem: {
+      height: WHEEL_ITEM_HEIGHT,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    wheelItemText: {
+      color: theme.colors.textMuted,
+      fontSize: 22,
       fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.4,
+    },
+    wheelItemTextSelected: {
+      color: theme.colors.textPrimary,
+      fontSize: 26,
       fontWeight: "800",
     },
-    periodPillTextSelected: {
-      color: theme.colors.surface,
+    wheelSelectionOverlay: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : "rgba(15, 23, 42, 0.04)",
+    },
+    wheelColon: {
+      color: theme.colors.textMuted,
+      fontSize: 24,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      marginBottom: 2,
     },
   });

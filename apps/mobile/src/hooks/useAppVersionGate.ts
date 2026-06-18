@@ -4,8 +4,10 @@ import { AppState, type AppStateStatus } from "react-native";
 import { fetchAppVersionRequirements } from "../lib/api";
 import {
   getAppVersionPlatform,
+  getBundledMinimumSupportedVersion,
   getNativeAppVersion,
-  isAppVersionBelow,
+  isUpdateRequiredForVersion,
+  maxAppVersion,
 } from "../lib/appVersion";
 
 export type AppVersionGateState = "checking" | "allowed" | "blocked";
@@ -16,22 +18,28 @@ export function useAppVersionGate(): AppVersionGateState {
   const evaluate = useCallback(async () => {
     const currentVersion = getNativeAppVersion();
     const platform = getAppVersionPlatform();
+    const bundledMinimum = getBundledMinimumSupportedVersion();
 
     try {
       const requirements = await fetchAppVersionRequirements({
         appVersion: currentVersion,
         platform,
       });
+      const minimum = maxAppVersion(
+        requirements.minimum_supported_version,
+        bundledMinimum,
+      );
       const blocked =
         requirements.update_required ||
-        isAppVersionBelow(
-          currentVersion,
-          requirements.minimum_supported_version,
-        );
+        isUpdateRequiredForVersion(currentVersion, minimum);
       setGate(blocked ? "blocked" : "allowed");
     } catch {
-      // Fail open when offline or the API is unreachable.
-      setGate("allowed");
+      // Fail closed against the bundled floor so v1 builds cannot bypass mando offline.
+      setGate(
+        isUpdateRequiredForVersion(currentVersion, bundledMinimum)
+          ? "blocked"
+          : "allowed",
+      );
     }
   }, []);
 

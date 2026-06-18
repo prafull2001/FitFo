@@ -8,11 +8,11 @@ export function useTabBarScrollPadding(): number {
   const { width, height } = useWindowDimensions();
   const shortest = Math.min(width, height);
   // Base visual clearance for the nav chip + comfortable scroll end.
-  let pad = 128;
+  let pad = 120;
   if (shortest < 360) {
-    pad = 118;
+    pad = 112;
   } else if (shortest > 420) {
-    pad = 142;
+    pad = 130;
   }
   return pad;
 }

@@ -29,6 +29,19 @@ import { PostHogProvider } from "posthog-react-native";
 
 import { posthog } from "./src/lib/posthog";
 import {
+  getWorkoutEventContextFromRoutine,
+  inferWorkoutSource,
+  markFirstExerciseLoggedIfNeeded,
+  syncPaidUserPersonProperties,
+  trackAppOpened,
+  trackFirstExerciseLogged,
+  trackStartWorkoutTapped,
+  trackWorkoutCardViewed,
+  trackWorkoutCompleted,
+  trackWorkoutPreviewOpened,
+  type WorkoutAnalyticsSource,
+} from "./src/lib/activationAnalytics";
+import {
   getWorkoutCompletionRatio,
   maybePromptStoreReviewAfterWorkout,
   qualifiesForStoreReviewPrompt,
@@ -53,7 +66,10 @@ import {
 } from "./src/components/SavedWorkoutsCoachmark";
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
 import { BottomNav } from "./src/components/BottomNav";
-import { ScheduleAgainModal } from "./src/components/ScheduleAgainModal";
+import {
+  ScheduleWorkoutModal,
+  type ScheduleWorkoutTarget,
+} from "./src/components/ScheduleWorkoutModal";
 import { useShareIntent } from "expo-share-intent";
 import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
@@ -119,7 +135,12 @@ import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback } from "./src/lib/cancelFeedback";
-import { formatScheduleDateAndTime, DEFAULT_SCHEDULE_TIME_MINUTES, normalizeScheduleTimeMinutes } from "./src/lib/scheduleTime";
+import {
+  formatScheduleDateAndTime,
+  DEFAULT_SCHEDULE_TIME_MINUTES,
+  getTomorrowIsoDate,
+  normalizeScheduleTimeMinutes,
+} from "./src/lib/scheduleTime";
 import {
   getNextUpcomingScheduledWorkout,
   getStreakDays,
@@ -145,6 +166,7 @@ import {
   type CustomProgramGenerationMode,
   type StoredCustomProgramRecord,
 } from "./src/lib/customProgram";
+import { createTodayWorkoutRoutinePreview } from "./src/lib/generateTodayWorkout";
 import {
   buildCompletedWorkoutRequest,
   createOptimisticCompletedWorkoutRecord,
@@ -159,6 +181,7 @@ import {
   CUSTOM_DRAFT_WORKOUT_TITLE,
   createEmptyCustomWorkoutPlan,
   getCompletedWorkoutMeta,
+  isManualWorkoutInProgress,
   MANUAL_WORKOUT_IN_PROGRESS_BADGE,
   resolveManualWorkoutStatusFields,
   getCompletedWorkoutSetCount,
@@ -290,6 +313,54 @@ interface ScheduleAgainTarget {
   initialScheduledFor?: string | null;
   initialScheduledTimeMinutes?: number | null;
   mode?: "schedule" | "reschedule";
+}
+
+function buildScheduleTargetFromSavedRoutine(
+  routine: SavedRoutinePreview,
+): ScheduleWorkoutTarget {
+  const savedWorkoutId = routine.savedWorkoutId || routine.id;
+  return {
+    id: `saved-${savedWorkoutId}`,
+    title: routine.title,
+    description: routine.description ? routine.description : null,
+    workoutId: routine.workoutId ?? null,
+    jobId: routine.jobId ?? null,
+    sourceUrl: routine.sourceUrl ?? null,
+    workoutPlan: routine.workoutPlan ?? null,
+    metaLeft: routine.metaLeft,
+    metaRight: routine.metaRight,
+    badgeLabel: routine.badgeLabel ?? null,
+    thumbnailUrl: routine.thumbnailUrl ?? null,
+    savedWorkoutId,
+    mode: "schedule",
+  };
+}
+
+function buildScheduleWorkoutOptions(
+  savedWorkouts: SavedRoutinePreview[],
+  initialTarget: ScheduleWorkoutTarget,
+): ScheduleWorkoutTarget[] {
+  const fromSaved = savedWorkouts
+    .filter((routine) => !isManualWorkoutInProgress(routine.badgeLabel))
+    .map(buildScheduleTargetFromSavedRoutine);
+
+  const initialIndex = fromSaved.findIndex(
+    (option) =>
+      option.id === initialTarget.id ||
+      (initialTarget.savedWorkoutId != null &&
+        option.savedWorkoutId === initialTarget.savedWorkoutId),
+  );
+
+  if (initialIndex >= 0) {
+    if (initialIndex === 0) {
+      return fromSaved;
+    }
+    const ordered = [...fromSaved];
+    const [match] = ordered.splice(initialIndex, 1);
+    return [match, ...ordered];
+  }
+
+  return [initialTarget, ...fromSaved];
 }
 
 function buildScheduleAgainTargetFromRoutine(
@@ -646,6 +717,9 @@ export default function App() {
     useState<SavedRoutinePreview | null>(null);
   const [workoutPreviewReplayRecord, setWorkoutPreviewReplayRecord] =
     useState<CompletedWorkoutRecord | null>(null);
+  const workoutAnalyticsSourceRef = useRef<WorkoutAnalyticsSource>("unknown");
+  const appOpenedTrackedRef = useRef(false);
+  const activeSessionFirstSetLoggedRef = useRef(false);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [openManualExercisePicker, setOpenManualExercisePicker] = useState(false);
   const [isExtractSubmitting, setIsExtractSubmitting] = useState(false);
@@ -903,6 +977,15 @@ export default function App() {
     revenueCat.hasPro;
   const hasAppAccess = hasProAccess;
   const hasBillingAccess = hasProAccess;
+  const activationAnalyticsContext = useMemo(
+    () => ({
+      userId: currentUser?.id ?? null,
+      profile: currentUser,
+      isPaid: hasProAccess,
+      completedWorkoutCount: completedWorkouts.length,
+    }),
+    [completedWorkouts.length, currentUser, hasProAccess],
+  );
 
   const userPastOnboarding = Boolean(currentUser?.onboarding);
   const needsUsername = Boolean(
@@ -1084,6 +1167,31 @@ export default function App() {
     };
   }, [currentUser?.id, hasBillingAccess, isBillingCheckPending]);
 
+  useEffect(() => {
+    if (!isAuthReady || isBillingCheckPending || !hasAppAccess || !currentUser?.id) {
+      return;
+    }
+    if (appOpenedTrackedRef.current) {
+      return;
+    }
+    appOpenedTrackedRef.current = true;
+    trackAppOpened(activationAnalyticsContext, { tab: activeTab });
+  }, [
+    activationAnalyticsContext,
+    activeTab,
+    currentUser?.id,
+    hasAppAccess,
+    isAuthReady,
+    isBillingCheckPending,
+  ]);
+
+  useEffect(() => {
+    if (!currentUser?.id || isBillingCheckPending) {
+      return;
+    }
+    syncPaidUserPersonProperties(currentUser.id, hasProAccess);
+  }, [currentUser?.id, hasProAccess, isBillingCheckPending]);
+
   const resetPostLoginState = useCallback(() => {
     setActiveTab("saved");
     setActiveSession(null);
@@ -1098,6 +1206,9 @@ export default function App() {
     setSelectedSavedRoutine(null);
     setWorkoutPreviewRoutine(null);
     setWorkoutPreviewReplayRecord(null);
+    workoutAnalyticsSourceRef.current = "unknown";
+    appOpenedTrackedRef.current = false;
+    activeSessionFirstSetLoggedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -2091,6 +2202,19 @@ export default function App() {
 
   const handleReplayCompletedWorkout = useCallback(
     (record: CompletedWorkoutRecord) => {
+      workoutAnalyticsSourceRef.current = "replay";
+      activeSessionFirstSetLoggedRef.current = false;
+      trackStartWorkoutTapped(
+        {
+          ...getWorkoutEventContextFromRoutine(
+            createRoutinePreviewFromCompletedWorkout(record),
+            "replay",
+          ),
+          title: record.title,
+          workoutId: record.id,
+        },
+        activationAnalyticsContext,
+      );
       setActiveSession(createActiveSessionFromCompletedWorkout(record));
       setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
@@ -2104,7 +2228,7 @@ export default function App() {
       setIsShareDrivenIngest(false);
       resetImportFlow();
     },
-    [resetImportFlow],
+    [activationAnalyticsContext, resetImportFlow],
   );
 
   const handleReplayCompletedWorkoutWithPreview = useCallback(
@@ -2112,17 +2236,34 @@ export default function App() {
       if (!canReplayCompletedSession(record)) {
         return;
       }
+      const routine = createRoutinePreviewFromCompletedWorkout(record);
+      workoutAnalyticsSourceRef.current = "replay";
+      trackWorkoutPreviewOpened(
+        {
+          ...getWorkoutEventContextFromRoutine(routine, "replay"),
+          title: record.title ?? routine.title,
+          workoutId: record.id,
+        },
+        activationAnalyticsContext,
+      );
       setSelectedCompletedWorkout(null);
     setWorkoutCelebration(null);
       setWorkoutPreviewReplayRecord(record);
-      setWorkoutPreviewRoutine(createRoutinePreviewFromCompletedWorkout(record));
+      setWorkoutPreviewRoutine(routine);
     },
-    [],
+    [activationAnalyticsContext],
   );
 
   const handleStartSession = useCallback(
-    (routine?: SavedRoutinePreview) => {
+    (
+      routine?: SavedRoutinePreview,
+      source: WorkoutAnalyticsSource = workoutAnalyticsSourceRef.current,
+    ) => {
       const sourceRoutine = routine || latestImportedRoutine;
+      const resolvedSource =
+        source === "unknown" ? inferWorkoutSource(sourceRoutine) : source;
+      workoutAnalyticsSourceRef.current = resolvedSource;
+      activeSessionFirstSetLoggedRef.current = false;
       const tourStepNow = hubTourStepRef.current;
       const advanceTourToActiveScroll =
         POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
@@ -2157,10 +2298,10 @@ export default function App() {
         );
       }
 
-      posthog.capture("workout_started", {
-        title: sourceRoutine?.title ?? null,
-        source_url: sourceRoutine?.sourceUrl ?? null,
-      });
+      trackStartWorkoutTapped(
+        getWorkoutEventContextFromRoutine(sourceRoutine, resolvedSource),
+        activationAnalyticsContext,
+      );
       setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
@@ -2181,6 +2322,7 @@ export default function App() {
       }
     },
     [
+      activationAnalyticsContext,
       latestImportedRoutine,
       onboardingSex,
       resetImportFlow,
@@ -2189,17 +2331,25 @@ export default function App() {
 
   /** Quick-start buttons open a read-only preview; Begin starts the session. */
   const handleStartSessionWithPreview = useCallback(
-    (routine?: SavedRoutinePreview) => {
+    (
+      routine?: SavedRoutinePreview,
+      source: WorkoutAnalyticsSource = inferWorkoutSource(routine),
+    ) => {
+      workoutAnalyticsSourceRef.current = source;
       if (routine) {
+        trackWorkoutPreviewOpened(
+          getWorkoutEventContextFromRoutine(routine, source),
+          activationAnalyticsContext,
+        );
         setSelectedCompletedWorkout(null);
     setWorkoutCelebration(null);
         setWorkoutPreviewReplayRecord(null);
         setWorkoutPreviewRoutine(routine);
         return;
       }
-      handleStartSession();
+      handleStartSession(undefined, source);
     },
-    [handleStartSession],
+    [activationAnalyticsContext, handleStartSession],
   );
 
   const handleScheduleImportedWorkout = useCallback(
@@ -2718,6 +2868,34 @@ export default function App() {
     [],
   );
 
+  const handleScheduleTomorrowFromCompleted = useCallback(
+    (record: CompletedWorkoutRecord) => {
+      const meta = getCompletedWorkoutMeta(record);
+      const displayTitle = getRoutineDisplayTitle({
+        sourceUrl: record.source_url,
+        title: record.title,
+        workoutPlan: record.workout_plan,
+      });
+      setScheduleAgainError(null);
+      setScheduleAgainTarget({
+        id: record.id,
+        title: displayTitle,
+        description: record.description,
+        workoutId: record.workout_id,
+        jobId: record.job_id,
+        sourceUrl: record.source_url,
+        workoutPlan: record.workout_plan,
+        metaLeft: meta.metaLeft,
+        metaRight: meta.metaRight,
+        badgeLabel: "Scheduled",
+        savedWorkoutId: null,
+        initialScheduledFor: getTomorrowIsoDate(),
+        initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
+      });
+    },
+    [],
+  );
+
   // Schedule a workout that's already in the user's saved library. The
   // existing saved row is reused as the schedule's source — no need to
   // re-save it.
@@ -3184,18 +3362,22 @@ export default function App() {
   );
 
   const handleConfirmScheduleAgain = useCallback(
-    (scheduledFor: string, scheduledTimeMinutes: number) => {
-      if (!scheduleAgainTarget) {
-        return;
-      }
-      confirmScheduleForTarget(
-        scheduleAgainTarget,
-        scheduledFor,
-        scheduledTimeMinutes,
-      );
+    (
+      scheduledFor: string,
+      scheduledTimeMinutes: number,
+      target: ScheduleWorkoutTarget,
+    ) => {
+      confirmScheduleForTarget(target, scheduledFor, scheduledTimeMinutes);
     },
-    [confirmScheduleForTarget, scheduleAgainTarget],
+    [confirmScheduleForTarget],
   );
+
+  const scheduleWorkoutOptions = useMemo(() => {
+    if (!scheduleAgainTarget) {
+      return [];
+    }
+    return buildScheduleWorkoutOptions(savedWorkouts, scheduleAgainTarget);
+  }, [savedWorkouts, scheduleAgainTarget]);
 
   const handleInlineRescheduleChange = useCallback(
     (routine: SavedRoutinePreview, scheduledFor: string, scheduledTimeMinutes: number) => {
@@ -3321,6 +3503,16 @@ export default function App() {
       })();
     },
     [accessToken, scheduleAddWorkoutCleanup],
+  );
+
+  const handleStartGeneratedTodayWorkout = useCallback(
+    (plan: WorkoutPlan, title: string) => {
+      setIsAddWorkoutVisible(false);
+      scheduleAddWorkoutCleanup();
+      const preview = createTodayWorkoutRoutinePreview(plan, title);
+      handleStartSessionWithPreview(preview, "quick_start");
+    },
+    [handleStartSessionWithPreview, scheduleAddWorkoutCleanup],
   );
 
   const handleBuildCustomProgram = useCallback(
@@ -3592,13 +3784,18 @@ export default function App() {
         setCompletedWorkoutsLoaded(true);
         setCompletedWorkoutsError(null);
         void loadLatestLiftSnapshots(accessToken);
-        posthog.capture("workout_completed", {
-          workout_id: completed.id,
-          title: completed.title ?? null,
-          duration_seconds: durationSec > 0 ? durationSec : null,
-          exercise_count: completed.exercises?.length ?? null,
-          difficulty: difficulty ?? null,
-        });
+        trackWorkoutCompleted(
+          {
+            source: workoutAnalyticsSourceRef.current,
+            workoutId: completed.id,
+            title: completed.title ?? null,
+            exerciseCount: completed.exercises?.length ?? null,
+            durationSeconds: durationSec > 0 ? durationSec : null,
+            difficulty: difficulty ?? null,
+            scheduledWorkoutId: activeSession?.scheduledWorkoutId ?? null,
+          },
+          activationAnalyticsContext,
+        );
 
         const remainingScheduled = scheduledWorkoutIdToComplete
           ? scheduledWorkoutsRef.current.filter(
@@ -3646,6 +3843,7 @@ export default function App() {
     [
       accessToken,
       activeSession,
+      activationAnalyticsContext,
       completedWorkouts.length,
       completedWorkoutsLoaded,
       currentUser?.id,
@@ -4128,7 +4326,10 @@ export default function App() {
       );
       posthog.identify(profile.id, {
         $set: { name: profile.full_name, phone: profile.phone },
-        $set_once: { first_sign_in_date: new Date().toISOString() },
+        $set_once: {
+          first_sign_in_date: new Date().toISOString(),
+          signed_up_at: profile.created_at ?? new Date().toISOString(),
+        },
       });
       posthog.capture("apple_sign_in_completed", { user_id: profile.id });
     } catch (error) {
@@ -4238,7 +4439,10 @@ export default function App() {
         );
         posthog.identify(profile.id, {
           $set: { name: profile.full_name, phone: profile.phone },
-          $set_once: { first_sign_in_date: new Date().toISOString() },
+          $set_once: {
+            first_sign_in_date: new Date().toISOString(),
+            signed_up_at: profile.created_at ?? new Date().toISOString(),
+          },
         });
         posthog.capture(
           pendingOtpChallenge.intent === "signup" ? "sign_up_completed" : "login_completed",
@@ -4408,6 +4612,39 @@ export default function App() {
       );
     },
     [],
+  );
+
+  const handleActiveSetLogged = useCallback(
+    (payload: {
+      exerciseName: string;
+      setIndex: number;
+    }) => {
+      if (activeSessionFirstSetLoggedRef.current) {
+        return;
+      }
+      activeSessionFirstSetLoggedRef.current = true;
+
+      void (async () => {
+        const userId = currentUser?.id;
+        const isFirstSetEver = userId
+          ? await markFirstExerciseLoggedIfNeeded(userId)
+          : false;
+
+        trackFirstExerciseLogged(
+          {
+            source: workoutAnalyticsSourceRef.current,
+            title: activeSession?.title ?? null,
+            exerciseName: payload.exerciseName,
+            setIndex: payload.setIndex,
+            isFirstSetInSession: true,
+            isFirstSetEver,
+            scheduledWorkoutId: activeSession?.scheduledWorkoutId ?? null,
+          },
+          activationAnalyticsContext,
+        );
+      })();
+    },
+    [activeSession, activationAnalyticsContext, currentUser?.id],
   );
 
   const handleActiveSessionRename = useCallback((title: string) => {
@@ -4789,6 +5026,7 @@ export default function App() {
             setActiveTab("logs");
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
+          onSetLogged={handleActiveSetLogged}
           onRenameWorkout={handleActiveSessionRename}
           onFinish={handleFinishWorkout}
           onHubTourFinishButtonMeasured={(rect) => {
@@ -4887,7 +5125,7 @@ export default function App() {
           }}
           onStart={() => {
             setSelectedSavedRoutine(null);
-            handleStartSession(routine);
+            handleStartSession(routine, "hub_detail");
           }}
           onStartSessionMeasured={(rect) => {
             if (hubTourStep === "start_session") {
@@ -5092,9 +5330,13 @@ export default function App() {
             }
           }}
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
+          onScheduleTomorrow={handleScheduleTomorrowFromCompleted}
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
           onStartSession={handleStartSessionWithPreview}
           onUnschedule={handleUnscheduleWorkout}
+          onWorkoutCardViewed={(workout) =>
+            trackWorkoutCardViewed(workout, activationAnalyticsContext)
+          }
           scheduledError={scheduledWorkoutsError}
           scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
           themeMode={themeMode}
@@ -5642,6 +5884,8 @@ export default function App() {
         onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleCreateManualWorkout}
+        onStartGeneratedToday={handleStartGeneratedTodayWorkout}
+        availableEquipment={currentUser?.onboarding?.available_equipment ?? []}
         onOpenCreatorWorkouts={() => {
           handleCloseAddWorkout();
           setIsActiveWorkoutVisible(false);
@@ -5657,15 +5901,26 @@ export default function App() {
         onScheduleImported={handleScheduleImportedWorkout}
         onStartImported={() => {
           if (latestImportedRoutine) {
-            handleStartSessionWithPreview(latestImportedRoutine);
+            handleStartSessionWithPreview(latestImportedRoutine, "import");
             return;
           }
-          handleStartSession();
+          handleStartSession(undefined, "import");
         }}
         onSubmit={handleExtractWorkout}
         routine={latestImportedRoutine}
         themeMode={themeMode}
         visible={hasAppAccess && isAddWorkoutVisible}
+      />
+
+      <ScheduleWorkoutModal
+        error={scheduleAgainError}
+        initialTarget={scheduleAgainTarget}
+        isScheduling={isSchedulingAgain}
+        onClose={handleCloseScheduleAgain}
+        onConfirm={handleConfirmScheduleAgain}
+        themeMode={themeMode}
+        visible={scheduleAgainTarget != null}
+        workoutOptions={scheduleWorkoutOptions}
       />
 
       <CancellationFeedbackModal
@@ -5698,22 +5953,6 @@ export default function App() {
           visible={isCustomProgramBuilderVisible}
         />
       ) : null}
-
-      <ScheduleAgainModal
-        visible={scheduleAgainTarget != null}
-        title={scheduleAgainTarget?.title || "Workout"}
-        subtitle={scheduleAgainTarget?.description ?? undefined}
-        initialScheduledFor={scheduleAgainTarget?.initialScheduledFor}
-        initialScheduledTimeMinutes={
-          scheduleAgainTarget?.initialScheduledTimeMinutes
-        }
-        mode={scheduleAgainTarget?.mode ?? "schedule"}
-        isScheduling={isSchedulingAgain}
-        error={scheduleAgainError}
-        onClose={handleCloseScheduleAgain}
-        onConfirm={handleConfirmScheduleAgain}
-        themeMode={themeMode}
-      />
 
       <RemoveWorkoutConfirmModal
         isRemoving={isRemovingSavedWorkout}
