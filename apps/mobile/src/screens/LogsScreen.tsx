@@ -512,11 +512,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 38,
+      fontSize: 34,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      lineHeight: 42,
-      letterSpacing: -1.4,
+      lineHeight: 38,
+      letterSpacing: -1.3,
     },
     titleAccent: {
       color: theme.colors.primary,

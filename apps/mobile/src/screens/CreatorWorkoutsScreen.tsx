@@ -409,11 +409,11 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 36,
+      fontSize: 34,
       lineHeight: 38,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: -1.4,
+      letterSpacing: -1.3,
     },
     subtitle: {
       color: theme.colors.textMuted,

@@ -55,6 +55,7 @@ export function CoachScreen({
 }: CoachScreenProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
+  const accent = theme.colors.primary;
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -202,16 +203,22 @@ export function CoachScreen({
         visible={pendingDelete != null}
       />
 
-      <View style={styles.listHeader}>
-        <Text style={styles.listTitle}>Coach</Text>
+      <View style={styles.headerRow}>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.eyebrow, { color: accent }]}>Ask anything</Text>
+          <Text style={styles.title}>Coach</Text>
+        </View>
         <Pressable
           onPress={handleNewChat}
-          hitSlop={8}
-          style={({ pressed }) => [styles.newChatButton, pressed && styles.newChatButtonPressed]}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.headerActionButton,
+            pressed && styles.headerActionButtonPressed,
+          ]}
           accessibilityLabel="New chat"
           accessibilityRole="button"
         >
-          <Ionicons name="create-outline" size={22} color={theme.colors.textPrimary} />
+          <Ionicons color={accent} name="create-outline" size={22} />
         </Pressable>
       </View>
 
@@ -298,34 +305,55 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     flex: { flex: 1 },
-    listHeader: {
+    headerRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 18,
-      paddingTop: 14,
-      paddingBottom: 10,
+      paddingHorizontal: 20,
+      paddingTop: 24,
+      paddingBottom: 12,
+      gap: 12,
     },
-    listTitle: {
+    titleBlock: {
+      gap: 2,
+      flex: 1,
+    },
+    eyebrow: {
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
+    },
+    title: {
       color: colors.textPrimary,
-      fontSize: 22,
-      fontFamily: F.bold,
-      letterSpacing: -0.4,
+      fontSize: 34,
+      lineHeight: 38,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -1.4,
     },
-    newChatButton: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+    headerActionButton: {
+      width: 40,
+      height: 40,
+      borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.1)"
+          : "rgba(20, 32, 85, 0.1)",
+      ...theme.shadows.softCard,
     },
-    newChatButtonPressed: { opacity: 0.6 },
+    headerActionButtonPressed: { opacity: 0.7 },
     listContent: { paddingHorizontal: 0 },
     activeRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 18,
+      paddingHorizontal: 20,
       paddingVertical: 14,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
@@ -348,7 +376,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     row: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 18,
+      paddingHorizontal: 20,
       paddingVertical: 14,
       gap: 8,
     },
@@ -379,10 +407,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     separator: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderSoft,
-      marginLeft: 18,
+      marginLeft: 20,
     },
     emptyState: {
-      paddingHorizontal: 18,
+      paddingHorizontal: 20,
       paddingTop: 48,
       alignItems: "center",
       gap: 8,

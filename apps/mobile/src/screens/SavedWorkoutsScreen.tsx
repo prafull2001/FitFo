@@ -1519,11 +1519,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 40,
-      lineHeight: 44,
+      fontSize: 34,
+      lineHeight: 38,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -1.6,
+      letterSpacing: -1.4,
     },
 
     workoutThumb: {
