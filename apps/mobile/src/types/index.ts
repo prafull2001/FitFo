@@ -188,7 +188,31 @@ export interface SendOtpResponse {
   message: string;
 }
 
-export type AppTab = "saved" | "logs" | "coach" | "profile" | "charts";
+export type AppTab = "saved" | "logs" | "coach" | "profile" | "charts" | "ai_coach";
+
+export interface ChatCitation {
+  index: number;
+  snippet?: string;
+  source_url?: string;
+}
+
+export interface CoachChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  citations?: ChatCitation[];
+  variant?: "feature_feedback" | "set_recommendation" | "set_logged";
+  loggedSetLabel?: string;
+}
+
+export interface CoachConversation {
+  id: string;
+  title: string;
+  lastMessagePreview: string;
+  updatedAt: string;
+  messages: CoachChatMessage[];
+  type: "workout" | "general";
+  workoutTitle?: string;
+}
 
 export type AuthMode = "login" | "signup" | "otp";
 

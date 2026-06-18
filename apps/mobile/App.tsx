@@ -53,7 +53,6 @@ import {
   CancellationFeedbackModal,
   type CancellationFeedbackSubmit,
 } from "./src/components/CancellationFeedbackModal";
-import type { CoachChatMessage } from "./src/components/CoachSheet";
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
@@ -275,6 +274,8 @@ import type {
   AppTab,
   AuthMode,
   BodyWeightEntryRecord,
+  ChatCitation,
+  CoachChatMessage,
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
   OnboardingGoal,

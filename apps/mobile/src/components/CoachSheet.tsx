@@ -34,25 +34,17 @@ import {
 } from "../lib/coachFeatureFeedback";
 import {
   ChatApiError,
-  ChatCitation,
   ChatTurn,
   WorkoutContext,
   sendChatMessage,
 } from "../lib/chat";
+import type { ChatCitation, CoachChatMessage } from "../types";
 import { F } from "../lib/fonts";
 import { buildCoachQuickPrompts } from "../lib/coachQuickPrompts";
 import { MarkdownBlock, MarkdownInline, parseMarkdown } from "../lib/markdown";
 import { getTheme, radii, type ThemeMode } from "../theme";
 
-export interface CoachChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  /** Populated when the API returns grounding references for this reply. */
-  citations?: ChatCitation[];
-  /** One-time in-coach invite to submit product feedback via profile → Suggest features. */
-  variant?: "feature_feedback" | "set_recommendation" | "set_logged";
-  loggedSetLabel?: string;
-}
+export type { CoachChatMessage };
 
 interface CoachSheetProps {
   visible: boolean;
