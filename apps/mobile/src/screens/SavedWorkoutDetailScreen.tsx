@@ -4,6 +4,7 @@ import {
   useRef,
   useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -19,6 +20,9 @@ import { InlineEditableText, dismissActiveInlineEditor } from "../components/Inl
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
+import { WorkoutSchedulePicker } from "../components/WorkoutSchedulePicker";
+import { useDefaultScheduleTimeMinutes } from "../components/ScheduleTimePicker";
+import { normalizeScheduleTimeMinutes } from "../lib/scheduleTime";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
   CUSTOM_DRAFT_WORKOUT_TITLE,
@@ -64,8 +68,15 @@ interface SavedWorkoutDetailScreenProps {
   onRemove?: () => void;
   /** Open the schedule-picker for an unsaved-library routine. */
   onSchedule?: () => void;
-  /** Move an already-scheduled instance to another calendar day. */
+  /** Move an already-scheduled instance to another calendar day (modal flow). */
   onReschedule?: () => void;
+  /** Inline day/time edits for scheduled workouts — saved when user taps confirm. */
+  onRescheduleChange?: (
+    scheduledFor: string,
+    scheduledTimeMinutes: number,
+  ) => void;
+  isRescheduling?: boolean;
+  rescheduleError?: string | null;
   /** Window rect for hub tour coachmark around Start Session. */
   onStartSessionMeasured?: (rect: {
     x: number;
@@ -306,6 +317,9 @@ export function SavedWorkoutDetailScreen({
   onBack,
   onRemove,
   onReschedule,
+  onRescheduleChange,
+  isRescheduling = false,
+  rescheduleError = null,
   onSchedule,
   onStart,
   onStartSessionMeasured,
@@ -320,6 +334,43 @@ export function SavedWorkoutDetailScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const startSessionMeasureRef = useRef<View | null>(null);
+  const defaultScheduleTimeMinutes = useDefaultScheduleTimeMinutes();
+  const showInlineSchedulePicker = Boolean(
+    routine.scheduledWorkoutId && onRescheduleChange,
+  );
+  const [pickerDate, setPickerDate] = useState<string | null>(
+    routine.scheduledFor ?? null,
+  );
+  const [pickerTimeMinutes, setPickerTimeMinutes] = useState(
+    normalizeScheduleTimeMinutes(
+      routine.scheduledTimeMinutes,
+      defaultScheduleTimeMinutes,
+    ),
+  );
+  const persistedScheduleTime = normalizeScheduleTimeMinutes(
+    routine.scheduledTimeMinutes,
+    defaultScheduleTimeMinutes,
+  );
+  const hasScheduleChanges =
+    showInlineSchedulePicker &&
+    Boolean(pickerDate) &&
+    (pickerDate !== (routine.scheduledFor ?? "") ||
+      pickerTimeMinutes !== persistedScheduleTime);
+
+  useEffect(() => {
+    setPickerDate(routine.scheduledFor ?? null);
+    setPickerTimeMinutes(
+      normalizeScheduleTimeMinutes(
+        routine.scheduledTimeMinutes,
+        defaultScheduleTimeMinutes,
+      ),
+    );
+  }, [
+    defaultScheduleTimeMinutes,
+    routine.id,
+    routine.scheduledFor,
+    routine.scheduledTimeMinutes,
+  ]);
 
   const plan = routine.workoutPlan;
   const creatorHandle = getCreatorDisplayLabel(routine.sourceUrl, routine.title);
@@ -537,6 +588,21 @@ export function SavedWorkoutDetailScreen({
   const heroMetaLeft = displayMetaLeft ?? "";
   const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
 
+  const handlePickerDateChange = (scheduledFor: string) => {
+    setPickerDate(scheduledFor);
+  };
+
+  const handlePickerTimeChange = (scheduledTimeMinutes: number) => {
+    setPickerTimeMinutes(scheduledTimeMinutes);
+  };
+
+  const handleConfirmScheduleChange = () => {
+    if (!pickerDate || !hasScheduleChanges || isRescheduling) {
+      return;
+    }
+    onRescheduleChange?.(pickerDate, pickerTimeMinutes);
+  };
+
   return (
     <>
     <ScrollView
@@ -594,7 +660,54 @@ export function SavedWorkoutDetailScreen({
         ) : (
           <Text style={styles.title}>{routine.title}</Text>
         )}
-        {scheduledLabel ? (
+        {showInlineSchedulePicker ? (
+          <View style={styles.schedulePanel}>
+            <WorkoutSchedulePicker
+              currentScheduledFor={routine.scheduledFor ?? null}
+              currentScheduledTimeMinutes={routine.scheduledTimeMinutes ?? null}
+              onDateChange={handlePickerDateChange}
+              onTimeChange={handlePickerTimeChange}
+              scheduledTimeMinutes={pickerTimeMinutes}
+              selectedDate={pickerDate}
+              themeMode={themeMode}
+            />
+            {rescheduleError ? (
+              <Text style={styles.scheduleError}>{rescheduleError}</Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isRescheduling
+                  ? "Saving schedule"
+                  : hasScheduleChanges
+                    ? "Save schedule"
+                    : "No schedule changes"
+              }
+              disabled={!hasScheduleChanges || isRescheduling}
+              onPress={handleConfirmScheduleChange}
+              style={({ pressed }) => [
+                styles.scheduleSaveButton,
+                !hasScheduleChanges || isRescheduling
+                  ? styles.scheduleSaveButtonDisabled
+                  : null,
+                pressed && hasScheduleChanges && !isRescheduling
+                  ? styles.scheduleSaveButtonPressed
+                  : null,
+              ]}
+            >
+              {isRescheduling ? (
+                <>
+                  <ActivityIndicator color={theme.colors.surface} size="small" />
+                  <Text style={styles.scheduleSaveButtonText}>Saving…</Text>
+                </>
+              ) : (
+                <Text style={styles.scheduleSaveButtonText}>
+                  {hasScheduleChanges ? "Save schedule" : "No changes"}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        ) : scheduledLabel ? (
           <Text style={styles.completedAt}>Scheduled for {scheduledLabel}</Text>
         ) : null}
         {canEdit ? (
@@ -696,7 +809,7 @@ export function SavedWorkoutDetailScreen({
             />
           </Pressable>
         ) : null}
-        {onReschedule ? (
+        {onReschedule && !showInlineSchedulePicker ? (
           <Pressable
             onPress={onReschedule}
             style={({ pressed }) => [
@@ -1481,6 +1594,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
+    },
+    schedulePanel: {
+      marginTop: 4,
+      borderRadius: theme.radii.large,
+      backgroundColor: theme.colors.surface,
+      padding: 14,
+      gap: 8,
+    },
+    scheduleError: {
+      color: theme.colors.error,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    scheduleSaveButton: {
+      marginTop: 4,
+      minHeight: 46,
+      borderRadius: 14,
+      backgroundColor: theme.colors.primary,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 16,
+    },
+    scheduleSaveButtonDisabled: {
+      opacity: 0.5,
+    },
+    scheduleSaveButtonPressed: {
+      opacity: 0.9,
+    },
+    scheduleSaveButtonText: {
+      color: theme.colors.surface,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     summary: {
       color: theme.colors.surface,

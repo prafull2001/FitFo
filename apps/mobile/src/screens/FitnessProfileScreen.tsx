@@ -15,6 +15,13 @@ import {
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { EquipmentSelector } from "../components/EquipmentSelector";
+import {
+  DEFAULT_AVAILABLE_EQUIPMENT,
+  formatEquipmentSummary,
+  normalizeEquipmentList,
+  type EquipmentToken,
+} from "../lib/equipment";
 import {
   cmToInches,
   computeAgeFromBirthDate,
@@ -43,6 +50,7 @@ type FitnessProfileField =
   | "body"
   | "trainingDays"
   | "goals"
+  | "equipment"
   | "instagram"
   | "sex"
   | "experience"
@@ -182,6 +190,10 @@ function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnbo
     sex: onboarding?.sex ?? "prefer_not_to_say",
     training_split: onboarding?.training_split ?? "ppl",
     weight_lbs: finitePositive(onboarding?.weight_lbs, DEFAULT_WEIGHT_LBS),
+    available_equipment:
+      normalizeEquipmentList(onboarding?.available_equipment).length > 0
+        ? normalizeEquipmentList(onboarding?.available_equipment)
+        : [...DEFAULT_AVAILABLE_EQUIPMENT],
   };
 }
 
@@ -309,6 +321,9 @@ export function FitnessProfileScreen({
     useState<ExperienceLevel>("intermediate");
   const [trainingSplit, setTrainingSplit] = useState<TrainingSplit>("ppl");
   const [customSplitNotes, setCustomSplitNotes] = useState("");
+  const [availableEquipment, setAvailableEquipment] = useState<EquipmentToken[]>(
+    [...DEFAULT_AVAILABLE_EQUIPMENT],
+  );
   const [instagramHandle, setInstagramHandle] = useState(
     profile.instagram_handle ?? "",
   );
@@ -330,6 +345,11 @@ export function FitnessProfileScreen({
     setExperienceLevel(payload.experience_level);
     setTrainingSplit(payload.training_split);
     setCustomSplitNotes(payload.custom_split_notes ?? "");
+    setAvailableEquipment(
+      normalizeEquipmentList(payload.available_equipment).length > 0
+        ? normalizeEquipmentList(payload.available_equipment)
+        : [...DEFAULT_AVAILABLE_EQUIPMENT],
+    );
   }
 
   useEffect(() => {
@@ -400,8 +420,10 @@ export function FitnessProfileScreen({
       sex,
       training_split: trainingSplit,
       weight_lbs: hasValidWeight ? numericWeight : basePayload.weight_lbs,
+      available_equipment: availableEquipment,
     };
   }, [
+    availableEquipment,
     basePayload,
     birthDateIso,
     computedAge,
@@ -427,6 +449,8 @@ export function FitnessProfileScreen({
         return dayOptions.includes(daysPerWeek as (typeof dayOptions)[number]);
       case "goals":
         return selectedGoals.length > 0;
+      case "equipment":
+        return availableEquipment.length > 0;
       case "instagram":
         return isInstagramValid && !instagramIsUnchanged;
       case "sex":
@@ -444,6 +468,7 @@ export function FitnessProfileScreen({
     hasValidWeight,
     instagramIsUnchanged,
     isInstagramValid,
+    availableEquipment.length,
     selectedGoals.length,
   ]);
 
@@ -664,6 +689,14 @@ export function FitnessProfileScreen({
           value={formatGoals(currentPayload.goals)}
         />
         <ProfileFieldRow
+          icon="barbell-outline"
+          label="Equipment"
+          onPress={() => openEditor("equipment")}
+          styles={styles}
+          theme={theme}
+          value={formatEquipmentSummary(availableEquipment)}
+        />
+        <ProfileFieldRow
           icon="logo-instagram"
           label="Instagram"
           onPress={() => openEditor("instagram")}
@@ -877,6 +910,14 @@ export function FitnessProfileScreen({
             })}
           </View>
         );
+      case "equipment":
+        return (
+          <EquipmentSelector
+            onChange={setAvailableEquipment}
+            selected={availableEquipment}
+            themeMode={themeMode}
+          />
+        );
       case "instagram":
         return (
           <View style={styles.editorStack}>
@@ -994,6 +1035,8 @@ function getFieldLabel(field: FitnessProfileField): string {
       return "Training days";
     case "goals":
       return "Goals";
+    case "equipment":
+      return "Equipment";
     case "instagram":
       return "Instagram";
     case "sex":
@@ -1015,6 +1058,8 @@ function getFieldTitle(field: FitnessProfileField): string {
       return "How many days can you train?";
     case "goals":
       return "What drives you?";
+    case "equipment":
+      return "What equipment do you have?";
     case "instagram":
       return "Instagram handle";
     case "sex":
@@ -1036,6 +1081,8 @@ function getFieldSubtitle(field: FitnessProfileField): string {
       return "Choose the weekly frequency Fitfo should plan around.";
     case "goals":
       return "Pick all that fit your current training.";
+    case "equipment":
+      return "We'll tailor programs and suggestions to what you can actually use.";
     case "instagram":
       return "Connect your handle for profile personalization and future social features.";
     case "sex":

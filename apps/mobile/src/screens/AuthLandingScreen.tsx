@@ -67,13 +67,19 @@ import {
   useLocalization,
 } from "../lib/localization";
 import { ONBOARDING_TRANSLATION_SOURCES } from "../lib/translationSources";
+import { EquipmentSelector } from "../components/EquipmentSelector";
+import {
+  DEFAULT_AVAILABLE_EQUIPMENT,
+  normalizeEquipmentList,
+  type EquipmentToken,
+} from "../lib/equipment";
 
-const AUTH_SLIDE_INDEX = 10;
+const AUTH_SLIDE_INDEX = 11;
 const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
 const AGE_ITEM_WIDTH = 56;
 const AGE_ITEM_GAP = 8;
 const AGE_SNAP_INTERVAL = AGE_ITEM_WIDTH + AGE_ITEM_GAP;
-const TRY_DEMO_SLIDE_INDEX = 7;
+const TRY_DEMO_SLIDE_INDEX = 8;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -745,6 +751,13 @@ export function AuthLandingScreen({
   const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>(
     initialOnboardingPayload?.goals ?? [],
   );
+  const [selectedEquipment, setSelectedEquipment] = useState<EquipmentToken[]>(
+    () =>
+      normalizeEquipmentList(initialOnboardingPayload?.available_equipment).length >
+      0
+        ? normalizeEquipmentList(initialOnboardingPayload?.available_equipment)
+        : [...DEFAULT_AVAILABLE_EQUIPMENT],
+  );
   const [weightLbs, setWeightLbs] = useState(initialWeightParts.lbs);
   const [weightKg, setWeightKg] = useState(initialWeightParts.kg);
   const [heightFeet, setHeightFeet] = useState(initialHeightParts.feet);
@@ -965,6 +978,7 @@ export function AuthLandingScreen({
       !hasValidBirthDate ||
       !birthDateIso ||
       computedAge == null ||
+      selectedEquipment.length === 0 ||
       // Block the signup slide if the user hasn't picked a username yet (or
       // their pick is unavailable / mid-check) so we never end up with an
       // onboarded account that has a null username.
@@ -979,6 +993,7 @@ export function AuthLandingScreen({
       days_per_week: 4,
       experience_level: "intermediate",
       goals: selectedGoals,
+      available_equipment: selectedEquipment,
       height_inches: totalHeightInches,
       sex,
       training_split: "ppl",
@@ -994,6 +1009,7 @@ export function AuthLandingScreen({
     hasValidWeight,
     numericWeight,
     selectedGoals,
+    selectedEquipment,
     sex,
     totalHeightInches,
   ]);
@@ -1449,8 +1465,24 @@ export function AuthLandingScreen({
 
         <StepSlide
           back={back}
-          canContinue={hasValidWeight && hasValidHeight}
+          canContinue={selectedEquipment.length > 0}
           index={5}
+          next={next}
+          title="What equipment do you have?"
+          subtitle="We'll tailor programs and workouts to what you can actually use."
+          width={width}
+        >
+          <EquipmentSelector
+            onChange={setSelectedEquipment}
+            selected={selectedEquipment}
+            themeMode={themeMode}
+          />
+        </StepSlide>
+
+        <StepSlide
+          back={back}
+          canContinue={hasValidWeight && hasValidHeight}
+          index={6}
           next={next}
           title="Height and weight"
           subtitle="This gives progress charts a baseline. You can edit it any time."
@@ -1500,7 +1532,7 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
-          index={6}
+          index={7}
           next={next}
           title="Pick your username."
           subtitle="This handle is unique to you. We'll lock it in when you sign up."
@@ -1561,7 +1593,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={7}
+          index={8}
           next={next}
           showContinue={tryStage === "workout"}
           title="Take it for a spin."
@@ -1850,7 +1882,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={8}
+          index={9}
           next={next}
           title="Multi-month programs. Scheduled."
           subtitle="Build a program from your goals. Fitfo drops every session on your calendar and nudges you when it's time."
@@ -1863,7 +1895,7 @@ export function AuthLandingScreen({
           back={back}
           canContinue
           compact
-          index={9}
+          index={10}
           next={next}
           title="A coach that reads your body."
           subtitle="Open chat. The coach already sees what's ready, what's still recovering, and what to hit next."

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from twilio.base.exceptions import TwilioRestException
 
 from app.routers.deps import require_access_payload, require_profile_id
+from app.data import exercise_catalog as exercise_catalog_data
 from app.services.fitfo_pro_access import embed_fitfo_pro_bypass
 from app.schemas.auth import (
     AccountStatusRequest,
@@ -159,6 +160,9 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
         "experience_level": str(body.experience_level),
         "age": body.age,
         "birth_date": (body.birth_date or "").strip() or None,
+        "available_equipment": exercise_catalog_data.normalize_equipment_list(
+            body.available_equipment or []
+        ),
     }
 
 

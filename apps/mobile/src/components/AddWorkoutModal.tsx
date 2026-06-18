@@ -741,7 +741,7 @@ export function AddWorkoutModal({
                         Train with creators
                       </Text>
                       <Text style={styles.creatorBannerSubtitle}>
-                        Real programs from coaches you follow
+                        Real programs from coaches
                       </Text>
                     </View>
                     <View style={styles.creatorBannerChevron}>

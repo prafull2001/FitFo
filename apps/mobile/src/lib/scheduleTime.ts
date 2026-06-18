@@ -71,6 +71,16 @@ export function formatScheduleDateAndTime(
   return `${dateLabel} at ${timeLabel}`;
 }
 
+export function normalizeScheduleTimeMinutes(
+  value: number | null | undefined,
+  fallback = DEFAULT_SCHEDULE_TIME_MINUTES,
+): number {
+  if (typeof value === "number" && value >= 0 && value <= 1439) {
+    return value;
+  }
+  return fallback;
+}
+
 export function formatScheduleDateLabel(scheduledFor: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
   if (!match) {

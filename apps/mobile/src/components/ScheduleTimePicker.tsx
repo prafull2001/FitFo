@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useState } from "react";
 import { Pressable,
@@ -23,6 +24,8 @@ interface ScheduleTimePickerProps {
   value: number;
   onChange: (minutes: number) => void;
   themeMode?: ThemeMode;
+  /** Hide the section header row (when a parent already shows a combined summary). */
+  hideHeader?: boolean;
 }
 
 const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
@@ -32,6 +35,7 @@ export function ScheduleTimePicker({
   value,
   onChange,
   themeMode = "light",
+  hideHeader = false,
 }: ScheduleTimePickerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -39,6 +43,10 @@ export function ScheduleTimePicker({
     presetIdForMinutes(value),
   );
   const customParts = useMemo(() => splitMinutesTo12h(value), [value]);
+
+  useEffect(() => {
+    setMode(presetIdForMinutes(value));
+  }, [value]);
 
   const selectPreset = (minutes: number, presetId: ScheduleTimePresetId) => {
     setMode(presetId);
@@ -67,10 +75,12 @@ export function ScheduleTimePicker({
 
   return (
     <View style={styles.block}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Pick a time</Text>
-        <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
-      </View>
+      {hideHeader ? null : (
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>Time</Text>
+          <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
+        </View>
+      )}
 
       <ScrollView
         horizontal
@@ -124,106 +134,108 @@ export function ScheduleTimePicker({
           >
             {mode === "custom"
               ? formatScheduleTimeMinutes(value)
-              : "Any time"}
+              : "Pick exact time"}
           </Text>
         </Pressable>
       </ScrollView>
 
-      <View style={styles.customBlock}>
-        <Text style={styles.customLabel}>Hour</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.customStrip}
-        >
-          {HOURS_12.map((hour) => {
-            const isSelected = customParts.hour12 === hour;
-            return (
-              <Pressable
-                key={hour}
-                onPress={() => {
-                  setMode("custom");
-                  updateCustom({ hour12: hour });
-                }}
-                style={[
-                  styles.customPill,
-                  isSelected ? styles.customPillSelected : null,
-                ]}
-              >
-                <Text
+      {mode === "custom" ? (
+        <View style={styles.customBlock}>
+          <Text style={styles.customLabel}>Hour</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.customStrip}
+          >
+            {HOURS_12.map((hour) => {
+              const isSelected = customParts.hour12 === hour;
+              return (
+                <Pressable
+                  key={hour}
+                  onPress={() => {
+                    setMode("custom");
+                    updateCustom({ hour12: hour });
+                  }}
                   style={[
-                    styles.customPillText,
-                    isSelected ? styles.customPillTextSelected : null,
+                    styles.customPill,
+                    isSelected ? styles.customPillSelected : null,
                   ]}
                 >
-                  {hour}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.customPillText,
+                      isSelected ? styles.customPillTextSelected : null,
+                    ]}
+                  >
+                    {hour}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-        <Text style={styles.customLabel}>Minute</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.customStrip}
-        >
-          {CUSTOM_MINUTES.map((minute) => {
-            const isSelected = customParts.minute === minute;
-            return (
-              <Pressable
-                key={minute}
-                onPress={() => {
-                  setMode("custom");
-                  updateCustom({ minute });
-                }}
-                style={[
-                  styles.customPill,
-                  isSelected ? styles.customPillSelected : null,
-                ]}
-              >
-                <Text
+          <Text style={styles.customLabel}>Minute</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.customStrip}
+          >
+            {CUSTOM_MINUTES.map((minute) => {
+              const isSelected = customParts.minute === minute;
+              return (
+                <Pressable
+                  key={minute}
+                  onPress={() => {
+                    setMode("custom");
+                    updateCustom({ minute });
+                  }}
                   style={[
-                    styles.customPillText,
-                    isSelected ? styles.customPillTextSelected : null,
+                    styles.customPill,
+                    isSelected ? styles.customPillSelected : null,
                   ]}
                 >
-                  {String(minute).padStart(2, "0")}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.customPillText,
+                      isSelected ? styles.customPillTextSelected : null,
+                    ]}
+                  >
+                    {String(minute).padStart(2, "0")}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-        <View style={styles.periodRow}>
-          {(["AM", "PM"] as const).map((period) => {
-            const isSelected = customParts.period === period;
-            return (
-              <Pressable
-                key={period}
-                onPress={() => {
-                  setMode("custom");
-                  updateCustom({ period });
-                }}
-                style={[
-                  styles.periodPill,
-                  isSelected ? styles.periodPillSelected : null,
-                ]}
-              >
-                <Text
+          <View style={styles.periodRow}>
+            {(["AM", "PM"] as const).map((period) => {
+              const isSelected = customParts.period === period;
+              return (
+                <Pressable
+                  key={period}
+                  onPress={() => {
+                    setMode("custom");
+                    updateCustom({ period });
+                  }}
                   style={[
-                    styles.periodPillText,
-                    isSelected ? styles.periodPillTextSelected : null,
+                    styles.periodPill,
+                    isSelected ? styles.periodPillSelected : null,
                   ]}
                 >
-                  {period}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={[
+                      styles.periodPillText,
+                      isSelected ? styles.periodPillTextSelected : null,
+                    ]}
+                  >
+                    {period}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -298,6 +310,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     customBlock: {
       gap: 8,
       marginTop: 2,
+      paddingTop: 4,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.borderSoft,
     },
     customLabel: {
       color: theme.colors.textMuted,

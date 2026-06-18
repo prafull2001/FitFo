@@ -1580,6 +1580,7 @@ def upsert_profile_onboarding(
     age: int,
     custom_split_notes: Optional[str] = None,
     birth_date: Optional[str] = None,
+    available_equipment: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     supa = get_supabase()
     cleaned_goals = list(dict.fromkeys(goal.strip() for goal in goals if goal.strip()))
@@ -1606,6 +1607,7 @@ def upsert_profile_onboarding(
         "height_inches": height_inches,
         "experience_level": experience_level,
         "age": age,
+        "available_equipment": list(available_equipment or []),
     }
     if birth_date:
         payload["birth_date"] = birth_date

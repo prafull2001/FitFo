@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.routers.deps import require_profile_id
+from app.data import exercise_catalog as exercise_catalog_data
 from app.schemas.voice_workouts import VoiceDraftPayload, VoiceDraftResponse
 from app.services import recovery_map, supabase_db, voice_workout
 from app.services.rate_limit import voice_draft_limiter
@@ -135,6 +136,10 @@ async def create_voice_draft(
     existing_plan = _parse_existing_draft(existingWorkoutDraft)
     profile = supabase_db.get_profile_by_id(profile_id)
     recovery_block = _recovery_block(profile_id)
+    onboarding = (profile or {}).get("onboarding") or {}
+    profile_equipment = exercise_catalog_data.normalize_equipment_list(
+        onboarding.get("available_equipment") or []
+    )
 
     tmp_path: Optional[Path] = None
     try:
@@ -147,6 +152,7 @@ async def create_voice_draft(
             source=source,
             profile=profile,
             recovery_block=recovery_block,
+            equipment=profile_equipment,
             existing_plan=existing_plan,
         )
     except WhisperError as exc:

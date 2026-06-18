@@ -1,5 +1,7 @@
 import {
-  useMemo } from "react";
+  useMemo,
+  useCallback,
+} from "react";
 import {
   ActivityIndicator,
   Image,
@@ -24,6 +26,11 @@ import {
 import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
 import { useFollowedCreators } from "../hooks/useFollowedCreators";
 import { creatorMatchesFollow } from "../lib/followedCreatorsStorage";
+import {
+  DEFAULT_AVAILABLE_EQUIPMENT,
+  normalizeEquipmentList,
+  workoutPlanMatchesEquipment,
+} from "../lib/equipment";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -35,6 +42,7 @@ interface CreatorWorkoutsScreenProps {
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
   userId?: string | null;
+  availableEquipment?: string[] | null;
 }
 
 interface ShelfItem {
@@ -128,29 +136,54 @@ export function CreatorWorkoutsScreen({
   onOpenWorkout,
   themeMode = "dark",
   userId = null,
+  availableEquipment = null,
 }: CreatorWorkoutsScreenProps) {
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = createStyles(theme, accent);
+  const equipmentFilter = useMemo(
+    () =>
+      normalizeEquipmentList(availableEquipment).length > 0
+        ? normalizeEquipmentList(availableEquipment)
+        : [...DEFAULT_AVAILABLE_EQUIPMENT],
+    [availableEquipment],
+  );
 
   const { catalog, loading } = useCreatorWorkoutCatalog();
   const { followedRefs } = useFollowedCreators(userId);
 
+  const creatorHasCompatibleWorkout = useCallback(
+    (creator: CreatorWorkoutCatalog) =>
+      creator.workouts.some((workout) =>
+        workoutPlanMatchesEquipment(workout.plan, equipmentFilter),
+      ),
+    [equipmentFilter],
+  );
+
   const followedCreators = useMemo(
-    () => catalog.filter((creator) => creatorMatchesFollow(creator, followedRefs)),
-    [catalog, followedRefs],
+    () =>
+      catalog
+        .filter((creator) => creatorMatchesFollow(creator, followedRefs))
+        .filter(creatorHasCompatibleWorkout),
+    [catalog, creatorHasCompatibleWorkout, followedRefs],
   );
 
   const discoverCreators = useMemo(
-    () => catalog.filter((creator) => !creatorMatchesFollow(creator, followedRefs)),
-    [catalog, followedRefs],
+    () =>
+      catalog
+        .filter((creator) => !creatorMatchesFollow(creator, followedRefs))
+        .filter(creatorHasCompatibleWorkout),
+    [catalog, creatorHasCompatibleWorkout, followedRefs],
   );
 
   const shelf = useMemo<ShelfItem[]>(() => {
     const items: ShelfItem[] = [];
     for (const creator of catalog) {
       for (const workout of creator.workouts) {
+        if (!workoutPlanMatchesEquipment(workout.plan, equipmentFilter)) {
+          continue;
+        }
         items.push({
           key: `${creator.id}:${workout.id}`,
           creator,
@@ -160,7 +193,7 @@ export function CreatorWorkoutsScreen({
       }
     }
     return items;
-  }, [catalog]);
+  }, [catalog, equipmentFilter]);
 
   const featured = shelf[0] ?? null;
   const trending = featured ? shelf.slice(1) : shelf;

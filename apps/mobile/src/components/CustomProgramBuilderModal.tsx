@@ -22,6 +22,7 @@ import {
   getProgramSplitLabel,
   getSupportedProgramGoalsFromOnboarding,
   isCustomProgramSupportedGoal,
+  resolveProgramEquipment,
   sortProgramWeekdays,
   validateCustomProgramConfig,
   type CustomProgramBuildResult,
@@ -31,6 +32,9 @@ import {
   type CustomProgramSupportedGoal,
   type CustomProgramWeekday,
 } from "../lib/customProgram";
+import { EquipmentSelector } from "./EquipmentSelector";
+import { formatEquipmentSummary } from "../lib/equipment";
+import type { EquipmentToken } from "../lib/equipment";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ExperienceLevel, UserProfile } from "../types";
@@ -50,6 +54,7 @@ type BuilderStep =
   | "frequency"
   | "goals"
   | "experience"
+  | "equipment"
   | "schedule"
   | "review"
   | "complete";
@@ -58,6 +63,7 @@ const STEPS: readonly BuilderStep[] = [
   "frequency",
   "goals",
   "experience",
+  "equipment",
   "schedule",
   "review",
 ] as const;
@@ -112,6 +118,8 @@ function stepTitle(step: BuilderStep): string {
       return "Reconfirm your goals";
     case "experience":
       return "Lifting experience";
+    case "equipment":
+      return "What equipment do you have?";
     case "schedule":
       return "Pick your gym days";
     case "review":
@@ -157,6 +165,9 @@ export function CustomProgramBuilderModal({
       initialConfig,
     ),
   );
+  const [availableEquipment, setAvailableEquipment] = useState<EquipmentToken[]>(() =>
+    resolveProgramEquipment(initialConfig, profile.onboarding?.available_equipment),
+  );
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [buildResult, setBuildResult] =
@@ -186,6 +197,9 @@ export function CustomProgramBuilderModal({
     );
     setScheduleMode(initialConfig?.scheduleMode ?? "fixed");
     setWeekdays(resolveInitialWeekdays(nextFrequency, initialConfig));
+    setAvailableEquipment(
+      resolveProgramEquipment(initialConfig, profile.onboarding?.available_equipment),
+    );
     setError(null);
     setIsSubmitting(false);
     setBuildResult(null);
@@ -208,19 +222,30 @@ export function CustomProgramBuilderModal({
       experienceLevel,
       scheduleMode,
       weekdays: selectedWeekdays,
+      availableEquipment,
     }),
-    [experienceLevel, frequency, goals, scheduleMode, selectedWeekdays],
+    [
+      availableEquipment,
+      experienceLevel,
+      frequency,
+      goals,
+      scheduleMode,
+      selectedWeekdays,
+    ],
   );
 
   const canAdvance = useMemo(() => {
     if (step === "goals") {
       return hasBuildMuscle;
     }
+    if (step === "equipment") {
+      return availableEquipment.length > 0;
+    }
     if (step === "schedule") {
       return scheduleMode === "flexible" || selectedWeekdays.length === frequency;
     }
     return true;
-  }, [frequency, hasBuildMuscle, scheduleMode, selectedWeekdays.length, step]);
+  }, [availableEquipment.length, frequency, hasBuildMuscle, scheduleMode, selectedWeekdays.length, step]);
 
   const handleSelectFrequency = (next: CustomProgramFrequency) => {
     setFrequency(next);
@@ -442,6 +467,14 @@ export function CustomProgramBuilderModal({
             })}
           </View>
         );
+      case "equipment":
+        return (
+          <EquipmentSelector
+            onChange={setAvailableEquipment}
+            selected={availableEquipment}
+            themeMode={themeMode}
+          />
+        );
       case "schedule":
         return (
           <View style={styles.stack}>
@@ -543,6 +576,10 @@ export function CustomProgramBuilderModal({
               value={hasFatLoss ? "Build Muscle + Lose Fat" : "Build Muscle"}
             />
             <SummaryRow label="Experience" value={experienceLevel} />
+            <SummaryRow
+              label="Equipment"
+              value={formatEquipmentSummary(availableEquipment)}
+            />
             <SummaryRow label="Schedule" value={selectedWeekdayLabel} />
           </View>
         );

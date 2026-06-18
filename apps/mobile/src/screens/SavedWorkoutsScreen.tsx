@@ -284,6 +284,7 @@ function CompletedTodayWorkoutRow({
 
 function TodayWorkoutHubCard({
   accessibilityLabel,
+  ctaIcon = "arrow-forward",
   eyebrowRight,
   leading,
   onPress,
@@ -292,6 +293,7 @@ function TodayWorkoutHubCard({
   title,
 }: {
   accessibilityLabel: string;
+  ctaIcon?: keyof typeof Ionicons.glyphMap;
   eyebrowRight?: string | null;
   leading: ReactNode;
   onPress: () => void;
@@ -335,7 +337,7 @@ function TodayWorkoutHubCard({
         </Text>
       </View>
       <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
-        <Ionicons color="#FFFFFF" name="arrow-forward" size={18} />
+        <Ionicons color="#FFFFFF" name={ctaIcon} size={18} />
       </View>
     </Pressable>
   );
@@ -397,6 +399,7 @@ function StartTodayWorkoutEmpty({
   return (
     <TodayWorkoutHubCard
       accessibilityLabel="Add or schedule today's workout"
+      ctaIcon="add"
       leading={
         <View style={styles.todayHubIconWrap}>
           <Ionicons color={accent} name="calendar-outline" size={20} />
@@ -689,122 +692,6 @@ function StatTile({
         {caption}
       </Text>
     </View>
-  );
-}
-
-function UpcomingWorkoutRow({
-  onOpen,
-  onReschedule,
-  onStart,
-  routine,
-  theme,
-}: {
-  onOpen: () => void;
-  onReschedule: () => void;
-  onStart: () => void;
-  routine: SavedRoutinePreview;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
-
-  const scheduledDate = useMemo(() => {
-    if (!routine.scheduledFor) {
-      return null;
-    }
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(routine.scheduledFor.trim());
-    if (!match) {
-      return null;
-    }
-    const [, year, month, day] = match;
-    return new Date(
-      Number.parseInt(year, 10),
-      Number.parseInt(month, 10) - 1,
-      Number.parseInt(day, 10),
-      0,
-      0,
-      0,
-      0,
-    );
-  }, [routine.scheduledFor]);
-
-  const dayLabel = scheduledDate
-    ? DAY_LABELS[scheduledDate.getDay()].toUpperCase()
-    : "-";
-  const dayNumber = scheduledDate ? `${scheduledDate.getDate()}` : "-";
-  const monthLabel = scheduledDate
-    ? MONTH_LABELS[scheduledDate.getMonth()]
-    : "";
-  const timeLabel =
-    typeof routine.scheduledTimeMinutes === "number"
-      ? formatScheduleTimeMinutes(routine.scheduledTimeMinutes)
-      : null;
-
-  return (
-    <Pressable
-      onPress={onOpen}
-      accessibilityRole="button"
-      accessibilityLabel={`Open scheduled workout: ${routine.title}`}
-      style={({ pressed }) => [
-        styles.upcomingRow,
-        pressed ? styles.upcomingRowPressed : null,
-      ]}
-    >
-      <View style={styles.upcomingDatePill}>
-        <Text style={styles.upcomingDateLabel}>{dayLabel}</Text>
-        <Text style={styles.upcomingDateNumber}>{dayNumber}</Text>
-        <Text style={styles.upcomingDateMonth}>{monthLabel}</Text>
-      </View>
-      <View style={styles.upcomingContent}>
-        <Text numberOfLines={1} style={styles.upcomingTitle}>
-          {routine.title}
-        </Text>
-        <Text numberOfLines={1} style={styles.upcomingMetaText}>
-          {routine.metaLeft} • {routine.metaRight}
-        </Text>
-        {timeLabel ? (
-          <View style={styles.upcomingTimeRow}>
-            <Ionicons
-              color={theme.colors.textMuted}
-              name="time-outline"
-              size={12}
-            />
-            <Text style={styles.upcomingTimeText}>{timeLabel}</Text>
-          </View>
-        ) : null}
-      </View>
-      <View style={styles.upcomingActionRow}>
-        <Pressable
-          onPress={onReschedule}
-          hitSlop={6}
-          style={({ pressed }) => [
-            styles.upcomingCalendarButton,
-            pressed ? styles.bentoPressed : null,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Change workout date"
-        >
-          <Ionicons
-            color={theme.colors.textPrimary}
-            name="calendar-outline"
-            size={16}
-          />
-        </Pressable>
-        <Pressable
-          onPress={onStart}
-          style={({ pressed }) => [
-            styles.upcomingStartButton,
-            { backgroundColor: accent },
-            pressed ? styles.bentoPressed : null,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Start ${routine.title}`}
-        >
-          <Text style={styles.upcomingStartButtonText}>Start Session</Text>
-          <Ionicons color="#FFFFFF" name="chevron-forward" size={12} />
-        </Pressable>
-      </View>
-    </Pressable>
   );
 }
 
@@ -1448,11 +1335,22 @@ export function SavedWorkoutsScreen({
               ) : null}
             </View>
             {upcomingWorkouts.map((routine) => (
-              <UpcomingWorkoutRow
+              <WorkoutCard
                 key={`upcoming-${routine.id}`}
-                onReschedule={() => onRescheduleScheduledWorkout(routine)}
+                accent="scheduled"
                 onOpen={() => onOpenWorkout(routine)}
+                onRemove={
+                  routine.scheduledWorkoutId
+                    ? () => onUnschedule(routine.scheduledWorkoutId || routine.id)
+                    : undefined
+                }
+                onReschedule={
+                  routine.scheduledWorkoutId
+                    ? () => onRescheduleScheduledWorkout(routine)
+                    : undefined
+                }
                 onStart={() => onStartSession(routine)}
+                removeLabel="Unschedule"
                 routine={routine}
                 theme={theme}
               />
@@ -2533,116 +2431,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
       marginTop: 8,
-    },
-
-    upcomingRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      borderRadius: 18,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 12,
-      paddingHorizontal: 12,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
-    },
-    upcomingRowPressed: {
-      opacity: 0.92,
-    },
-    upcomingDatePill: {
-      width: 56,
-      flexShrink: 0,
-      paddingVertical: 8,
-      paddingHorizontal: 4,
-      alignItems: "center",
-      borderRadius: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    upcomingDateLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 9,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.1,
-    },
-    upcomingDateNumber: {
-      marginTop: 2,
-      color: theme.colors.textPrimary,
-      fontSize: 18,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    upcomingDateMonth: {
-      marginTop: 2,
-      color: theme.colors.textMuted,
-      fontSize: 9,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    upcomingContent: {
-      flex: 1,
-      flexShrink: 1,
-      gap: 4,
-      minWidth: 0,
-      overflow: "hidden",
-    },
-    upcomingTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
-    },
-    upcomingMetaText: {
-      color: theme.colors.textSecondary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      flexShrink: 1,
-    },
-    upcomingTimeRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-    },
-    upcomingTimeText: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    upcomingActionRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      flexShrink: 0,
-    },
-    upcomingCalendarButton: {
-      width: 38,
-      height: 38,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    upcomingStartButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 4,
-      minHeight: 38,
-      borderRadius: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-    },
-    upcomingStartButtonText: {
-      color: "#FFFFFF",
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
 
     emptyStateCard: {

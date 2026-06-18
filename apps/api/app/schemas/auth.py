@@ -37,6 +37,7 @@ class UserOnboardingResponse(BaseModel):
     height_inches: int = Field(..., ge=36, le=96)
     experience_level: ExperienceLevel
     age: int = Field(..., ge=ONBOARDING_MIN_AGE, le=ONBOARDING_MAX_AGE)
+    available_equipment: List[str] = Field(default_factory=list)
     completed_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
@@ -173,6 +174,7 @@ class SaveOnboardingRequest(BaseModel):
     height_inches: int = Field(..., ge=36, le=96)
     experience_level: ExperienceLevel
     age: int = Field(..., ge=ONBOARDING_MIN_AGE, le=ONBOARDING_MAX_AGE)
+    available_equipment: List[str] = Field(default_factory=list)
     birth_date: Optional[str] = Field(
         default=None,
         description="ISO calendar date YYYY-MM-DD from onboarding birthday step.",

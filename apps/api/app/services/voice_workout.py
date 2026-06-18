@@ -143,6 +143,9 @@ def _profile_block(profile: Optional[Mapping[str, Any]]) -> str:
     sex = onboarding.get("sex")
     if sex and sex != "prefer_not_to_say":
         parts.append(f"Sex: {sex}")
+    equipment = cat.normalize_equipment_list(onboarding.get("available_equipment") or [])
+    if equipment:
+        parts.append(f"Available equipment: {', '.join(equipment)}")
     return "; ".join(parts) if parts else "No onboarding details available."
 
 

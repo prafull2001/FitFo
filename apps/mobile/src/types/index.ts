@@ -124,6 +124,7 @@ export interface UserOnboarding {
   height_inches: number;
   experience_level: ExperienceLevel;
   age: number;
+  available_equipment?: string[];
   birth_date?: string | null;
   completed_at: string | null;
   created_at: string | null;
@@ -271,6 +272,7 @@ export interface SaveOnboardingRequest {
   height_inches: number;
   experience_level: ExperienceLevel;
   age: number;
+  available_equipment?: string[];
   /** ISO calendar date (YYYY-MM-DD) from the birthday step. */
   birth_date?: string | null;
 }

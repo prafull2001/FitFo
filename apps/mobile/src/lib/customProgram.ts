@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import {
+  DEFAULT_AVAILABLE_EQUIPMENT,
+  exerciseFitsAvailableEquipment,
+  normalizeEquipmentList,
+  type EquipmentToken,
+} from "./equipment";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
+import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
 import { DEFAULT_SCHEDULE_TIME_MINUTES } from "./scheduleTime";
 import type {
   ExperienceLevel,
@@ -24,6 +31,7 @@ export interface CustomProgramConfig {
   experienceLevel: ExperienceLevel;
   scheduleMode: CustomProgramScheduleMode;
   weekdays: CustomProgramWeekday[];
+  availableEquipment: EquipmentToken[];
 }
 
 export interface CustomProgramBuildResult {
@@ -407,6 +415,9 @@ export function validateCustomProgramConfig(
   if (!config.goals.includes("build_muscle")) {
     return "Muscle Building is required for this program. Add it to continue, or check back soon for fat-loss-only programming.";
   }
+  if (config.availableEquipment.length === 0) {
+    return "Select the equipment you have access to.";
+  }
   if (config.scheduleMode === "flexible") {
     return null;
   }
@@ -418,6 +429,21 @@ export function validateCustomProgramConfig(
 
 function getCustomProgramStorageKey(userId: string) {
   return `${CUSTOM_PROGRAM_STORAGE_PREFIX}${userId}`;
+}
+
+export function resolveProgramEquipment(
+  config?: Partial<CustomProgramConfig> | null,
+  profileEquipment?: readonly string[] | null,
+): EquipmentToken[] {
+  const fromConfig = normalizeEquipmentList(config?.availableEquipment);
+  if (fromConfig.length > 0) {
+    return fromConfig;
+  }
+  const fromProfile = normalizeEquipmentList(profileEquipment);
+  if (fromProfile.length > 0) {
+    return fromProfile;
+  }
+  return [...DEFAULT_AVAILABLE_EQUIPMENT];
 }
 
 export async function readStoredCustomProgramRecord(
@@ -432,6 +458,10 @@ export async function readStoredCustomProgramRecord(
     if (!parsed?.config || !parsed.startDateIso || !parsed.endDateIso) {
       return null;
     }
+    parsed.config = {
+      ...parsed.config,
+      availableEquipment: resolveProgramEquipment(parsed.config),
+    };
     return parsed;
   } catch {
     return null;
@@ -523,15 +553,29 @@ function strengthExercise(spec: ProgramExerciseSpec): WorkoutExercise {
   };
 }
 
-function fatLossCardioExercise(): WorkoutExercise {
+function fatLossCardioExercise(
+  availableEquipment: EquipmentToken[] = DEFAULT_AVAILABLE_EQUIPMENT,
+): WorkoutExercise {
+  if (availableEquipment.includes("machine")) {
+    return {
+      name: "Stairmaster",
+      sets: null,
+      reps: null,
+      duration_sec: 20 * 60,
+      rest_sec: null,
+      notes:
+        "Keep heart rate at 130-140 bpm. Alternatives: stationary cycling or a 12% incline treadmill walk for the same 20 minutes and heart-rate target.",
+    };
+  }
+
   return {
-    name: "Stairmaster",
+    name: "Jump Rope",
     sets: null,
     reps: null,
     duration_sec: 20 * 60,
     rest_sec: null,
     notes:
-      "Keep heart rate at 130-140 bpm. Alternatives: stationary cycling or a 12% incline treadmill walk for the same 20 minutes and heart-rate target.",
+      "Keep heart rate at 130-140 bpm. Brisk walking, marching in place, or bodyweight cardio circuits work too.",
   };
 }
 
@@ -548,34 +592,107 @@ function dedicatedCardioExercise(spec: ProgramExerciseSpec): WorkoutExercise {
   };
 }
 
+function adaptExerciseForEquipment(
+  spec: ProgramExerciseSpec,
+  template: WorkoutTemplate,
+  availableEquipment: EquipmentToken[],
+): ProgramExerciseSpec {
+  const entry = matchCatalogExercise(spec.name);
+  if (
+    !entry ||
+    exerciseFitsAvailableEquipment(entry.equipment, availableEquipment)
+  ) {
+    return spec;
+  }
+
+  const recommendations = getExerciseSwapRecommendations(spec.name, {
+    equipment: availableEquipment,
+    muscleGroups: template.muscleGroups,
+    workoutType: template.cardioOnly ? "cardio" : "hypertrophy",
+  });
+
+  const replacement = recommendations.find((candidate) => {
+    const candidateEntry = matchCatalogExercise(candidate.name);
+    return (
+      candidateEntry &&
+      exerciseFitsAvailableEquipment(
+        candidateEntry.equipment,
+        availableEquipment,
+      )
+    );
+  });
+
+  if (!replacement) {
+    return spec;
+  }
+
+  return {
+    ...spec,
+    name: replacement.name,
+  };
+}
+
+function adaptTemplateForEquipment(
+  template: WorkoutTemplate,
+  availableEquipment: EquipmentToken[],
+): WorkoutTemplate {
+  if (availableEquipment.length === 0) {
+    return template;
+  }
+  return {
+    ...template,
+    exercises: template.exercises.map((spec) =>
+      adaptExerciseForEquipment(spec, template, availableEquipment),
+    ),
+  };
+}
+
 function equipmentForTemplate(
   template: WorkoutTemplate,
   includesFatLossCardio: boolean,
+  availableEquipment: EquipmentToken[],
 ): string[] {
-  const equipment = new Set<string>();
-  if (!template.cardioOnly) {
-    equipment.add("machines");
-    equipment.add("cables");
-    equipment.add("free weights");
+  const equipment = new Set<EquipmentToken>();
+
+  for (const spec of template.exercises) {
+    const entry = matchCatalogExercise(spec.name);
+    for (const token of entry?.equipment ?? []) {
+      const normalized = normalizeEquipmentList([token])[0];
+      if (normalized) {
+        equipment.add(normalized);
+      }
+    }
   }
+
+  if (equipment.size === 0 && !template.cardioOnly) {
+    for (const token of availableEquipment) {
+      equipment.add(token);
+    }
+  }
+
   if (template.cardioOnly || includesFatLossCardio) {
-    equipment.add("cardio equipment");
+    equipment.add("bodyweight");
   }
-  return Array.from(equipment);
+
+  return [...equipment];
 }
 
 function buildWorkoutPlan(
   template: WorkoutTemplate,
   config: CustomProgramConfig,
 ): WorkoutPlan {
+  const adaptedTemplate = adaptTemplateForEquipment(
+    template,
+    config.availableEquipment,
+  );
   const includesFatLossCardio =
-    config.goals.includes("lose_fat") && !template.cardioOnly;
-  const exercises = template.cardioOnly
-    ? template.exercises.map(dedicatedCardioExercise)
-    : template.exercises.map(strengthExercise);
+    config.goals.includes("lose_fat") && !adaptedTemplate.cardioOnly;
+  const exercises = adaptedTemplate.cardioOnly
+    ? adaptedTemplate.exercises.map(dedicatedCardioExercise)
+    : adaptedTemplate.exercises.map(strengthExercise);
   const blocks = [
     {
-      name: template.cardioOnly ? "Cardio" : template.label,
+      name: adaptedTemplate.cardioOnly ? "Cardio" : adaptedTemplate.label,
       exercises,
     },
   ];
@@ -583,7 +700,7 @@ function buildWorkoutPlan(
   if (includesFatLossCardio) {
     blocks.push({
       name: "Fat Loss Cardio",
-      exercises: [fatLossCardioExercise()],
+      exercises: [fatLossCardioExercise(config.availableEquipment)],
     });
   }
 
@@ -592,10 +709,14 @@ function buildWorkoutPlan(
     : "Muscle Building";
 
   return {
-    title: `Fitfo ${template.label}`,
-    workout_type: template.cardioOnly ? "cardio" : "hypertrophy",
-    muscle_groups: template.muscleGroups,
-    equipment: equipmentForTemplate(template, includesFatLossCardio),
+    title: `Fitfo ${adaptedTemplate.label}`,
+    workout_type: adaptedTemplate.cardioOnly ? "cardio" : "hypertrophy",
+    muscle_groups: adaptedTemplate.muscleGroups,
+    equipment: equipmentForTemplate(
+      adaptedTemplate,
+      includesFatLossCardio,
+      config.availableEquipment,
+    ),
     blocks,
     notes: `${UNIVERSAL_PLAN_NOTES}\nProgram goal: ${goalLabel}.`,
   };

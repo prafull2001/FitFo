@@ -119,7 +119,7 @@ import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback } from "./src/lib/cancelFeedback";
-import { formatScheduleDateAndTime } from "./src/lib/scheduleTime";
+import { formatScheduleDateAndTime, DEFAULT_SCHEDULE_TIME_MINUTES, normalizeScheduleTimeMinutes } from "./src/lib/scheduleTime";
 import {
   getNextUpcomingScheduledWorkout,
   getStreakDays,
@@ -292,6 +292,32 @@ interface ScheduleAgainTarget {
   mode?: "schedule" | "reschedule";
 }
 
+function buildScheduleAgainTargetFromRoutine(
+  routine: SavedRoutinePreview,
+  mode: "schedule" | "reschedule" = "reschedule",
+): ScheduleAgainTarget {
+  const scheduledWorkoutId =
+    routine.scheduledWorkoutId?.trim() || routine.id;
+  return {
+    id: scheduledWorkoutId,
+    scheduledWorkoutId,
+    title: routine.title,
+    description: routine.description ? routine.description : null,
+    workoutId: routine.workoutId ?? null,
+    jobId: routine.jobId ?? null,
+    sourceUrl: routine.sourceUrl ?? null,
+    workoutPlan: routine.workoutPlan ?? null,
+    metaLeft: routine.metaLeft,
+    metaRight: routine.metaRight,
+    badgeLabel: routine.badgeLabel ?? "Scheduled",
+    thumbnailUrl: routine.thumbnailUrl ?? null,
+    savedWorkoutId: routine.savedWorkoutId ?? null,
+    initialScheduledFor: routine.scheduledFor ?? null,
+    initialScheduledTimeMinutes: routine.scheduledTimeMinutes ?? null,
+    mode,
+  };
+}
+
 type AuthSubmitMode = "login" | "signup" | "otp" | "apple" | "bootstrap";
 
 interface ScheduledConfirmationState {
@@ -301,7 +327,7 @@ interface ScheduledConfirmationState {
   origin: "share" | "manual";
 }
 
-const AUTH_LANDING_AUTH_INDEX = 10;
+const AUTH_LANDING_AUTH_INDEX = 11;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -655,6 +681,9 @@ export default function App() {
     useState<ScheduleAgainTarget | null>(null);
   const [isSchedulingAgain, setIsSchedulingAgain] = useState(false);
   const [scheduleAgainError, setScheduleAgainError] = useState<string | null>(null);
+  const [detailRescheduleError, setDetailRescheduleError] = useState<string | null>(
+    null,
+  );
   const [isSavingImportedWorkout, setIsSavingImportedWorkout] = useState(false);
   const [isCancellationFeedbackVisible, setIsCancellationFeedbackVisible] =
     useState(false);
@@ -2731,24 +2760,7 @@ export default function App() {
         return;
       }
       setScheduleAgainError(null);
-      setScheduleAgainTarget({
-        id: scheduledWorkoutId,
-        scheduledWorkoutId,
-        title: routine.title,
-        description: routine.description ? routine.description : null,
-        workoutId: routine.workoutId ?? null,
-        jobId: routine.jobId ?? null,
-        sourceUrl: routine.sourceUrl ?? null,
-        workoutPlan: routine.workoutPlan ?? null,
-        metaLeft: routine.metaLeft,
-        metaRight: routine.metaRight,
-        badgeLabel: routine.badgeLabel ?? "Scheduled",
-        thumbnailUrl: routine.thumbnailUrl ?? null,
-        savedWorkoutId: routine.savedWorkoutId ?? null,
-        initialScheduledFor: routine.scheduledFor ?? null,
-        initialScheduledTimeMinutes: routine.scheduledTimeMinutes ?? null,
-        mode: "reschedule",
-      });
+      setScheduleAgainTarget(buildScheduleAgainTargetFromRoutine(routine));
     },
     [],
   );
@@ -2766,17 +2778,21 @@ export default function App() {
     async (
       scheduledFor: string,
       scheduledTimeMinutes: number,
-      options?: { swapWith?: ScheduledWorkoutRecord; postponeProgramTail?: boolean },
+      options?: {
+        swapWith?: ScheduledWorkoutRecord;
+        postponeProgramTail?: boolean;
+        target?: ScheduleAgainTarget;
+        skipConfirmation?: boolean;
+      },
     ) => {
-      if (!accessToken || !scheduleAgainTarget) {
+      const activeTarget = options?.target ?? scheduleAgainTarget;
+      if (!accessToken || !activeTarget) {
         return;
       }
 
       const scheduledWorkoutId =
-        scheduleAgainTarget.scheduledWorkoutId?.trim() ||
-        (scheduleAgainTarget.mode === "reschedule"
-          ? scheduleAgainTarget.id
-          : null);
+        activeTarget.scheduledWorkoutId?.trim() ||
+        (activeTarget.mode === "reschedule" ? activeTarget.id : null);
 
       setIsSchedulingAgain(true);
       setScheduleAgainError(null);
@@ -2809,11 +2825,11 @@ export default function App() {
         if (scheduledWorkoutId) {
           const tailShiftUpdates =
             options?.postponeProgramTail &&
-            scheduleAgainTarget.initialScheduledFor
+            activeTarget.initialScheduledFor
               ? getCustomProgramTailShiftUpdates(
                   scheduledWorkoutsRef.current,
                   scheduledWorkoutId,
-                  scheduleAgainTarget.initialScheduledFor,
+                  activeTarget.initialScheduledFor,
                   scheduledFor,
                 )
               : [];
@@ -2826,14 +2842,14 @@ export default function App() {
             },
           );
           let swapped: ScheduledWorkoutRecord | null = null;
-          if (options?.swapWith && scheduleAgainTarget.initialScheduledFor) {
+          if (options?.swapWith && activeTarget.initialScheduledFor) {
             swapped = await updateScheduledWorkout(
               accessToken,
               options.swapWith.id,
               {
-                scheduled_for: scheduleAgainTarget.initialScheduledFor,
+                scheduled_for: activeTarget.initialScheduledFor,
                 scheduled_time_minutes:
-                  scheduleAgainTarget.initialScheduledTimeMinutes ??
+                  activeTarget.initialScheduledTimeMinutes ??
                   options.swapWith.scheduled_time_minutes ??
                   scheduledTimeMinutes,
               },
@@ -2886,19 +2902,34 @@ export default function App() {
             void scheduleWorkoutReminder(swapped);
           }
           setScheduledWorkoutsError(null);
-          setScheduleAgainTarget(null);
+          if (!options?.target) {
+            setScheduleAgainTarget(null);
+          } else {
+            setDetailRescheduleError(null);
+          }
+          setSelectedSavedRoutine((current) => {
+            if (
+              !current ||
+              current.scheduledWorkoutId !== scheduledWorkoutId
+            ) {
+              return current;
+            }
+            return createScheduledRoutinePreview(scheduled);
+          });
           applyCelebrationNextSession(
             scheduled,
-            scheduleAgainTarget.title,
+            activeTarget.title,
             scheduledTimeMinutes,
           );
-          setScheduledConfirmation({
-            title: scheduleAgainTarget.title,
-            scheduledFor: scheduled.scheduled_for,
-            scheduledTimeMinutes:
-              scheduled.scheduled_time_minutes ?? scheduledTimeMinutes,
-            origin: "manual",
-          });
+          if (!options?.skipConfirmation) {
+            setScheduledConfirmation({
+              title: activeTarget.title,
+              scheduledFor: scheduled.scheduled_for,
+              scheduledTimeMinutes:
+                scheduled.scheduled_time_minutes ?? scheduledTimeMinutes,
+              origin: "manual",
+            });
+          }
           return;
         }
 
@@ -2907,25 +2938,25 @@ export default function App() {
         // mirror the workout into the saved library first so the schedule has a
         // persistent source record (same pattern as scheduling freshly
         // imported workouts).
-        let sourceWorkoutId: string | null = scheduleAgainTarget.savedWorkoutId;
-        let sourceWorkoutWorkoutId: string | null = scheduleAgainTarget.workoutId;
-        let sourceJobId: string | null = scheduleAgainTarget.jobId;
-        let sourceSourceUrl: string | null = scheduleAgainTarget.sourceUrl;
+        let sourceWorkoutId: string | null = activeTarget.savedWorkoutId;
+        let sourceWorkoutWorkoutId: string | null = activeTarget.workoutId;
+        let sourceJobId: string | null = activeTarget.jobId;
+        let sourceSourceUrl: string | null = activeTarget.sourceUrl;
         let scheduleThumbnailUrl: string | null =
-          scheduleAgainTarget.thumbnailUrl ?? null;
+          activeTarget.thumbnailUrl ?? null;
 
         if (!sourceWorkoutId) {
           const saved = await saveWorkoutForLater(accessToken, {
-            workout_id: scheduleAgainTarget.workoutId,
-            job_id: scheduleAgainTarget.jobId,
-            source_url: scheduleAgainTarget.sourceUrl,
-            thumbnail_url: scheduleAgainTarget.thumbnailUrl ?? null,
-            title: scheduleAgainTarget.title,
-            description: scheduleAgainTarget.description,
-            meta_left: scheduleAgainTarget.metaLeft,
-            meta_right: scheduleAgainTarget.metaRight,
-            badge_label: scheduleAgainTarget.badgeLabel,
-            workout_plan: scheduleAgainTarget.workoutPlan,
+            workout_id: activeTarget.workoutId,
+            job_id: activeTarget.jobId,
+            source_url: activeTarget.sourceUrl,
+            thumbnail_url: activeTarget.thumbnailUrl ?? null,
+            title: activeTarget.title,
+            description: activeTarget.description,
+            meta_left: activeTarget.metaLeft,
+            meta_right: activeTarget.metaRight,
+            badge_label: activeTarget.badgeLabel,
+            workout_plan: activeTarget.workoutPlan,
           });
           sourceWorkoutId = saved.id;
           sourceWorkoutWorkoutId = saved.workout_id ?? null;
@@ -2949,12 +2980,12 @@ export default function App() {
           thumbnail_url: scheduleThumbnailUrl,
           scheduled_for: scheduledFor,
           scheduled_time_minutes: scheduledTimeMinutes,
-          title: scheduleAgainTarget.title,
-          description: scheduleAgainTarget.description,
-          meta_left: scheduleAgainTarget.metaLeft,
-          meta_right: scheduleAgainTarget.metaRight,
-          badge_label: scheduleAgainTarget.badgeLabel,
-          workout_plan: scheduleAgainTarget.workoutPlan,
+          title: activeTarget.title,
+          description: activeTarget.description,
+          meta_left: activeTarget.metaLeft,
+          meta_right: activeTarget.metaRight,
+          badge_label: activeTarget.badgeLabel,
+          workout_plan: activeTarget.workoutPlan,
         });
         setScheduledWorkouts((current) => {
           const withoutDuplicate = current.filter(
@@ -2969,29 +3000,52 @@ export default function App() {
 
         setSavedWorkoutsError(null);
         setScheduledWorkoutsError(null);
-        setScheduleAgainTarget(null);
+        if (!options?.target) {
+          setScheduleAgainTarget(null);
+        }
         applyCelebrationNextSession(
           scheduled,
-          scheduleAgainTarget.title,
+          activeTarget.title,
           scheduledTimeMinutes,
         );
-        setScheduledConfirmation({
-          title: scheduleAgainTarget.title,
-          scheduledFor: scheduled.scheduled_for,
-          scheduledTimeMinutes:
-            scheduled.scheduled_time_minutes ?? scheduledTimeMinutes,
-          origin: "manual",
-        });
+        if (!options?.skipConfirmation) {
+          setScheduledConfirmation({
+            title: activeTarget.title,
+            scheduledFor: scheduled.scheduled_for,
+            scheduledTimeMinutes:
+              scheduled.scheduled_time_minutes ?? scheduledTimeMinutes,
+            origin: "manual",
+          });
+        }
       } catch (error) {
         if (error instanceof ApiError && error.status === 402) {
           openUpgradePrompt(error.message);
           return;
         }
-        setScheduleAgainError(
+        const message =
           error instanceof Error
             ? error.message
-            : "Unable to schedule that workout right now.",
-        );
+            : "Unable to schedule that workout right now.";
+        if (options?.target) {
+          setDetailRescheduleError(message);
+          const revertId =
+            activeTarget.scheduledWorkoutId?.trim() ||
+            (activeTarget.mode === "reschedule" ? activeTarget.id : null);
+          setSelectedSavedRoutine((current) => {
+            if (!current || current.scheduledWorkoutId !== revertId) {
+              return current;
+            }
+            return {
+              ...current,
+              scheduledFor: activeTarget.initialScheduledFor ?? current.scheduledFor,
+              scheduledTimeMinutes:
+                activeTarget.initialScheduledTimeMinutes ??
+                current.scheduledTimeMinutes,
+            };
+          });
+        } else {
+          setScheduleAgainError(message);
+        }
       } finally {
         setIsSchedulingAgain(false);
       }
@@ -2999,25 +3053,28 @@ export default function App() {
     [accessToken, openUpgradePrompt, scheduleAgainTarget],
   );
 
-  const handleConfirmScheduleAgain = useCallback(
-    (scheduledFor: string, scheduledTimeMinutes: number) => {
-      if (!scheduleAgainTarget) {
-        return;
-      }
-
+  const confirmScheduleForTarget = useCallback(
+    (
+      target: ScheduleAgainTarget,
+      scheduledFor: string,
+      scheduledTimeMinutes: number,
+      options?: { skipConfirmation?: boolean },
+    ) => {
       const scheduledWorkoutId =
-        scheduleAgainTarget.scheduledWorkoutId?.trim() ||
-        (scheduleAgainTarget.mode === "reschedule"
-          ? scheduleAgainTarget.id
-          : null);
+        target.scheduledWorkoutId?.trim() ||
+        (target.mode === "reschedule" ? target.id : null);
       const isCustomProgramReschedule =
-        scheduleAgainTarget.mode === "reschedule" &&
-        isCustomProgramScheduledWorkout(scheduleAgainTarget.badgeLabel);
-      const initialScheduledFor = scheduleAgainTarget.initialScheduledFor;
+        target.mode === "reschedule" &&
+        isCustomProgramScheduledWorkout(target.badgeLabel);
+      const initialScheduledFor = target.initialScheduledFor;
       const isForwardProgramMove =
         isCustomProgramReschedule &&
         Boolean(initialScheduledFor) &&
         daysBetweenIsoDates(initialScheduledFor!, scheduledFor) > 0;
+      const performBase = {
+        target,
+        skipConfirmation: options?.skipConfirmation,
+      };
 
       if (scheduledWorkoutId) {
         const conflict = scheduledWorkoutsRef.current.find(
@@ -3027,6 +3084,25 @@ export default function App() {
             row.id !== scheduledWorkoutId,
         );
         if (conflict) {
+          if (options?.skipConfirmation) {
+            const scheduledWorkoutId =
+              target.scheduledWorkoutId?.trim() ||
+              (target.mode === "reschedule" ? target.id : null);
+            if (scheduledWorkoutId) {
+              setSelectedSavedRoutine((current) => {
+                if (!current || current.scheduledWorkoutId !== scheduledWorkoutId) {
+                  return current;
+                }
+                return {
+                  ...current,
+                  scheduledFor: target.initialScheduledFor ?? current.scheduledFor,
+                  scheduledTimeMinutes:
+                    target.initialScheduledTimeMinutes ??
+                    current.scheduledTimeMinutes,
+                };
+              });
+            }
+          }
           if (isForwardProgramMove) {
             const buttons: Array<{
               text: string;
@@ -3041,6 +3117,7 @@ export default function App() {
                 text: "Postpone program",
                 onPress: () => {
                   void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
+                    ...performBase,
                     postponeProgramTail: true,
                   });
                 },
@@ -3051,6 +3128,7 @@ export default function App() {
                 text: "Swap",
                 onPress: () => {
                   void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
+                    ...performBase,
                     swapWith: conflict,
                   });
                 },
@@ -3079,6 +3157,7 @@ export default function App() {
               text: "Swap days",
               onPress: () => {
                 void performScheduleAgain(scheduledFor, scheduledTimeMinutes, {
+                  ...performBase,
                   swapWith: conflict,
                 });
               },
@@ -3087,7 +3166,7 @@ export default function App() {
           buttons.push({
             text: "Schedule anyway",
             onPress: () => {
-              void performScheduleAgain(scheduledFor, scheduledTimeMinutes);
+              void performScheduleAgain(scheduledFor, scheduledTimeMinutes, performBase);
             },
           });
           Alert.alert(
@@ -3099,9 +3178,47 @@ export default function App() {
         }
       }
 
-      void performScheduleAgain(scheduledFor, scheduledTimeMinutes);
+      void performScheduleAgain(scheduledFor, scheduledTimeMinutes, performBase);
     },
-    [performScheduleAgain, scheduleAgainTarget],
+    [performScheduleAgain],
+  );
+
+  const handleConfirmScheduleAgain = useCallback(
+    (scheduledFor: string, scheduledTimeMinutes: number) => {
+      if (!scheduleAgainTarget) {
+        return;
+      }
+      confirmScheduleForTarget(
+        scheduleAgainTarget,
+        scheduledFor,
+        scheduledTimeMinutes,
+      );
+    },
+    [confirmScheduleForTarget, scheduleAgainTarget],
+  );
+
+  const handleInlineRescheduleChange = useCallback(
+    (routine: SavedRoutinePreview, scheduledFor: string, scheduledTimeMinutes: number) => {
+      if (!routine.scheduledWorkoutId) {
+        return;
+      }
+      const persistedTime = normalizeScheduleTimeMinutes(
+        routine.scheduledTimeMinutes,
+        DEFAULT_SCHEDULE_TIME_MINUTES,
+      );
+      if (
+        scheduledFor === (routine.scheduledFor ?? "") &&
+        scheduledTimeMinutes === persistedTime
+      ) {
+        return;
+      }
+      const target = buildScheduleAgainTargetFromRoutine(routine);
+      setDetailRescheduleError(null);
+      confirmScheduleForTarget(target, scheduledFor, scheduledTimeMinutes, {
+        skipConfirmation: true,
+      });
+    },
+    [confirmScheduleForTarget],
   );
 
   const handleCreateManualWorkout = useCallback(() => {
@@ -3240,6 +3357,7 @@ export default function App() {
           days_per_week: config.frequency,
           experience_level: config.experienceLevel,
           goals: mergeProgramGoalsIntoOnboarding(onboarding.goals, config.goals),
+          available_equipment: config.availableEquipment,
           height_inches: onboarding.height_inches,
           sex: onboarding.sex ?? "prefer_not_to_say",
           training_split: trainingSplitForCustomProgram(config.frequency),
@@ -4761,6 +4879,7 @@ export default function App() {
           onBack={() => {
             setSelectedSavedRoutine(null);
             setOpenManualExercisePicker(false);
+            setDetailRescheduleError(null);
             if (hubTourStep === "start_session") {
               setHubTourStep("library_demo");
               setHubTourCoachRect(null);
@@ -4795,11 +4914,20 @@ export default function App() {
               ? undefined
               : () => handleRequestScheduleSavedWorkout(routine)
           }
-          onReschedule={
+          onRescheduleChange={
             isScheduledView
-              ? () => handleRequestRescheduleScheduledWorkout(routine)
+              ? (scheduledFor, scheduledTimeMinutes) =>
+                  handleInlineRescheduleChange(
+                    routine,
+                    scheduledFor,
+                    scheduledTimeMinutes,
+                  )
               : undefined
           }
+          isRescheduling={
+            isScheduledView && isSchedulingAgain && scheduleAgainTarget == null
+          }
+          rescheduleError={isScheduledView ? detailRescheduleError : null}
           onUpdate={handleUpdateSavedRoutine}
           openExercisePickerOnMount={openManualExercisePicker}
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
@@ -4886,6 +5014,7 @@ export default function App() {
             onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser?.id ?? null}
+            availableEquipment={currentUser?.onboarding?.available_equipment ?? null}
           />
         );
       }
