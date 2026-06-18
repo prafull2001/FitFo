@@ -1,11 +1,35 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { CoachChatMessage, CoachConversation } from "../types";
+import { replaceEmDashes } from "./replaceEmDashes";
 
 const KEY_PREFIX = "@fitfo:coach-conversations";
 
 function storageKey(userId: string): string {
   return `${KEY_PREFIX}:${userId}`;
+}
+
+export function normalizeConversationTitle(title: string): string {
+  const trimmed = title.trim();
+  const chatDateMatch = trimmed.match(/^Chat\s*[\u2014\u2013-]\s*(.+)$/);
+  if (chatDateMatch) {
+    return `Chat - ${chatDateMatch[1].trim()}`;
+  }
+  return replaceEmDashes(trimmed);
+}
+
+export function isDefaultChatTitle(title: string): boolean {
+  return /^Chat\s*[\u2014\u2013-]\s/.test(title.trim());
+}
+
+export function normalizeCoachConversations(
+  conversations: CoachConversation[],
+): CoachConversation[] {
+  return conversations.map((conversation) => ({
+    ...conversation,
+    title: normalizeConversationTitle(conversation.title),
+    lastMessagePreview: sanitizeCoachText(conversation.lastMessagePreview),
+  }));
 }
 
 export async function readCoachConversations(
@@ -17,7 +41,14 @@ export async function readCoachConversations(
     const raw = await AsyncStorage.getItem(storageKey(trimmed));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as CoachConversation[]) : [];
+    const conversations = Array.isArray(parsed)
+      ? (parsed as CoachConversation[])
+      : [];
+    const normalized = normalizeCoachConversations(conversations);
+    if (JSON.stringify(normalized) !== JSON.stringify(conversations)) {
+      void writeCoachConversations(trimmed, normalized);
+    }
+    return normalized;
   } catch {
     return [];
   }
@@ -30,7 +61,8 @@ export async function writeCoachConversations(
   const trimmed = userId.trim();
   if (!trimmed) return;
   try {
-    await AsyncStorage.setItem(storageKey(trimmed), JSON.stringify(conversations));
+    const normalized = normalizeCoachConversations(conversations);
+    await AsyncStorage.setItem(storageKey(trimmed), JSON.stringify(normalized));
   } catch {
     // best-effort
   }
@@ -46,18 +78,22 @@ export function generateConversationTitle(
   }
   const firstUserMessage = messages.find((m) => m.role === "user");
   if (firstUserMessage?.content.trim()) {
-    const text = firstUserMessage.content.trim().replace(/\s+/g, " ");
+    const text = sanitizeCoachText(firstUserMessage.content.trim()).replace(/\s+/g, " ");
     return text.length <= 42 ? text : `${text.slice(0, 41)}…`;
   }
   const now = new Date();
-  return `Chat – ${now.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  return `Chat - ${now.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+}
+
+export function sanitizeCoachText(text: string): string {
+  return replaceEmDashes(text);
 }
 
 export function makeLastMessagePreview(messages: CoachChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (msg && (msg.role === "user" || msg.role === "assistant") && msg.variant !== "feature_feedback") {
-      const text = msg.content.trim().replace(/\s+/g, " ");
+      const text = sanitizeCoachText(msg.content.trim()).replace(/\s+/g, " ");
       return text.length <= 60 ? text : `${text.slice(0, 59)}…`;
     }
   }

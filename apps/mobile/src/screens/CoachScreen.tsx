@@ -13,9 +13,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePostHog } from "posthog-react-native";
 
 import CoachChatView from "../components/CoachChatView";
+import { DeleteChatConfirmModal } from "../components/DeleteChatConfirmModal";
 import {
   generateConversationTitle,
+  isDefaultChatTitle,
   makeLastMessagePreview,
+  normalizeConversationTitle,
 } from "../lib/coachConversationStorage";
 import { F } from "../lib/fonts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -57,18 +60,43 @@ export function CoachScreen({
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<CoachConversation | null>(null);
 
   const selectedConversation = useMemo(() => {
     if (!detail || detail.kind !== "conversation") return null;
     return conversations.find((c) => c.id === detail.id) ?? null;
   }, [detail, conversations]);
 
+  const deleteConversation = useCallback(
+    (conversation: CoachConversation) => {
+      onConversationsChange(conversations.filter((entry) => entry.id !== conversation.id));
+      if (detail?.kind === "conversation" && detail.id === conversation.id) {
+        setDetail(null);
+      }
+      posthog.capture("coach_chat_deleted", {
+        message_count: conversation.messages.length,
+        conversation_type: conversation.type,
+      });
+    },
+    [conversations, detail, onConversationsChange, posthog],
+  );
+
+  const confirmDeleteConversation = useCallback((conversation: CoachConversation) => {
+    setPendingDelete(conversation);
+  }, []);
+
+  const handleConfirmDelete = useCallback(() => {
+    if (!pendingDelete) return;
+    deleteConversation(pendingDelete);
+    setPendingDelete(null);
+  }, [deleteConversation, pendingDelete]);
+
   const handleNewChat = useCallback(() => {
     const id = `general-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = new Date().toISOString();
     const newConv: CoachConversation = {
       id,
-      title: `Chat – ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+      title: `Chat - ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
       lastMessagePreview: "",
       updatedAt: now,
       messages: [],
@@ -86,10 +114,13 @@ export function CoachScreen({
       const conv = conversations.find((c) => c.id === convId);
       if (!conv) return;
       const prevMessages = conv.messages;
-      const nextMessages = typeof update === "function" ? (update as (prev: CoachChatMessage[]) => CoachChatMessage[])(prevMessages) : update;
+      const nextMessages =
+        typeof update === "function"
+          ? (update as (prev: CoachChatMessage[]) => CoachChatMessage[])(prevMessages)
+          : update;
       const updatedAt = new Date().toISOString();
       const title =
-        conv.title.startsWith("Chat – ") && nextMessages.length > 0
+        isDefaultChatTitle(conv.title) && nextMessages.length > 0
           ? generateConversationTitle(nextMessages, conv.workoutTitle, conv.type)
           : conv.title;
       const updatedConv: CoachConversation = {
@@ -111,7 +142,9 @@ export function CoachScreen({
     const detailMessages = isActiveWorkout
       ? (activeWorkoutMessages ?? [])
       : (selectedConversation?.messages ?? []);
-    const detailTitle = isActiveWorkout ? "Active Workout" : (selectedConversation?.title ?? "Coach");
+    const detailTitle = isActiveWorkout
+      ? "Active Workout"
+      : normalizeConversationTitle(selectedConversation?.title ?? "Coach");
     const detailSetMessages = isActiveWorkout
       ? (onActiveWorkoutMessagesChange ?? (() => {}))
       : handleMessagesChange;
@@ -122,14 +155,16 @@ export function CoachScreen({
           <Pressable
             onPress={() => setDetail(null)}
             hitSlop={12}
-            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+            style={({ pressed }) => [styles.headerIconButton, pressed && styles.headerIconButtonPressed]}
+            accessibilityLabel="Back to chats"
+            accessibilityRole="button"
           >
             <Ionicons name="chevron-back" size={22} color={theme.colors.textPrimary} />
           </Pressable>
           <Text style={styles.detailTitle} numberOfLines={1}>
             {detailTitle}
           </Text>
-          <View style={styles.backButton} />
+          <View style={styles.headerIconButton} />
         </View>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -157,6 +192,16 @@ export function CoachScreen({
 
   return (
     <View style={styles.screen}>
+      <DeleteChatConfirmModal
+        chatTitle={
+          pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
+        themeMode={themeMode}
+        visible={pendingDelete != null}
+      />
+
       <View style={styles.listHeader}>
         <Text style={styles.listTitle}>Coach</Text>
         <Pressable
@@ -196,25 +241,49 @@ export function CoachScreen({
             </Pressable>
           ) : null
         }
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => setDetail({ kind: "conversation", id: item.id })}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-          >
-            <View style={styles.rowTexts}>
-              <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-              <Text style={styles.rowPreview} numberOfLines={1}>
-                {item.lastMessagePreview || "No messages yet"}
-              </Text>
+        renderItem={({ item }) => {
+          const title = normalizeConversationTitle(item.title);
+          return (
+            <View style={styles.row}>
+              <Pressable
+                onPress={() => setDetail({ kind: "conversation", id: item.id })}
+                style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${title}`}
+              >
+                <View style={styles.rowTexts}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {title}
+                  </Text>
+                  <Text style={styles.rowPreview} numberOfLines={1}>
+                    {item.lastMessagePreview || "No messages yet"}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                onPress={() => confirmDeleteConversation(item)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.deleteBtn, pressed && styles.rowPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${title}`}
+              >
+                <Ionicons
+                  color={theme.colors.textMuted}
+                  name="trash-outline"
+                  size={18}
+                />
+              </Pressable>
+              <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
             </View>
-            <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
-          </Pressable>
-        )}
+          );
+        }}
         ListEmptyComponent={
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>No conversations yet</Text>
-              <Text style={styles.emptySub}>Tap the compose button to start a new chat.</Text>
+              <Text style={styles.emptySub}>
+                Tap the compose button to start a new chat.
+              </Text>
             </View>
           ) : null
         }
@@ -237,8 +306,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingTop: 14,
       paddingBottom: 10,
     },
-    listTitle: { color: colors.textPrimary, fontSize: 22, fontFamily: F.bold, letterSpacing: -0.4 },
-    newChatButton: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+    listTitle: {
+      color: colors.textPrimary,
+      fontSize: 22,
+      fontFamily: F.bold,
+      letterSpacing: -0.4,
+    },
+    newChatButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     newChatButtonPressed: { opacity: 0.6 },
     listContent: { paddingHorizontal: 0 },
     activeRow: {
@@ -247,26 +327,79 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       justifyContent: "space-between",
       paddingHorizontal: 18,
       paddingVertical: 14,
-      backgroundColor: theme.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
       marginBottom: 8,
     },
-    activeRowLeft: { flexDirection: "row", alignItems: "center", flex: 1, gap: 12, minWidth: 0 },
-    activeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success, flexShrink: 0 },
+    activeRowLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
+      gap: 12,
+      minWidth: 0,
+    },
+    activeDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.success,
+      flexShrink: 0,
+    },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
       paddingHorizontal: 18,
       paddingVertical: 14,
+      gap: 8,
+    },
+    rowMain: {
+      flex: 1,
+      minWidth: 0,
+    },
+    deleteBtn: {
+      width: 34,
+      height: 34,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 17,
     },
     rowPressed: { opacity: 0.7 },
-    rowTexts: { flex: 1, minWidth: 0, gap: 3, marginRight: 8 },
-    rowTitle: { color: colors.textPrimary, fontSize: 15, fontFamily: F.semiBold, letterSpacing: -0.1 },
-    rowPreview: { color: colors.textSecondary, fontSize: 13, fontFamily: F.regular },
-    separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderSoft, marginLeft: 18 },
-    emptyState: { paddingHorizontal: 18, paddingTop: 48, alignItems: "center", gap: 8 },
-    emptyTitle: { color: colors.textPrimary, fontSize: 16, fontFamily: F.semiBold, textAlign: "center" },
-    emptySub: { color: colors.textSecondary, fontSize: 14, fontFamily: F.regular, textAlign: "center", lineHeight: 20 },
+    rowTexts: { flex: 1, minWidth: 0, gap: 3 },
+    rowTitle: {
+      color: colors.textPrimary,
+      fontSize: 15,
+      fontFamily: F.semiBold,
+      letterSpacing: -0.1,
+    },
+    rowPreview: {
+      color: colors.textSecondary,
+      fontSize: 13,
+      fontFamily: F.regular,
+    },
+    separator: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderSoft,
+      marginLeft: 18,
+    },
+    emptyState: {
+      paddingHorizontal: 18,
+      paddingTop: 48,
+      alignItems: "center",
+      gap: 8,
+    },
+    emptyTitle: {
+      color: colors.textPrimary,
+      fontSize: 16,
+      fontFamily: F.semiBold,
+      textAlign: "center",
+    },
+    emptySub: {
+      color: colors.textSecondary,
+      fontSize: 14,
+      fontFamily: F.regular,
+      textAlign: "center",
+      lineHeight: 20,
+    },
     detailHeader: {
       flexDirection: "row",
       alignItems: "center",
@@ -275,8 +408,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderSoft,
     },
-    backButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: radii.medium },
-    backButtonPressed: { opacity: 0.6 },
-    detailTitle: { flex: 1, color: colors.textPrimary, fontSize: 16, fontFamily: F.bold, letterSpacing: -0.2, textAlign: "center" },
+    headerIconButton: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radii.medium,
+    },
+    headerIconButtonPressed: { opacity: 0.6 },
+    detailTitle: {
+      flex: 1,
+      color: colors.textPrimary,
+      fontSize: 16,
+      fontFamily: F.bold,
+      letterSpacing: -0.2,
+      textAlign: "center",
+    },
   });
 }

@@ -1,4 +1,5 @@
 import type { WorkoutContext, WorkoutExerciseContext, WorkoutLoggedSetContext, WorkoutRecentCompletedSetContext } from "./chat";
+import { buildSuggestedNextSetSummary } from "./coachProgression";
 import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
@@ -171,7 +172,15 @@ export function buildCoachWorkoutContext(input: {
     };
   });
 
-  return {
+  const workoutComplete =
+    cursor === null &&
+    progress.total > 0 &&
+    progress.done + progress.skipped >= progress.total;
+  const hasPendingSetOnFocusExercise = Boolean(
+    cursor && focusSet && !focusSet.completed && !focusSet.skipped,
+  );
+
+  const baseContext: WorkoutContext = {
     title: session.title || null,
     description: session.description || null,
     workout_type: plan?.workout_type ?? null,
@@ -199,9 +208,16 @@ export function buildCoachWorkoutContext(input: {
     recent_completed_sets:
       recentCompletedSets.length > 0 ? recentCompletedSets : null,
     last_2_completed_sets_summary: buildRecentSetsSummary(recentCompletedSets),
+    has_pending_set_on_focus_exercise: hasPendingSetOnFocusExercise,
+    workout_complete: workoutComplete,
     source_workout_id: session.sourceWorkoutId ?? null,
     source_job_id: session.sourceJobId ?? null,
     source_url: session.sourceUrl ?? null,
+  };
+
+  return {
+    ...baseContext,
+    suggested_next_set_summary: buildSuggestedNextSetSummary(baseContext),
   };
 }
 

@@ -1,17 +1,45 @@
 import type { Dispatch, SetStateAction } from "react";
 
-import type { CoachChatMessage } from "../types";
+import { replaceEmDashes } from "./replaceEmDashes";
 import { sendChatMessage, type ChatTurn, type WorkoutContext } from "./chat";
+import type { CoachChatMessage } from "../types";
+import { buildDeterministicSetRecommendation } from "./coachProgression";
+import {
+  buildCoachSetRecommendationRequest,
+  type CoachSetRecommendationIntent,
+} from "./coachSetRecommendationIntent";
 
-const SET_RECOMMENDATION_USER_MESSAGE =
-  "I just logged a set. Based on my last two completed sets (weights and reps in the session snapshot), what weight and reps should I hit on the very next working set? Give one concrete recommendation.";
+export type { CoachSetRecommendationIntent } from "./coachSetRecommendationIntent";
+export {
+  hasPendingSetOnFocusExercise,
+  resolveCoachSetRecommendationIntent,
+} from "./coachSetRecommendationIntent";
 
 export async function requestCoachSetRecommendation(input: {
   workout: WorkoutContext;
   history: CoachChatMessage[];
   accessToken?: string | null;
   loggedSetLabel: string;
+  intent: CoachSetRecommendationIntent;
 }): Promise<CoachChatMessage | null> {
+  const deterministic = buildDeterministicSetRecommendation(
+    input.workout,
+    input.intent,
+  );
+  if (deterministic) {
+    return {
+      role: "assistant",
+      content: deterministic,
+      variant: "set_recommendation",
+      loggedSetLabel: input.loggedSetLabel,
+    };
+  }
+
+  const request = buildCoachSetRecommendationRequest(input.intent);
+  if (!request) {
+    return null;
+  }
+
   const history: ChatTurn[] = input.history.map((message) => ({
     role: message.role,
     content: message.content,
@@ -19,7 +47,7 @@ export async function requestCoachSetRecommendation(input: {
 
   const result = await sendChatMessage(
     {
-      message: SET_RECOMMENDATION_USER_MESSAGE,
+      message: request.message,
       history,
       workout: input.workout,
       top_k: 8,
@@ -33,7 +61,7 @@ export async function requestCoachSetRecommendation(input: {
 
   return {
     role: "assistant",
-    content: result.answer,
+    content: replaceEmDashes(result.answer),
     citations: result.citations.length > 0 ? [...result.citations] : undefined,
     variant: "set_recommendation",
     loggedSetLabel: input.loggedSetLabel,

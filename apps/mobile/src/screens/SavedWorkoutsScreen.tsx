@@ -221,7 +221,7 @@ function CompletedTodayWorkoutRow({
   const setCount = getCompletedWorkoutSetCount(workout.exercises);
   const durationSec = getCompletedDurationSec(workout);
   const volumeLabel =
-    volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : "—";
+    volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : "-";
   const setsLabel = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
   const title = getRoutineDisplayTitle({
     sourceUrl: workout.source_url,

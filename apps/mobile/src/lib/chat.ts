@@ -96,6 +96,12 @@ export interface WorkoutContext {
   recent_completed_sets?: WorkoutRecentCompletedSetContext[] | null;
   /** Compact string of the last two completed sets for the coach prompt. */
   last_2_completed_sets_summary?: string | null;
+  /** True when the athlete still has an incomplete set on the focus lift. */
+  has_pending_set_on_focus_exercise?: boolean | null;
+  /** True when every planned set in the session is logged or skipped. */
+  workout_complete?: boolean | null;
+  /** Deterministic next-set target derived from logged sets (e.g. "170 lb x 5 reps"). */
+  suggested_next_set_summary?: string | null;
   /** Saved/template workout id when the session originated from the library (optional). */
   source_workout_id?: string | null;
   /** Import/job id when the session came from TikTok ingest (optional). */

@@ -108,7 +108,7 @@ export function WelcomeBackModal({
 
             <View style={styles.bodyWrap}>
               <Text style={styles.body}>
-                Good to see you. Lock back in — create a new workout and get
+                Good to see you. Lock back in. Create a new workout and get
                 after it.
               </Text>
             </View>

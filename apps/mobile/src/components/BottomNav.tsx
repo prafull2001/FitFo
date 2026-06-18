@@ -47,8 +47,8 @@ const tabs: TabConfig[] = [
   {
     key: "ai_coach",
     label: "Coach",
-    icon: "chatbubbles-outline",
-    activeIcon: "chatbubbles",
+    icon: "bulb-outline",
+    activeIcon: "bulb",
   },
   {
     key: "profile",

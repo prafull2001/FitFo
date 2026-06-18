@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { generateConversationTitle, makeLastMessagePreview } from "./coachConversationStorage";
+import {
+  generateConversationTitle,
+  makeLastMessagePreview,
+  normalizeConversationTitle,
+} from "./coachConversationStorage";
 import type { CoachChatMessage } from "../types";
 
 const userMsg = (content: string): CoachChatMessage => ({ role: "user", content });
@@ -26,7 +30,15 @@ describe("generateConversationTitle", () => {
 
   it("falls back to date-based title when no messages exist", () => {
     const title = generateConversationTitle([], undefined, "general");
-    expect(title).toMatch(/^Chat – /);
+    expect(title).toMatch(/^Chat - /);
+  });
+});
+
+describe("normalizeConversationTitle", () => {
+  it("converts legacy chat titles to a regular hyphen", () => {
+    expect(normalizeConversationTitle("Chat – Jun 18")).toBe("Chat - Jun 18");
+    expect(normalizeConversationTitle("Chat — Jun 18")).toBe("Chat - Jun 18");
+    expect(normalizeConversationTitle("Chat - Jun 18")).toBe("Chat - Jun 18");
   });
 });
 

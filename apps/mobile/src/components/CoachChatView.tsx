@@ -38,6 +38,7 @@ import {
 import type { ChatCitation, CoachChatMessage } from "../types";
 import { F } from "../lib/fonts";
 import { buildCoachQuickPrompts } from "../lib/coachQuickPrompts";
+import { sanitizeCoachText } from "../lib/coachConversationStorage";
 import { MarkdownBlock, MarkdownInline, parseMarkdown } from "../lib/markdown";
 import { getTheme, radii, type ThemeMode } from "../theme";
 
@@ -274,7 +275,7 @@ export default function CoachChatView({
       }, accessToken);
       const assistantReply: CoachChatMessage = {
         role: "assistant",
-        content: result.answer,
+        content: sanitizeCoachText(result.answer),
         citations:
           result.citations.length > 0 ? [...result.citations] : undefined,
       };
@@ -385,9 +386,10 @@ export default function CoachChatView({
     prefix: string,
     citations?: ChatCitation[],
   ) => {
-    const blocks: MarkdownBlock[] = parseMarkdown(markdown);
+    const cleaned = sanitizeCoachText(markdown);
+    const blocks: MarkdownBlock[] = parseMarkdown(cleaned);
     if (blocks.length === 0) {
-      return <Text style={styles.assistantText}>{markdown}</Text>;
+      return <Text style={styles.assistantText}>{cleaned}</Text>;
     }
     return (
       <View>

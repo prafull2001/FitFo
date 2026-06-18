@@ -749,13 +749,13 @@ export function SavedWorkoutDetailScreen({
             ) : displayMetaLeft ? (
               <Text style={styles.heroStatValue}>{displayMetaLeft}</Text>
             ) : (
-              <Text style={styles.heroStatValue}>—</Text>
+              <Text style={styles.heroStatValue}>-</Text>
             )}
           </View>
           <View style={styles.heroStatCard}>
             <Text style={styles.heroStatLabel}>Est. time</Text>
             <Text style={styles.heroStatValue}>
-              {estimatedMinutes != null ? `~${estimatedMinutes} min` : "—"}
+              {estimatedMinutes != null ? `~${estimatedMinutes} min` : "-"}
             </Text>
           </View>
         </View>

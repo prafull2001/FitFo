@@ -40,7 +40,7 @@ def _pick_saved_copy(ctx: EngagementContext, kind: str) -> Optional[EngagementMe
     if ctx.scheduled_count > 0:
         return EngagementMessage(
             kind=kind,
-            title="You're set up — time to lift.",
+            title="You're set up. Time to lift.",
             body=f"You've got {ctx.saved_count} saved {noun} on the calendar. Open Fitfo when you're ready.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
@@ -62,14 +62,14 @@ def build_welcome_message(ctx: EngagementContext) -> EngagementMessage:
         return EngagementMessage(
             kind="engagement-welcome",
             title="Day 1: let's go! 🙌",
-            body="You logged your first session — schedule the next one while the momentum's hot.",
+            body="You logged your first session. Schedule the next one while the momentum's hot.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
         )
     return EngagementMessage(
         kind="engagement-welcome",
         title="Day 1: let's go! 🙌",
-        body="You've got Fitfo — share a TikTok or Instagram workout, or build one from scratch.",
+        body="You've got Fitfo. Share a TikTok or Instagram workout, or build one from scratch.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
     )
@@ -82,7 +82,7 @@ def build_day_1_message(ctx: EngagementContext) -> EngagementMessage:
     if ctx.completed_count > 0:
         return EngagementMessage(
             kind="engagement-day-1",
-            title="Nice start — keep it rolling.",
+            title="Nice start. Keep it rolling.",
             body="You logged a session. Import another workout or schedule your next lift.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
@@ -90,7 +90,7 @@ def build_day_1_message(ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-day-1",
         title="Day 1: let's go! 🙌",
-        body="Import a workout from TikTok or Instagram — share the reel to Fitfo like you'd send it to a friend.",
+        body="Import a workout from TikTok or Instagram. Share the reel to Fitfo like you'd send it to a friend.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
     )
@@ -109,7 +109,7 @@ def build_day_2_message(ctx: EngagementContext) -> EngagementMessage:
         return EngagementMessage(
             kind="engagement-day-2",
             title="Lock in your next session.",
-            body="You saved a workout — pick a day for it so showing up is easier.",
+            body="You saved a workout. Pick a day for it so showing up is easier.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
         )
@@ -126,7 +126,7 @@ def build_day_3_message(ctx: EngagementContext) -> EngagementMessage:
     if ctx.completed_count >= 2:
         return EngagementMessage(
             kind="engagement-day-3",
-            title="3 days in — you're building a habit.",
+            title="3 days in. You're building a habit.",
             body="Ask the AI coach a question about your split or import a new workout to mix things up.",
             deep_link=DEEP_LINK_COACH,
             screen="coach",
@@ -152,7 +152,7 @@ def build_day_5_message(ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-day-5",
         title="Your library is waiting.",
-        body="Save a workout from TikTok or Instagram, or build one manually — then schedule it for later.",
+        body="Save a workout from TikTok or Instagram, or build one manually, then schedule it for later.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
     )
@@ -173,13 +173,13 @@ def build_day_7_message(ctx: EngagementContext) -> EngagementMessage:
         return EngagementMessage(
             kind="engagement-day-7",
             title="One week with Fitfo.",
-            body="You've saved workouts — schedule one this week and hit Start when you're at the gym.",
+            body="You've saved workouts. Schedule one this week and hit Start when you're at the gym.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
         )
     return EngagementMessage(
         kind="engagement-day-7",
-        title="One week in — ready when you are.",
+        title="One week in. Ready when you are.",
         body="Import a workout from social or build your own. Fitfo turns it into something you can log.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
@@ -201,7 +201,7 @@ def build_day_14_message(ctx: EngagementContext) -> EngagementMessage:
         return EngagementMessage(
             kind="engagement-day-14",
             title="Two weeks of showing up.",
-            body=f"{ctx.completed_count} sessions logged — keep stacking wins. What's on the calendar this week?",
+            body=f"{ctx.completed_count} sessions logged. Keep stacking wins. What's on the calendar this week?",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
         )
@@ -236,7 +236,7 @@ def build_day_30_message(ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-day-30",
         title="One month with Fitfo.",
-        body="Share a workout video to Fitfo — we'll turn it into sets and reps you can track.",
+        body="Share a workout video to Fitfo. We'll turn it into sets and reps you can track.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
     )
@@ -246,7 +246,7 @@ def build_idle_3d_message(_ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-idle-3d",
         title="Ready for your next lift?",
-        body="It's been a few days — schedule a workout or import a new one to get back on track.",
+        body="It's been a few days. Schedule a workout or import a new one to get back on track.",
         deep_link=DEEP_LINK_WORKOUTS,
         screen="workouts",
     )
@@ -266,7 +266,7 @@ def build_idle_14d_message(_ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-idle-14d",
         title="Let's get moving again.",
-        body="Share a TikTok or Instagram workout to Fitfo — fresh programming makes it easier to restart.",
+        body="Share a TikTok or Instagram workout to Fitfo. Fresh programming makes it easier to restart.",
         deep_link=DEEP_LINK_IMPORT,
         screen="import",
     )

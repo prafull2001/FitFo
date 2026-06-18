@@ -42,7 +42,7 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
           </Text>
 
           <View style={styles.storePill}>
-            <Text style={styles.storePillText}>get fitfo</Text>
+            <Text style={styles.storePillText}>view on fitfo</Text>
           </View>
         </View>
       </View>

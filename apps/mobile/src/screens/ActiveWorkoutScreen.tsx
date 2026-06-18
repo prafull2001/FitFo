@@ -52,6 +52,7 @@ import {
 import {
   appendCoachSetRecommendation,
   requestCoachSetRecommendation,
+  resolveCoachSetRecommendationIntent,
 } from "../lib/coachSetRecommendation";
 import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
@@ -464,6 +465,11 @@ export function ActiveWorkoutScreen({
     const requestId = ++coachRecRequestIdRef.current;
     const nextCursor = findCursor(nextExercises);
     const nextProgress = countProgress(nextExercises);
+    const recommendationIntent = resolveCoachSetRecommendationIntent({
+      exercises: nextExercises,
+      loggedCursor: cursor,
+      nextCursor,
+    });
     const workoutSnapshot = buildCoachWorkoutContext({
       session,
       exercises: nextExercises,
@@ -479,6 +485,7 @@ export function ActiveWorkoutScreen({
       history: coachMessages,
       accessToken,
       loggedSetLabel,
+      intent: recommendationIntent,
     })
       .then((recommendation) => {
         if (!recommendation || requestId !== coachRecRequestIdRef.current) {

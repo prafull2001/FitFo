@@ -102,6 +102,9 @@ class WorkoutContextSchema(BaseModel):
         max_length=2,
     )
     last_2_completed_sets_summary: Optional[str] = Field(default=None, max_length=640)
+    has_pending_set_on_focus_exercise: Optional[bool] = None
+    workout_complete: Optional[bool] = None
+    suggested_next_set_summary: Optional[str] = Field(default=None, max_length=120)
     source_workout_id: Optional[str] = Field(default=None, max_length=80)
     source_job_id: Optional[str] = Field(default=None, max_length=80)
 
@@ -203,6 +206,9 @@ def _coerce_workout(schema: Optional[WorkoutContextSchema]) -> Optional[corpus_c
         ]
         or None,
         last_2_completed_sets_summary=schema.last_2_completed_sets_summary,
+        has_pending_set_on_focus_exercise=schema.has_pending_set_on_focus_exercise,
+        workout_complete=schema.workout_complete,
+        suggested_next_set_summary=schema.suggested_next_set_summary,
         source_workout_id=schema.source_workout_id,
         source_job_id=schema.source_job_id,
     )

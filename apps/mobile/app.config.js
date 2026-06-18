@@ -109,6 +109,8 @@ export default {
       "./plugins/withFitFoLiveActivity.js",
     ],
     extra: {
+      universalLinkHost: universalLinkHost,
+      facebookAppId: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? "",
       minimumSupportedVersion:
         process.env.EXPO_PUBLIC_MINIMUM_SUPPORTED_VERSION ?? "2.0.0",
       posthogProjectToken: process.env.POSTHOG_PROJECT_TOKEN,

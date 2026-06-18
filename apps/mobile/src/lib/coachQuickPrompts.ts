@@ -1,4 +1,5 @@
 import type { WorkoutContext } from "./chat";
+import { hasPendingSetOnFocusExercise } from "./coachSetRecommendationIntent";
 
 export interface CoachQuickPrompt {
   /** Short label on the chip. */
@@ -32,8 +33,36 @@ export function buildCoachQuickPrompts(
       workout?.last_completed_set_summary ||
       (workout?.completed_set_count ?? 0) > 0,
   );
+  const hasPendingSet = hasPendingSetOnFocusExercise(workout);
+  const focusExercise =
+    workout?.current_exercise_index && workout.exercises?.length
+      ? workout.exercises[workout.current_exercise_index - 1]
+      : null;
+  const justStartedNextExercise = Boolean(
+    hasLoggedSets &&
+      exercise &&
+      setNumber === 1 &&
+      (focusExercise?.sets_completed ?? 0) === 0,
+  );
 
-  if (hasLoggedSets) {
+  if (hasLoggedSets && justStartedNextExercise) {
+    return [
+      {
+        label: "Start next lift",
+        message: `I just finished my last set on the previous exercise. What weight and reps should I start with on ${exercise} set 1?`,
+      },
+      {
+        label: "Form cue",
+        message: `Give me one form cue for ${exercise}.`,
+      },
+      {
+        label: "Recovery check",
+        message: "Based on my recovery map, am I good to push on this next lift?",
+      },
+    ];
+  }
+
+  if (hasLoggedSets && hasPendingSet) {
     return [
       {
         label: "Next weight",
@@ -70,17 +99,16 @@ export function buildCoachQuickPrompts(
 
   return [
     {
-      label: "Next weight",
-      message:
-        "Based on my session snapshot, what weight should I use on my next working set?",
-    },
-    {
       label: "Form cue",
       message: "What's the most important form cue for what I'm doing right now?",
     },
     {
-      label: "Add or drop?",
-      message: "Should I add or drop weight on this set? Be direct.",
+      label: "Recovery check",
+      message: "Based on my recovery map, what should I train next?",
+    },
+    {
+      label: "What's next?",
+      message: "What should I focus on next in this workout?",
     },
   ];
 }

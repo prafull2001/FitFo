@@ -542,7 +542,7 @@ function cleanNudgeWorkoutTitle(title: string | null | undefined): string {
 
 const CALENDAR_EMPTY_NUDGES: ReadonlyArray<{ title: string; body: string }> = [
   {
-    title: "Day 1 energy — plan your lift.",
+    title: "Day 1 energy. Plan your lift.",
     body: "Nothing on the calendar yet. Open Fitfo and schedule your next session.",
   },
   {
@@ -551,7 +551,7 @@ const CALENDAR_EMPTY_NUDGES: ReadonlyArray<{ title: string; body: string }> = [
   },
   {
     title: "Your next session is unplanned.",
-    body: "Pick a workout and put it on the calendar — even one scheduled lift helps.",
+    body: "Pick a workout and put it on the calendar. Even one scheduled lift helps.",
   },
   {
     title: "Ready when you are 💪",
@@ -586,7 +586,7 @@ function buildNextWorkoutNudgeCopy(args: {
     const streak = args.streakDays ?? 0;
     if (streak >= 2) {
       return {
-        title: `${streak}-day streak — lock in the next one.`,
+        title: `${streak}-day streak. Lock in the next one.`,
         body: `You finished ${title}. Schedule your next session while the momentum's hot.`,
       };
     }
@@ -756,7 +756,7 @@ let restTimerNotificationId: string | null = null;
 const REST_COMPLETE_TITLES = [
   "Rest's up.",
   "Back to work.",
-  "Time's up — go.",
+  "Time's up. Go.",
   "Next set's calling.",
 ];
 
@@ -792,7 +792,7 @@ export async function scheduleRestCompleteCue(args: {
   const setLabel = args.nextSetLabel?.trim();
   const body = name
     ? setLabel
-      ? `Up next: ${name} — ${setLabel}.`
+      ? `Up next: ${name}, ${setLabel}.`
       : `Up next: ${name}.`
     : "Your rest is over. Back to the bar.";
 

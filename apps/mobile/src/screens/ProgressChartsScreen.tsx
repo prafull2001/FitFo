@@ -10,7 +10,6 @@ import {
   } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   PanResponder,
   Pressable,
@@ -20,7 +19,6 @@ import {
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import {
   getCompletedWorkoutSetCount,
@@ -35,9 +33,10 @@ import type {
 } from "../types";
 import {
   buildStrengthData,
-  type StrMuscleGroup,
   type StrPoint,
 } from "../lib/strengthAnalytics";
+import { buildExercisePrStats } from "../lib/strengthPrStats";
+import { StrengthPrHero } from "../components/strength/StrengthPrHero";
 
 type LiftKey = "bench" | "squat" | "deadlift" | "ohp";
 
@@ -2003,9 +2002,6 @@ function StrengthLineChart({
   );
 }
 
-const STRENGTH_OVERRIDES_KEY = "strength_muscle_group_overrides";
-const ALL_GROUPS: StrMuscleGroup[] = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Other"];
-
 export function StrengthProgressionSection({
   completedWorkouts,
   themeMode = "light",
@@ -2016,20 +2012,9 @@ export function StrengthProgressionSection({
   const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
   const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
 
-  const [overrides, setOverrides] = useState<Record<string, StrMuscleGroup>>({});
-
-  // Load saved overrides from AsyncStorage on mount.
-  useEffect(() => {
-    void AsyncStorage.getItem(STRENGTH_OVERRIDES_KEY).then((v) => {
-      if (v) {
-        try { setOverrides(JSON.parse(v)); } catch { /* ignore malformed */ }
-      }
-    });
-  }, []);
-
   const { muscleGroups, exercisesByGroup, pointsBy } = useMemo(
-    () => buildStrengthData(completedWorkouts, overrides),
-    [completedWorkouts, overrides],
+    () => buildStrengthData(completedWorkouts),
+    [completedWorkouts],
   );
   const [selGroup, setSelGroup] = useState<string | null>(null);
   const [selExercise, setSelExercise] = useState<string | null>(null);
@@ -2047,37 +2032,9 @@ export function StrengthProgressionSection({
     }
   }, [selGroup, selExercise, exercisesByGroup]);
 
-  const saveOverride = (canonicalName: string, newGroup: StrMuscleGroup) => {
-    const next = { ...overrides, [canonicalName]: newGroup };
-    setOverrides(next);
-    void AsyncStorage.setItem(STRENGTH_OVERRIDES_KEY, JSON.stringify(next));
-    // If the exercise was selected and just moved away from this group, deselect it.
-    if (canonicalName === selExercise && newGroup !== selGroup) {
-      setSelExercise(null);
-    }
-  };
-
-  const handleMoveExercise = (exerciseName: string) => {
-    Alert.alert(
-      "Move to muscle group",
-      `Where should "${exerciseName}" be classified?`,
-      [
-        ...ALL_GROUPS.map((g) => ({
-          text: g,
-          onPress: () => saveOverride(exerciseName, g),
-        })),
-        { text: "Cancel", style: "cancel" as const },
-      ],
-    );
-  };
-
   const pts = selExercise ? (pointsBy[selExercise] ?? []) : [];
   const groupExs = selGroup ? (exercisesByGroup[selGroup] ?? []) : [];
-  const e1rms = pts.map((p) => p.e1rm);
-  const lifetimeBest = e1rms.length ? Math.max(...e1rms) : 0;
-  const currentBest = e1rms.length ? e1rms[e1rms.length - 1] : 0;
-  const firstBest = e1rms.length ? e1rms[0] : 0;
-  const pct = firstBest > 0 ? ((currentBest - firstBest) / firstBest) * 100 : 0;
+  const prStats = useMemo(() => buildExercisePrStats(pts), [pts]);
   const accent = theme.colors.primary;
   const s = strStyles(theme, palette);
 
@@ -2112,30 +2069,13 @@ export function StrengthProgressionSection({
       ) : null}
 
       {/* Stats + chart */}
-      {pts.length > 0 ? (
+      {pts.length > 0 && prStats ? (
         <>
-          <View style={s.statsRow}>
-            <View style={s.statCard}>
-              <Text style={s.statVal}>{Math.round(currentBest)}</Text>
-              <Text style={s.statUnit}>lbs</Text>
-              <Text style={s.statLbl}>CURRENT BEST</Text>
-            </View>
-            <View style={s.statCard}>
-              <Text style={s.statVal}>{Math.round(lifetimeBest)}</Text>
-              <Text style={s.statUnit}>lbs</Text>
-              <Text style={s.statLbl}>LIFETIME BEST</Text>
-            </View>
-            <View style={s.statCard}>
-              <Text style={[s.statVal, pct >= 0 ? s.statPos : s.statNeg]}>
-                {pct >= 0 ? "+" : ""}{Math.round(pct)}%
-              </Text>
-              <Text style={s.statLbl}>IMPROVEMENT</Text>
-            </View>
-            <View style={s.statCard}>
-              <Text style={s.statVal}>{pts.length}</Text>
-              <Text style={s.statLbl}>SESSIONS</Text>
-            </View>
-          </View>
+          <StrengthPrHero
+            exerciseName={selExercise ?? "Exercise"}
+            stats={prStats}
+            themeMode={themeMode}
+          />
 
           <StrengthLineChart points={pts} themeMode={themeMode} />
         </>
@@ -2152,11 +2092,10 @@ export function StrengthProgressionSection({
           <View style={s.modalSheet}>
             <View style={s.modalHandle} />
             <Text style={s.modalTitle}>{selGroup ?? "All"} exercises</Text>
-            <Text style={s.modalSubtitle}>Tap an exercise to select. Tap ↔ to move it to a different muscle group.</Text>
+            <Text style={s.modalSubtitle}>Tap an exercise to view its strength progression.</Text>
             <ScrollView showsVerticalScrollIndicator={false}>
               {groupExs.map((ex) => {
                 const isActive = ex === selExercise;
-                const isOverridden = Boolean(overrides[ex]);
                 return (
                   <View key={ex} style={s.modalRow}>
                     <Pressable
@@ -2165,16 +2104,7 @@ export function StrengthProgressionSection({
                     >
                       <Text style={[s.modalRowText, isActive && s.modalRowTextActive]} numberOfLines={1}>
                         {ex}
-                        {isOverridden ? " ✎" : ""}
                       </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleMoveExercise(ex)}
-                      hitSlop={8}
-                      style={s.moveBtn}
-                      accessibilityLabel={`Move ${ex} to a different muscle group`}
-                    >
-                      <Ionicons color={isActive ? accent : theme.colors.textMuted} name="swap-horizontal" size={17} />
                     </Pressable>
                     {isActive ? <Ionicons color={accent} name="checkmark" size={18} /> : null}
                   </View>
@@ -2208,17 +2138,6 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
       ...theme.shadows.softCard,
     },
     exPickerText: { flex: 1, fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary, letterSpacing: -0.2 },
-    statsRow: { flexDirection: "row", gap: 8 },
-    statCard: {
-      flex: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 8,
-      alignItems: "center", backgroundColor: theme.colors.surface,
-      borderWidth: 1, borderColor: theme.colors.borderSoft, ...theme.shadows.softCard,
-    },
-    statVal: { fontSize: 22, lineHeight: 24, fontFamily: "Satoshi-Black", fontWeight: "900", color: theme.colors.textPrimary, textAlign: "center" },
-    statUnit: { fontSize: 10, fontFamily: "Satoshi-Bold", color: theme.colors.textMuted, marginTop: 1 },
-    statLbl: { marginTop: 4, fontSize: 8, fontFamily: "Satoshi-Bold", fontWeight: "800", letterSpacing: 0.6, color: theme.colors.textMuted, textAlign: "center" },
-    statPos: { color: theme.colors.success },
-    statNeg: { color: theme.colors.error },
     chartCard: {
       borderRadius: 20, backgroundColor: theme.colors.surface, padding: 14,
       borderWidth: 1, borderColor: theme.colors.borderSoft, ...theme.shadows.softCard,
@@ -2266,7 +2185,6 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
     modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: theme.colors.borderSoft, alignSelf: "center", marginBottom: 18 },
     modalTitle: { fontSize: 17, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary, marginBottom: 4, letterSpacing: -0.3 },
     modalSubtitle: { fontSize: 12, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, marginBottom: 12, lineHeight: 17 },
-    moveBtn: { paddingHorizontal: 10, paddingVertical: 4, marginRight: 4 },
     modalRow: {
       flexDirection: "row", alignItems: "center",
       paddingVertical: 12, paddingHorizontal: 4,

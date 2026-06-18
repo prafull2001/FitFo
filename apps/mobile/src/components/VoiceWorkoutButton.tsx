@@ -296,7 +296,7 @@ export function VoiceWorkoutButton({
         </View>
         <Text style={styles.timer}>{formatTimer(elapsed)}</Text>
         <Text style={styles.sheetSubtitle}>
-          Say what you want — e.g. “a 45 minute chest and triceps workout with dumbbells.”
+          Say what you want, e.g. “a 45 minute chest and triceps workout with dumbbells.”
         </Text>
         <View style={styles.actionRow}>
           <Pressable style={[styles.actionBtn, styles.secondaryBtn]} onPress={cancelEverything}>

@@ -139,7 +139,7 @@ export function buildNextSessionRecommendation(args: {
   const currentLabel = currentKind ? splitKindLabel(currentKind) : null;
 
   const subtitle = currentLabel
-    ? `You just did ${currentLabel} — ${nextLabel} is up next.`
+    ? `You just did ${currentLabel}. ${nextLabel} is up next.`
     : `${nextLabel} is a smart follow-up.`;
 
   return {

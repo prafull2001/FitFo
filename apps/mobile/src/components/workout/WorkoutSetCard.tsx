@@ -18,6 +18,7 @@ import Animated, {
   runOnJS,
 } from "react-native-reanimated";
 import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
+import { resolveWorkoutFormCue } from "../../lib/exerciseFormCues";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 
@@ -71,7 +72,7 @@ export default function WorkoutSetCard({
   onWeightChange,
   onRepsChange,
   onRirChange,
-  onNotesChange,
+  onNotesChange: _onNotesChange,
   onAddSet,
   onRemoveSet,
   onEditExercise,
@@ -89,17 +90,10 @@ export default function WorkoutSetCard({
   const holdTimeInputRef = useRef<TextInput | null>(null);
   const weightInputRef = useRef<TextInput | null>(null);
   const repsInputRef = useRef<TextInput | null>(null);
-  // Once a note exists for this set (or the user explicitly opens the input),
-  // keep the editor visible. Local state — there's no need to round-trip an
-  // "expanded" flag through the persisted data model.
-  const [noteEditorOpen, setNoteEditorOpen] = useState<boolean>(
-    Boolean(set.notes && set.notes.length > 0),
-  );
-  useEffect(() => {
-    if (set.notes && set.notes.length > 0) {
-      setNoteEditorOpen(true);
-    }
-  }, [set.id, set.notes]);
+  const formCue = resolveWorkoutFormCue({
+    exerciseName: exercise.name,
+    exerciseNotes: exercise.notes,
+  });
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -337,17 +331,7 @@ export default function WorkoutSetCard({
               value={set.rir ?? ""}
               onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
             />
-            <NoteRow
-              value={set.notes ?? ""}
-              isOpen={noteEditorOpen}
-              onOpen={() => setNoteEditorOpen(true)}
-              onChange={onNotesChange}
-              onClose={() => {
-                if (!set.notes || set.notes.length === 0) {
-                  setNoteEditorOpen(false);
-                }
-              }}
-            />
+            {formCue ? <FormCueRow cue={formCue} /> : null}
             {isFirstOfWorkout && isTopCard && !hasDragged ? <SwipeHint /> : null}
           </View>
 
@@ -559,46 +543,20 @@ function RirInput({
   );
 }
 
-function NoteRow({
-  value,
-  isOpen,
-  onOpen,
-  onChange,
-  onClose,
-}: {
-  value: string;
-  isOpen: boolean;
-  onOpen: () => void;
-  onChange: (v: string) => void;
-  onClose: () => void;
-}) {
-  if (!isOpen) {
-    return (
-      <Pressable
-        onPress={onOpen}
-        style={styles.noteAddBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Add a note for this set"
-      >
-        <Text style={styles.noteAddBtnIcon}>＋</Text>
-        <Text style={styles.noteAddBtnText}>Add note</Text>
-      </Pressable>
-    );
-  }
-
+function FormCueRow({ cue }: { cue: string }) {
   return (
-    <View style={styles.noteEditor}>
-      <Text style={styles.noteEditorLabel}>NOTE</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        onBlur={onClose}
-        placeholder="How did the set feel? RPE, form cues, drop sets…"
-        placeholderTextColor={C.textMuted}
-        multiline
-        style={styles.noteEditorInput}
-        returnKeyType="default"
-      />
+    <View
+      accessibilityLabel={`Form cue: ${cue}`}
+      accessibilityRole="text"
+      style={styles.formCueCard}
+    >
+      <View style={styles.formCueIconWrap}>
+        <Ionicons color={C.primaryBright} name="bulb-outline" size={14} />
+      </View>
+      <View style={styles.formCueCopy}>
+        <Text style={styles.formCueLabel}>Form cue</Text>
+        <Text style={styles.formCueText}>{cue}</Text>
+      </View>
     </View>
   );
 }
@@ -948,54 +906,43 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,111,34,0.35)",
     marginTop: 4,
   },
-  noteAddBtn: {
+  formCueCard: {
     flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    backgroundColor: "rgba(255,255,255,0.025)",
-  },
-  noteAddBtnIcon: {
-    fontFamily: F.bold,
-    fontSize: 14,
-    color: C.primary,
-    lineHeight: 14,
-  },
-  noteAddBtnText: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    letterSpacing: 0.6,
-    color: C.textMuted,
-  },
-  noteEditor: {
+    alignItems: "flex-start",
+    gap: 10,
     paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: C.surface,
     borderWidth: 1,
-    borderColor: C.borderSoft,
+    borderColor: "rgba(255, 130, 56, 0.28)",
+    backgroundColor: "rgba(255, 111, 34, 0.08)",
+    marginTop: 2,
   },
-  noteEditorLabel: {
+  formCueIconWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 111, 34, 0.14)",
+    marginTop: 1,
+  },
+  formCueCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  formCueLabel: {
     fontFamily: F.bold,
     fontSize: 9,
-    letterSpacing: 1.4,
-    color: C.textMuted,
-    marginBottom: 4,
+    letterSpacing: 1,
+    color: C.primaryBright,
+    textTransform: "uppercase",
   },
-  noteEditorInput: {
-    fontFamily: F.regular,
+  formCueText: {
+    fontFamily: F.medium,
     fontSize: 13,
     lineHeight: 18,
     color: C.textPrimary,
-    minHeight: 36,
-    padding: 0,
-    textAlignVertical: "top",
   },
   swipeHintPart: {
     fontFamily: F.bold,

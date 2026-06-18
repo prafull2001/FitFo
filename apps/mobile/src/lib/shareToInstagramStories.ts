@@ -4,13 +4,27 @@ import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
 
-import { APP_STORE_URL } from "./storeUrls";
+import { buildInstagramStorySharePayload } from "./fitfoStoryShare";
 import {
   STORY_EXPORT_HEIGHT,
   STORY_EXPORT_WIDTH,
 } from "./storyShareLayout";
 
-const FITFO_SOURCE_APPLICATION = "com.fitfo.mobile";
+const FITFO_BUNDLE_ID = "com.fitfo.mobile";
+
+function resolveStoryShareConfig() {
+  const extra = Constants.expoConfig?.extra;
+  return {
+    facebookAppId:
+      process.env.EXPO_PUBLIC_FACEBOOK_APP_ID?.trim() ||
+      (typeof extra?.facebookAppId === "string" ? extra.facebookAppId.trim() : ""),
+    universalLinkHost:
+      process.env.APP_UNIVERSAL_LINK_HOST?.trim() ||
+      (typeof extra?.universalLinkHost === "string"
+        ? extra.universalLinkHost.trim()
+        : undefined),
+  };
+}
 export {
   STORY_EXPORT_HEIGHT,
   STORY_EXPORT_WIDTH,
@@ -75,16 +89,19 @@ export async function captureStoryStickerImage(
 export async function shareStoryToInstagramStories({
   backgroundImageUri,
   stickerImageUri,
+  linkUrl,
 }: {
   backgroundImageUri: string;
   stickerImageUri: string;
+  /** Universal link opened when viewers tap "View on Fitfo". */
+  linkUrl?: string;
 }): Promise<InstagramShareResult> {
   if (!isInstagramStoriesShareAvailable()) {
     return {
       ok: false,
       reason: "unavailable",
       message:
-        "Instagram sharing needs a Fitfo dev or App Store build — it is not available in Expo Go.",
+        "Instagram sharing needs a Fitfo dev or App Store build. It is not available in Expo Go.",
     };
   }
 
@@ -106,14 +123,36 @@ export async function shareStoryToInstagramStories({
     };
   }
 
+  const { facebookAppId, universalLinkHost } = resolveStoryShareConfig();
+  const normalizedBackground = normalizeFileUri(backgroundImageUri);
+  const normalizedSticker = normalizeFileUri(stickerImageUri);
+  const payload = buildInstagramStorySharePayload({
+    backgroundImageUri: normalizedBackground,
+    stickerImageUri: normalizedSticker,
+    linkUrl,
+    facebookAppId,
+    universalLinkHost,
+  });
+
+  const shareOptions = payload
+    ? {
+        social: shareModule.Social.InstagramStories,
+        appId: payload.appId,
+        backgroundImage: payload.backgroundImage,
+        stickerImage: payload.stickerImage,
+        attributionURL: payload.attributionURL,
+        linkUrl: payload.linkUrl,
+        linkText: payload.linkText,
+      }
+    : {
+        social: shareModule.Social.InstagramStories,
+        appId: FITFO_BUNDLE_ID,
+        backgroundImage: normalizedBackground,
+        stickerImage: normalizedSticker,
+      };
+
   try {
-    await shareModule.default.shareSingle({
-      social: shareModule.Social.InstagramStories,
-      appId: FITFO_SOURCE_APPLICATION,
-      backgroundImage: normalizeFileUri(backgroundImageUri),
-      stickerImage: normalizeFileUri(stickerImageUri),
-      attributionURL: APP_STORE_URL,
-    });
+    await shareModule.default.shareSingle(shareOptions);
     return { ok: true };
   } catch (error) {
     const message =

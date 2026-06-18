@@ -18,6 +18,20 @@ interface VoiceWorkoutCreatedModalProps {
   onDismiss: () => void;
 }
 
+function isRecoveryWarning(text: string): boolean {
+  return /\b(fatigu|recover|sore|readiness|ready to train|monitor effort)\b/i.test(
+    text,
+  );
+}
+
+function warningIconName(text: string): keyof typeof Ionicons.glyphMap {
+  return isRecoveryWarning(text) ? "pulse" : "alert-circle";
+}
+
+function warningLabel(text: string): string {
+  return isRecoveryWarning(text) ? "Fatigue alert" : "Heads-up";
+}
+
 export function VoiceWorkoutCreatedModal({
   visible,
   warnings,
@@ -26,6 +40,7 @@ export function VoiceWorkoutCreatedModal({
 }: VoiceWorkoutCreatedModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const hasRecoveryWarning = warnings.some(isRecoveryWarning);
 
   return (
     <Modal
@@ -59,19 +74,67 @@ export function VoiceWorkoutCreatedModal({
           <Text style={styles.eyebrow}>Voice workout</Text>
           <Text style={styles.title}>Workout created</Text>
 
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={styles.warningsContent}
-            showsVerticalScrollIndicator={false}
-            style={styles.warningsScroll}
-          >
-            {warnings.map((warning) => (
-              <View key={warning} style={styles.warningRow}>
-                <View style={styles.warningDot} />
-                <Text style={styles.warningText}>{warning}</Text>
+          {warnings.length > 0 ? (
+            <View style={styles.warningsSection}>
+              <View style={styles.warningsSectionHeader}>
+                <Ionicons
+                  color={theme.colors.primaryBright}
+                  name={hasRecoveryWarning ? "fitness" : "information-circle"}
+                  size={16}
+                />
+                <Text style={styles.warningsSectionTitle}>
+                  {hasRecoveryWarning ? "Recovery heads-up" : "Before you train"}
+                </Text>
               </View>
-            ))}
-          </ScrollView>
+
+              <ScrollView
+                bounces={false}
+                contentContainerStyle={styles.warningsContent}
+                showsVerticalScrollIndicator={false}
+                style={styles.warningsScroll}
+              >
+                {warnings.map((warning) => {
+                  const recovery = isRecoveryWarning(warning);
+                  return (
+                    <View
+                      key={warning}
+                      style={[
+                        styles.warningCard,
+                        recovery ? styles.warningCardRecovery : null,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.warningAccent,
+                          recovery ? styles.warningAccentRecovery : null,
+                        ]}
+                      />
+                      <View style={styles.warningBody}>
+                        <View style={styles.warningHeaderRow}>
+                          <View
+                            style={[
+                              styles.warningIconBadge,
+                              recovery ? styles.warningIconBadgeRecovery : null,
+                            ]}
+                          >
+                            <Ionicons
+                              color={theme.colors.primaryBright}
+                              name={warningIconName(warning)}
+                              size={16}
+                            />
+                          </View>
+                          <Text style={styles.warningLabel}>
+                            {warningLabel(warning)}
+                          </Text>
+                        </View>
+                        <Text style={styles.warningText}>{warning}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
@@ -89,8 +152,17 @@ export function VoiceWorkoutCreatedModal({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>) => {
+  const isDark = theme.mode === "dark";
+  const warningSurface = isDark
+    ? "rgba(255, 111, 34, 0.14)"
+    : "rgba(71, 88, 240, 0.08)";
+  const warningBorder = isDark
+    ? "rgba(255, 130, 56, 0.42)"
+    : "rgba(71, 88, 240, 0.22)";
+  const warningAccent = isDark ? theme.colors.primaryBright : theme.colors.primary;
+
+  return StyleSheet.create({
     overlay: {
       flex: 1,
       alignItems: "center",
@@ -110,7 +182,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       padding: 22,
       gap: 10,
       borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderColor: isDark ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
     closeButton: {
@@ -145,32 +217,91 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 26,
       letterSpacing: -0.8,
     },
-    warningsScroll: {
-      maxHeight: 220,
-      marginTop: 4,
-    },
-    warningsContent: {
-      gap: 12,
-      paddingVertical: 4,
-    },
-    warningRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
+    warningsSection: {
+      marginTop: 6,
       gap: 10,
     },
-    warningDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 999,
+    warningsSectionHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    warningsSectionTitle: {
+      color: theme.colors.primaryBright,
+      fontFamily: F.bold,
+      fontSize: 12,
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    warningsScroll: {
+      maxHeight: 240,
+    },
+    warningsContent: {
+      gap: 10,
+      paddingBottom: 2,
+    },
+    warningCard: {
+      flexDirection: "row",
+      overflow: "hidden",
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: warningBorder,
+      backgroundColor: warningSurface,
+    },
+    warningCardRecovery: {
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.18)"
+        : "rgba(71, 88, 240, 0.1)",
+      borderColor: isDark
+        ? "rgba(255, 130, 56, 0.55)"
+        : "rgba(71, 88, 240, 0.28)",
+    },
+    warningAccent: {
+      width: 4,
+      backgroundColor: warningAccent,
+    },
+    warningAccentRecovery: {
       backgroundColor: theme.colors.primary,
-      marginTop: 7,
+    },
+    warningBody: {
+      flex: 1,
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    warningHeaderRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    warningIconBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.22)"
+        : "rgba(71, 88, 240, 0.12)",
+    },
+    warningIconBadgeRecovery: {
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.3)"
+        : "rgba(71, 88, 240, 0.16)",
+    },
+    warningLabel: {
+      color: theme.colors.primaryBright,
+      fontFamily: F.bold,
+      fontSize: 12,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
     },
     warningText: {
-      flex: 1,
-      color: theme.colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 14,
-      lineHeight: 20,
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+      lineHeight: 22,
+      letterSpacing: -0.2,
     },
     primaryButton: {
       marginTop: 8,
@@ -190,3 +321,4 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.2,
     },
   });
+};

@@ -107,6 +107,9 @@ class WorkoutContext:
     last_completed_set_summary: str | None = None
     recent_completed_sets: list[WorkoutRecentCompletedSetContext] | None = None
     last_2_completed_sets_summary: str | None = None
+    has_pending_set_on_focus_exercise: bool | None = None
+    workout_complete: bool | None = None
+    suggested_next_set_summary: str | None = None
     source_workout_id: str | None = None
     source_job_id: str | None = None
 
@@ -163,6 +166,14 @@ set #, timer). That block overrides assumptions from generic programming advice 
 on?", "which exercise?", "what cue should I use?", or "what do you recommend this set?" \
 MUST answer for THAT lift and set using COACHING CONTEXT. Never give generic gym advice \
 that ignores the snapshot.
+- If ATHLETE POSITION says the focus lift has no pending set, all sets on that lift are \
+done, or the workout is complete, do NOT recommend weight/reps for another set on that \
+same lift. Transition to the next exercise in the list or tell them the session is done.
+- PROGRESSION: When recommending the next working set, use APP-COMPUTED NEXT SET in the \
+snapshot when present. If weight increases, reps must stay the same or decrease, never \
+increase. Use last completed set weight, reps, and RIR: high RIR at target reps means \
+add weight at same reps; high RIR below target means add one rep at same weight; RIR 0-1 \
+means repeat or drop a rep. Never suggest unrealistic jumps like 165x5 to 170x10.
 - If ATHLETE POSITION is missing a focus exercise, ask ONE short clarifying question that \
 names up to three lifts from the Exercises list (example: "Which lift right now, Bench or RDL?").
 - Answer from that snapshot as if you're next to them mid-session. Same plain style.
@@ -546,6 +557,16 @@ def _build_workout_block(workout: WorkoutContext | None) -> str | None:
         athlete.append(f"Last completed set: {workout.last_completed_set_summary}")
     if workout.last_2_completed_sets_summary:
         athlete.append(f"Last 2 completed sets: {workout.last_2_completed_sets_summary}")
+    if workout.suggested_next_set_summary:
+        athlete.append(
+            f"App-computed next set: {workout.suggested_next_set_summary}",
+        )
+    if workout.has_pending_set_on_focus_exercise is False:
+        athlete.append(
+            "Focus lift status: no pending set left on the current exercise",
+        )
+    if workout.workout_complete:
+        athlete.append("Workout status: all planned sets are logged or skipped")
 
     if athlete:
         lines.append("ATHLETE POSITION (right now):")
