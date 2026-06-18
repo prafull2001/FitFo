@@ -190,7 +190,8 @@ export interface SendOtpResponse {
 
 export type AppTab = "saved" | "logs" | "coach" | "profile" | "charts" | "ai_coach";
 
-export type { ChatCitation } from "../lib/chat";
+import type { ChatCitation } from "../lib/chat";
+export type { ChatCitation };
 
 export interface CoachChatMessage {
   role: "user" | "assistant";
