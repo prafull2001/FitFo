@@ -363,6 +363,43 @@ function buildScheduleWorkoutOptions(
   return [initialTarget, ...fromSaved];
 }
 
+function buildPastScheduleWorkoutOptions(
+  completedWorkouts: CompletedWorkoutRecord[],
+): ScheduleWorkoutTarget[] {
+  const seenTitles = new Set<string>();
+  const options: ScheduleWorkoutTarget[] = [];
+
+  for (const record of completedWorkouts) {
+    const displayTitle = getRoutineDisplayTitle({
+      sourceUrl: record.source_url,
+      title: record.title,
+      workoutPlan: record.workout_plan,
+    });
+    const dedupeKey = displayTitle.trim().toLowerCase();
+    if (!dedupeKey || seenTitles.has(dedupeKey)) {
+      continue;
+    }
+    seenTitles.add(dedupeKey);
+    const meta = getCompletedWorkoutMeta(record);
+    options.push({
+      id: record.id,
+      title: displayTitle,
+      description: record.description,
+      workoutId: record.workout_id,
+      jobId: record.job_id,
+      sourceUrl: record.source_url,
+      workoutPlan: record.workout_plan,
+      metaLeft: meta.metaLeft,
+      metaRight: meta.metaRight,
+      badgeLabel: "Scheduled",
+      savedWorkoutId: null,
+      mode: "schedule",
+    });
+  }
+
+  return options;
+}
+
 function buildScheduleAgainTargetFromRoutine(
   routine: SavedRoutinePreview,
   mode: "schedule" | "reschedule" = "reschedule",
@@ -3379,6 +3416,11 @@ export default function App() {
     return buildScheduleWorkoutOptions(savedWorkouts, scheduleAgainTarget);
   }, [savedWorkouts, scheduleAgainTarget]);
 
+  const schedulePastWorkoutOptions = useMemo(
+    () => buildPastScheduleWorkoutOptions(completedWorkouts),
+    [completedWorkouts],
+  );
+
   const handleInlineRescheduleChange = useCallback(
     (routine: SavedRoutinePreview, scheduledFor: string, scheduledTimeMinutes: number) => {
       if (!routine.scheduledWorkoutId) {
@@ -5918,6 +5960,7 @@ export default function App() {
         isScheduling={isSchedulingAgain}
         onClose={handleCloseScheduleAgain}
         onConfirm={handleConfirmScheduleAgain}
+        pastWorkoutOptions={schedulePastWorkoutOptions}
         themeMode={themeMode}
         visible={scheduleAgainTarget != null}
         workoutOptions={scheduleWorkoutOptions}

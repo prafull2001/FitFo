@@ -1,12 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -27,6 +23,8 @@ interface ScheduleTimePickerProps {
   themeMode?: ThemeMode;
   /** Hide the section header row (when a parent already shows a combined summary). */
   hideHeader?: boolean;
+  /** Wheel columns or +/- stepper with quick presets. */
+  variant?: "wheel" | "stepper";
   /** @deprecated Presets removed — wheel picker is always shown. */
   defaultToCustom?: boolean;
 }
@@ -36,6 +34,24 @@ const MINUTES = Array.from({ length: 60 }, (_, index) => index);
 const PERIODS = ["AM", "PM"] as const;
 const WHEEL_ITEM_HEIGHT = 44;
 const WHEEL_VISIBLE_ROWS = 5;
+
+const QUICK_TIME_PRESETS = [
+  { label: "6:00 AM", minutes: 6 * 60 },
+  { label: "7:00 AM", minutes: 7 * 60 },
+  { label: "12:00 PM", minutes: 12 * 60 },
+  { label: "6:00 PM", minutes: 18 * 60 },
+] as const;
+
+function stepHour12(hour12: number, delta: number): number {
+  const index = HOURS_12.indexOf(hour12 as (typeof HOURS_12)[number]);
+  const baseIndex = index >= 0 ? index : 0;
+  const nextIndex = (baseIndex + delta + HOURS_12.length) % HOURS_12.length;
+  return HOURS_12[nextIndex] ?? hour12;
+}
+
+function stepMinute(minute: number, delta: number): number {
+  return (minute + delta + 60) % 60;
+}
 
 function WheelColumn<T extends string | number>({
   items,
@@ -56,7 +72,6 @@ function WheelColumn<T extends string | number>({
 }) {
   const scrollRef = useRef<ScrollView | null>(null);
   const isUserScrollingRef = useRef(false);
-  const selectedIndexRef = useRef(selectedIndex);
   const wheelHeight = WHEEL_ITEM_HEIGHT * WHEEL_VISIBLE_ROWS;
   const edgePadding = (wheelHeight - WHEEL_ITEM_HEIGHT) / 2;
 
@@ -72,7 +87,6 @@ function WheelColumn<T extends string | number>({
   );
 
   useEffect(() => {
-    selectedIndexRef.current = selectedIndex;
     if (isUserScrollingRef.current) {
       return;
     }
@@ -87,7 +101,6 @@ function WheelColumn<T extends string | number>({
       event.nativeEvent.contentOffset.y / WHEEL_ITEM_HEIGHT,
     );
     const clamped = Math.max(0, Math.min(items.length - 1, nextIndex));
-    selectedIndexRef.current = clamped;
     scrollToIndex(clamped, true);
     if (clamped !== selectedIndex) {
       onSelectIndex(clamped);
@@ -147,11 +160,170 @@ function WheelColumn<T extends string | number>({
   );
 }
 
+function StepperButton({
+  label,
+  onPress,
+  styles,
+}: {
+  label: string;
+  onPress: () => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label === "+" ? "Increase" : "Decrease"}
+      accessibilityRole="button"
+      hitSlop={6}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.stepperButton,
+        pressed ? styles.stepperButtonPressed : null,
+      ]}
+    >
+      <Text style={styles.stepperButtonText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function StepperTimePicker({
+  value,
+  onChange,
+  styles,
+  theme,
+}: {
+  value: number;
+  onChange: (minutes: number) => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const parts = useMemo(() => splitMinutesTo12h(value), [value]);
+
+  const updateTime = useCallback(
+    (patch: Partial<{
+      hour12: number;
+      minute: number;
+      period: "AM" | "PM";
+    }>) => {
+      onChange(
+        minutesFrom12h(
+          patch.hour12 ?? parts.hour12,
+          patch.minute ?? parts.minute,
+          patch.period ?? parts.period,
+        ),
+      );
+    },
+    [onChange, parts.hour12, parts.minute, parts.period],
+  );
+
+  return (
+    <View style={styles.block}>
+      <View style={styles.stepperCard}>
+        <View style={styles.stepperRow}>
+          <View style={styles.stepperColumn}>
+            <StepperButton
+              label="+"
+              onPress={() =>
+                updateTime({ hour12: stepHour12(parts.hour12, 1) })
+              }
+              styles={styles}
+            />
+            <Text style={styles.stepperValue}>{String(parts.hour12)}</Text>
+            <StepperButton
+              label="−"
+              onPress={() =>
+                updateTime({ hour12: stepHour12(parts.hour12, -1) })
+              }
+              styles={styles}
+            />
+          </View>
+
+          <Text style={styles.stepperColon}>:</Text>
+
+          <View style={styles.stepperColumn}>
+            <StepperButton
+              label="+"
+              onPress={() =>
+                updateTime({ minute: stepMinute(parts.minute, 1) })
+              }
+              styles={styles}
+            />
+            <Text style={styles.stepperValue}>
+              {String(parts.minute).padStart(2, "0")}
+            </Text>
+            <StepperButton
+              label="−"
+              onPress={() =>
+                updateTime({ minute: stepMinute(parts.minute, -1) })
+              }
+              styles={styles}
+            />
+          </View>
+
+          <View style={styles.periodToggle}>
+            {PERIODS.map((period) => {
+              const isSelected = parts.period === period;
+              return (
+                <Pressable
+                  key={period}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => updateTime({ period })}
+                  style={[
+                    styles.periodOption,
+                    isSelected ? styles.periodOptionSelected : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.periodOptionText,
+                      isSelected ? styles.periodOptionTextSelected : null,
+                    ]}
+                  >
+                    {period}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.presetRow}>
+        {QUICK_TIME_PRESETS.map((preset) => {
+          const isSelected = value === preset.minutes;
+          return (
+            <Pressable
+              key={preset.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              onPress={() => onChange(preset.minutes)}
+              style={[
+                styles.presetChip,
+                isSelected ? styles.presetChipSelected : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.presetChipText,
+                  isSelected ? styles.presetChipTextSelected : null,
+                ]}
+              >
+                {preset.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export function ScheduleTimePicker({
   value,
   onChange,
   themeMode = "light",
   hideHeader = false,
+  variant = "wheel",
 }: ScheduleTimePickerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -180,6 +352,17 @@ export function ScheduleTimePicker({
     },
     [onChange, parts.hour12, parts.minute, parts.period],
   );
+
+  if (variant === "stepper") {
+    return (
+      <StepperTimePicker
+        onChange={onChange}
+        styles={styles}
+        theme={theme}
+        value={value}
+      />
+    );
+  }
 
   return (
     <View style={styles.block}>
@@ -240,8 +423,10 @@ export function useDefaultScheduleTimeMinutes(): number {
   return DEFAULT_SCHEDULE_TIME_MINUTES;
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>) => {
+  const onPrimaryText =
+    theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface;
+  return StyleSheet.create({
     block: {
       gap: 10,
     },
@@ -318,4 +503,123 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       marginBottom: 2,
     },
+    stepperCard: {
+      borderRadius: 20,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingVertical: 18,
+      paddingHorizontal: 16,
+    },
+    stepperRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+    },
+    stepperColumn: {
+      alignItems: "center",
+      gap: 10,
+      minWidth: 72,
+    },
+    stepperButton: {
+      width: 34,
+      height: 30,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(15, 23, 42, 0.06)",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    stepperButtonPressed: {
+      opacity: 0.75,
+    },
+    stepperButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      lineHeight: 20,
+    },
+    stepperValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 44,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -1.5,
+      minWidth: 72,
+      textAlign: "center",
+    },
+    stepperColon: {
+      color: theme.colors.textPrimary,
+      fontSize: 40,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      marginBottom: 4,
+    },
+    periodToggle: {
+      marginLeft: 6,
+      borderRadius: 14,
+      overflow: "hidden",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(15, 23, 42, 0.05)",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    periodOption: {
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 54,
+    },
+    periodOptionSelected: {
+      backgroundColor: theme.colors.primary,
+    },
+    periodOptionText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.4,
+    },
+    periodOptionTextSelected: {
+      color: onPrimaryText,
+    },
+    presetRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    presetChip: {
+      borderRadius: 999,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    presetChipSelected: {
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.08)",
+    },
+    presetChipText: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    presetChipTextSelected: {
+      color: theme.colors.textPrimary,
+    },
   });
+};

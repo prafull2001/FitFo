@@ -174,12 +174,7 @@ export function WorkoutSchedulePicker({
 
   return (
     <View style={styles.container}>
-      <View
-        style={[
-          styles.summaryCard,
-          hasSelectionChanged ? styles.summaryCardChanged : null,
-        ]}
-      >
+      <View style={styles.summaryCard}>
         <Text style={styles.summaryLabel}>
           {hasSelectionChanged && currentSummary ? "New time" : "Scheduled for"}
         </Text>
@@ -192,6 +187,7 @@ export function WorkoutSchedulePicker({
       <Text style={styles.sectionLabel}>Day</Text>
       <ScrollView
         horizontal
+        nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.dayStripContent}
       >
@@ -246,48 +242,47 @@ export function WorkoutSchedulePicker({
 
       <ScheduleTimePicker
         hideHeader
-        value={scheduledTimeMinutes}
         onChange={onTimeChange}
         themeMode={themeMode}
+        value={scheduledTimeMinutes}
+        variant="stepper"
       />
     </View>
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>) => {
+  const onPrimaryText =
+    theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface;
+  return StyleSheet.create({
     container: {
       gap: 12,
     },
     summaryCard: {
       borderRadius: 18,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      padding: 14,
-      gap: 4,
-    },
-    summaryCardChanged: {
-      borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.10)"
-          : "rgba(71, 88, 240, 0.08)",
+          ? "rgba(255, 111, 34, 0.08)"
+          : theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      padding: 16,
+      gap: 6,
     },
     summaryLabel: {
-      color: theme.colors.textMuted,
+      color: theme.colors.primary,
       fontSize: 10,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: 1.2,
+      letterSpacing: 1.4,
       textTransform: "uppercase",
     },
     summaryValue: {
       color: theme.colors.textPrimary,
-      fontSize: 18,
+      fontSize: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.4,
+      letterSpacing: -0.5,
     },
     currentValue: {
       color: theme.colors.textMuted,
@@ -341,7 +336,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 1.1,
     },
     dayPillLabelSelected: {
-      color: theme.colors.surface,
+      color: onPrimaryText,
     },
     dayPillNumber: {
       marginTop: 2,
@@ -351,7 +346,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     dayPillNumberSelected: {
-      color: theme.colors.surface,
+      color: onPrimaryText,
     },
     dayPillMonth: {
       marginTop: 2,
@@ -361,6 +356,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     dayPillMonthSelected: {
-      color: theme.colors.surface,
+      color: onPrimaryText,
+      opacity: 0.72,
     },
   });
+};
