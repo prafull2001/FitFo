@@ -105,8 +105,8 @@ export default function AdminNotificationsPage() {
     segments.find((s) => s.key === (result?.segment ?? segment))?.label ?? segment;
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-      <div className="flex flex-col gap-6 border-b border-border-soft pb-8 sm:flex-row sm:items-end sm:justify-between">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
+      <div className="shrink-0 flex flex-col gap-6 border-b border-border-soft pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-4">
           <Image
             src={SITE_LOGO_SRC}
@@ -125,7 +125,7 @@ export default function AdminNotificationsPage() {
             >
               Push notifications
             </h1>
-            <p className="mt-2 max-w-xl text-sm text-text-secondary">
+            <p className="mt-2 max-w-3xl text-sm text-text-secondary">
               Pick a user segment, write a custom message, and preview the
               audience before sending. Preview never delivers; Send delivers
               immediately and cannot be undone.
@@ -149,13 +149,13 @@ export default function AdminNotificationsPage() {
       </div>
 
       <form
-        className="mt-8 flex flex-col gap-6"
+        className="mt-6 flex min-h-0 flex-1 flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
           submit(false);
         }}
       >
-        <div>
+        <div className="shrink-0">
           <label
             htmlFor="segment"
             className="block text-sm font-semibold text-text-primary"
@@ -181,7 +181,7 @@ export default function AdminNotificationsPage() {
           </select>
         </div>
 
-        <div>
+        <div className="shrink-0">
           <div className="flex items-baseline justify-between">
             <label
               htmlFor="title"
@@ -204,8 +204,8 @@ export default function AdminNotificationsPage() {
           />
         </div>
 
-        <div>
-          <div className="flex items-baseline justify-between">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-baseline justify-between">
             <label
               htmlFor="body"
               className="block text-sm font-semibold text-text-primary"
@@ -220,14 +220,13 @@ export default function AdminNotificationsPage() {
             id="body"
             value={body}
             maxLength={BODY_MAX}
-            rows={4}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Open the app to see what's new."
-            className="mt-2 w-full resize-y rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+            className="mt-2 min-h-32 w-full flex-1 resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
           />
         </div>
 
-        <div>
+        <div className="shrink-0">
           <label
             htmlFor="deepLink"
             className="block text-sm font-semibold text-text-primary"
@@ -244,7 +243,7 @@ export default function AdminNotificationsPage() {
           />
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="mt-auto shrink-0 flex flex-wrap gap-3 pt-2">
           <button
             type="button"
             disabled={!canSubmit}
@@ -264,14 +263,14 @@ export default function AdminNotificationsPage() {
       </form>
 
       {error ? (
-        <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+        <div className="mt-4 shrink-0 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
           {error}
         </div>
       ) : null}
 
       {result ? (
         <div
-          className={`mt-6 rounded-xl border px-4 py-4 text-sm ${
+          className={`mt-4 shrink-0 rounded-xl border px-4 py-4 text-sm ${
             result.dry_run
               ? "border-border bg-surface-muted/60 text-text-secondary"
               : "border-primary/30 bg-primary/10 text-text-primary"
