@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services.app_update_campaign import (
     app_update_result_to_dict,
     send_app_update_notifications,
+)
+from app.services.custom_broadcast import (
+    custom_broadcast_result_to_dict,
+    list_segments,
+    send_custom_broadcast,
 )
 from app.services.v2_active_campaign import (
     send_v2_active_notifications,
@@ -105,3 +110,51 @@ def send_v2_active(body: V2ActiveRequest) -> dict[str, Any]:
     """
     result = send_v2_active_notifications(dry_run=body.dry_run, limit=body.limit)
     return v2_active_result_to_dict(result)
+
+
+@router.get("/segments", dependencies=[Depends(require_admin_users_access)])
+def get_segments() -> dict[str, Any]:
+    """Available user segments for custom broadcasts (for the admin dropdown)."""
+    return {"segments": list_segments()}
+
+
+class CustomBroadcastRequest(BaseModel):
+    segment: str = Field(description="Segment key from GET /admin/notifications/segments.")
+    title: str = Field(min_length=1, max_length=120, description="Push notification title.")
+    body: str = Field(min_length=1, max_length=500, description="Push notification body.")
+    deep_link: Optional[str] = Field(
+        default=None,
+        max_length=300,
+        description="Optional deep link (e.g. fitfo://workouts) opened on tap.",
+    )
+    dry_run: bool = Field(
+        default=True,
+        description="When true, counts eligible users without sending pushes.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=50_000,
+        description="Optional cap for staged rollout.",
+    )
+
+
+@router.post("/custom", dependencies=[Depends(require_admin_users_access)])
+def send_custom(body: CustomBroadcastRequest) -> dict[str, Any]:
+    """Send (or preview) a custom push to a chosen user segment.
+
+    Always defaults to dry_run=True — set dry_run=false to actually send. Each
+    send is recorded in notification_log under a unique kind for auditing.
+    """
+    try:
+        result = send_custom_broadcast(
+            segment=body.segment,
+            title=body.title,
+            body=body.body,
+            deep_link=body.deep_link,
+            dry_run=body.dry_run,
+            limit=body.limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return custom_broadcast_result_to_dict(result)

@@ -82,11 +82,11 @@ function Hero() {
       />
 
       <div
-        className={`mx-auto flex w-full flex-col items-center gap-9 px-4 sm:gap-10 sm:px-6 lg:flex-row lg:items-center lg:justify-center lg:gap-16 xl:gap-24 2xl:gap-28 ${LANDING_CONTENT_MAX}`}
+        className={`mx-auto flex w-full flex-col items-center gap-7 px-4 sm:gap-8 sm:px-6 lg:flex-row lg:items-center lg:justify-center lg:gap-5 xl:gap-6 ${LANDING_CONTENT_MAX}`}
       >
-        <div className="w-full max-w-xl lg:max-w-[26rem]">
+        <div className="w-full lg:min-w-0 lg:flex-1 lg:max-w-[38rem]">
           <div
-            className="animate-blur-fade-up glass-pill mb-6 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:mb-7"
+            className="animate-blur-fade-up glass-pill mb-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:mb-5"
             style={{ animationDelay: "60ms" }}
           >
             <svg
@@ -103,26 +103,31 @@ function Hero() {
           </div>
 
           <h1
-            className="animate-blur-fade-up flex flex-col gap-3 text-[clamp(2.1rem,5.2vw,3.85rem)] font-semibold leading-[1.05] tracking-[-0.035em] text-white sm:gap-[0.875rem]"
+            className="animate-blur-fade-up text-[clamp(1.85rem,3.8vw,2.6rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-white text-balance"
             style={{
               fontFamily: "var(--font-display)",
               animationDelay: "140ms",
             }}
           >
-            <span>Stop watching.</span>
-            <span className="text-[var(--primary-bright)]">Start lifting.</span>
+            Your favorite creator&apos;s workout,{" "}
+            <span className="text-[var(--primary-bright)]">ready to train.</span>
           </h1>
 
-          <p
-            className="animate-blur-fade-up mt-7 max-w-[440px] text-[15px] font-normal leading-relaxed text-white/82 sm:mt-8 sm:text-[16px]"
+          <div
+            className="animate-blur-fade-up mt-4 max-w-2xl space-y-2 text-[15px] font-normal leading-relaxed text-white/82 sm:mt-5 sm:text-[16px]"
             style={{ animationDelay: "240ms" }}
           >
-            Your TikToks &amp; Reels → a real workout in the app.
-            Tap share. Train it. Done.
-          </p>
+            <p>
+              Turn fitness videos into gym-ready workouts with sets, reps, rest,
+              and tracking.
+            </p>
+            <p className="hero-tagline relative mt-0.5 text-white">
+              No typing. No guesswork. Just train.
+            </p>
+          </div>
 
           <div
-            className="animate-blur-fade-up mt-11 flex flex-col gap-5 sm:mt-12 sm:flex-row sm:items-center sm:gap-6"
+            className="animate-blur-fade-up mt-8 flex flex-col gap-4 sm:mt-9 sm:flex-row sm:items-center sm:gap-5"
             style={{ animationDelay: "360ms" }}
           >
             <a
@@ -218,9 +223,8 @@ function VisualStrip() {
             className="mx-auto mt-3 max-w-2xl text-center text-[clamp(1.35rem,3.5vw,1.875rem)] font-semibold leading-tight tracking-[-0.028em] text-white"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Video in.{" "}
-            <span className="text-[var(--primary-bright)]">Training plan</span>{" "}
-            out.
+            Stop watching.{" "}
+            <span className="text-[var(--primary-bright)]">Start lifting.</span>
           </h2>
           <p className="mx-auto mt-3 max-w-md text-center text-[14px] text-white/60">
             No typing sets. No guesswork. Built for scrolling, made for squatting.

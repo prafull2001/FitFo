@@ -115,17 +115,27 @@ export function getAdminApiConfig():
   return { ok: true, apiBase, token };
 }
 
-export async function proxyAdminApi(targetUrl: string): Promise<NextResponse> {
+export async function proxyAdminApi(
+  targetUrl: string,
+  init?: { method?: string; body?: string },
+): Promise<NextResponse> {
   const config = getAdminApiConfig();
   if (!config.ok) {
     return config.response;
   }
 
+  const headers: Record<string, string> = {
+    "X-Admin-Token": config.token,
+  };
+  if (init?.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+
   const upstream = await fetch(`${config.apiBase}${targetUrl}`, {
     cache: "no-store",
-    headers: {
-      "X-Admin-Token": config.token,
-    },
+    method: init?.method ?? "GET",
+    headers,
+    body: init?.body,
   });
   const body = await upstream.text();
   return new NextResponse(body, {

@@ -328,6 +328,51 @@ body {
   animation: blurFadeUp 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.hero-tagline {
+  display: inline-block;
+  color: #fff;
+}
+
+.hero-tagline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -0.12em;
+  height: 2px;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 130, 56, 0.55),
+    var(--primary-bright),
+    rgba(255, 130, 56, 0.55)
+  );
+  background-size: 200% 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation:
+    fitfo-hero-tagline-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards,
+    fitfo-hero-tagline-shimmer 2.8s ease-in-out 1.5s infinite;
+}
+
+@keyframes fitfo-hero-tagline-draw {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes fitfo-hero-tagline-shimmer {
+  0%,
+  100% {
+    background-position: 0% 50%;
+    opacity: 0.82;
+  }
+  50% {
+    background-position: 100% 50%;
+    opacity: 1;
+  }
+}
+
 @keyframes heroVeilIn {
   from {
     opacity: 0;
@@ -731,6 +776,12 @@ body {
     opacity: 1 !important;
     filter: none !important;
     transform: none !important;
+  }
+
+  .hero-tagline::after {
+    transform: scaleX(1) !important;
+    animation: none !important;
+    opacity: 1 !important;
   }
 
   .fitfo-hero-veil-enter {

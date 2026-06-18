@@ -470,6 +470,12 @@ export default function AdminUsersPage() {
             App health
           </Link>
           <Link
+            href="/admin/notifications"
+            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
+          >
+            Notifications
+          </Link>
+          <Link
             href="/admin/review"
             className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
           >
