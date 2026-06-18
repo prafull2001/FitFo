@@ -15,6 +15,8 @@ power validation, normalization, equipment/muscle tagging, and default rest.
 
 from __future__ import annotations
 
+import logging
+import os
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -314,9 +316,6 @@ def normalize_equipment_list(values: Iterable[object]) -> list[str]:
             out.append(token)
     return out
 
-
-import logging
-import os
 
 _log = logging.getLogger(__name__)
 

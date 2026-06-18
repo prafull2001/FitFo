@@ -133,8 +133,11 @@ class AdapterFlagTests(unittest.TestCase):
 
     def test_flag_off_uses_hardcoded_catalog(self):
         import app.data.exercise_catalog as mod
-        os.environ.pop("EXERCISE_CATALOG_FROM_DB", None)
-        catalog = mod.get_catalog()
+        with patch.dict(os.environ, {"EXERCISE_CATALOG_FROM_DB": ""}, clear=False):
+            # Ensure the flag is absent/empty so hardcoded path is taken
+            os.environ.pop("EXERCISE_CATALOG_FROM_DB", None)
+            mod._reset_catalog_state()
+            catalog = mod.get_catalog()
         self.assertGreater(len(catalog), 0)
         ids = {e.id for e in catalog}
         self.assertIn("bb_bench_press", ids)
