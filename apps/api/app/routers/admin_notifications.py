@@ -12,6 +12,10 @@ from app.services.app_update_campaign import (
     app_update_result_to_dict,
     send_app_update_notifications,
 )
+from app.services.v2_active_campaign import (
+    send_v2_active_notifications,
+    v2_active_result_to_dict,
+)
 from app.services.winback_campaign import (
     send_v2_launch_broadcast_notifications,
     send_v2_launch_winback_notifications,
@@ -76,3 +80,28 @@ def send_app_update(body: AppUpdateRequest) -> dict[str, Any]:
     """
     result = send_app_update_notifications(dry_run=body.dry_run, limit=body.limit)
     return app_update_result_to_dict(result)
+
+
+class V2ActiveRequest(BaseModel):
+    dry_run: bool = Field(
+        default=True,
+        description="When true, counts eligible users without sending pushes.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=50_000,
+        description="Optional cap for staged rollout.",
+    )
+
+
+@router.post("/v2-active", dependencies=[Depends(require_admin_users_access)])
+def send_v2_active(body: V2ActiveRequest) -> dict[str, Any]:
+    """Send (or preview) the V2 launch push to active/paying users.
+
+    Targets active subscribers, trialing subscribers, creator pass holders,
+    and users who completed or saved a workout in the last 7 days.
+    Idempotent — re-running never double-sends (V2_ACTIVE_KIND dedup).
+    """
+    result = send_v2_active_notifications(dry_run=body.dry_run, limit=body.limit)
+    return v2_active_result_to_dict(result)
