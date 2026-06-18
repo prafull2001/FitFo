@@ -96,12 +96,13 @@ class ExerciseCatalogDbTests(unittest.TestCase):
         db._clear_cache()
 
         supa = self._mock_supa()
-        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa):
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa) as mock_get:
             first = db.load_approved_catalog()
             second = db.load_approved_catalog()   # should not call Supabase again
 
-        # Only one SELECT on exercises table (first call only)
-        self.assertEqual(supa.table.call_count, 2)  # exercises + aliases on first call only
+        # get_supabase called only on first load (cache hit skips second)
+        # First call: 2 table calls (exercises + aliases); second: 0
+        self.assertEqual(supa.table.call_count, 2)
         self.assertIs(first, second)
 
     def test_list_exercises_returns_approved_only(self):
@@ -124,3 +125,30 @@ class ExerciseCatalogDbTests(unittest.TestCase):
             result = db.get_exercise("nonexistent")
 
         self.assertIsNone(result)
+
+    def test_row_with_none_fields_handled_safely(self):
+        from app.services import exercise_catalog_db as db
+        db._clear_cache()
+
+        row_with_nones = _fake_exercise_row(
+            equipment=None,
+            movement=None,
+            default_sets=None,
+            default_reps=None,
+            default_rest_sec=None,
+            primary_muscles=None,
+            secondary_muscles=None,
+        )
+        supa = self._mock_supa(exercises=[row_with_nones], aliases=[])
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa):
+            entries = db.load_approved_catalog()
+
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertEqual(entry.equipment, ())
+        self.assertEqual(entry.primary_muscles, ())
+        self.assertEqual(entry.secondary_muscles, ())
+        self.assertEqual(entry.movement, "isolation")
+        self.assertEqual(entry.default_sets, 3)
+        self.assertEqual(entry.default_reps, 10)
+        self.assertEqual(entry.default_rest_sec, 90)
