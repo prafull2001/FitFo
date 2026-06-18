@@ -52,7 +52,7 @@ export function CoachScreen({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const styles = useMemo(() => createStyles(theme, insets.top), [theme, insets.top]);
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
 
@@ -77,14 +77,14 @@ export function CoachScreen({
     setDetail({ kind: "conversation", id });
   }, [conversations, onConversationsChange, posthog]);
 
-  const handleMessagesChange = useCallback(
-    (update: CoachChatMessage[] | ((prev: CoachChatMessage[]) => CoachChatMessage[])) => {
+  const handleMessagesChange: Dispatch<SetStateAction<CoachChatMessage[]>> = useCallback(
+    (update: SetStateAction<CoachChatMessage[]>) => {
       if (!detail || detail.kind !== "conversation") return;
       const convId = detail.id;
       const conv = conversations.find((c) => c.id === convId);
       if (!conv) return;
       const prevMessages = conv.messages;
-      const nextMessages = typeof update === "function" ? update(prevMessages) : update;
+      const nextMessages = typeof update === "function" ? (update as (prev: CoachChatMessage[]) => CoachChatMessage[])(prevMessages) : update;
       const updatedAt = new Date().toISOString();
       const title =
         conv.title.startsWith("Chat – ") && nextMessages.length > 0
@@ -132,12 +132,11 @@ export function CoachScreen({
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.flex}
-          keyboardVerticalOffset={0}
         >
           <CoachChatView
             workout={null}
             messages={detailMessages}
-            setMessages={detailSetMessages as Dispatch<SetStateAction<CoachChatMessage[]>>}
+            setMessages={detailSetMessages}
             isActive
             themeMode={themeMode}
             userId={userId}
@@ -186,7 +185,7 @@ export function CoachScreen({
                 <View style={styles.rowTexts}>
                   <Text style={styles.rowTitle}>Active Workout</Text>
                   <Text style={styles.rowPreview} numberOfLines={1}>
-                    {makeLastMessagePreview(activeWorkoutMessages!)}
+                    {makeLastMessagePreview(activeWorkoutMessages ?? [])}
                   </Text>
                 </View>
               </View>
@@ -201,7 +200,7 @@ export function CoachScreen({
           >
             <View style={styles.rowTexts}>
               <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-              <Text style={styles.rowMeta} numberOfLines={1}>
+              <Text style={styles.rowPreview} numberOfLines={1}>
                 {item.lastMessagePreview || "No messages yet"}
               </Text>
             </View>
@@ -222,7 +221,7 @@ export function CoachScreen({
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>, _topInset: number) {
+function createStyles(theme: ReturnType<typeof getTheme>) {
   const { colors } = theme;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
@@ -261,7 +260,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, _topInset: number) {
     rowTexts: { flex: 1, minWidth: 0, gap: 3, marginRight: 8 },
     rowTitle: { color: colors.textPrimary, fontSize: 15, fontFamily: F.semiBold, letterSpacing: -0.1 },
     rowPreview: { color: colors.textSecondary, fontSize: 13, fontFamily: F.regular },
-    rowMeta: { color: colors.textSecondary, fontSize: 13, fontFamily: F.regular },
     separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderSoft, marginLeft: 18 },
     emptyState: { paddingHorizontal: 18, paddingTop: 48, alignItems: "center", gap: 8 },
     emptyTitle: { color: colors.textPrimary, fontSize: 16, fontFamily: F.semiBold, textAlign: "center" },
