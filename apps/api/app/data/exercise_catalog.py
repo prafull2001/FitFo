@@ -90,6 +90,8 @@ class ExerciseEntry:
     default_reps: int = 10
     default_rest_sec: int = 90
     unilateral: bool = False
+    primary_muscles: tuple[str, ...] = field(default_factory=tuple)
+    secondary_muscles: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
