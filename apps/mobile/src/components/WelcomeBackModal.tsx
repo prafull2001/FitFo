@@ -16,12 +16,14 @@ import { getTheme, type ThemeMode } from "../theme";
 interface WelcomeBackModalProps {
   visible: boolean;
   onDismiss: () => void;
+  onCreateWorkout?: () => void;
   themeMode?: ThemeMode;
 }
 
 export function WelcomeBackModal({
   visible,
   onDismiss,
+  onCreateWorkout,
   themeMode = "dark",
 }: WelcomeBackModalProps) {
   const theme = getTheme(themeMode);
@@ -106,21 +108,36 @@ export function WelcomeBackModal({
 
             <View style={styles.bodyWrap}>
               <Text style={styles.body}>
-                Good to see you. Figure it out and lock back in — your progress
-                is waiting.
+                Good to see you. Lock back in — create a new workout and get
+                after it.
               </Text>
             </View>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Let's go"
-              onPress={onDismiss}
+              accessibilityLabel="Create a workout"
+              onPress={() => {
+                onDismiss();
+                onCreateWorkout?.();
+              }}
               style={({ pressed }) => [
                 styles.primaryButton,
                 pressed ? styles.primaryButtonPressed : null,
               ]}
             >
-              <Text style={styles.primaryButtonText}>Let's go</Text>
+              <Text style={styles.primaryButtonText}>Create a workout</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Maybe later"
+              onPress={onDismiss}
+              style={({ pressed }) => [
+                styles.skipButton,
+                pressed ? styles.skipButtonPressed : null,
+              ]}
+            >
+              <Text style={styles.skipButtonText}>Maybe later</Text>
             </Pressable>
           </View>
         </View>
@@ -209,5 +226,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    skipButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      marginTop: 4,
+    },
+    skipButtonPressed: {
+      opacity: 0.6,
+    },
+    skipButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Medium",
     },
   });

@@ -5623,6 +5623,7 @@ export default function App() {
         themeMode={themeMode}
         visible={Boolean(currentUser && hasProAccess && isWelcomeBackVisible)}
         onDismiss={handleDismissWelcomeBack}
+        onCreateWorkout={handleOpenAddWorkout}
       />
 
       {isUpgradePaywallVisible ? (
