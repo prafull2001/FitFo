@@ -5,7 +5,7 @@ Creator-corpus orchestrator.
 
 Phases:
   discover     — Apify TikTok profile crawl → upsert content_sources
-  transcribe   — TikWM + ffmpeg + Whisper → write content_sources.transcript
+  transcribe   — Apify + ffmpeg + Whisper → write content_sources.transcript
   chunk        — LLM split transcript → insert content_chunks (pending)
   tag          — LLM tag chunks → patch content_chunks tag arrays
   embed        — OpenAI embed chunks → insert content_embeddings
