@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def _fake_rows(count: int = 2) -> list[dict]:
+    return [
+        {
+            "id": f"ex_{i}",
+            "name": f"Exercise {i}",
+            "coarse_group": "chest",
+            "primary_muscles": ["chest"],
+            "secondary_muscles": [],
+            "equipment": ["dumbbell"],
+            "movement": "compound",
+            "default_sets": 3,
+            "default_reps": 10,
+            "default_rest_sec": 90,
+            "default_duration_sec": None,
+            "unilateral": False,
+            "image_key": None,
+            "status": "approved",
+            "updated_at": "2026-06-17T00:00:00+00:00",
+        }
+        for i in range(count)
+    ]
+
+
+class ExercisesRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def _patch_list(self, rows=None):
+        return patch(
+            "app.routers.exercises.exercise_catalog_db.list_exercises",
+            return_value=rows if rows is not None else _fake_rows(),
+        )
+
+    def _patch_get(self, row=None):
+        return patch(
+            "app.routers.exercises.exercise_catalog_db.get_exercise",
+            return_value=row,
+        )
+
+    def test_list_exercises_returns_200_with_rows(self):
+        with self._patch_list():
+            resp = self.client.get("/exercises")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertIsInstance(body, list)
+        self.assertEqual(len(body), 2)
+        self.assertEqual(body[0]["id"], "ex_0")
+        self.assertIn("primary_muscles", body[0])
+        self.assertIn("updated_at", body[0])
+
+    def test_list_exercises_filters_by_coarse_group(self):
+        with self._patch_list(_fake_rows(1)) as mock_fn:
+            resp = self.client.get("/exercises?coarse_group=chest")
+        self.assertEqual(resp.status_code, 200)
+        mock_fn.assert_called_once_with(status="approved", coarse_group="chest",
+                                        equipment=None, updated_since=None)
+
+    def test_list_exercises_deprecated_not_returned(self):
+        with self._patch_list([]) as mock_fn:
+            resp = self.client.get("/exercises")
+        mock_fn.assert_called_once_with(
+            status="approved", coarse_group=None, equipment=None, updated_since=None
+        )
+        self.assertEqual(resp.json(), [])
+
+    def test_get_exercise_returns_404_when_not_found(self):
+        with self._patch_get(None):
+            resp = self.client.get("/exercises/nonexistent")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_get_exercise_returns_row(self):
+        row = _fake_rows(1)[0]
+        row["id"] = "bb_bench_press"
+        with self._patch_get(row):
+            resp = self.client.get("/exercises/bb_bench_press")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["id"], "bb_bench_press")
+
+    def test_no_auth_required(self):
+        """Public endpoint — no Authorization header needed."""
+        with self._patch_list():
+            resp = self.client.get("/exercises")
+        self.assertNotEqual(resp.status_code, 401)

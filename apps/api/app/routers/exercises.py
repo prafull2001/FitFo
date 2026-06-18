@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.schemas.exercises import ExerciseResponse
+from app.services import exercise_catalog_db
+
+router = APIRouter(prefix="/exercises", tags=["exercises"])
+
+
+@router.get("", response_model=list[ExerciseResponse])
+def list_exercises(
+    coarse_group: Optional[str] = Query(default=None),
+    equipment: Optional[str] = Query(default=None),
+    updated_since: Optional[str] = Query(default=None),
+) -> list[ExerciseResponse]:
+    rows = exercise_catalog_db.list_exercises(
+        status="approved",
+        coarse_group=coarse_group,
+        equipment=equipment,
+        updated_since=updated_since,
+    )
+    return [ExerciseResponse(**row) for row in rows]
+
+
+@router.get("/{exercise_id}", response_model=ExerciseResponse)
+def get_exercise(exercise_id: str) -> ExerciseResponse:
+    row = exercise_catalog_db.get_exercise(exercise_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Exercise not found.")
+    return ExerciseResponse(**row)

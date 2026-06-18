@@ -24,6 +24,7 @@ from app.routers import (
     completed_workouts,
     creator_workouts,
     csv_imports,
+    exercises,
     ingest,
     jobs,
     lift_history,
@@ -87,6 +88,7 @@ app.add_middleware(
 app.include_router(app_config.router)
 app.include_router(auth.router)
 app.include_router(billing.router)
+app.include_router(exercises.router)
 app.include_router(ingest.router)
 app.include_router(jobs.router)
 app.include_router(saved_workouts.router)
