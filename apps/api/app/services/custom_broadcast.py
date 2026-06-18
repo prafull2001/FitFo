@@ -1,9 +1,15 @@
 """Ad-hoc custom push broadcasts targeted at a chosen user segment.
 
 Unlike the fixed campaigns (winback / app-update / v2-active), this lets an
-admin pick a segment, type a custom title + body, and send it. Each broadcast
-gets a unique ``kind`` (``custom-<timestamp>-<slug>``) so sends are recorded in
-notification_log for audit without ever deduping against earlier broadcasts.
+admin pick a segment, type a custom title + body, and send it.
+
+Performance matters here: a segment can be thousands of users, and the request
+is proxied through a gateway with a ~60s timeout. So:
+
+* Preview (dry_run) only *counts* the segment — no per-user work.
+* The real send fans out in the background (FastAPI BackgroundTasks) using a
+  bulk token fetch + chunked Expo requests, so the HTTP response returns
+  immediately and never times out.
 
 Trigger via POST /admin/notifications/custom (dry_run=true to preview counts).
 """
@@ -16,18 +22,22 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from app.services import expo_push, subscription_state
+from app.services import expo_push
 from app.services.supabase_db import (
     list_active_paying_user_ids,
     list_churned_winback_user_ids,
-    list_expo_push_tokens_for_user,
+    list_expo_push_tokens_for_users,
     list_user_ids_with_push_tokens,
 )
 
 _LOG = logging.getLogger(__name__)
 
+# Expo recommends <=100 messages per request.
+_EXPO_BATCH = 100
+
 # Segment key -> (human label, candidate-id resolver). Resolvers take an
-# optional ``limit`` and return the user ids to target.
+# optional ``limit`` and return the user ids to target. All three resolvers
+# already filter to users who have at least one registered push token.
 SEGMENTS: Dict[str, tuple[str, Callable[[Optional[int]], List[str]]]] = {
     "all": (
         "All users (push enabled)",
@@ -55,105 +65,8 @@ class CustomBroadcastResult:
     kind: str
     candidates: int
     sent: int
-    skipped_no_tokens: int
     dry_run: bool
-
-
-def _slugify(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    return slug[:24] or "msg"
-
-
-def _make_kind(*, title: str) -> str:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    return f"custom-{stamp}-{_slugify(title)}-{uuid.uuid4().hex[:6]}"
-
-
-def send_custom_broadcast(
-    *,
-    segment: str,
-    title: str,
-    body: str,
-    deep_link: Optional[str] = None,
-    dry_run: bool = True,
-    limit: Optional[int] = None,
-) -> CustomBroadcastResult:
-    """Send (or preview) a custom push to every user in ``segment``."""
-    if segment not in SEGMENTS:
-        raise ValueError(f"Unknown segment: {segment!r}")
-
-    title = (title or "").strip()
-    body = (body or "").strip()
-    if not title or not body:
-        raise ValueError("Both title and body are required.")
-
-    kind = _make_kind(title=title)
-    _label, resolver = SEGMENTS[segment]
-    notification_log_available = _notification_log_available()
-
-    try:
-        user_ids = resolver(limit)
-    except Exception as exc:
-        _LOG.warning("custom_broadcast: candidate query failed (%s): %s", segment, exc)
-        return CustomBroadcastResult(
-            segment=segment,
-            kind=kind,
-            candidates=0,
-            sent=0,
-            skipped_no_tokens=0,
-            dry_run=dry_run,
-        )
-
-    sent = 0
-    skipped_no_tokens = 0
-    data: Dict[str, Any] = {"kind": kind}
-    if deep_link:
-        data["deepLink"] = deep_link
-
-    for user_id in user_ids:
-        tokens = list_expo_push_tokens_for_user(user_id)
-        if not tokens:
-            skipped_no_tokens += 1
-            continue
-
-        if dry_run:
-            sent += 1
-            continue
-
-        expo_response = expo_push.send_push(
-            expo_push_tokens=tokens,
-            title=title,
-            body=body,
-            data=data,
-            log_label=f"custom:{kind}:user_id={user_id}",
-        )
-        if notification_log_available:
-            _record_send(
-                user_id=user_id,
-                kind=kind,
-                sent_payload={"title": title, "body": body, "data": data},
-                expo_response=expo_response,
-            )
-        sent += 1
-
-    _LOG.info(
-        "custom-broadcast: segment=%s kind=%s candidates=%s sent=%s skipped_tokens=%s dry_run=%s",
-        segment,
-        kind,
-        len(user_ids),
-        sent,
-        skipped_no_tokens,
-        dry_run,
-    )
-
-    return CustomBroadcastResult(
-        segment=segment,
-        kind=kind,
-        candidates=len(user_ids),
-        sent=sent,
-        skipped_no_tokens=skipped_no_tokens,
-        dry_run=dry_run,
-    )
+    queued: bool
 
 
 def custom_broadcast_result_to_dict(result: CustomBroadcastResult) -> Mapping[str, Any]:
@@ -162,45 +75,79 @@ def custom_broadcast_result_to_dict(result: CustomBroadcastResult) -> Mapping[st
         "kind": result.kind,
         "candidates": result.candidates,
         "sent": result.sent,
-        "skipped_no_tokens": result.skipped_no_tokens,
         "dry_run": result.dry_run,
+        "queued": result.queued,
     }
 
 
-def _notification_log_available() -> bool:
-    try:
-        subscription_state.has_notification_log(
-            user_id="00000000-0000-0000-0000-000000000000",
-            kind="probe",
-            subscription_state_id=None,
-        )
-        return True
-    except Exception as exc:
-        _LOG.warning(
-            "custom_broadcast: notification_log unavailable (sends won't be logged): %s",
-            exc,
-        )
-        return False
+def validate_message(*, title: str, body: str) -> tuple[str, str]:
+    """Trim and validate. Raises ValueError on empty title/body."""
+    title = (title or "").strip()
+    body = (body or "").strip()
+    if not title or not body:
+        raise ValueError("Both title and body are required.")
+    return title, body
 
 
-def _record_send(
+def resolve_segment(segment: str, *, limit: Optional[int] = None) -> List[str]:
+    """User ids for ``segment``. Raises ValueError for unknown segments."""
+    if segment not in SEGMENTS:
+        raise ValueError(f"Unknown segment: {segment!r}")
+    _label, resolver = SEGMENTS[segment]
+    return resolver(limit)
+
+
+def make_kind(*, title: str) -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    return f"custom-{stamp}-{_slugify(title)}-{uuid.uuid4().hex[:6]}"
+
+
+def run_broadcast(
     *,
-    user_id: str,
+    user_ids: List[str],
+    title: str,
+    body: str,
+    deep_link: Optional[str],
     kind: str,
-    sent_payload: Mapping[str, Any],
-    expo_response: Optional[Mapping[str, Any]],
-) -> None:
-    try:
-        subscription_state.insert_notification_log(
-            user_id=user_id,
-            kind=kind,
-            subscription_state_id=None,
-            sent_payload=sent_payload,
-            expo_response=expo_response,
+) -> int:
+    """Fan out the push to every user. Meant to run in the background.
+
+    Returns the number of device tokens pushed. Best-effort: never raises.
+    """
+    token_map = list_expo_push_tokens_for_users(user_ids)
+    all_tokens: List[str] = []
+    for uid in user_ids:
+        all_tokens.extend(token_map.get(uid, []))
+
+    if not all_tokens:
+        _LOG.info("custom-broadcast: kind=%s no device tokens to send", kind)
+        return 0
+
+    data: Dict[str, Any] = {"kind": kind}
+    if deep_link:
+        data["deepLink"] = deep_link
+
+    sent = 0
+    for offset in range(0, len(all_tokens), _EXPO_BATCH):
+        chunk = all_tokens[offset : offset + _EXPO_BATCH]
+        expo_push.send_push(
+            expo_push_tokens=chunk,
+            title=title,
+            body=body,
+            data=data,
+            log_label=f"custom:{kind}:batch={offset // _EXPO_BATCH}",
         )
-    except Exception as exc:
-        _LOG.warning(
-            "custom_broadcast: failed to write notification_log user=%s: %s",
-            user_id,
-            exc,
-        )
+        sent += len(chunk)
+
+    _LOG.info(
+        "custom-broadcast: kind=%s recipients=%s tokens=%s done",
+        kind,
+        len(user_ids),
+        sent,
+    )
+    return sent
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:24] or "msg"

@@ -18,8 +18,8 @@ interface SendResult {
   kind: string;
   candidates: number;
   sent: number;
-  skipped_no_tokens: number;
   dry_run: boolean;
+  queued: boolean;
 }
 
 const TITLE_MAX = 120;
@@ -279,18 +279,19 @@ export default function AdminNotificationsPage() {
           <p className="font-semibold text-text-primary">
             {result.dry_run
               ? "Preview — nothing was sent"
-              : "Sent ✓"}
+              : "Queued ✓ — sending in the background"}
           </p>
           <ul className="mt-2 space-y-1">
             <li>Audience: {segmentLabel}</li>
             <li>
-              {result.dry_run ? "Would deliver to" : "Delivered to"}:{" "}
-              <strong>{result.sent.toLocaleString()}</strong> users
+              {result.dry_run ? "Would deliver to" : "Sending to"}:{" "}
+              <strong>{result.candidates.toLocaleString()}</strong> users
             </li>
-            <li>Candidates matched: {result.candidates.toLocaleString()}</li>
-            <li>Skipped (no push token): {result.skipped_no_tokens.toLocaleString()}</li>
             {!result.dry_run ? (
-              <li className="text-text-muted">Log kind: {result.kind}</li>
+              <li className="text-text-muted">
+                Delivery runs server-side; check API logs for completion. Log
+                kind: {result.kind}
+              </li>
             ) : null}
           </ul>
         </div>

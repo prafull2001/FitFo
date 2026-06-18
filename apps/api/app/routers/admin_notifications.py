@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
@@ -13,9 +13,13 @@ from app.services.app_update_campaign import (
     send_app_update_notifications,
 )
 from app.services.custom_broadcast import (
+    CustomBroadcastResult,
     custom_broadcast_result_to_dict,
     list_segments,
-    send_custom_broadcast,
+    make_kind,
+    resolve_segment,
+    run_broadcast,
+    validate_message,
 )
 from app.services.v2_active_campaign import (
     send_v2_active_notifications,
@@ -140,21 +144,50 @@ class CustomBroadcastRequest(BaseModel):
 
 
 @router.post("/custom", dependencies=[Depends(require_admin_users_access)])
-def send_custom(body: CustomBroadcastRequest) -> dict[str, Any]:
+def send_custom(
+    body: CustomBroadcastRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
     """Send (or preview) a custom push to a chosen user segment.
 
-    Always defaults to dry_run=True — set dry_run=false to actually send. Each
-    send is recorded in notification_log under a unique kind for auditing.
+    Defaults to dry_run=True — set dry_run=false to actually send. Preview
+    returns the audience size instantly without sending. A real send is
+    dispatched to a background task and returns immediately (queued=true) so
+    large audiences never hit the gateway timeout.
     """
     try:
-        result = send_custom_broadcast(
-            segment=body.segment,
-            title=body.title,
-            body=body.body,
-            deep_link=body.deep_link,
-            dry_run=body.dry_run,
-            limit=body.limit,
-        )
+        title, message = validate_message(title=body.title, body=body.body)
+        user_ids = resolve_segment(body.segment, limit=body.limit)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+    kind = make_kind(title=title)
+
+    if body.dry_run:
+        result = CustomBroadcastResult(
+            segment=body.segment,
+            kind=kind,
+            candidates=len(user_ids),
+            sent=len(user_ids),
+            dry_run=True,
+            queued=False,
+        )
+        return custom_broadcast_result_to_dict(result)
+
+    background_tasks.add_task(
+        run_broadcast,
+        user_ids=user_ids,
+        title=title,
+        body=message,
+        deep_link=body.deep_link,
+        kind=kind,
+    )
+    result = CustomBroadcastResult(
+        segment=body.segment,
+        kind=kind,
+        candidates=len(user_ids),
+        sent=0,
+        dry_run=False,
+        queued=True,
+    )
     return custom_broadcast_result_to_dict(result)
