@@ -24,6 +24,17 @@ export interface WorkoutShareStats {
   setsLabel: string;
   topLift: SessionTopLift | null;
   hasPersonalRecord: boolean;
+  prCount: number;
+  caloriesLabel: string | null;
+}
+
+export type StickerStatKey = "volume" | "duration" | "sets" | "prs" | "calories";
+
+export interface StickerStatOption {
+  key: StickerStatKey;
+  value: string;
+  label: string;
+  available: boolean;
 }
 
 function parseLoggedNumber(value: string): number | null {
@@ -74,20 +85,29 @@ export function sessionHasNewPersonalRecord(
   exercises: ActiveExercisePreview[],
   snapshots: readonly LiftLatestSetSnapshot[],
 ): boolean {
+  return sessionPersonalRecordCount(exercises, snapshots) > 0;
+}
+
+export function sessionPersonalRecordCount(
+  exercises: ActiveExercisePreview[],
+  snapshots: readonly LiftLatestSetSnapshot[],
+): number {
   const lookup = new Map<string, LiftLatestSetSnapshot>();
   for (const row of snapshots) {
     lookup.set(`${row.exercise_key}:${row.set_position}`, row);
   }
 
+  let count = 0;
   for (const exercise of exercises) {
     const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
     if (!exerciseKey) {
       continue;
     }
 
+    let exerciseHasPR = false;
     for (let setIndex = 0; setIndex < exercise.sets.length; setIndex += 1) {
       const set = exercise.sets[setIndex];
-      if (!set.completed || set.skipped) {
+      if (!set || !set.completed || set.skipped) {
         continue;
       }
 
@@ -100,12 +120,71 @@ export function sessionHasNewPersonalRecord(
       const snapshot = lookup.get(`${exerciseKey}:${setIndex + 1}`);
       const previousRecord = snapshot?.personal_record_weight_lbs ?? 0;
       if (weightLbs > previousRecord) {
-        return true;
+        exerciseHasPR = true;
+        break;
       }
+    }
+
+    if (exerciseHasPR) {
+      count += 1;
     }
   }
 
-  return false;
+  return count;
+}
+
+export function getStickerStatOptions(stats: WorkoutShareStats): StickerStatOption[] {
+  return [
+    {
+      key: "volume",
+      value: stats.volumeLabel ?? "",
+      label: "volume lifted",
+      available: stats.volumeLabel != null,
+    },
+    {
+      key: "duration",
+      value: stats.durationLabel,
+      label: "duration",
+      available: true,
+    },
+    {
+      key: "calories",
+      value: stats.caloriesLabel ?? "",
+      label: "calories",
+      available: stats.caloriesLabel != null,
+    },
+    {
+      key: "prs",
+      value: stats.prCount > 0
+        ? `${stats.prCount} PR${stats.prCount !== 1 ? "s" : ""}`
+        : "",
+      label: "PRs hit",
+      available: stats.prCount > 0,
+    },
+    {
+      key: "sets",
+      value: stats.setsLabel,
+      label: "sets completed",
+      available: true,
+    },
+  ];
+}
+
+export function getDefaultStickerStatKey(stats: WorkoutShareStats): StickerStatKey {
+  if (stats.volumeLabel) return "volume";
+  if (stats.prCount > 0) return "prs";
+  return "sets";
+}
+
+export function getStickerStatDisplay(
+  stats: WorkoutShareStats,
+  key: StickerStatKey,
+): { value: string; label: string } {
+  const option = getStickerStatOptions(stats).find((o) => o.key === key);
+  if (option?.available) {
+    return { value: option.value, label: option.label };
+  }
+  return { value: stats.setsLabel, label: "sets completed" };
 }
 
 export function buildWorkoutShareStats(
@@ -116,6 +195,7 @@ export function buildWorkoutShareStats(
   const volume = getCompletedWorkoutVolume(workout.exercises);
   const setCount = getCompletedWorkoutSetCount(workout.exercises);
   const topLift = getSessionTopLift(workout.exercises);
+  const prCount = sessionPersonalRecordCount(workout.exercises, snapshots);
 
   return {
     title: workout.title?.trim() || "Workout complete",
@@ -124,6 +204,11 @@ export function buildWorkoutShareStats(
       volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : null,
     setsLabel: `${setCount} ${setCount === 1 ? "set" : "sets"}`,
     topLift,
-    hasPersonalRecord: sessionHasNewPersonalRecord(workout.exercises, snapshots),
+    hasPersonalRecord: prCount > 0,
+    prCount,
+    caloriesLabel:
+      workout.calories != null && workout.calories > 0
+        ? `${Math.round(workout.calories)} cal`
+        : null,
   };
 }

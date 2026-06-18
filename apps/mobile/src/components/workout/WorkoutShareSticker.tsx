@@ -15,11 +15,13 @@ export const WORKOUT_SHARE_STICKER_WIDTH = STICKER_WIDTH;
 
 interface WorkoutShareStickerProps {
   stats: WorkoutShareStats;
+  stickerStat?: { value: string; label: string };
 }
 
 const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
-  function WorkoutShareSticker({ stats }, ref) {
-    const volumeValue = stats.volumeLabel ?? stats.setsLabel;
+  function WorkoutShareSticker({ stats, stickerStat }, ref) {
+    const statValue = stickerStat?.value ?? (stats.volumeLabel ?? stats.setsLabel);
+    const statLabel = stickerStat?.label ?? (stats.volumeLabel ? "volume lifted" : null);
 
     return (
       <View ref={ref} collapsable={false} style={styles.canvas}>
@@ -32,9 +34,9 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
 
           <Text style={styles.trackedWith}>tracked with fitfo</Text>
 
-          <Text style={styles.statValue}>{volumeValue}</Text>
-          {stats.volumeLabel ? (
-            <Text style={styles.statLabel}>volume lifted</Text>
+          <Text style={styles.statValue}>{statValue}</Text>
+          {statLabel ? (
+            <Text style={styles.statLabel}>{statLabel}</Text>
           ) : null}
 
           <Text numberOfLines={2} style={styles.workoutName}>
