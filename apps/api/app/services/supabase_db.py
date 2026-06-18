@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
@@ -573,6 +573,110 @@ def list_churned_winback_user_ids(*, limit: Optional[int] = None) -> List[str]:
         candidates.append(user_id)
         if limit is not None and len(candidates) >= limit:
             break
+
+    return candidates
+
+
+def list_active_paying_user_ids(
+    *,
+    active_since_days: int = 7,
+    limit: Optional[int] = None,
+) -> List[str]:
+    """Push-enabled users who are active/paying subscribers OR recently active in the app.
+
+    Includes:
+    - Active or trialing subscribers (via revenuecat_users)
+    - Creator pass / creator code trial holders (via profiles)
+    - Users who completed or saved a workout in the last ``active_since_days`` days
+
+    Excludes users without any push token registered.
+    """
+    now = datetime.now(timezone.utc)
+    cutoff_iso = (now - timedelta(days=active_since_days)).isoformat()
+
+    push_user_ids = list_user_ids_with_push_tokens()
+    if not push_user_ids:
+        return []
+
+    supa = get_supabase()
+    rc_by_user: Dict[str, Dict[str, Any]] = {}
+    profile_by_user: Dict[str, Dict[str, Any]] = {}
+    recently_active: set[str] = set()
+    chunk_size = 200
+
+    for offset in range(0, len(push_user_ids), chunk_size):
+        chunk = push_user_ids[offset : offset + chunk_size]
+
+        rc_result = (
+            supa.table("revenuecat_users")
+            .select(
+                "supabase_user_id, subscription_status, expires_at, trial_started_at"
+            )
+            .in_("supabase_user_id", chunk)
+            .execute()
+        )
+        for row in rc_result.data or []:
+            uid = str(row.get("supabase_user_id") or "").strip()
+            if uid:
+                rc_by_user[uid] = row
+
+        profile_fields = "id, creator_pass_redeemed_at"
+        try:
+            profile_result = (
+                supa.table("profiles")
+                .select(f"{profile_fields}, creator_code_trial_expires_at")
+                .in_("id", chunk)
+                .execute()
+            )
+        except Exception:
+            profile_result = (
+                supa.table("profiles")
+                .select(profile_fields)
+                .in_("id", chunk)
+                .execute()
+            )
+        for row in profile_result.data or []:
+            uid = str(row.get("id") or "").strip()
+            if uid:
+                profile_by_user[uid] = row
+
+        completed_result = (
+            supa.table("completed_workouts")
+            .select("user_id")
+            .in_("user_id", chunk)
+            .gte("completed_at", cutoff_iso)
+            .execute()
+        )
+        for row in completed_result.data or []:
+            uid = str(row.get("user_id") or "").strip()
+            if uid:
+                recently_active.add(uid)
+
+        saved_result = (
+            supa.table("saved_workouts")
+            .select("user_id")
+            .in_("user_id", chunk)
+            .gte("created_at", cutoff_iso)
+            .execute()
+        )
+        for row in saved_result.data or []:
+            uid = str(row.get("user_id") or "").strip()
+            if uid:
+                recently_active.add(uid)
+
+    candidates: List[str] = []
+    for user_id in push_user_ids:
+        rc_row = rc_by_user.get(user_id)
+        profile = profile_by_user.get(user_id) or {}
+
+        is_paying = (
+            rc_row is not None and _revenuecat_row_is_active_subscriber(rc_row, now=now)
+        ) or _profile_has_timed_pro_bypass(profile, now=now)
+
+        if is_paying or user_id in recently_active:
+            candidates.append(user_id)
+            if limit is not None and len(candidates) >= limit:
+                break
 
     return candidates
 
