@@ -44,6 +44,7 @@ import type { CoachChatMessage } from "./src/components/CoachSheet";
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
+import { WelcomeBackModal } from "./src/components/WelcomeBackModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
 import {
   SavedWorkoutsCoachmark,
@@ -189,6 +190,7 @@ import {
   type HubTourStep,
   isStarterDemoWorkoutTitle,
 } from "./src/lib/starterHubWelcome";
+import { checkIsWelcomeBackEligible } from "./src/lib/welcomeBack";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -703,6 +705,8 @@ export default function App() {
   const [isFirstHubTipVisible, setIsFirstHubTipVisible] = useState(false);
   const [isPostPaywallWelcomeVisible, setIsPostPaywallWelcomeVisible] =
     useState(false);
+  const [isWelcomeBackVisible, setIsWelcomeBackVisible] = useState(false);
+  const welcomeBackCheckedRef = useRef(false);
   const [hubTourStep, setHubTourStep] = useState<HubTourStep | null>(null);
   const [hubTourCoachRect, setHubTourCoachRect] = useState<CoachmarkRect | null>(null);
   const hubTourStepRef = useRef<HubTourStep | null>(null);
@@ -822,6 +826,17 @@ export default function App() {
       if (next === "active" && isAuthReady && accessToken?.trim() && currentUser?.id) {
         void syncExpoPushTokenWithBackend(accessToken);
         void syncGymScheduleNudgeIfNeeded(scheduledWorkoutsRef.current);
+        if (!isBillingCheckPending && hasProAccess) {
+          const userId = currentUser.id;
+          void (async () => {
+            if (welcomeBackCheckedRef.current) return;
+            welcomeBackCheckedRef.current = true;
+            const eligible = await checkIsWelcomeBackEligible(userId);
+            if (eligible) {
+              setIsWelcomeBackVisible(true);
+            }
+          })();
+        }
       }
     });
     return () => sub.remove();
@@ -982,6 +997,25 @@ export default function App() {
     }
     posthog.capture("post_paywall_welcome_dismissed");
   }, [currentUser?.id]);
+
+  const handleDismissWelcomeBack = useCallback(() => {
+    setIsWelcomeBackVisible(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthReady || isBillingCheckPending || !hasProAccess || !currentUser?.id) {
+      return;
+    }
+    const userId = currentUser.id;
+    void (async () => {
+      if (welcomeBackCheckedRef.current) return;
+      welcomeBackCheckedRef.current = true;
+      const eligible = await checkIsWelcomeBackEligible(userId);
+      if (eligible) {
+        setIsWelcomeBackVisible(true);
+      }
+    })();
+  }, [isAuthReady, isBillingCheckPending, hasProAccess, currentUser?.id]);
 
   /**
    * After the paywall success screen taps through, we refresh entitlement state,
@@ -5071,6 +5105,7 @@ export default function App() {
       !hasBillingAccess ||
       isFirstHubTipVisible ||
       isPostPaywallWelcomeVisible ||
+      isWelcomeBackVisible ||
       isAddWorkoutVisible
     ) {
       return false;
@@ -5582,6 +5617,12 @@ export default function App() {
         visible={Boolean(currentUser && hasBillingAccess && isPostPaywallWelcomeVisible)}
         onDismiss={handleDismissPostPaywallWelcome}
         onBuildPlan={handleOpenCustomProgramBuilder}
+      />
+
+      <WelcomeBackModal
+        themeMode={themeMode}
+        visible={Boolean(currentUser && hasProAccess && isWelcomeBackVisible)}
+        onDismiss={handleDismissWelcomeBack}
       />
 
       {isUpgradePaywallVisible ? (
