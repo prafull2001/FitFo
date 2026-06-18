@@ -55,10 +55,6 @@ export interface CoachChatViewProps {
   composerBottomInsetOverride?: number;
 }
 
-function isLikelyTikTokUrl(raw: string): boolean {
-  return raw.toLowerCase().includes("tiktok.com");
-}
-
 /** Open Jacob's corpus clip when available; otherwise the workout source reel. */
 function resolveCoachCitationTapUrl(
   workoutSourceUrl: string | null | undefined,
@@ -951,14 +947,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       marginBottom: 8,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.borderSoft,
-    },
-    refsHeading: {
-      color: colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.14,
-      textTransform: "uppercase",
-      marginBottom: 8,
     },
     refsToggle: {
       alignItems: "center",
