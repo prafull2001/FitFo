@@ -218,8 +218,8 @@ export default function AdminReviewPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-12">
-      <header className="mb-8">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
+      <header className="shrink-0 mb-6">
         <h1 className="font-display text-3xl font-bold">Corpus review</h1>
         <p className="mt-2 text-text-secondary">
           Approve, reject, or edit creator chunks before they enter retrieval.
@@ -237,7 +237,7 @@ export default function AdminReviewPage() {
         ) : null}
       </header>
 
-      <section className="mb-8 rounded-2xl border border-border bg-surface p-5">
+      <section className="shrink-0 mb-6 rounded-2xl border border-border bg-surface p-5">
         <h2 className="mb-3 font-display text-lg font-semibold">Ingest creator</h2>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
@@ -282,7 +282,7 @@ export default function AdminReviewPage() {
         </p>
       </section>
 
-      <section className="mb-4 flex flex-wrap items-center gap-3">
+      <section className="mb-4 shrink-0 flex flex-wrap items-center gap-3">
         <span className="text-sm text-text-secondary">Filter:</span>
         {(["pending", "needs_review", "approved", "rejected"] as const).map((status) => (
           <button
@@ -304,7 +304,7 @@ export default function AdminReviewPage() {
       </section>
 
       {chunks.length > 0 && (
-        <section className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3">
+        <section className="mb-4 shrink-0 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3">
           <span className="text-sm text-text-secondary">
             Bulk action on the {chunks.length} visible chunks:
           </span>
@@ -328,18 +328,19 @@ export default function AdminReviewPage() {
       )}
 
       {error && (
-        <div className="mb-4 rounded-lg border border-red-700/60 bg-red-950/40 p-3 text-sm text-red-300">
+        <div className="mb-4 shrink-0 rounded-lg border border-red-700/60 bg-red-950/40 p-3 text-sm text-red-300">
           {error}
         </div>
       )}
 
-      {chunks.length === 0 && !loading && (
-        <div className="rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-          No chunks at status <code>{statusFilter}</code>.
-        </div>
-      )}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {chunks.length === 0 && !loading && (
+          <div className="flex flex-1 items-center justify-center rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
+            No chunks at status <code>{statusFilter}</code>.
+          </div>
+        )}
 
-      <ul className="space-y-4">
+        <ul className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-2">
         {chunks.map((chunk) => {
           const edits = editsById[chunk.id];
           if (!edits) return null;
@@ -482,7 +483,8 @@ export default function AdminReviewPage() {
             </li>
           );
         })}
-      </ul>
+        </ul>
+      </div>
     </main>
   );
 }
