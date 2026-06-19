@@ -132,32 +132,35 @@ def test_enrich_subscription_from_revenuecat_api_merges_unknown_rows(
     monkeypatch.setattr(revenuecat_api, "is_configured", lambda: True)
     monkeypatch.setattr(
         revenuecat_api,
-        "fetch_admin_subscription_snapshot",
-        lambda user_id: {
-            "revenuecat": {
-                "subscription_status": "active",
-                "product_id": "fitfo_premium_annual",
-                "trial_started_at": None,
-                "expires_at": "2099-01-01T00:00:00Z",
-                "last_event_type": "REST_API",
-                "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+        "fetch_admin_subscription_snapshot_result",
+        lambda user_id: (
+            {
+                "revenuecat": {
+                    "subscription_status": "active",
+                    "product_id": "fitfo_premium_annual",
+                    "trial_started_at": None,
+                    "expires_at": "2099-01-01T00:00:00Z",
+                    "last_event_type": "REST_API",
+                    "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+                },
+                "subscription": {
+                    "status": "active",
+                    "period_type": "normal",
+                    "product_id": "fitfo_premium_annual",
+                    "trial_start_at": None,
+                    "trial_end_at": None,
+                    "current_period_start_at": "2026-06-01T00:00:00Z",
+                    "current_period_end_at": "2099-01-01T00:00:00Z",
+                    "next_charge_amount_micros": None,
+                    "next_charge_currency": None,
+                    "cancel_reason": None,
+                    "cancelled_at": None,
+                    "last_event_type": "REST_API",
+                    "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+                },
             },
-            "subscription": {
-                "status": "active",
-                "period_type": "normal",
-                "product_id": "fitfo_premium_annual",
-                "trial_start_at": None,
-                "trial_end_at": None,
-                "current_period_start_at": "2026-06-01T00:00:00Z",
-                "current_period_end_at": "2099-01-01T00:00:00Z",
-                "next_charge_amount_micros": None,
-                "next_charge_currency": None,
-                "cancel_reason": None,
-                "cancelled_at": None,
-                "last_event_type": "REST_API",
-                "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
-            },
-        },
+            None,
+        ),
     )
 
     user = {

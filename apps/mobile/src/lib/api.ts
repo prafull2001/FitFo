@@ -43,6 +43,19 @@ import type {
 
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 
+export function logRevenueCatSyncError(
+  context: string,
+  error: unknown,
+  subscription?: RevenueCatSyncSubscriptionSnapshot | null,
+) {
+  console.error(`[RevenueCat] ${context}`, {
+    message: error instanceof Error ? error.message : String(error),
+    status: error instanceof ApiError ? error.status : undefined,
+    subscription,
+    error,
+  });
+}
+
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 const LOCAL_DEV_API_BASE = "http://localhost:8000";
 

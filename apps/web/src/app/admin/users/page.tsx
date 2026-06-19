@@ -103,6 +103,7 @@ interface AdminUser {
 
 interface DetailUser extends AdminUser {
   profile: Profile & Record<string, unknown>;
+  subscription_fetch_error?: string | null;
   recent_workouts: {
     id: string;
     title: string | null;
@@ -380,9 +381,27 @@ export default function AdminUsersPage() {
         setDetail(null);
         return;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setDetail((await res.json()) as DetailUser);
-    } catch {
+      if (!res.ok) {
+        const body = await res.text();
+        console.error("[admin/users] detail fetch failed", {
+          userId,
+          status: res.status,
+          body,
+        });
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const detail = (await res.json()) as DetailUser;
+      if (detail.subscription_fetch_error) {
+        console.error("[admin/users] subscription fetch failed", {
+          userId,
+          error: detail.subscription_fetch_error,
+          revenuecat: detail.revenuecat,
+          subscription: detail.subscription,
+        });
+      }
+      setDetail(detail);
+    } catch (error) {
+      console.error("[admin/users] detail fetch error", { userId, error });
       setDetail(null);
     } finally {
       setDetailLoading(false);

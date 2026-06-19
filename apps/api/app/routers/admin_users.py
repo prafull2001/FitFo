@@ -341,12 +341,27 @@ def _enrich_subscription_from_revenuecat_api(
     user: dict[str, Any],
     user_id: str,
 ) -> dict[str, Any]:
-    if not revenuecat_api.is_configured() or not _subscription_data_is_stale(user):
+    if not _subscription_data_is_stale(user):
         return user
-    snapshot = revenuecat_api.fetch_admin_subscription_snapshot(user_id)
-    if not snapshot:
-        return user
-    return _merge_subscription_snapshot(user, snapshot)
+
+    if not revenuecat_api.is_configured():
+        enriched = dict(user)
+        enriched["subscription_fetch_error"] = (
+            "RevenueCat secret API key not configured on API server"
+        )
+        return enriched
+
+    snapshot, error = revenuecat_api.fetch_admin_subscription_snapshot_result(
+        user_id
+    )
+    if snapshot:
+        return _merge_subscription_snapshot(user, snapshot)
+
+    if error:
+        enriched = dict(user)
+        enriched["subscription_fetch_error"] = error
+        return enriched
+    return user
 
 
 def _resolved_subscription_status(user: dict[str, Any]) -> str:

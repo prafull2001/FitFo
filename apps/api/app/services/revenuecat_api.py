@@ -203,11 +203,15 @@ def subscriber_to_admin_snapshot(
     }
 
 
-def fetch_subscriber(app_user_id: str) -> Optional[dict[str, Any]]:
+def fetch_subscriber(
+    app_user_id: str,
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     """Fetch the current subscriber record from RevenueCat."""
     secret = _secret_api_key()
-    if not secret or not app_user_id.strip():
-        return None
+    if not secret:
+        return None, "RevenueCat secret API key not configured"
+    if not app_user_id.strip():
+        return None, "app_user_id is required"
 
     url = f"{RC_API_BASE}/subscribers/{quote(app_user_id.strip(), safe='')}"
     try:
@@ -221,21 +225,45 @@ def fetch_subscriber(app_user_id: str) -> Optional[dict[str, Any]]:
             )
             response.raise_for_status()
             body = response.json()
-    except Exception as exc:
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text.strip()[:300] if exc.response is not None else ""
+        message = f"RevenueCat API HTTP {exc.response.status_code}"
+        if detail:
+            message = f"{message}: {detail}"
         _LOG.warning(
             "RevenueCat subscriber fetch failed for app_user_id=%s: %s",
             app_user_id,
-            exc,
+            message,
         )
-        return None
+        return None, message
+    except Exception as exc:
+        message = str(exc) or exc.__class__.__name__
+        _LOG.warning(
+            "RevenueCat subscriber fetch failed for app_user_id=%s: %s",
+            app_user_id,
+            message,
+        )
+        return None, message
 
     if not isinstance(body, dict):
-        return None
-    return body
+        return None, "RevenueCat response was not an object"
+    return body, None
 
 
 def fetch_admin_subscription_snapshot(app_user_id: str) -> Optional[dict[str, Any]]:
-    payload = fetch_subscriber(app_user_id)
+    snapshot, _error = fetch_admin_subscription_snapshot_result(app_user_id)
+    return snapshot
+
+
+def fetch_admin_subscription_snapshot_result(
+    app_user_id: str,
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    payload, error = fetch_subscriber(app_user_id)
+    if error:
+        return None, error
     if payload is None:
-        return None
-    return subscriber_to_admin_snapshot(payload)
+        return None, "Empty RevenueCat response"
+    snapshot = subscriber_to_admin_snapshot(payload)
+    if snapshot is None:
+        return None, "No subscription entitlements found in RevenueCat"
+    return snapshot, None

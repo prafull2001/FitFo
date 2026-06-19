@@ -125,6 +125,7 @@ import {
   saveWorkoutForLater,
   sendOtp,
   syncRevenueCatUser,
+  logRevenueCatSyncError,
   updateSavedWorkout,
   updateScheduledWorkout,
   uploadProfileAvatar,
@@ -1024,8 +1025,7 @@ export default function App() {
       revenueCat.customerInfo,
     );
     void syncRevenueCatUser(accessToken, subscription).catch((error) => {
-      // eslint-disable-next-line no-console
-      console.log("[RevenueCat] sync-user snapshot failed", error);
+      logRevenueCatSyncError("sync-user snapshot failed", error, subscription);
     });
   }, [
     isAuthReady,
@@ -4001,8 +4001,7 @@ export default function App() {
       // backend the corresponding row so webhooks can resolve the user.
       // Fire-and-forget: network hiccups must not block sign-in.
       void syncRevenueCatUser(token).catch((error) => {
-        // eslint-disable-next-line no-console
-        console.log("[RevenueCat] sync-user failed", error);
+        logRevenueCatSyncError("sync-user mapping failed", error);
       });
     },
     [resetPostLoginState],
