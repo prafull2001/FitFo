@@ -213,11 +213,8 @@ export function LogsScreen({
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>History</Text>
         <View style={styles.titleRow}>
-          <Text style={styles.title}>
-            Your <Text style={styles.titleAccent}>progress.</Text>
-          </Text>
+          <Text style={styles.title}>Your progress</Text>
         </View>
-        <Text style={styles.subtitle}>Track your strength. See your growth.</Text>
       </View>
 
       {activeWorkout ? (
@@ -518,9 +515,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 38,
       letterSpacing: -1.3,
     },
-    titleAccent: {
-      color: theme.colors.primary,
-    },
     subtitle: {
       marginTop: 8,
       color: theme.colors.textSecondary,
@@ -546,10 +540,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.18)"
-          : "rgba(255, 111, 34, 0.12)",
+      backgroundColor: theme.colors.surfaceMuted,
     },
     totalLiftCopy: {
       flex: 1,
@@ -698,10 +689,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       marginBottom: 10,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.18)"
-          : "rgba(255, 111, 34, 0.12)",
+      backgroundColor: theme.colors.surfaceMuted,
     },
     statTileValue: {
       color: theme.colors.textPrimary,
@@ -734,7 +722,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 8,
     },
     metricPillText: {
-      color: theme.colors.primary,
+      color: theme.colors.textSecondary,
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -793,7 +781,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.22)",
       marginBottom: 4,
     },
     retryButton: {
@@ -854,8 +845,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.mode === "dark"
         ? "rgba(255, 111, 34, 0.12)"
         : theme.colors.surfaceMuted,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: "rgba(255, 111, 34, 0.22)",
+      borderWidth: 1,
+      borderColor: theme.mode === "dark"
+        ? "rgba(255, 111, 34, 0.22)"
+        : theme.colors.borderSoft,
     },
     sessionCopy: {
       flex: 1,
@@ -887,7 +880,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.primary,
       flexShrink: 0,
       shadowColor: theme.colors.primary,
-      shadowOpacity: 0.4,
+      shadowOpacity: 0.35,
       shadowRadius: 8,
       shadowOffset: { width: 0, height: 3 },
     },

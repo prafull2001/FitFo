@@ -4,6 +4,7 @@ import {
   normalizeEquipmentList,
   type EquipmentToken,
 } from "./equipment";
+import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
 import { estimateExerciseMinutes } from "./workoutDuration";
 import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
 import type { MuscleGroup, SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";

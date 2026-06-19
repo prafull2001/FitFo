@@ -1834,7 +1834,7 @@ function StrengthLineChart({
   const [plotWidth, setPlotWidth] = useState(0);
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const plotWidthRef = useRef(0);
-  const accent = theme.colors.primary;
+  const lineColor = theme.colors.primary;
   const CHART_H = 180;
 
   const values = points.map((p) => p.e1rm);
@@ -1961,7 +1961,7 @@ function StrengthLineChart({
                   width: len,
                   left: (pt.x + nx.x) / 2 - len / 2,
                   top: (pt.y + nx.y) / 2 - 1.5,
-                  backgroundColor: accent,
+                  backgroundColor: lineColor,
                   transform: [{ rotateZ: `${Math.atan2(dy, dx)}rad` }],
                 }]}
               />
@@ -1976,8 +1976,8 @@ function StrengthLineChart({
                 key={`dot-${i}`}
                 style={[s.dot, {
                   left: pt.x - 5, top: pt.y - 5,
-                  backgroundColor: isAct ? "#fff" : accent,
-                  borderColor: accent,
+                  backgroundColor: isAct ? theme.colors.background : lineColor,
+                  borderColor: lineColor,
                   transform: [{ scale: isAct ? 1.5 : 1 }],
                 }]}
               />
@@ -2035,12 +2035,14 @@ export function StrengthProgressionSection({
   const pts = selExercise ? (pointsBy[selExercise] ?? []) : [];
   const groupExs = selGroup ? (exercisesByGroup[selGroup] ?? []) : [];
   const prStats = useMemo(() => buildExercisePrStats(pts), [pts]);
-  const accent = theme.colors.primary;
   const s = strStyles(theme, palette);
 
   if (muscleGroups.length === 0) {
     return (
       <View style={s.emptyCard}>
+        <View style={s.emptyIconWrap}>
+          <Ionicons color={theme.colors.primary} name="trending-up-outline" size={26} />
+        </View>
         <Text style={s.emptyTitle}>No strength data yet</Text>
         <Text style={s.emptyBody}>
           Log weighted exercises to see your strength progression here.
@@ -2106,7 +2108,7 @@ export function StrengthProgressionSection({
                         {ex}
                       </Text>
                     </Pressable>
-                    {isActive ? <Ionicons color={accent} name="checkmark" size={18} /> : null}
+                    {isActive ? <Ionicons color={theme.colors.primary} name="checkmark" size={18} /> : null}
                   </View>
                 );
               })}
@@ -2163,10 +2165,35 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
     xAxis: { flex: 1, position: "relative", marginTop: 6 },
     xLabel: { position: "absolute", fontSize: 9, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, width: 40, textAlign: "center" },
     emptyCard: {
-      borderRadius: 18, padding: 20, backgroundColor: theme.colors.surface,
-      borderWidth: 1, borderColor: theme.colors.borderSoft, alignItems: "center", gap: 6,
+      borderRadius: 18,
+      paddingHorizontal: 24,
+      paddingVertical: 32,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      alignItems: "center",
+      gap: 8,
     },
-    emptyTitle: { fontSize: 15, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textPrimary },
+    emptyIconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1.5,
+      borderColor: isDark
+        ? "rgba(255, 111, 34, 0.28)"
+        : "rgba(255, 111, 34, 0.22)",
+      marginBottom: 4,
+    },
+    emptyTitle: {
+      fontSize: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textPrimary,
+      letterSpacing: -0.3,
+      textAlign: "center",
+    },
     emptyBody: {
       fontSize: 13,
       lineHeight: 19,

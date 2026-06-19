@@ -162,6 +162,10 @@ export function ProfileScreen({
     [completedWorkouts],
   );
 
+  const hasProfilePhoto = Boolean(profile.avatar_url?.trim());
+  const showAvatarEditHint =
+    !hasProfilePhoto && Boolean(onManageProfilePhoto) && !isProfilePhotoBusy;
+
   return (
     <>
       <ScrollView
@@ -186,37 +190,46 @@ export function ProfileScreen({
         </View>
 
         <View style={styles.profileHero}>
-          <Pressable
-            accessibilityHint={
-              onManageProfilePhoto
-                ? "Choose a photo from your library or camera."
-                : undefined
-            }
-            accessibilityLabel="Profile photo"
-            accessibilityRole={onManageProfilePhoto ? "button" : "image"}
-            disabled={isProfilePhotoBusy || !onManageProfilePhoto}
-            hitSlop={8}
-            onPress={onManageProfilePhoto}
-            style={({ pressed }) => [
-              styles.avatar,
-              pressed && onManageProfilePhoto ? styles.avatarPressed : null,
-              isProfilePhotoBusy ? styles.avatarMuted : null,
-            ]}
-          >
-            <ProfileAvatarCircle
-              diameter={88}
-              fallbackInitials={initials || "F"}
-              initialsBackgroundColor={theme.colors.surfaceMuted}
-              initialsColor={theme.colors.textPrimary}
-              revision={profile.updated_at}
-              uri={profile.avatar_url}
-            />
-            {isProfilePhotoBusy ? (
-              <View style={styles.avatarBusyOverlay}>
-                <ActivityIndicator color={theme.colors.surface} />
+          <View style={styles.avatarShell}>
+            <Pressable
+              accessibilityHint={
+                onManageProfilePhoto
+                  ? hasProfilePhoto
+                    ? "Choose a photo from your library or camera."
+                    : "Add a profile photo from your library or camera."
+                  : undefined
+              }
+              accessibilityLabel="Profile photo"
+              accessibilityRole={onManageProfilePhoto ? "button" : "image"}
+              disabled={isProfilePhotoBusy || !onManageProfilePhoto}
+              hitSlop={8}
+              onPress={onManageProfilePhoto}
+              style={({ pressed }) => [
+                styles.avatar,
+                pressed && onManageProfilePhoto ? styles.avatarPressed : null,
+                isProfilePhotoBusy ? styles.avatarMuted : null,
+              ]}
+            >
+              <ProfileAvatarCircle
+                diameter={88}
+                fallbackInitials={initials || "F"}
+                initialsBackgroundColor={theme.colors.surfaceMuted}
+                initialsColor={theme.colors.textPrimary}
+                revision={profile.updated_at}
+                uri={profile.avatar_url}
+              />
+              {isProfilePhotoBusy ? (
+                <View style={styles.avatarBusyOverlay}>
+                  <ActivityIndicator color={theme.colors.surface} />
+                </View>
+              ) : null}
+            </Pressable>
+            {showAvatarEditHint ? (
+              <View pointerEvents="none" style={styles.avatarEditBadge}>
+                <Ionicons color={theme.colors.surface} name="pencil" size={13} />
               </View>
             ) : null}
-          </Pressable>
+          </View>
 
           <View style={styles.profileCopy}>
             <Text numberOfLines={2} style={styles.profileName}>
@@ -452,6 +465,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 8,
       gap: 12,
     },
+    avatarShell: {
+      width: 88,
+      height: 88,
+      position: "relative",
+    },
     avatar: {
       width: 88,
       height: 88,
@@ -475,6 +493,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: "rgba(0,0,0,0.38)",
       borderRadius: 999,
+    },
+    avatarEditBadge: {
+      position: "absolute",
+      right: 0,
+      bottom: 0,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+      borderWidth: 2,
+      borderColor: theme.colors.background,
     },
     profileCopy: {
       alignItems: "center",

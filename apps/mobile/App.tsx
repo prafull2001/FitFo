@@ -754,6 +754,7 @@ export default function App() {
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
+  const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
   >(null);
@@ -5532,6 +5533,34 @@ export default function App() {
           />
         );
       }
+      if (isCoachHubVisible) {
+        return (
+          <CoachScreen
+            conversations={coachConversations}
+            onConversationsChange={(next) => {
+              setCoachConversations(next);
+              if (currentUser?.id) {
+                void writeCoachConversations(currentUser.id, next);
+              }
+            }}
+            activeWorkoutMessages={activeWorkoutCoachMessages}
+            onActiveWorkoutMessagesChange={(update) =>
+              setCoachMessagesByStartedAt((prev) => {
+                const key = activeSession ? String(activeSession.startedAt) : null;
+                if (!key) return prev;
+                const current = prev[key] ?? [];
+                const next = typeof update === "function" ? update(current) : update;
+                return { ...prev, [key]: next };
+              })
+            }
+            themeMode={themeMode}
+            userId={currentUser?.id}
+            accessToken={accessToken}
+            onOpenSuggestFeatures={() => openFeatureSuggestion((event) => posthog.capture(event))}
+            onBack={() => setIsCoachHubVisible(false)}
+          />
+        );
+      }
       return (
         <SavedWorkoutsScreen
           activeWorkout={activeSession}
@@ -5543,6 +5572,7 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
+          onOpenCoach={() => setIsCoachHubVisible(true)}
           onOpenCreatorWorkouts={() => {
             setIsCreatorWorkoutsVisible(true);
             setSelectedCreator(null);
@@ -6085,6 +6115,7 @@ export default function App() {
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
                     setIsSavedLibraryVisible(false);
+                    setIsCoachHubVisible(false);
                     setActiveTab(tab);
                   }}
                   onImportWorkout={() => {

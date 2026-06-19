@@ -37,6 +37,8 @@ interface CoachScreenProps {
   userId?: string | null;
   accessToken?: string | null;
   onOpenSuggestFeatures?: () => void;
+  /** When set, shows a back control that returns to the hub (or other parent). */
+  onBack?: () => void;
 }
 
 type DetailTarget =
@@ -52,6 +54,7 @@ export function CoachScreen({
   userId = null,
   accessToken = null,
   onOpenSuggestFeatures,
+  onBack,
 }: CoachScreenProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
@@ -204,6 +207,20 @@ export function CoachScreen({
       />
 
       <View style={styles.headerRow}>
+        {onBack ? (
+          <Pressable
+            accessibilityLabel="Back"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.headerActionButton,
+              pressed && styles.headerActionButtonPressed,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={20} />
+          </Pressable>
+        ) : null}
         <View style={styles.titleBlock}>
           <Text style={[styles.eyebrow, { color: accent }]}>Ask anything</Text>
           <Text style={styles.title}>Coach</Text>

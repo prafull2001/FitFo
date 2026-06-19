@@ -110,11 +110,17 @@ export function SettingsScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={onClose} style={styles.backButton} hitSlop={10}>
+          <Pressable
+            accessibilityLabel="Back"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={onClose}
+            style={styles.backButton}
+          >
             <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
-            <Text style={styles.backButtonText}>Profile</Text>
           </Pressable>
-          <Text style={styles.title}>Settings</Text>
+          <Text style={styles.headerTitle}>Settings</Text>
+          <View style={styles.headerSpacer} />
         </View>
 
         <Pressable
@@ -357,32 +363,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 16,
     },
     header: {
-      gap: 6,
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
       marginTop: 4,
       marginBottom: 4,
     },
     backButton: {
-      flexDirection: "row",
+      width: 44,
+      height: 44,
       alignItems: "center",
-      gap: 4,
-      paddingVertical: 6,
-      paddingRight: 10,
-      marginLeft: -4,
-      alignSelf: "flex-start",
+      justifyContent: "center",
+      marginLeft: -8,
     },
-    backButtonText: {
+    headerTitle: {
+      flex: 1,
+      textAlign: "center",
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+      letterSpacing: -0.3,
     },
-    title: {
-      color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -1.4,
+    headerSpacer: {
+      width: 44,
     },
     helpCard: {
       borderRadius: 18,
