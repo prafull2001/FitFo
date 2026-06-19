@@ -26,7 +26,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "10,000+ workouts imported · Built for lifters who finish what they save": "导入超过10,000次锻炼 · 为完成保存内容的举重者打造",
   "2-5 years": "2-5年",
   "3-20 characters, letters / numbers / underscores.": "3-20个字符，字母/数字/下划线。",
-  "3–20 chars, letters, numbers, underscores. Must start and end with a letter or number.": "3-20个字符，字母、数字、下划线。必须以字母或数字开头和结尾。",
+  "3-20 chars, letters, numbers, underscores. Must start and end with a letter or number.": "3-20个字符，字母、数字、下划线。必须以字母或数字开头和结尾。",
   "3×10": "3×10",
   "3×12": "3×12",
   "3×8": "3×8",

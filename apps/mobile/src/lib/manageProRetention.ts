@@ -14,11 +14,11 @@ export function getCancelRetentionHeadline(reason: CancelReasonId | null): strin
     case "missing_features":
       return "Stay on Pro at 50% off while we keep building.";
     case "bugs_or_issues":
-      return "Here's 50% off next month — give us another shot.";
+      return "Here's 50% off next month. Give us another shot.";
     case "didnt_understand_app":
       return "Here's 50% off your next month to keep training!";
     case "didnt_need_it":
-      return "Before you go — 50% off your next month.";
+      return "Before you go, get 50% off your next month.";
     case "just_testing":
       return "Keep training at half price next month.";
     default:

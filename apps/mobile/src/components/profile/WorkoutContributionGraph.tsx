@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
 
 import type { ContributionGraph } from "../../lib/stats";
@@ -10,8 +10,8 @@ interface WorkoutContributionGraphProps {
   themeMode?: ThemeMode;
 }
 
-const CELL = 13;
 const GAP = 3;
+const WEEKDAY_COL_WIDTH = 14;
 const WEEKDAY_LABELS = ["", "M", "", "W", "", "F", ""];
 
 // Maps a day's workout count to an alpha so busier days read darker — GitHub style.
@@ -52,20 +52,16 @@ export function WorkoutContributionGraph({
 
       <View style={styles.gridRow}>
         <View style={styles.weekdayCol}>
-          {WEEKDAY_LABELS.map((label, i) => (
-            <View key={i} style={styles.weekdayCell}>
+          {WEEKDAY_LABELS.map((label, index) => (
+            <View key={index} style={styles.weekdayCell}>
               <Text style={styles.weekdayText}>{label}</Text>
             </View>
           ))}
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.grid}
-        >
-          {columns.map((week, wi) => (
-            <View key={wi} style={styles.weekCol}>
+        <View style={styles.grid}>
+          {columns.map((week, weekIndex) => (
+            <View key={weekIndex} style={styles.weekCol}>
               {week.map((day) => {
                 const alpha = intensityAlpha(day.count, graph.maxCount);
                 return (
@@ -84,7 +80,7 @@ export function WorkoutContributionGraph({
               })}
             </View>
           ))}
-        </ScrollView>
+        </View>
       </View>
 
       <View style={styles.legendRow}>
@@ -139,15 +135,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     gridRow: {
       flexDirection: "row",
+      alignItems: "stretch",
       gap: GAP,
     },
     weekdayCol: {
+      width: WEEKDAY_COL_WIDTH,
       gap: GAP,
-      marginRight: 2,
+      justifyContent: "space-between",
     },
     weekdayCell: {
-      width: 12,
-      height: CELL,
+      flex: 1,
       justifyContent: "center",
     },
     weekdayText: {
@@ -157,15 +154,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     grid: {
+      flex: 1,
       flexDirection: "row",
       gap: GAP,
+      minWidth: 0,
     },
     weekCol: {
+      flex: 1,
+      minWidth: 0,
       gap: GAP,
     },
     cell: {
-      width: CELL,
-      height: CELL,
+      width: "100%",
+      aspectRatio: 1,
       borderRadius: 3,
     },
     cellFuture: {

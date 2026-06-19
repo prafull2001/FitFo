@@ -16,16 +16,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
-import { ProfileStatsRow, type ProfileStat } from "../components/profile/ProfileStatsRow";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
 import { PostCard } from "../components/profile/PostCard";
-import {
-  buildContributionWeeks,
-  getLongestStreakDays,
-  getStreakDays,
-  getThisWeekStats,
-  getTotalWorkouts,
-} from "../lib/stats";
+import { buildContributionWeeks } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord, UserProfile, WorkoutPost } from "../types";
 
@@ -48,8 +41,6 @@ interface ProfileScreenProps {
   /** Opens photo options (library / camera / remove). */
   onManageProfilePhoto?: () => void;
   isProfilePhotoBusy?: boolean;
-  /** Opens the post composer (free-form post from the feed). */
-  onOpenComposer: () => void;
   onDeletePost: (post: WorkoutPost) => void;
   completedWorkouts: CompletedWorkoutRecord[];
   posts: WorkoutPost[];
@@ -64,7 +55,6 @@ export function ProfileScreen({
   usernameChangedAt,
   onManageProfilePhoto,
   isProfilePhotoBusy = false,
-  onOpenComposer,
   onDeletePost,
   completedWorkouts,
   posts,
@@ -167,38 +157,6 @@ export function ProfileScreen({
     .slice(0, 2)
     .toUpperCase();
 
-  // Stats derived from completed workouts (all reuse src/lib/stats.ts).
-  const stats: ProfileStat[] = useMemo(() => {
-    const streak = getStreakDays(completedWorkouts);
-    const thisWeek = getThisWeekStats(completedWorkouts);
-    return [
-      {
-        key: "total",
-        label: "Workouts",
-        value: String(getTotalWorkouts(completedWorkouts)),
-        icon: "barbell",
-      },
-      {
-        key: "streak",
-        label: "Day streak",
-        value: String(streak),
-        icon: "flame",
-      },
-      {
-        key: "week",
-        label: "This week",
-        value: String(thisWeek.count),
-        icon: "calendar",
-      },
-      {
-        key: "best",
-        label: "Best streak",
-        value: String(getLongestStreakDays(completedWorkouts)),
-        icon: "trophy",
-      },
-    ];
-  }, [completedWorkouts]);
-
   const contributionGraph = useMemo(
     () => buildContributionWeeks(completedWorkouts, { weeks: CONTRIBUTION_WEEKS }),
     [completedWorkouts],
@@ -228,94 +186,77 @@ export function ProfileScreen({
         </View>
 
         <View style={styles.profileHero}>
-          <View style={styles.profileIdentity}>
-            <View style={styles.avatarRing}>
-              <Pressable
-                accessibilityHint={
-                  onManageProfilePhoto
-                    ? "Choose a photo from your library or camera."
-                    : undefined
-                }
-                accessibilityLabel="Profile photo"
-                accessibilityRole={onManageProfilePhoto ? "button" : "image"}
-                disabled={isProfilePhotoBusy || !onManageProfilePhoto}
-                hitSlop={8}
-                onPress={onManageProfilePhoto}
-                style={({ pressed }) => [
-                  styles.avatar,
-                  pressed && onManageProfilePhoto ? styles.avatarPressed : null,
-                  isProfilePhotoBusy ? styles.avatarMuted : null,
-                ]}
-              >
-                <ProfileAvatarCircle
-                  diameter={62}
-                  fallbackInitials={initials || "F"}
-                  initialsBackgroundColor={theme.colors.surface}
-                  initialsColor={theme.colors.primary}
-                  revision={profile.updated_at}
-                  uri={profile.avatar_url}
-                />
-                {isProfilePhotoBusy ? (
-                  <View style={styles.avatarBusyOverlay}>
-                    <ActivityIndicator color={theme.colors.surface} />
-                  </View>
-                ) : null}
-              </Pressable>
-            </View>
+          <Pressable
+            accessibilityHint={
+              onManageProfilePhoto
+                ? "Choose a photo from your library or camera."
+                : undefined
+            }
+            accessibilityLabel="Profile photo"
+            accessibilityRole={onManageProfilePhoto ? "button" : "image"}
+            disabled={isProfilePhotoBusy || !onManageProfilePhoto}
+            hitSlop={8}
+            onPress={onManageProfilePhoto}
+            style={({ pressed }) => [
+              styles.avatar,
+              pressed && onManageProfilePhoto ? styles.avatarPressed : null,
+              isProfilePhotoBusy ? styles.avatarMuted : null,
+            ]}
+          >
+            <ProfileAvatarCircle
+              diameter={88}
+              fallbackInitials={initials || "F"}
+              initialsBackgroundColor={theme.colors.surfaceMuted}
+              initialsColor={theme.colors.textPrimary}
+              revision={profile.updated_at}
+              uri={profile.avatar_url}
+            />
+            {isProfilePhotoBusy ? (
+              <View style={styles.avatarBusyOverlay}>
+                <ActivityIndicator color={theme.colors.surface} />
+              </View>
+            ) : null}
+          </Pressable>
 
-            <View style={styles.profileCopy}>
-              <Text style={styles.profileName} numberOfLines={2}>
-                {displayName}
-              </Text>
-              {onUpdateUsername ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setIsUsernameModalOpen(true)}
-                  style={styles.usernameRow}
+          <View style={styles.profileCopy}>
+            <Text numberOfLines={2} style={styles.profileName}>
+              {displayName}
+            </Text>
+            {onUpdateUsername ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setIsUsernameModalOpen(true)}
+                style={styles.usernameRow}
+              >
+                <Text
+                  style={[
+                    styles.usernameHandle,
+                    !profile.username && styles.usernameHandlePlaceholder,
+                  ]}
                 >
-                  <Text
-                    style={[
-                      styles.usernameHandle,
-                      !profile.username && styles.usernameHandlePlaceholder,
-                    ]}
-                  >
-                    {profile.username ? `@${profile.username}` : "Set username"}
-                  </Text>
-                  <Ionicons
-                    color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
-                    name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
-                    size={13}
-                  />
-                </Pressable>
-              ) : profile.username ? (
-                <Text style={styles.usernameHandle}>@{profile.username}</Text>
-              ) : null}
-              {isUsernameCooledDown ? (
-                <Text style={styles.usernameCooldownInline}>
-                  Change in {usernameCooldownLabel}
+                  {profile.username ? `@${profile.username}` : "Set username"}
                 </Text>
-              ) : null}
-            </View>
+                <Ionicons
+                  color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
+                  name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
+                  size={13}
+                />
+              </Pressable>
+            ) : profile.username ? (
+              <Text style={styles.usernameHandle}>@{profile.username}</Text>
+            ) : null}
+            {isUsernameCooledDown ? (
+              <Text style={styles.usernameCooldownInline}>
+                Change in {usernameCooldownLabel}
+              </Text>
+            ) : null}
           </View>
         </View>
-
-        <ProfileStatsRow stats={stats} themeMode={themeMode} />
 
         <WorkoutContributionGraph graph={contributionGraph} themeMode={themeMode} />
 
         <View style={styles.feedHeader}>
           <Text style={styles.feedTitle}>Posts</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenComposer}
-            style={({ pressed }) => [
-              styles.newPostButton,
-              pressed ? styles.newPostButtonPressed : null,
-            ]}
-          >
-            <Ionicons color={theme.colors.surface} name="add" size={16} />
-            <Text style={styles.newPostText}>New post</Text>
-          </Pressable>
         </View>
 
         {postsLoading && posts.length === 0 ? (
@@ -329,7 +270,7 @@ export function ProfileScreen({
             </View>
             <Text style={styles.emptyTitle}>Share your first win</Text>
             <Text style={styles.emptyBody}>
-              Finish a workout and post an update — your training journal lives right here.
+              Finish a workout and post an update. Your training journal lives right here.
             </Text>
           </View>
         ) : (
@@ -405,7 +346,7 @@ export function ProfileScreen({
                 <Text style={styles.usernameHintOk}>@{cleanDraftUsername} is available!</Text>
               ) : !isUsernameFormatValid && draftUsername.length > 0 ? (
                 <Text style={styles.usernameHintError}>
-                  3–20 chars, letters, numbers, underscores. Must start and end with a
+                  3-20 chars, letters, numbers, underscores. Must start and end with a
                   letter or number.
                 </Text>
               ) : null}
@@ -506,37 +447,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     profileHero: {
-      borderRadius: 26,
-      backgroundColor: theme.colors.surface,
-      paddingTop: 20,
-      paddingBottom: 18,
-      paddingHorizontal: 16,
-      gap: 16,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
-    },
-    profileIdentity: {
-      flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-    },
-    avatarRing: {
-      width: 72,
-      height: 72,
-      borderRadius: 999,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
+      paddingTop: 4,
+      paddingBottom: 8,
+      gap: 12,
     },
     avatar: {
-      width: 62,
-      height: 62,
-      borderRadius: 999,
+      width: 88,
+      height: 88,
+      borderRadius: 44,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
       overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
     },
     avatarPressed: {
       opacity: 0.9,
@@ -553,37 +477,44 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
     },
     profileCopy: {
-      flex: 1,
-      gap: 2,
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 12,
     },
     profileName: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      lineHeight: 26,
+      fontSize: 16,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.8,
+      fontWeight: "700",
+      letterSpacing: -0.3,
+      textAlign: "center",
     },
     usernameRow: {
       flexDirection: "row",
       alignItems: "center",
+      justifyContent: "center",
       gap: 5,
-      alignSelf: "flex-start",
     },
     usernameHandle: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
     usernameHandlePlaceholder: {
       color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     usernameCooldownInline: {
       color: theme.colors.textMuted,
       fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
     feedHeader: {
       flexDirection: "row",
@@ -598,26 +529,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.5,
-    },
-    newPostButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    newPostButtonPressed: {
-      opacity: 0.92,
-      transform: [{ scale: 0.98 }],
-    },
-    newPostText: {
-      color: theme.colors.surface,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     feed: {
       gap: 12,

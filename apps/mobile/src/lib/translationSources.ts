@@ -177,7 +177,7 @@ export const APP_TRANSLATION_SOURCES = [
   "10,000+ workouts imported · Built for lifters who finish what they save",
   "2-5 years",
   "3-20 characters, letters / numbers / underscores.",
-  "3–20 chars, letters, numbers, underscores. Must start and end with a letter or number.",
+  "3-20 chars, letters, numbers, underscores. Must start and end with a letter or number.",
   "3×10",
   "3×12",
   "3×8",

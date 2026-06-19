@@ -3979,7 +3979,7 @@ export default function App() {
           const now = new Date().toISOString();
           const newConv: CoachConversation = {
             id: convId,
-            title: workoutTitle?.trim() || `Workout – ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+            title: workoutTitle?.trim() || `Workout - ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
             lastMessagePreview: finishedMessages[finishedMessages.length - 1]?.content.slice(0, 60) ?? "",
             updatedAt: now,
             messages: finishedMessages,
@@ -5659,7 +5659,6 @@ export default function App() {
             isProfilePhotoBusy={isAvatarBusy}
             onUpdateUsername={handleUpdateUsername}
             usernameChangedAt={usernameChangedAt}
-            onOpenComposer={() => handleOpenComposer()}
             onDeletePost={handleDeletePost}
             completedWorkouts={completedWorkouts}
             posts={workoutPosts}

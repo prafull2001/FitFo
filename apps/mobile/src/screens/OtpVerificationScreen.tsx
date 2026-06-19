@@ -132,7 +132,7 @@ export function OtpVerificationScreen({
                     isActive ? styles.codeBoxActive : null,
                   ]}
                 >
-                  <Text style={styles.codeDigit}>{digit || (isActive ? "–" : "")}</Text>
+                  <Text style={styles.codeDigit}>{digit || (isActive ? "-" : "")}</Text>
                 </View>
               );
             })}
