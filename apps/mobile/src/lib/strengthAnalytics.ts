@@ -2,6 +2,15 @@ import type { CompletedWorkoutRecord } from "../types";
 
 export type StrMuscleGroup = "Chest" | "Back" | "Shoulders" | "Arms" | "Legs" | "Core" | "Other";
 
+/** Always shown on the strength progression filter bar (placeholders when empty). */
+export const STRENGTH_FILTER_GROUPS: readonly StrMuscleGroup[] = [
+  "Chest",
+  "Back",
+  "Shoulders",
+  "Legs",
+  "Arms",
+] as const;
+
 // ── Step 1 — clean up the raw name before any lookup ─────────────────────────
 // Expands abbreviations, normalises plurals and minor typos.
 // Does NOT strip "single arm", "incline", etc. — those stay in the canonical.

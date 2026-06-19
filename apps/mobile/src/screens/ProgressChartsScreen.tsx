@@ -33,6 +33,7 @@ import type {
 } from "../types";
 import {
   buildStrengthData,
+  STRENGTH_FILTER_GROUPS,
   type StrPoint,
 } from "../lib/strengthAnalytics";
 import { buildExercisePrStats } from "../lib/strengthPrStats";
@@ -2016,14 +2017,21 @@ export function StrengthProgressionSection({
     () => buildStrengthData(completedWorkouts),
     [completedWorkouts],
   );
+  const availableGroups = useMemo(() => new Set(muscleGroups), [muscleGroups]);
   const [selGroup, setSelGroup] = useState<string | null>(null);
   const [selExercise, setSelExercise] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  // Auto-select first group once data loads.
+  // Auto-select the first muscle group that has logged data.
   useEffect(() => {
-    if (!selGroup && muscleGroups.length > 0) setSelGroup(muscleGroups[0]);
-  }, [muscleGroups, selGroup]);
+    if (selGroup && availableGroups.has(selGroup)) {
+      return;
+    }
+    const firstWithData = STRENGTH_FILTER_GROUPS.find((group) =>
+      availableGroups.has(group),
+    );
+    setSelGroup(firstWithData ?? null);
+  }, [availableGroups, selGroup]);
 
   useEffect(() => { setSelExercise(null); }, [selGroup]);
   useEffect(() => {
@@ -2036,31 +2044,62 @@ export function StrengthProgressionSection({
   const groupExs = selGroup ? (exercisesByGroup[selGroup] ?? []) : [];
   const prStats = useMemo(() => buildExercisePrStats(pts), [pts]);
   const s = strStyles(theme, palette);
+  const hasAnyStrengthData = muscleGroups.length > 0;
 
-  if (muscleGroups.length === 0) {
+  const filterBar = (
+    <View style={s.filterBar}>
+      {STRENGTH_FILTER_GROUPS.map((group) => {
+        const isAvailable = availableGroups.has(group);
+        const isActive = isAvailable && group === selGroup;
+        return (
+          <Pressable
+            key={group}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !isAvailable, selected: isActive }}
+            disabled={!isAvailable}
+            onPress={() => setSelGroup(group)}
+            style={[
+              s.filterSegment,
+              isActive && s.filterSegmentActive,
+              !isAvailable && s.filterSegmentDisabled,
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                s.filterSegmentText,
+                isActive && s.filterSegmentTextActive,
+                !isAvailable && s.filterSegmentTextDisabled,
+              ]}
+            >
+              {group}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  if (!hasAnyStrengthData) {
     return (
-      <View style={s.emptyCard}>
-        <View style={s.emptyIconWrap}>
-          <Ionicons color={theme.colors.primary} name="trending-up-outline" size={26} />
+      <View style={{ gap: 12 }}>
+        {filterBar}
+        <View style={s.emptyCard}>
+          <View style={s.emptyIconWrap}>
+            <Ionicons color={theme.colors.primary} name="trending-up-outline" size={26} />
+          </View>
+          <Text style={s.emptyTitle}>No strength data yet</Text>
+          <Text style={s.emptyBody}>
+            Log weighted exercises to see your strength progression here.
+          </Text>
         </View>
-        <Text style={s.emptyTitle}>No strength data yet</Text>
-        <Text style={s.emptyBody}>
-          Log weighted exercises to see your strength progression here.
-        </Text>
       </View>
     );
   }
 
   return (
-    <View style={{ gap: 14 }}>
-      {/* Muscle group chips */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
-        {muscleGroups.map((g) => (
-          <Pressable key={g} onPress={() => setSelGroup(g)} style={[s.chip, g === selGroup && s.chipActive]}>
-            <Text style={[s.chipText, g === selGroup && s.chipTextActive]}>{g}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+    <View style={{ gap: 12 }}>
+      {filterBar}
 
       {/* Exercise picker button */}
       {groupExs.length > 0 ? (
@@ -2124,15 +2163,45 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
   const isDark = theme.mode === "dark";
   const accent = theme.colors.primary;
   return StyleSheet.create({
-    chipRow: { gap: 8, paddingVertical: 2 },
-    chip: {
-      paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999,
-      backgroundColor: isDark ? "#1A1614" : theme.colors.surface,
-      borderWidth: 1, borderColor: theme.colors.borderSoft,
+    filterBar: {
+      flexDirection: "row",
+      padding: 4,
+      borderRadius: 14,
+      backgroundColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)",
     },
-    chipActive: { backgroundColor: accent, borderColor: accent },
-    chipText: { fontSize: 13, fontFamily: "Satoshi-Bold", fontWeight: "800", color: theme.colors.textSecondary },
-    chipTextActive: { color: "#fff" },
+    filterSegment: {
+      flex: 1,
+      minWidth: 0,
+      paddingVertical: 9,
+      paddingHorizontal: 8,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    filterSegmentActive: {
+      backgroundColor: accent,
+      shadowColor: accent,
+      shadowOpacity: isDark ? 0.28 : 0.18,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 2,
+    },
+    filterSegmentText: {
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textMuted,
+      letterSpacing: -0.1,
+    },
+    filterSegmentTextActive: {
+      color: "#fff",
+    },
+    filterSegmentDisabled: {
+      opacity: 0.42,
+    },
+    filterSegmentTextDisabled: {
+      color: theme.colors.textMuted,
+    },
     exPickerBtn: {
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
       paddingHorizontal: 16, paddingVertical: 13, borderRadius: 16,
