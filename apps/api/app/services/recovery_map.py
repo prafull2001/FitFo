@@ -298,6 +298,29 @@ def build_prompt_context(
     for state in states:
         lines.append(_format_state_line(state))
 
+    ready_to_train = [
+        state["label"]
+        for state in states
+        if state["percent"] >= 75
+    ]
+    limit_volume = [
+        state["label"]
+        for state in states
+        if state["percent"] < 60
+    ]
+    if ready_to_train:
+        lines.append(
+            "Prioritize for new volume / hard sets: "
+            + ", ".join(ready_to_train[:6])
+            + ("." if len(ready_to_train) <= 6 else ", etc."),
+        )
+    if limit_volume:
+        lines.append(
+            "Reduce or avoid extra volume today: "
+            + ", ".join(limit_volume[:6])
+            + ("." if len(limit_volume) <= 6 else ", etc."),
+        )
+
     return RecoveryMapPromptContext(
         available=True,
         prompt_block="\n".join(lines),

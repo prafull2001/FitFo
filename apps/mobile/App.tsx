@@ -53,6 +53,14 @@ import {
   CancellationFeedbackModal,
   type CancellationFeedbackSubmit,
 } from "./src/components/CancellationFeedbackModal";
+import { CancelRetentionModal } from "./src/components/CancelRetentionModal";
+import {
+  ManageProCreatorCodeModal,
+} from "./src/components/ManageProCreatorCodeModal";
+import {
+  ManageProMenuModal,
+  type ManageProMenuAction,
+} from "./src/components/ManageProMenuModal";
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
@@ -106,9 +114,11 @@ import {
   createCompletedWorkout,
   createIngestionJob,
   createScheduledWorkout,
+  createWorkoutPost,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
+  deleteWorkoutPost,
   deleteSavedWorkout,
   deleteScheduledWorkout,
   fetchLiftLatestSnapshot,
@@ -118,6 +128,7 @@ import {
   listCompletedWorkouts,
   listSavedWorkouts,
   listScheduledWorkouts,
+  listWorkoutPosts,
   patchProfile,
   saveInstagramHandle,
   saveOnboarding,
@@ -129,12 +140,13 @@ import {
   updateSavedWorkout,
   updateScheduledWorkout,
   uploadProfileAvatar,
+  uploadWorkoutPostPhoto,
   verifyOtp,
 } from "./src/lib/api";
 import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
-import { submitCancelFeedback } from "./src/lib/cancelFeedback";
+import { submitCancelFeedback, type CancelReasonId } from "./src/lib/cancelFeedback";
 import {
   formatScheduleDateAndTime,
   DEFAULT_SCHEDULE_TIME_MINUTES,
@@ -149,7 +161,7 @@ import {
 import { humanizeIngestError } from "./src/lib/ingestErrors";
 import { openFeatureSuggestion } from "./src/lib/featureSuggestion";
 import { hasBillingBypassForUser } from "./src/lib/billingBypass";
-import { buildRevenueCatSyncSubscriptionSnapshot } from "./src/lib/revenueCat";
+import { buildRevenueCatSyncSubscriptionSnapshot, REVENUECAT_PRODUCT_IDS } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { signInWithApple } from "./src/lib/appleAuth";
 import {
@@ -246,6 +258,7 @@ import { RecoveryMapScreen } from "./src/screens/RecoveryMapScreen";
 import { LogsScreen } from "./src/screens/LogsScreen";
 import { OtpVerificationScreen } from "./src/screens/OtpVerificationScreen";
 import { PaywallScreen } from "./src/screens/PaywallScreen";
+import { ViewPlansScreen } from "./src/screens/ViewPlansScreen";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
@@ -257,6 +270,11 @@ import {
   isV2MigrationNeeded,
 } from "./src/lib/v2Migration";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { SettingsScreen } from "./src/screens/SettingsScreen";
+import {
+  PostComposerModal,
+  type PostComposerSubmit,
+} from "./src/components/profile/PostComposerModal";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
 import { WorkoutPreviewScreen } from "./src/screens/WorkoutPreviewScreen";
@@ -296,6 +314,8 @@ import type {
   TrainingSplit,
   UserProfile,
   WorkoutPlan,
+  WorkoutPost,
+  WorkoutPostStats,
 } from "./src/types";
 
 // Fabric: skipped inside `fonts.ts`; Paper legacy may patch Text/TextInput.
@@ -731,6 +751,7 @@ export default function App() {
   const hubPreviousTabRef = useRef<AppTab>("saved");
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
+  const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
@@ -802,14 +823,18 @@ export default function App() {
     useState<ScheduleAgainTarget | null>(null);
   const [isSchedulingAgain, setIsSchedulingAgain] = useState(false);
   const [scheduleAgainError, setScheduleAgainError] = useState<string | null>(null);
-  const [detailRescheduleError, setDetailRescheduleError] = useState<string | null>(
-    null,
-  );
   const [isSavingImportedWorkout, setIsSavingImportedWorkout] = useState(false);
   const [isCancellationFeedbackVisible, setIsCancellationFeedbackVisible] =
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
     useState(false);
+  const [isManageProMenuVisible, setIsManageProMenuVisible] = useState(false);
+  const [isManageProPlansVisible, setIsManageProPlansVisible] = useState(false);
+  const [isManageProCreatorCodeVisible, setIsManageProCreatorCodeVisible] =
+    useState(false);
+  const [isCancelRetentionVisible, setIsCancelRetentionVisible] = useState(false);
+  const [pendingCancelReason, setPendingCancelReason] =
+    useState<CancelReasonId | null>(null);
   const [removeSavedWorkoutConfirm, setRemoveSavedWorkoutConfirm] = useState<{
     savedWorkoutId: string;
     workoutTitle?: string;
@@ -834,6 +859,16 @@ export default function App() {
   );
   const [deletingCompletedWorkoutId, setDeletingCompletedWorkoutId] =
     useState<string | null>(null);
+  // Personal training-feed posts (caption + optional photo), backed by /workout-posts.
+  const [workoutPosts, setWorkoutPosts] = useState<WorkoutPost[]>([]);
+  const [workoutPostsLoading, setWorkoutPostsLoading] = useState(false);
+  const [workoutPostsLoaded, setWorkoutPostsLoaded] = useState(false);
+  const [isSavingPost, setIsSavingPost] = useState(false);
+  const [composerVisible, setComposerVisible] = useState(false);
+  const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
+  const [composerCompletedWorkoutId, setComposerCompletedWorkoutId] = useState<
+    string | null
+  >(null);
   const [latestLiftSnapshots, setLatestLiftSnapshots] = useState<LiftLatestSetSnapshot[]>(
     [],
   );
@@ -1689,6 +1724,89 @@ export default function App() {
     }
   }, []);
 
+  const loadWorkoutPosts = useCallback(async (token: string) => {
+    setWorkoutPostsLoading(true);
+    try {
+      const rows = await listWorkoutPosts(token);
+      setWorkoutPosts(rows);
+      setWorkoutPostsLoaded(true);
+    } catch {
+      // Feed is non-critical — fail quietly and let a later open retry.
+    } finally {
+      setWorkoutPostsLoading(false);
+    }
+  }, []);
+
+  const handleOpenComposer = useCallback(
+    (stats?: WorkoutPostStats | null, completedWorkoutId?: string | null) => {
+      setComposerStats(stats ?? null);
+      setComposerCompletedWorkoutId(completedWorkoutId ?? null);
+      setComposerVisible(true);
+    },
+    [],
+  );
+
+  const handleSubmitPost = useCallback(
+    async (input: PostComposerSubmit) => {
+      if (!accessToken || isSavingPost) {
+        return;
+      }
+      setIsSavingPost(true);
+      try {
+        let photoUrl: string | null = null;
+        if (input.photo) {
+          photoUrl = await uploadWorkoutPostPhoto(accessToken, input.photo);
+        }
+        const created = await createWorkoutPost(accessToken, {
+          caption: input.caption || null,
+          photo_url: photoUrl,
+          completed_workout_id: composerCompletedWorkoutId,
+          stats: composerStats ?? {},
+        });
+        setWorkoutPosts((curr) => [created, ...curr]);
+        setComposerVisible(false);
+        setComposerStats(null);
+        setComposerCompletedWorkoutId(null);
+      } catch (error) {
+        Alert.alert(
+          "Could not post",
+          error instanceof Error ? error.message : "Something went wrong. Try again.",
+        );
+      } finally {
+        setIsSavingPost(false);
+      }
+    },
+    [accessToken, composerCompletedWorkoutId, composerStats, isSavingPost],
+  );
+
+  const handleDeletePost = useCallback(
+    (post: WorkoutPost) => {
+      Alert.alert("Delete this post?", "This removes it from your profile feed.", [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            if (!accessToken) {
+              return;
+            }
+            // Optimistic removal; restore on failure.
+            const previous = workoutPosts;
+            setWorkoutPosts((curr) => curr.filter((row) => row.id !== post.id));
+            void deleteWorkoutPost(accessToken, post.id).catch((error) => {
+              setWorkoutPosts(previous);
+              Alert.alert(
+                "Could not delete post",
+                error instanceof Error ? error.message : "Try again.",
+              );
+            });
+          },
+        },
+      ]);
+    },
+    [accessToken, workoutPosts],
+  );
+
   const loadLatestLiftSnapshots = useCallback(async (token: string) => {
     try {
       const rows = await fetchLiftLatestSnapshot(token);
@@ -1826,6 +1944,8 @@ export default function App() {
       setCompletedWorkoutsLoaded(false);
       setCompletedWorkoutsError(null);
       setDeletingCompletedWorkoutId(null);
+      setWorkoutPosts([]);
+      setWorkoutPostsLoaded(false);
       setLatestLiftSnapshots([]);
       setBodyWeightEntries([]);
       setBodyWeightEntriesError(null);
@@ -1867,6 +1987,15 @@ export default function App() {
     }
     void loadCompletedWorkouts(accessToken);
   }, [accessToken, activeTab, currentUser, loadCompletedWorkouts]);
+
+  // Refresh the personal feed + workout history whenever the profile tab opens.
+  useEffect(() => {
+    if (activeTab !== "profile" || !accessToken || !currentUser) {
+      return;
+    }
+    void loadWorkoutPosts(accessToken);
+    void loadCompletedWorkouts(accessToken);
+  }, [activeTab, accessToken, currentUser, loadWorkoutPosts, loadCompletedWorkouts]);
 
   const refreshHubWorkoutData = useCallback(async () => {
     if (!accessToken) {
@@ -2613,9 +2742,9 @@ export default function App() {
    * have an active Fitfo Pro subscription — for everyone else (restore-
    * purchase taps, expired subs, bypass accounts) we fall straight through.
    *
-   * Both modal CTAs (Submit and Skip) end up at the same place, the native
-   * customer center, in line with Apple's guideline that we must not block
-   * cancellation on collecting feedback.
+ * Both modal CTAs (Submit and Skip) advance to the retention offer before
+ * Apple Subscriptions. The native customer center is only opened after the
+ * user declines the retention discount or dismisses the manage menu cancel path.
    */
   const proceedToCustomerCenter = useCallback(async (): Promise<boolean> => {
     try {
@@ -2626,13 +2755,32 @@ export default function App() {
     }
   }, [revenueCat]);
 
+  const openCancelRetentionStep = useCallback(() => {
+    setIsCancellationFeedbackVisible(false);
+    setIsCancelRetentionVisible(true);
+  }, []);
+
   const handleManageSubscription = useCallback(async (): Promise<boolean> => {
     if (!revenueCat.hasPro) {
       return proceedToCustomerCenter();
     }
-    setIsCancellationFeedbackVisible(true);
+    setIsManageProMenuVisible(true);
     return true;
   }, [proceedToCustomerCenter, revenueCat.hasPro]);
+
+  const handleManageProMenuSelect = useCallback((action: ManageProMenuAction) => {
+    setIsManageProMenuVisible(false);
+    if (action === "switch_plan") {
+      setIsManageProPlansVisible(true);
+      return;
+    }
+    if (action === "creator_code") {
+      setIsManageProCreatorCodeVisible(true);
+      return;
+    }
+    setPendingCancelReason(null);
+    setIsCancellationFeedbackVisible(true);
+  }, []);
 
   const handleCancellationFeedbackSubmit = useCallback(
     async ({ reason, freeText }: CancellationFeedbackSubmit) => {
@@ -2640,9 +2788,8 @@ export default function App() {
         return;
       }
       setIsCancellationFeedbackSubmitting(true);
+      setPendingCancelReason(reason);
 
-      // Capture the local PostHog event regardless of webhook outcome — that
-      // way analytics stays accurate even if the Google Sheet write hiccups.
       posthog.capture("trial_cancellation_feedback_submitted", {
         reason,
         has_free_text: freeText.length > 0,
@@ -2661,24 +2808,21 @@ export default function App() {
       });
 
       if (!sent) {
-        // Don't block the user. Log so we can spot a broken webhook in
-        // PostHog (the "submitted" event has no companion "delivered" event
-        // when the webhook fails).
         console.warn(
           "[Fitfo] cancel feedback webhook did not confirm delivery",
         );
       }
 
       setIsCancellationFeedbackSubmitting(false);
-      setIsCancellationFeedbackVisible(false);
-      await proceedToCustomerCenter();
+      openCancelRetentionStep();
     },
     [
       currentUser?.email,
       currentUser?.id,
       currentUser?.username,
       isCancellationFeedbackSubmitting,
-      proceedToCustomerCenter,
+      openCancelRetentionStep,
+      posthog,
     ],
   );
 
@@ -2687,9 +2831,9 @@ export default function App() {
       return;
     }
     posthog.capture("trial_cancellation_feedback_skipped");
-    setIsCancellationFeedbackVisible(false);
-    void proceedToCustomerCenter();
-  }, [isCancellationFeedbackSubmitting, proceedToCustomerCenter]);
+    setPendingCancelReason(null);
+    openCancelRetentionStep();
+  }, [isCancellationFeedbackSubmitting, openCancelRetentionStep, posthog]);
 
   const handleCancellationFeedbackClose = useCallback(() => {
     if (isCancellationFeedbackSubmitting) {
@@ -2697,7 +2841,43 @@ export default function App() {
     }
     posthog.capture("trial_cancellation_feedback_dismissed");
     setIsCancellationFeedbackVisible(false);
-  }, [isCancellationFeedbackSubmitting]);
+  }, [isCancellationFeedbackSubmitting, posthog]);
+
+  const handleCancelRetentionAccept = useCallback(
+    (promoCode: string) => {
+      posthog.capture("cancel_retention_offer_accepted", {
+        promo_code: promoCode,
+        cancel_reason: pendingCancelReason,
+      });
+      setIsCancelRetentionVisible(false);
+      setPendingCancelReason(null);
+      Alert.alert(
+        "Code copied",
+        `${promoCode} is on your clipboard. Apply it before your next renewal to keep Pro at 50% off.`,
+      );
+    },
+    [pendingCancelReason, posthog],
+  );
+
+  const handleCancelRetentionContinue = useCallback(() => {
+    posthog.capture("cancel_retention_offer_declined", {
+      cancel_reason: pendingCancelReason,
+    });
+    setIsCancelRetentionVisible(false);
+    setPendingCancelReason(null);
+    void proceedToCustomerCenter();
+  }, [pendingCancelReason, posthog, proceedToCustomerCenter]);
+
+  const handleCancelRetentionClose = useCallback(() => {
+    setIsCancelRetentionVisible(false);
+  }, []);
+
+  const activeSubscriptionProductId = useMemo(() => {
+    const snapshot = buildRevenueCatSyncSubscriptionSnapshot(
+      revenueCat.customerInfo,
+    );
+    return snapshot?.product_id ?? null;
+  }, [revenueCat.customerInfo]);
 
   const handleUnscheduleWorkout = useCallback(
     (
@@ -3152,8 +3332,6 @@ export default function App() {
           setScheduledWorkoutsError(null);
           if (!options?.target) {
             setScheduleAgainTarget(null);
-          } else {
-            setDetailRescheduleError(null);
           }
           setSelectedSavedRoutine((current) => {
             if (
@@ -3275,7 +3453,7 @@ export default function App() {
             ? error.message
             : "Unable to schedule that workout right now.";
         if (options?.target) {
-          setDetailRescheduleError(message);
+          setScheduleAgainError(message);
           const revertId =
             activeTarget.scheduledWorkoutId?.trim() ||
             (activeTarget.mode === "reschedule" ? activeTarget.id : null);
@@ -3452,30 +3630,6 @@ export default function App() {
   const schedulePastWorkoutOptions = useMemo(
     () => buildPastScheduleWorkoutOptions(completedWorkouts),
     [completedWorkouts],
-  );
-
-  const handleInlineRescheduleChange = useCallback(
-    (routine: SavedRoutinePreview, scheduledFor: string, scheduledTimeMinutes: number) => {
-      if (!routine.scheduledWorkoutId) {
-        return;
-      }
-      const persistedTime = normalizeScheduleTimeMinutes(
-        routine.scheduledTimeMinutes,
-        DEFAULT_SCHEDULE_TIME_MINUTES,
-      );
-      if (
-        scheduledFor === (routine.scheduledFor ?? "") &&
-        scheduledTimeMinutes === persistedTime
-      ) {
-        return;
-      }
-      const target = buildScheduleAgainTargetFromRoutine(routine);
-      setDetailRescheduleError(null);
-      confirmScheduleForTarget(target, scheduledFor, scheduledTimeMinutes, {
-        skipConfirmation: true,
-      });
-    },
-    [confirmScheduleForTarget],
   );
 
   const handleCreateManualWorkout = useCallback(() => {
@@ -5165,14 +5319,14 @@ export default function App() {
               setHubTourCoachRect(null);
             }
           }}
-          onBegin={() => {
+          onBegin={(nextRoutine) => {
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);
             if (replayRecord) {
-              handleReplayCompletedWorkout(replayRecord);
+              handleStartSession(nextRoutine, "replay");
               return;
             }
-            handleStartSession(routine);
+            handleStartSession(nextRoutine);
           }}
           onBeginMeasured={(rect) => {
             if (hubTourStep === "start_session") {
@@ -5217,7 +5371,6 @@ export default function App() {
           onBack={() => {
             setSelectedSavedRoutine(null);
             setOpenManualExercisePicker(false);
-            setDetailRescheduleError(null);
             if (hubTourStep === "start_session") {
               setHubTourStep("library_demo");
               setHubTourCoachRect(null);
@@ -5252,20 +5405,11 @@ export default function App() {
               ? undefined
               : () => handleRequestScheduleSavedWorkout(routine)
           }
-          onRescheduleChange={
+          onReschedule={
             isScheduledView
-              ? (scheduledFor, scheduledTimeMinutes) =>
-                  handleInlineRescheduleChange(
-                    routine,
-                    scheduledFor,
-                    scheduledTimeMinutes,
-                  )
+              ? () => handleRequestRescheduleScheduledWorkout(routine)
               : undefined
           }
-          isRescheduling={
-            isScheduledView && isSchedulingAgain && scheduleAgainTarget == null
-          }
-          rescheduleError={isScheduledView ? detailRescheduleError : null}
           onUpdate={handleUpdateSavedRoutine}
           openExercisePickerOnMount={openManualExercisePicker}
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
@@ -5308,19 +5452,14 @@ export default function App() {
       );
     }
 
-    if (isProfileVisible && currentUser) {
+    if (isSettingsVisible && currentUser) {
       return (
-        <ProfileScreen
-          onClose={() => setIsProfileVisible(false)}
+        <SettingsScreen
+          onClose={() => setIsSettingsVisible(false)}
           onLogout={handleLogout}
           onDeleteAccount={handleDeleteAccount}
-          onManageProfilePhoto={handleManageProfilePhoto}
-          isProfilePhotoBusy={isAvatarBusy}
           onManageSubscription={handleManageSubscription}
           onThemeModeChange={handleThemeModeChange}
-          onUpdateFullName={handleUpdateFullName}
-          onUpdateUsername={handleUpdateUsername}
-          usernameChangedAt={usernameChangedAt}
           onEditOnboarding={() => setIsFitnessProfileVisible(true)}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
@@ -5515,17 +5654,16 @@ export default function App() {
       if (currentUser) {
         return (
           <ProfileScreen
-            onLogout={handleLogout}
-            onDeleteAccount={handleDeleteAccount}
+            onOpenSettings={() => setIsSettingsVisible(true)}
             onManageProfilePhoto={handleManageProfilePhoto}
             isProfilePhotoBusy={isAvatarBusy}
-            onManageSubscription={handleManageSubscription}
-            onThemeModeChange={handleThemeModeChange}
-            onUpdateFullName={handleUpdateFullName}
             onUpdateUsername={handleUpdateUsername}
             usernameChangedAt={usernameChangedAt}
-            onEditOnboarding={() => setIsFitnessProfileVisible(true)}
-            isDeletingAccount={isDeletingAccount}
+            onOpenComposer={() => handleOpenComposer()}
+            onDeletePost={handleDeletePost}
+            completedWorkouts={completedWorkouts}
+            posts={workoutPosts}
+            postsLoading={workoutPostsLoading}
             profile={currentUser}
             themeMode={themeMode}
           />
@@ -5862,6 +6000,21 @@ export default function App() {
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
                     onDone={() => setWorkoutCelebration(null)}
+                    onShareToProfile={() => {
+                      const w = workoutCelebration.workout;
+                      handleOpenComposer(
+                        {
+                          title: w.title,
+                          durationMin: Math.max(
+                            1,
+                            Math.round(workoutCelebration.durationSec / 60),
+                          ),
+                          exerciseCount: w.exercises.length,
+                          streakDays: workoutCelebration.streakDays,
+                        },
+                        w.id,
+                      );
+                    }}
                     onScheduleAgain={
                       workoutCelebration.nextSession
                         ? undefined
@@ -5916,6 +6069,7 @@ export default function App() {
                 />
               </View>
               {!isFitnessProfileVisible &&
+              !isSettingsVisible &&
               !(activeSession && isActiveWorkoutVisible) &&
               !workoutPreviewRoutine &&
               !workoutCelebration ? (
@@ -5928,6 +6082,7 @@ export default function App() {
                     setWorkoutPreviewRoutine(null);
                     setWorkoutPreviewReplayRecord(null);
                     setIsFitnessProfileVisible(false);
+                    setIsSettingsVisible(false);
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
                     setIsSavedLibraryVisible(false);
@@ -5935,6 +6090,7 @@ export default function App() {
                   }}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);
+                    setIsSettingsVisible(false);
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
                     handleOpenAddWorkout();
@@ -5942,6 +6098,18 @@ export default function App() {
                   themeMode={themeMode}
                 />
               ) : null}
+              <PostComposerModal
+                isSaving={isSavingPost}
+                onClose={() => {
+                  if (!isSavingPost) setComposerVisible(false);
+                }}
+                onSubmit={(input) => {
+                  void handleSubmitPost(input);
+                }}
+                stats={composerStats}
+                themeMode={themeMode}
+                visible={composerVisible}
+              />
             </>
           )
         ) : authMode === "otp" && pendingOtpChallenge ? (
@@ -6052,6 +6220,24 @@ export default function App() {
         workoutOptions={scheduleWorkoutOptions}
       />
 
+      <ManageProMenuModal
+        onClose={() => setIsManageProMenuVisible(false)}
+        onSelect={handleManageProMenuSelect}
+        themeMode={themeMode}
+        visible={isManageProMenuVisible}
+      />
+
+      <ManageProCreatorCodeModal
+        accessToken={accessToken}
+        onClose={() => setIsManageProCreatorCodeVisible(false)}
+        onRedeemed={async () => {
+          await handleCreatorPassRedeemed();
+          void revenueCat.refreshCustomerInfo();
+        }}
+        themeMode={themeMode}
+        visible={isManageProCreatorCodeVisible}
+      />
+
       <CancellationFeedbackModal
         isSubmitting={isCancellationFeedbackSubmitting}
         onClose={handleCancellationFeedbackClose}
@@ -6060,6 +6246,34 @@ export default function App() {
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}
       />
+
+      <CancelRetentionModal
+        cancelReason={pendingCancelReason}
+        onAcceptOffer={handleCancelRetentionAccept}
+        onClose={handleCancelRetentionClose}
+        onContinueCancel={handleCancelRetentionContinue}
+        themeMode={themeMode}
+        visible={isCancelRetentionVisible}
+      />
+
+      {isManageProPlansVisible ? (
+        <View style={styles.upgradePaywallOverlay}>
+          <ViewPlansScreen
+            currentProductId={activeSubscriptionProductId}
+            error={revenueCat.error}
+            isLoading={revenueCat.isLoading}
+            onBack={() => setIsManageProPlansVisible(false)}
+            onPurchaseProduct={revenueCat.purchaseProduct}
+            onRestorePurchases={revenueCat.restorePurchases}
+            onUnlocked={() => {
+              setIsManageProPlansVisible(false);
+              void revenueCat.refreshCustomerInfo();
+            }}
+            themeMode={themeMode}
+            variant="manage"
+          />
+        </View>
+      ) : null}
 
       {currentUser ? (
         <CustomProgramBuilderModal

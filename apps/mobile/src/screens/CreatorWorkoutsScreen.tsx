@@ -52,6 +52,32 @@ interface ShelfItem {
   routine: SavedRoutinePreview;
 }
 
+function ComingSoonPlaceholder({
+  loading,
+  styles,
+  accent,
+}: {
+  loading: boolean;
+  styles: ReturnType<typeof createStyles>;
+  accent: string;
+}) {
+  return (
+    <View style={styles.comingSoonCard}>
+      <View style={styles.comingSoonIconWrap}>
+        {loading ? (
+          <ActivityIndicator color={accent} size="small" />
+        ) : (
+          <Ionicons color={accent} name="people-outline" size={26} />
+        )}
+      </View>
+      <Text style={styles.comingSoonTitle}>Coming soon</Text>
+      <Text style={styles.comingSoonBody}>
+        Curated programs from top fitness creators are on the way.
+      </Text>
+    </View>
+  );
+}
+
 function CoachListCard({
   creators,
   emptyMessage,
@@ -197,6 +223,7 @@ export function CreatorWorkoutsScreen({
 
   const featured = shelf[0] ?? null;
   const trending = featured ? shelf.slice(1) : shelf;
+  const showComingSoon = !loading && shelf.length === 0;
 
   return (
     <ScrollView
@@ -226,22 +253,18 @@ export function CreatorWorkoutsScreen({
         <Text style={[styles.eyebrow, { color: accent }]}>DISCOVER</Text>
         <Text style={styles.title}>Creator Workouts</Text>
         <Text style={styles.subtitle}>
-          Train with the coaches you follow.
+          {showComingSoon || loading
+            ? "Programs from the coaches you follow."
+            : "Train with the coaches you follow."}
         </Text>
       </View>
 
-      {!featured && loading ? (
-        <View style={styles.stateBlock}>
-          <ActivityIndicator color={accent} />
-        </View>
-      ) : null}
-
-      {!featured && !loading ? (
-        <View style={styles.stateBlock}>
-          <Text style={styles.stateText}>
-            No creator workouts yet. Check back soon.
-          </Text>
-        </View>
+      {showComingSoon || (loading && shelf.length === 0) ? (
+        <ComingSoonPlaceholder
+          accent={accent}
+          loading={loading}
+          styles={styles}
+        />
       ) : null}
 
       {featured ? (
@@ -344,6 +367,8 @@ export function CreatorWorkoutsScreen({
         </>
       ) : null}
 
+      {!showComingSoon && !loading ? (
+        <>
       <View style={[styles.shelfHeader, styles.coachesHeader]}>
         <Text style={styles.shelfTitle}>Coaches you follow</Text>
       </View>
@@ -369,6 +394,8 @@ export function CreatorWorkoutsScreen({
         styles={styles}
         theme={theme}
       />
+        </>
+      ) : null}
     </ScrollView>
   );
 }
@@ -421,6 +448,54 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    comingSoonCard: {
+      marginHorizontal: 22,
+      marginTop: 8,
+      paddingVertical: 56,
+      paddingHorizontal: 28,
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 24,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
+    },
+    comingSoonIconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 4,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.1)"
+          : "rgba(255, 111, 34, 0.06)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.18)"
+          : "rgba(255, 111, 34, 0.12)",
+    },
+    comingSoonTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 24,
+      lineHeight: 28,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.5,
+      textAlign: "center",
+    },
+    comingSoonBody: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+      maxWidth: 260,
     },
     stateBlock: {
       marginHorizontal: 22,

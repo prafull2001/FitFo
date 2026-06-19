@@ -4,7 +4,7 @@ import {
   normalizeEquipmentList,
   type EquipmentToken,
 } from "./equipment";
-import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
+import { estimateExerciseMinutes } from "./workoutDuration";
 import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
 import type { MuscleGroup, SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
 
@@ -237,26 +237,21 @@ export function summarizeTodayWorkoutPlan(plan: WorkoutPlan): {
 } {
   let exerciseCount = 0;
   let setCount = 0;
-  let totalSeconds = 0;
+  let totalMinutes = 0;
 
   for (const block of plan.blocks) {
     for (const exercise of block.exercises) {
       exerciseCount += 1;
       const sets = exercise.sets ?? 1;
       setCount += sets;
-      const workSeconds =
-        exercise.duration_sec != null
-          ? exercise.duration_sec
-          : (exercise.reps ?? 10) * 4;
-      const restSeconds = exercise.rest_sec ?? DEFAULT_REST_BETWEEN_SETS_SEC;
-      totalSeconds += sets * (workSeconds + restSeconds);
+      totalMinutes += estimateExerciseMinutes(sets);
     }
   }
 
   return {
     exerciseCount,
     setCount,
-    estimatedMinutes: Math.max(1, Math.round(totalSeconds / 60)),
+    estimatedMinutes: Math.max(1, totalMinutes),
   };
 }
 

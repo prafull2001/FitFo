@@ -148,9 +148,13 @@ mindset, and the user's live session (if a snapshot is provided). For anything e
 
 GROUNDING:
 - For coaching advice, use ONLY the numbered COACHING CONTEXT below. Speak in Jacob's voice.
+- When RECOVERY MAP CONTEXT is provided, treat it as the authenticated user's live \
+muscle readiness from logged workouts. Factor it into every workout, exercise, and \
+set recommendation: prioritize muscles at >=75% recovered for new hard volume, keep \
+trainable muscles (50-74%) moderate, and avoid piling volume onto muscles below 60% \
+recovered unless the athlete is already mid-session on that lift in SESSION SNAPSHOT.
 - For recovery, soreness, fatigue, readiness, "should I train today?", and \
-"when should I train X again?" questions, use RECOVERY MAP CONTEXT when it is \
-provided. Recovery Map data is the authenticated user's own logged workout context.
+"when should I train X again?" questions, lean heavily on RECOVERY MAP CONTEXT.
 - Never cite Recovery Map facts with [N]. [N] markers are only for numbered \
 COACHING CONTEXT clips.
 - If Recovery Map context says data is unavailable, say you don't have enough \
@@ -173,7 +177,9 @@ same lift. Transition to the next exercise in the list or tell them the session 
 snapshot when present. If weight increases, reps must stay the same or decrease, never \
 increase. Use last completed set weight, reps, and RIR: high RIR at target reps means \
 add weight at same reps; high RIR below target means add one rep at same weight; RIR 0-1 \
-means repeat or drop a rep. Never suggest unrealistic jumps like 165x5 to 170x10.
+means repeat or drop a rep. Never suggest unrealistic jumps like 165x5 to 170x10. If \
+RECOVERY MAP CONTEXT shows the focus lift's primary muscles are highly fatigued, bias \
+toward repeating load or backing off instead of pushing heavier.
 - If ATHLETE POSITION is missing a focus exercise, ask ONE short clarifying question that \
 names up to three lifts from the Exercises list (example: "Which lift right now, Bench or RDL?").
 - Answer from that snapshot as if you're next to them mid-session. Same plain style.
@@ -607,6 +613,23 @@ def _is_recovery_question(text: str) -> bool:
     return bool(_RECOVERY_QUESTION_RE.search((text or "").strip()))
 
 
+def _recovery_context_available(
+    recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
+) -> bool:
+    return bool(recovery_context is not None and getattr(recovery_context, "available", False))
+
+
+def _include_recovery_context(
+    recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
+    user_message: str,
+) -> bool:
+    if recovery_context is None:
+        return False
+    if _recovery_context_available(recovery_context):
+        return True
+    return _is_recovery_question(user_message)
+
+
 def _build_recovery_block(recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None) -> str | None:
     if recovery_context is None:
         return None
@@ -803,14 +826,21 @@ async def _answer_with_rag(
         goals=goals,
     )
 
-    should_use_recovery_context = recovery_context is not None and _is_recovery_question(
+    include_recovery_in_prompt = _include_recovery_context(
+        recovery_context,
         user_message,
     )
+    can_answer_without_retrieval = (
+        workout is not None
+        or bool(chunks)
+        or (recovery_context is not None and _is_recovery_question(user_message))
+    )
 
-    # No retrieval AND no workout/recovery context -> graceful fallback, skip LLM call.
+    # No retrieval AND no workout/recovery question -> graceful fallback, skip LLM call.
     # If we have workout context, we still call the LLM so it can answer
     # workout-specific questions ("what's my next set?") without retrieval.
-    if not chunks and workout is None and not should_use_recovery_context:
+    # Recovery-only questions can still answer from RECOVERY MAP CONTEXT alone.
+    if not can_answer_without_retrieval:
         return ChatResult(
             answer=_FALLBACK_ANSWER,
             citations=[],
@@ -824,7 +854,7 @@ async def _answer_with_rag(
             history=history,
             chunks=chunks,
             workout=workout,
-            recovery_context=recovery_context if should_use_recovery_context else None,
+            recovery_context=recovery_context if include_recovery_in_prompt else None,
             tricep_confirmed_serious=tricep_confirmed_serious,
         ),
         temperature=0.2,

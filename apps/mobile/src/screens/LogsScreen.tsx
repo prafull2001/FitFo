@@ -253,7 +253,7 @@ export function LogsScreen({
           </View>
 
           <Pressable onPress={onResumeWorkout} style={styles.resumeButton}>
-            <Ionicons color={theme.colors.surface} name="play" size={16} />
+            <Ionicons color={theme.colors.primary} name="play" size={16} />
             <Text style={styles.resumeButtonText}>Resume Workout</Text>
           </Pressable>
         </View>
@@ -588,10 +588,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     activeWorkoutCard: {
       borderRadius: theme.radii.large,
-      backgroundColor: theme.colors.primary,
+      backgroundColor: theme.colors.surface,
       padding: 18,
       gap: 12,
-      ...theme.shadows.primary,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.18)"
+          : theme.colors.borderSoft,
+      ...theme.shadows.softCard,
     },
     activeWorkoutHeader: {
       flexDirection: "row",
@@ -600,7 +605,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 12,
     },
     activeWorkoutEyebrow: {
-      color: theme.colors.primarySoftText,
+      color: theme.colors.textMuted,
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -609,14 +614,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     activeWorkoutTitle: {
       marginTop: 4,
-      color: theme.colors.surface,
-      fontSize: 28,
+      color: theme.colors.textPrimary,
+      fontSize: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.8,
+      letterSpacing: -0.6,
+      lineHeight: 28,
     },
     activeWorkoutBody: {
-      color: theme.colors.surface,
+      color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       fontSize: 14,
@@ -629,12 +635,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     activeWorkoutMetric: {
       flex: 1,
       borderRadius: theme.radii.medium,
-      backgroundColor: "rgba(255, 255, 255, 0.14)",
+      backgroundColor: theme.colors.surfaceMuted,
       padding: 12,
       gap: 4,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
     },
     activeWorkoutMetricLabel: {
-      color: theme.colors.primarySoftText,
+      color: theme.colors.textMuted,
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -642,7 +650,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
     },
     activeWorkoutMetricValue: {
-      color: theme.colors.surface,
+      color: theme.colors.textPrimary,
       fontSize: 18,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -653,11 +661,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       gap: 8,
       borderRadius: 999,
-      backgroundColor: "rgba(255, 255, 255, 0.16)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(255, 111, 34, 0.08)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.22)",
       paddingVertical: 12,
     },
     resumeButtonText: {
-      color: theme.colors.surface,
+      color: theme.colors.primary,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

@@ -77,8 +77,135 @@ const FORM_CUE_RULES: FormCueRule[] = [
   },
 ];
 
+const GENERIC_PROGRAMMING_LINE =
+  /^(?:target|aim(?:\s+for)?)\s+\d+(?:\s*[-–]\s*\d+)?\s+reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?$/i;
+
+const GENERIC_REP_RANGE_FRAGMENT =
+  /\b(?:target|aim(?:\s+for)?)\s+\d+\s*[-–]\s*\d+\s+reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?/gi;
+
+const REP_RANGE_FRAGMENT = /\b\d+\s*[-–]\s*\d+\s+reps?\b/gi;
+
 function normalizeExerciseName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function splitNoteSegments(notes: string): string[] {
+  return notes
+    .split(/[\n.;]+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+}
+
+function isGenericProgrammingSegment(segment: string): boolean {
+  const normalized = segment.trim().replace(/\s+/g, " ");
+  if (!normalized) {
+    return true;
+  }
+  return GENERIC_PROGRAMMING_LINE.test(normalized);
+}
+
+export function extractCoachingSegments(
+  exerciseNotes?: string | null,
+): string[] {
+  if (!exerciseNotes?.trim()) {
+    return [];
+  }
+
+  return splitNoteSegments(exerciseNotes).filter(
+    (segment) => !isGenericProgrammingSegment(segment),
+  );
+}
+
+function stripGenericProgrammingFragments(text: string): string {
+  return text
+    .replace(GENERIC_REP_RANGE_FRAGMENT, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.])/g, "$1")
+    .trim();
+}
+
+export function alignRepMentionsWithTarget(
+  text: string,
+  targetReps: number | null,
+): string {
+  if (!text.trim() || targetReps == null) {
+    return text.trim();
+  }
+
+  let aligned = text
+    .replace(
+      /\b(?:target|aim(?:\s+for)?)\s+\d+\s*[-–]\s*\d+\s+reps?\b/gi,
+      `${targetReps} reps`,
+    )
+    .replace(REP_RANGE_FRAGMENT, `${targetReps} reps`)
+    .replace(
+      /\b(target|aim(?:\s+for)?)\s+(\d+)\s+reps?\b/gi,
+      (_, verb: string) => `${verb} ${targetReps} reps`,
+    );
+
+  aligned = stripGenericProgrammingFragments(aligned);
+
+  if (/^\s*at\s+/i.test(aligned)) {
+    aligned = `${targetReps} reps ${aligned.trim()}`;
+  }
+
+  return aligned.trim();
+}
+
+function buildTimedTargetCue(
+  targetDurationSec: number,
+  mechanicalCue: string | null,
+): string {
+  const durationCue = `Hold steady for ${targetDurationSec}s`;
+  if (!mechanicalCue) {
+    return durationCue;
+  }
+  if (mechanicalCue.toLowerCase().includes(`${targetDurationSec}s`)) {
+    return mechanicalCue;
+  }
+  return `${mechanicalCue} · ${durationCue}`;
+}
+
+function buildRepTargetCue(
+  targetReps: number,
+  mechanicalCue: string | null,
+  coachingCue: string | null,
+): string | null {
+  const baseCue = joinUniqueCues(coachingCue, mechanicalCue);
+  if (!baseCue) {
+    return `Hit ${targetReps} reps`;
+  }
+
+  const alreadyMentionsTarget = new RegExp(
+    `\\b${targetReps}\\s+reps?\\b`,
+    "i",
+  ).test(baseCue);
+
+  if (alreadyMentionsTarget) {
+    return baseCue;
+  }
+
+  return `${baseCue} · Hit ${targetReps} reps`;
+}
+
+function joinUniqueCues(...cues: Array<string | null | undefined>): string | null {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+
+  for (const cue of cues) {
+    const trimmed = cue?.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    parts.push(trimmed);
+  }
+
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export function getExerciseFormCue(exerciseName: string): string | null {
@@ -99,13 +226,35 @@ export function getExerciseFormCue(exerciseName: string): string | null {
 export function resolveWorkoutFormCue({
   exerciseName,
   exerciseNotes,
+  targetReps = null,
+  targetDurationSec = null,
 }: {
   exerciseName: string;
   exerciseNotes?: string | null;
+  targetReps?: number | null;
+  targetDurationSec?: number | null;
 }): string | null {
-  const imported = exerciseNotes?.trim();
-  if (imported) {
-    return imported.split("\n")[0]?.trim() || null;
+  const mechanicalCue = getExerciseFormCue(exerciseName);
+  const coachingSegments = extractCoachingSegments(exerciseNotes).map((segment) =>
+    alignRepMentionsWithTarget(segment, targetReps),
+  );
+  const coachingCue =
+    coachingSegments
+      .map((segment) => stripGenericProgrammingFragments(segment))
+      .filter(Boolean)
+      .join(" · ")
+      .trim() || null;
+
+  if (targetDurationSec != null) {
+    return joinUniqueCues(
+      coachingCue,
+      buildTimedTargetCue(targetDurationSec, mechanicalCue),
+    );
   }
-  return getExerciseFormCue(exerciseName);
+
+  if (targetReps != null) {
+    return buildRepTargetCue(targetReps, mechanicalCue, coachingCue);
+  }
+
+  return joinUniqueCues(coachingCue, mechanicalCue);
 }

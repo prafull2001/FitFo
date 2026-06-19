@@ -179,8 +179,8 @@ export function CancellationFeedbackModal({
                 Help us improve before you cancel
               </Text>
               <Text style={styles.subtitle}>
-                We just launched and your honest feedback shapes what we
-                build next. Mind sharing why?
+                This form will help us improve before you cancel. Mind sharing
+                why you're leaving?
               </Text>
 
               <View style={styles.reasonsList}>
@@ -275,7 +275,7 @@ export function CancellationFeedbackModal({
                 ]}
               >
                 <Text style={styles.skipButtonText}>
-                  Skip and continue to cancellation
+                  Skip and continue
                 </Text>
               </Pressable>
             </ScrollView>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -1857,3 +1858,95 @@ def remove_profile_avatar_object(profile_id: str) -> None:
         supa.storage.from_(_avatar_bucket()).remove([avatar_object_storage_path(profile_id)])
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# Workout posts — a personal training feed (caption + optional photo).
+# ---------------------------------------------------------------------------
+
+WORKOUT_POST_PHOTO_MAX_UPLOAD_BYTES = 5_000_000
+
+
+def _workout_post_photo_bucket() -> str:
+    return (
+        os.environ.get("SUPABASE_WORKOUT_POST_PHOTO_BUCKET") or "workout-post-photos"
+    ).strip()
+
+
+def upload_workout_post_photo_bytes(user_id: str, data: bytes) -> str:
+    """
+    Upload raw post-image bytes (validated) and return the public URL.
+
+    Each photo gets a unique object path (``{user_id}/{uuid}.{ext}``) so posts
+    keep their own images instead of overwriting one another.
+    """
+    if len(data) > WORKOUT_POST_PHOTO_MAX_UPLOAD_BYTES:
+        raise ValueError("Photo must be smaller than 5 MB.")
+    content_type = detect_profile_image_payload(data)
+    extension = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    }[content_type]
+    bucket = _workout_post_photo_bucket()
+    path = f"{user_id}/{uuid.uuid4().hex}.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
+def list_workout_posts(user_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_posts")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def create_workout_post(
+    user_id: str,
+    *,
+    caption: Optional[str] = None,
+    photo_url: Optional[str] = None,
+    completed_workout_id: Optional[str] = None,
+    stats: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload: Dict[str, Any] = {
+        "user_id": user_id,
+        "caption": caption,
+        "photo_url": photo_url,
+        "stats": stats or {},
+    }
+    if completed_workout_id is not None:
+        payload["completed_workout_id"] = completed_workout_id
+    result = supa.table("workout_posts").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Failed to create workout post")
+    return result.data[0]
+
+
+def delete_workout_post(post_id: str, *, user_id: str) -> None:
+    supa = get_supabase()
+    existing = (
+        supa.table("workout_posts")
+        .select("id")
+        .eq("id", post_id)
+        .eq("user_id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    if not existing.data:
+        raise RuntimeError("Workout post not found")
+    supa.table("workout_posts").delete().eq("id", post_id).eq(
+        "user_id", user_id
+    ).execute()

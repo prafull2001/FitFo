@@ -93,6 +93,8 @@ export default function WorkoutSetCard({
   const formCue = resolveWorkoutFormCue({
     exerciseName: exercise.name,
     exerciseNotes: exercise.notes,
+    targetReps: set.targetReps,
+    targetDurationSec: set.targetDurationSec,
   });
 
   const translateX = useSharedValue(0);

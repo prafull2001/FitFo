@@ -45,12 +45,6 @@ const tabs: TabConfig[] = [
     activeIcon: "heart",
   },
   {
-    key: "ai_coach",
-    label: "Coach",
-    icon: "bulb-outline",
-    activeIcon: "bulb",
-  },
-  {
     key: "profile",
     label: "Profile",
     icon: "person-outline",

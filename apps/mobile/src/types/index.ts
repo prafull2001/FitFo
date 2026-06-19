@@ -565,6 +565,34 @@ export interface CompletedWorkoutRecord {
   updated_at: string | null;
 }
 
+/** Snapshot of workout stats rendered on a post card. All fields optional. */
+export interface WorkoutPostStats {
+  title?: string;
+  durationMin?: number;
+  exerciseCount?: number;
+  totalVolumeLbs?: number;
+  streakDays?: number;
+}
+
+/** A personal training-feed post: caption + optional photo, optionally tied to a completed workout. */
+export interface WorkoutPost {
+  id: string;
+  user_id: string;
+  completed_workout_id: string | null;
+  caption: string | null;
+  photo_url: string | null;
+  stats: WorkoutPostStats;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface WorkoutPostCreateRequest {
+  caption?: string | null;
+  photo_url?: string | null;
+  completed_workout_id?: string | null;
+  stats?: WorkoutPostStats;
+}
+
 export interface CompletedWorkoutCreateRequest {
   workout_id?: string | null;
   job_id?: string | null;

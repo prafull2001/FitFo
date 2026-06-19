@@ -103,6 +103,117 @@ export function getStreakDays(workouts: CompletedWorkoutRecord[]): number {
   return streak;
 }
 
+// Total number of completed workout sessions on record.
+export function getTotalWorkouts(workouts: CompletedWorkoutRecord[]): number {
+  return workouts.length;
+}
+
+// Longest run of consecutive active days anywhere in the history (all-time best),
+// independent of whether it is still ongoing.
+export function getLongestStreakDays(
+  workouts: CompletedWorkoutRecord[],
+): number {
+  const days = new Set<string>();
+  for (const workout of workouts) {
+    const time = getCompletedTime(workout);
+    if (time === 0) {
+      continue;
+    }
+    days.add(isoLocalDate(new Date(time)));
+  }
+  if (days.size === 0) {
+    return 0;
+  }
+
+  let longest = 0;
+  for (const day of days) {
+    // Only start counting from the beginning of a run (no active day before it).
+    const prev = isoLocalDate(new Date(new Date(`${day}T00:00:00`).getTime() - DAY_MS));
+    if (days.has(prev)) {
+      continue;
+    }
+    let runLength = 0;
+    let cursor = new Date(`${day}T00:00:00`);
+    while (days.has(isoLocalDate(cursor))) {
+      runLength++;
+      cursor = new Date(cursor.getTime() + DAY_MS);
+    }
+    if (runLength > longest) {
+      longest = runLength;
+    }
+  }
+  return longest;
+}
+
+export interface ContributionDay {
+  date: string; // local ISO date (YYYY-MM-DD)
+  count: number;
+  isFuture: boolean;
+}
+
+export interface ContributionGraph {
+  // Columns are weeks (oldest → newest); each week is 7 days (Sun → Sat).
+  weeks: ContributionDay[][];
+  maxCount: number;
+  totalDays: number;
+}
+
+// Builds a GitHub-style contribution grid from completed workouts. The grid ends
+// on the current week and spans `weeks` columns; each cell holds that day's
+// completed-workout count so the UI can shade by intensity.
+export function buildContributionWeeks(
+  workouts: CompletedWorkoutRecord[],
+  options?: { weeks?: number },
+): ContributionGraph {
+  const weekCount = Math.max(1, options?.weeks ?? 16);
+
+  const counts = new Map<string, number>();
+  for (const workout of workouts) {
+    const time = getCompletedTime(workout);
+    if (time === 0) {
+      continue;
+    }
+    const key = isoLocalDate(new Date(time));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  const today = startOfLocalDay(new Date());
+  // Sunday that starts the current week.
+  const endOfGridWeekStart = new Date(today.getTime() - today.getDay() * DAY_MS);
+  const gridStart = new Date(
+    endOfGridWeekStart.getTime() - (weekCount - 1) * 7 * DAY_MS,
+  );
+  const todayKey = isoLocalDate(today);
+  const todayTime = today.getTime();
+
+  const weeks: ContributionDay[][] = [];
+  let maxCount = 0;
+  let totalDays = 0;
+  const cursor = new Date(gridStart);
+  for (let w = 0; w < weekCount; w++) {
+    const week: ContributionDay[] = [];
+    for (let d = 0; d < 7; d++) {
+      const key = isoLocalDate(cursor);
+      const count = counts.get(key) ?? 0;
+      if (count > maxCount) {
+        maxCount = count;
+      }
+      if (count > 0) {
+        totalDays++;
+      }
+      week.push({
+        date: key,
+        count,
+        isFuture: cursor.getTime() > todayTime && key !== todayKey,
+      });
+      cursor.setTime(cursor.getTime() + DAY_MS);
+    }
+    weeks.push(week);
+  }
+
+  return { weeks, maxCount, totalDays };
+}
+
 // Builds a SavedRoutinePreview-shaped record from the most recently completed
 // workout so the hub's "Last Hit On" card can reuse the same card UI.
 export function getLastHitRoutinePreview(

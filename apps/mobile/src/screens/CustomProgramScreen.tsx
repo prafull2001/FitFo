@@ -13,6 +13,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { getWorkoutImage } from "../lib/workoutImages";
+import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import Svg, { Circle } from "react-native-svg";
 
 import {
@@ -31,7 +32,7 @@ import {
 } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
-import type { SavedRoutinePreview } from "../types";
+import type { SavedRoutinePreview, WorkoutPlan } from "../types";
 
 interface CustomProgramScreenProps {
   onBack: () => void;
@@ -168,6 +169,120 @@ function formatRoutineScheduleMeta(routine: SavedRoutinePreview): string {
       ? formatScheduleTimeMinutes(routine.scheduledTimeMinutes)
       : null;
   return timeLabel ? `${dayLabel} · ${timeLabel}` : dayLabel;
+}
+
+function countWorkoutExercises(plan: WorkoutPlan | null | undefined): number {
+  if (!plan?.blocks?.length) {
+    return 0;
+  }
+  return plan.blocks.reduce(
+    (total, block) => total + (block.exercises?.length ?? 0),
+    0,
+  );
+}
+
+function ProgramScheduledWorkoutCard({
+  isNext,
+  onOpen,
+  onStart,
+  routine,
+  styles,
+  theme,
+}: {
+  isNext: boolean;
+  onOpen: () => void;
+  onStart: () => void;
+  routine: SavedRoutinePreview;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const exercises = routine.workoutPlan?.blocks?.flatMap((block) =>
+    block.exercises.map((exercise) => exercise.name),
+  );
+  const thumbSource = getWorkoutImage(routine.title, exercises);
+  const exerciseCount = countWorkoutExercises(routine.workoutPlan);
+  const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
+  const metaParts = [
+    formatRoutineScheduleMeta(routine),
+    exerciseCount > 0
+      ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+      : null,
+    estimatedMinutes != null ? `~${estimatedMinutes} min` : null,
+  ].filter((value): value is string => Boolean(value));
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${cleanProgramWorkoutTitle(routine.title)}`}
+      onPress={onOpen}
+      style={({ pressed }) => [
+        styles.workoutCard,
+        isNext ? styles.workoutCardNext : null,
+        pressed ? styles.rowPressed : null,
+      ]}
+    >
+      {isNext ? <View style={styles.workoutCardAccent} /> : null}
+
+      <View style={styles.workoutCardMain}>
+        {thumbSource ? (
+          <View style={styles.workoutThumb}>
+            <Image source={thumbSource} style={styles.workoutThumbImage} />
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.workoutThumb,
+              styles.workoutThumbFallback,
+              isNext ? styles.workoutThumbFallbackNext : null,
+            ]}
+          >
+            <Ionicons
+              color={isNext ? theme.colors.primary : theme.colors.textMuted}
+              name="barbell-outline"
+              size={20}
+            />
+          </View>
+        )}
+
+        <View style={styles.workoutCopy}>
+          {isNext ? (
+            <View style={styles.workoutEyebrowRow}>
+              <View style={styles.workoutEyebrowDot} />
+              <Text style={styles.workoutEyebrow}>Up next</Text>
+            </View>
+          ) : null}
+          <Text numberOfLines={1} style={styles.workoutTitle}>
+            {cleanProgramWorkoutTitle(routine.title)}
+          </Text>
+          <Text numberOfLines={1} style={styles.workoutMeta}>
+            {metaParts.join("  ·  ")}
+          </Text>
+        </View>
+
+        {isNext ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Start ${cleanProgramWorkoutTitle(routine.title)}`}
+            hitSlop={8}
+            onPress={(event) => {
+              event.stopPropagation();
+              onStart();
+            }}
+            style={({ pressed }) => [
+              styles.workoutStartFab,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            <Ionicons color="#FFFFFF" name="play" size={16} />
+          </Pressable>
+        ) : (
+          <View style={styles.workoutChevronWrap}>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
 }
 
 export function CustomProgramScreen({
@@ -434,67 +549,17 @@ export function CustomProgramScreen({
 
       <View style={styles.workoutList}>
         {selectedWeekWorkouts.length > 0 ? (
-          selectedWeekWorkouts.map((routine, index) => {
-            const exercises = routine.workoutPlan?.blocks?.flatMap(
-              (b) => b.exercises.map((e) => e.name),
-            );
-            const thumbSource = getWorkoutImage(routine.title, exercises);
-            return (
-            <Pressable
+          selectedWeekWorkouts.map((routine, index) => (
+            <ProgramScheduledWorkoutCard
               key={routine.id}
-              onPress={() => onOpenWorkout(routine)}
-              style={({ pressed }) => [
-                styles.workoutRow,
-                index === 0 ? styles.workoutRowNext : null,
-                pressed ? styles.rowPressed : null,
-              ]}
-            >
-              {thumbSource ? (
-                <View style={styles.workoutThumb}>
-                  <Image source={thumbSource} style={styles.workoutThumbImage} />
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.workoutStatusDot,
-                    index === 0 ? styles.workoutStatusDotNext : null,
-                  ]}
-                />
-              )}
-              <View style={styles.workoutCopy}>
-                <Text numberOfLines={1} style={styles.workoutTitle}>
-                  {cleanProgramWorkoutTitle(routine.title)}
-                </Text>
-                <Text numberOfLines={1} style={styles.workoutMeta}>
-                  {formatRoutineScheduleMeta(routine)}
-                </Text>
-              </View>
-              {index === 0 ? (
-                <Pressable
-                  hitSlop={8}
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    onStartSession(routine);
-                  }}
-                  style={styles.startButton}
-                >
-                  <Ionicons
-                    color={theme.colors.background}
-                    name="play"
-                    size={13}
-                  />
-                  <Text style={styles.startButtonText}>Start</Text>
-                </Pressable>
-              ) : (
-                <Ionicons
-                  color={theme.colors.textMuted}
-                  name="chevron-forward"
-                  size={22}
-                />
-              )}
-            </Pressable>
-            );
-          })
+              isNext={index === 0}
+              onOpen={() => onOpenWorkout(routine)}
+              onStart={() => onStartSession(routine)}
+              routine={routine}
+              styles={styles}
+              theme={theme}
+            />
+          ))
         ) : (
           <View style={styles.emptyPanel}>
             <Ionicons
@@ -828,85 +893,129 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     workoutList: {
-      gap: 12,
+      gap: 10,
     },
-    workoutRow: {
-      minHeight: 88,
-      borderRadius: 20,
-      paddingHorizontal: 20,
-      paddingVertical: 16,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 16,
+    workoutCard: {
+      position: "relative",
+      overflow: "hidden",
+      borderRadius: 18,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
     },
-    workoutRowNext: {
+    workoutCardNext: {
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.42)"
-          : theme.colors.primary,
+          ? "rgba(255, 111, 34, 0.24)"
+          : "rgba(255, 111, 34, 0.18)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.05)"
+          : "rgba(255, 111, 34, 0.03)",
+    },
+    workoutCardAccent: {
+      position: "absolute",
+      left: 0,
+      top: 12,
+      bottom: 12,
+      width: 3,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    workoutCardMain: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 14,
+      paddingLeft: 16,
     },
     workoutThumb: {
-      width: 52,
-      height: 52,
+      width: 48,
+      height: 48,
       borderRadius: 14,
       backgroundColor: theme.mode === "dark" ? "#1A1A1A" : "#F0F0F0",
       overflow: "hidden",
       flexShrink: 0,
     },
     workoutThumbImage: {
-      width: 52,
-      height: 52,
+      width: 48,
+      height: 48,
     },
-    workoutStatusDot: {
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-      backgroundColor: theme.colors.borderSoft,
-      flexShrink: 0,
+    workoutThumbFallback: {
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
     },
-    workoutStatusDotNext: {
-      backgroundColor: theme.colors.primary,
+    workoutThumbFallbackNext: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.1)"
+          : "rgba(255, 111, 34, 0.06)",
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.22)"
+          : "rgba(255, 111, 34, 0.16)",
     },
     workoutCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 4,
+      gap: 3,
+    },
+    workoutEyebrowRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginBottom: 1,
+    },
+    workoutEyebrowDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: theme.colors.primary,
+    },
+    workoutEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      lineHeight: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
     },
     workoutTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 19,
-      lineHeight: 24,
+      fontSize: 17,
+      lineHeight: 21,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
+      fontWeight: "800",
+      letterSpacing: -0.3,
     },
     workoutMeta: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 20,
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    startButton: {
-      minWidth: 100,
-      height: 48,
-      borderRadius: 24,
+    workoutStartFab: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
       alignItems: "center",
       justifyContent: "center",
-      flexDirection: "row",
-      gap: 6,
       backgroundColor: theme.colors.primary,
-      paddingHorizontal: 18,
       flexShrink: 0,
+      ...theme.shadows.primary,
     },
-    startButtonText: {
-      color: theme.colors.background,
-      fontSize: 15,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
+    workoutChevronWrap: {
+      width: 28,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
     },
     emptyPanel: {
       borderRadius: 22,

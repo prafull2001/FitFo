@@ -40,8 +40,6 @@ CONFIDENCE_THRESHOLD = 0.75
 MIN_SETS, MAX_SETS = 1, 6
 MIN_REPS, MAX_REPS = 1, 30
 MIN_REST, MAX_REST = 30, 300
-# Rough seconds of working time per set, used only to sanity-check duration.
-AVG_SET_WORK_SECONDS = 40
 
 VALID_SOURCES = {"create_modal", "manual_workout_page"}
 _VALID_DIFFICULTY = {"beginner", "intermediate", "advanced"}
@@ -344,13 +342,17 @@ def _normalize_exercise(raw: Mapping[str, Any], entry: cat.ExerciseEntry) -> dic
     }
 
 
+def _estimate_exercise_minutes(sets: int) -> int:
+    """Per-exercise budget: 2 sets → 8 min, 3 → 10, 4 → 12 (4 + 2×sets)."""
+    normalized = max(1, int(sets or 1))
+    return 4 + 2 * normalized
+
+
 def _estimate_duration_minutes(exercises: Sequence[Mapping[str, Any]]) -> int:
-    total = 0
-    for ex in exercises:
-        sets = ex.get("sets") or 0
-        rest = ex.get("rest_sec") or 0
-        total += sets * (AVG_SET_WORK_SECONDS + rest)
-    return max(1, round(total / 60))
+    if not exercises:
+        return 1
+    total = sum(_estimate_exercise_minutes(ex.get("sets") or 1) for ex in exercises)
+    return max(1, total)
 
 
 def _title_from_groups(groups: Sequence[str]) -> str:

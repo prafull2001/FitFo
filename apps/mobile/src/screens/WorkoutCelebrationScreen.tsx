@@ -53,6 +53,8 @@ interface WorkoutCelebrationScreenProps {
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   nextSession?: NextSessionSummary | null;
   onDone: () => void;
+  /** Opens the post composer to share this workout to the personal profile feed. */
+  onShareToProfile?: () => void;
   onScheduleAgain?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
@@ -65,6 +67,7 @@ export function WorkoutCelebrationScreen({
   liftSnapshots = [],
   nextSession = null,
   onDone,
+  onShareToProfile,
   onScheduleAgain,
   priorWorkouts = [],
   streakDays = 0,
@@ -269,6 +272,27 @@ export function WorkoutCelebrationScreen({
           <Text style={styles.shareUnavailableHint}>
             Instagram Stories sharing requires a native Fitfo build, not Expo Go.
           </Text>
+        ) : null}
+
+        {onShareToProfile ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Share to your profile"
+            onPress={() => {
+              posthog.capture("workout_post_compose_opened", {
+                workout_id: workout.id,
+                streak_days: streakDays,
+              });
+              onShareToProfile();
+            }}
+            style={({ pressed }) => [
+              styles.profileShareButton,
+              pressed ? styles.profileShareButtonPressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.primary} name="create-outline" size={19} />
+            <Text style={styles.profileShareButtonText}>Post to your profile</Text>
+          </Pressable>
         ) : null}
 
         <Pressable
@@ -590,6 +614,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontFamily: F.bold,
       fontSize: 15,
       color: theme.colors.textPrimary,
+      letterSpacing: 0.2,
+    },
+    profileShareButton: {
+      width: "100%",
+      maxWidth: 360,
+      minHeight: 48,
+      borderRadius: 16,
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.08)",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 18,
+    },
+    profileShareButtonPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.99 }],
+    },
+    profileShareButtonText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.colors.primary,
       letterSpacing: 0.2,
     },
   });

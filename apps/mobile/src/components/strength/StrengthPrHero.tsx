@@ -35,16 +35,17 @@ export function StrengthPrHero({
     : "PERSONAL BEST";
   const badgeIcon = isNewPr ? "trophy" : "barbell-outline";
   const showCelebration = isNewPr;
+  const showBoldCelebration = isNewPr && !isFirstLog;
 
-  const heroColors = showCelebration
+  const heroColors = showBoldCelebration
     ? isDark
-      ? (["rgba(255, 92, 40, 0.28)", "rgba(255, 92, 40, 0.06)", "#14110f"] as const)
-      : (["rgba(255, 92, 40, 0.16)", "rgba(255, 92, 40, 0.04)", "#fff"] as const)
+      ? (["rgba(255, 92, 40, 0.14)", "rgba(255, 92, 40, 0.04)", "#14110f"] as const)
+      : (["rgba(255, 92, 40, 0.08)", "rgba(255, 92, 40, 0.02)", "#fff"] as const)
     : isDark
       ? (["#1c1917", "#14110f", "#14110f"] as const)
       : (["#fff", "#fff", "#fff"] as const);
 
-  const styles = createStyles(theme, isDark, showCelebration, accent);
+  const styles = createStyles(theme, isDark, showCelebration, showBoldCelebration, accent);
 
   return (
     <View style={styles.outer}>
@@ -57,7 +58,7 @@ export function StrengthPrHero({
         <View style={styles.topRow}>
           <View style={[styles.badge, showCelebration && styles.badgeCelebration]}>
             <Ionicons
-              color={showCelebration ? "#fff" : theme.colors.textSecondary}
+              color={showCelebration ? accent : theme.colors.textSecondary}
               name={badgeIcon}
               size={12}
             />
@@ -118,10 +119,10 @@ export function StrengthPrHero({
           />
         </View>
 
-        {showCelebration ? (
+        {showBoldCelebration ? (
           <View style={styles.glowOrb} pointerEvents="none">
             <LinearGradient
-              colors={[`${accentBright}55`, "transparent"]}
+              colors={[`${accentBright}33`, "transparent"]}
               end={{ x: 1, y: 1 }}
               start={{ x: 0, y: 0 }}
               style={styles.glowFill}
@@ -175,6 +176,7 @@ function createStyles(
   theme: ReturnType<typeof getTheme>,
   isDark: boolean,
   celebrating: boolean,
+  boldCelebration: boolean,
   accent: string,
 ) {
   return StyleSheet.create({
@@ -187,11 +189,15 @@ function createStyles(
       paddingTop: 16,
       paddingBottom: 14,
       borderWidth: 1,
-      borderColor: celebrating
+      borderColor: boldCelebration
         ? isDark
-          ? "rgba(255, 120, 60, 0.55)"
-          : "rgba(255, 92, 40, 0.35)"
-        : theme.colors.borderSoft,
+          ? "rgba(255, 120, 60, 0.35)"
+          : "rgba(255, 92, 40, 0.25)"
+        : celebrating
+          ? isDark
+            ? "rgba(255, 111, 34, 0.22)"
+            : "rgba(255, 111, 34, 0.18)"
+          : theme.colors.borderSoft,
       overflow: "hidden",
       ...theme.shadows.softCard,
     },
@@ -213,8 +219,12 @@ function createStyles(
       borderColor: theme.colors.borderSoft,
     },
     badgeCelebration: {
-      backgroundColor: accent,
-      borderColor: accent,
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.1)"
+        : "rgba(255, 111, 34, 0.06)",
+      borderColor: isDark
+        ? "rgba(255, 111, 34, 0.28)"
+        : "rgba(255, 111, 34, 0.2)",
     },
     badgeText: {
       fontSize: 10,
@@ -224,7 +234,7 @@ function createStyles(
       color: theme.colors.textSecondary,
     },
     badgeTextCelebration: {
-      color: "#fff",
+      color: accent,
     },
     dateLabel: {
       fontSize: 11,
@@ -271,7 +281,7 @@ function createStyles(
       lineHeight: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      color: celebrating ? accent : theme.colors.textMuted,
+      color: boldCelebration ? accent : theme.colors.textMuted,
     },
     metricsRow: {
       flexDirection: "row",

@@ -1,9 +1,21 @@
 const universalLinkHost =
   process.env.APP_UNIVERSAL_LINK_HOST ?? "www.fitfo.app";
 
+const STORE_DISPLAY_NAME = "FitFo";
+const BETA_DISPLAY_NAME = "FitFo: Train with Creators";
+
+// EAS preview/development builds (TestFlight internal beta) keep the longer
+// label; production App Store builds use the short home-screen name.
+const buildProfile = process.env.EAS_BUILD_PROFILE ?? "";
+const isBetaBuild =
+  buildProfile === "preview" || buildProfile === "development";
+const displayName =
+  process.env.APP_DISPLAY_NAME?.trim() ||
+  (isBetaBuild ? BETA_DISPLAY_NAME : STORE_DISPLAY_NAME);
+
 export default {
   expo: {
-    name: "FitFo: Train with Creators",
+    name: displayName,
     slug: "fitfo-mobile",
     version: "2.0.1",
     orientation: "portrait",
@@ -24,8 +36,8 @@ export default {
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
-        CFBundleDisplayName: "FitFo: Train with Creators",
-        CFBundleName: "FitFo: Train with Creators",
+        CFBundleDisplayName: displayName,
+        CFBundleName: STORE_DISPLAY_NAME,
         ITSAppUsesNonExemptEncryption: false,
         LSApplicationQueriesSchemes: ["instagram", "instagram-stories", "tiktok", "snssdk1180"],
       },

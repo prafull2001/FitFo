@@ -66,6 +66,8 @@ interface ViewPlansScreenProps {
   onRestorePurchases: () => Promise<boolean>;
   onUnlocked: () => void;
   themeMode?: ThemeMode;
+  variant?: "upgrade" | "manage";
+  currentProductId?: string | null;
 }
 
 export function ViewPlansScreen({
@@ -76,6 +78,8 @@ export function ViewPlansScreen({
   onRestorePurchases,
   onUnlocked,
   themeMode = "dark",
+  variant = "upgrade",
+  currentProductId = null,
 }: ViewPlansScreenProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
@@ -249,6 +253,14 @@ export function ViewPlansScreen({
     }
   };
 
+  const isManageVariant = variant === "manage";
+  const currentPlanLabel =
+    currentProductId === REVENUECAT_PRODUCT_IDS.yearly
+      ? "Annual"
+      : currentProductId === REVENUECAT_PRODUCT_IDS.monthly
+        ? "Monthly"
+        : null;
+
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>
@@ -270,9 +282,17 @@ export function ViewPlansScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.headline}>Turn TikToks into real workouts.</Text>
+        <Text style={styles.headline}>
+          {isManageVariant
+            ? "Switch your billing period"
+            : "Turn TikToks into real workouts."}
+        </Text>
         <Text style={styles.subhead}>
-          Stop saving workouts you never do. Import, structure, and follow them like a program.
+          {isManageVariant
+            ? currentPlanLabel
+              ? `You're on the ${currentPlanLabel.toLowerCase()} plan. Choose the other option to switch through Apple.`
+              : "Choose monthly or annual billing. Apple will prorate any plan change."
+            : "Stop saving workouts you never do. Import, structure, and follow them like a program."}
         </Text>
 
         <View style={styles.socialProof}>

@@ -6,7 +6,6 @@ import { ScheduleTimePicker } from "./ScheduleTimePicker";
 import {
   formatScheduleDateAndTime,
   formatScheduleDateLabel,
-  formatScheduleTimeMinutes,
 } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -233,19 +232,11 @@ export function WorkoutSchedulePicker({
         })}
       </ScrollView>
 
-      <View style={styles.timeSection}>
-        <Text style={styles.sectionLabel}>Time</Text>
-        <Text style={styles.timeValue}>
-          {formatScheduleTimeMinutes(scheduledTimeMinutes)}
-        </Text>
-      </View>
-
       <ScheduleTimePicker
-        hideHeader
         onChange={onTimeChange}
         themeMode={themeMode}
         value={scheduledTimeMinutes}
-        variant="stepper"
+        variant="wheel"
       />
     </View>
   );
@@ -297,17 +288,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontWeight: "900",
       letterSpacing: 1.2,
       textTransform: "uppercase",
-    },
-    timeSection: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      justifyContent: "space-between",
-    },
-    timeValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     dayStripContent: {
       gap: 8,

@@ -366,12 +366,37 @@ export function ScheduleTimePicker({
 
   return (
     <View style={styles.block}>
-      {hideHeader ? null : (
-        <View style={styles.header}>
-          <Text style={styles.eyebrow}>Time</Text>
-          <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
-        </View>
-      )}
+      <View style={styles.header}>
+        <Text style={styles.eyebrow}>Time</Text>
+        <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
+      </View>
+
+      <View style={styles.presetRow}>
+        {QUICK_TIME_PRESETS.map((preset) => {
+          const isSelected = value === preset.minutes;
+          return (
+            <Pressable
+              key={preset.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              onPress={() => onChange(preset.minutes)}
+              style={[
+                styles.presetChip,
+                isSelected ? styles.presetChipSelected : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.presetChipText,
+                  isSelected ? styles.presetChipTextSelected : null,
+                ]}
+              >
+                {preset.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       <View
         onMoveShouldSetResponder={(_, gestureState) =>
@@ -433,7 +458,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     header: {
       flexDirection: "row",
       justifyContent: "space-between",
-      alignItems: "flex-end",
+      alignItems: "center",
     },
     eyebrow: {
       color: theme.colors.textMuted,
@@ -594,13 +619,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     presetRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
       gap: 8,
     },
     presetChip: {
-      borderRadius: 999,
+      flex: 1,
+      minWidth: 0,
+      borderRadius: 12,
       paddingVertical: 10,
-      paddingHorizontal: 14,
+      paddingHorizontal: 6,
+      alignItems: "center",
+      justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -609,14 +637,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.08)",
+          ? "rgba(255, 111, 34, 0.16)"
+          : "rgba(255, 111, 34, 0.1)",
     },
     presetChipText: {
       color: theme.colors.textMuted,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+      textAlign: "center",
     },
     presetChipTextSelected: {
       color: theme.colors.textPrimary,

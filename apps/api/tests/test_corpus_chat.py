@@ -736,6 +736,58 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Chest: recovering", system_content)
         self.assertIn("Never cite Recovery Map facts", system_content)
 
+    async def test_workout_question_includes_available_recovery_context(self) -> None:
+        llm_response = _FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "Stay at 170 lb, your quads are still recovering."
+                        }
+                    }
+                ]
+            }
+        )
+        capture: dict = {}
+        recovery_context = corpus_chat.RecoveryMapContext(
+            available=True,
+            prompt_block=(
+                "Recovery Map Context for authenticated user only.\n"
+                "Prioritize for new volume / hard sets: Quads, Glutes.\n"
+                "Reduce or avoid extra volume today: Calves.\n"
+                "- Calves: recovering, 52% recovered, fatigue 48/100."
+            ),
+        )
+        workout = corpus_chat.WorkoutContext(
+            title="Leg Day",
+            current_exercise_name="Squat",
+            current_set_number=2,
+            completed_set_count=1,
+            total_set_count=8,
+        )
+
+        with (
+            patch(
+                "app.services.corpus_chat.corpus_retrieval.retrieve",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.services.corpus_chat.httpx.AsyncClient",
+                return_value=_FakeAsyncClient(llm_response, capture),
+            ),
+        ):
+            result = await corpus_chat.answer(
+                "What exact weight should I use on my very next working set?",
+                workout=workout,
+                recovery_context=recovery_context,
+            )
+
+        self.assertIn("quads", result.answer.lower())
+        system_content = capture["json"]["messages"][0]["content"]
+        self.assertIn("RECOVERY MAP CONTEXT", system_content)
+        self.assertIn("Prioritize for new volume", system_content)
+        self.assertIn("Calves: recovering", system_content)
+
     async def test_recovery_question_with_unavailable_context_gets_llm_fallback(self) -> None:
         llm_response = _FakeResponse(
             {

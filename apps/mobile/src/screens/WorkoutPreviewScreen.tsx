@@ -1,6 +1,8 @@
 import {
+  useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import {
   Pressable,
@@ -17,6 +19,7 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
+import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { titleCase } from "../lib/fitfo";
 import {
   MUSCLE_GROUP_LABELS,
@@ -28,15 +31,20 @@ import {
   inferRecoveryMuscleHitsFromWorkout,
   type RecoveryMuscleHit,
 } from "../lib/recovery";
+import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import { getTheme, type ThemeMode } from "../theme";
-import type { SavedRoutinePreview, WorkoutExercise } from "../types";
+import type {
+  SavedRoutinePreview,
+  WorkoutExercise,
+  WorkoutPlan,
+} from "../types";
 
 const DIRECT_MUSCLE_COLOR = "#EF4444";
 const SECONDARY_MUSCLE_COLOR = "#F97316";
 
 interface WorkoutPreviewScreenProps {
   onBack: () => void;
-  onBegin: () => void;
+  onBegin: (routine: SavedRoutinePreview) => void;
   onBeginMeasured?: (rect: {
     x: number;
     y: number;
@@ -45,6 +53,49 @@ interface WorkoutPreviewScreenProps {
   } | null) => void;
   routine: SavedRoutinePreview;
   themeMode?: ThemeMode;
+}
+
+function createDefaultWorkoutPlan(title: string): WorkoutPlan {
+  return {
+    title,
+    workout_type: "custom",
+    muscle_groups: [],
+    equipment: [],
+    blocks: [{ name: null, exercises: [] }],
+    notes: null,
+  };
+}
+
+function ensurePlanHasBlock(plan: WorkoutPlan): WorkoutPlan {
+  if (plan.blocks.length > 0) {
+    return plan;
+  }
+
+  return {
+    ...plan,
+    blocks: [{ name: null, exercises: [] }],
+  };
+}
+
+function appendExerciseToPlan(
+  plan: WorkoutPlan,
+  exercise: WorkoutExercise,
+): WorkoutPlan {
+  const nextPlan = ensurePlanHasBlock(plan);
+  const blockIndex = Math.max(0, nextPlan.blocks.length - 1);
+  const block = nextPlan.blocks[blockIndex];
+
+  return {
+    ...nextPlan,
+    blocks: nextPlan.blocks.map((entry, index) =>
+      index === blockIndex
+        ? {
+            ...block,
+            exercises: [...(block.exercises || []), exercise],
+          }
+        : entry,
+    ),
+  };
 }
 
 function formatDurationSeconds(totalSeconds: number): string {
@@ -74,32 +125,6 @@ function formatExerciseMeta(exercise: WorkoutExercise): string {
   return parts.join(" · ") || "Follow coach notes";
 }
 
-function estimateWorkoutMinutes(routine: SavedRoutinePreview): number | null {
-  const plan = routine.workoutPlan;
-  if (!plan) {
-    return null;
-  }
-
-  let totalSeconds = 0;
-  for (const block of plan.blocks || []) {
-    for (const exercise of block.exercises || []) {
-      const sets = exercise.sets ?? 1;
-      const workSeconds =
-        exercise.duration_sec != null
-          ? exercise.duration_sec
-          : (exercise.reps ?? 10) * 4;
-      const restSeconds = exercise.rest_sec ?? 60;
-      totalSeconds += sets * (workSeconds + restSeconds);
-    }
-  }
-
-  if (totalSeconds <= 0) {
-    return null;
-  }
-
-  return Math.max(1, Math.round(totalSeconds / 60));
-}
-
 function shouldShowDescription(description: string): boolean {
   const trimmed = description.trim();
   if (!trimmed) {
@@ -118,7 +143,7 @@ export function WorkoutPreviewScreen({
   onBack,
   onBegin,
   onBeginMeasured,
-  routine,
+  routine: initialRoutine,
   themeMode = "light",
 }: WorkoutPreviewScreenProps) {
   const theme = getTheme(themeMode);
@@ -126,6 +151,12 @@ export function WorkoutPreviewScreen({
   const accent = theme.colors.primary;
   const beginMeasureRef = useRef<View | null>(null);
   const { width: screenWidth } = useWindowDimensions();
+  const [routine, setRoutine] = useState(initialRoutine);
+  const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
+
+  useEffect(() => {
+    setRoutine(initialRoutine);
+  }, [initialRoutine.id]);
 
   const plan = routine.workoutPlan;
   const muscleGroups = getMuscleGroupsForPlan(plan);
@@ -146,7 +177,7 @@ export function WorkoutPreviewScreen({
   const equipment = (plan?.equipment || []).filter(
     (item): item is string => Boolean(item && item.trim()),
   );
-  const estimatedMinutes = estimateWorkoutMinutes(routine);
+  const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
 
   const exercises = useMemo(() => {
     if (!plan) {
@@ -211,6 +242,21 @@ export function WorkoutPreviewScreen({
   ].filter((value): value is string => Boolean(value));
 
   const showDescription = shouldShowDescription(routine.description);
+
+  const existingExerciseNames = useMemo(
+    () => exercises.map(({ exercise }) => exercise.name),
+    [exercises],
+  );
+
+  const handleExercisePicked = (exercise: WorkoutExercise) => {
+    const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
+    const nextPlan = appendExerciseToPlan(basePlan, exercise);
+    setRoutine((current) => ({
+      ...current,
+      workoutPlan: nextPlan,
+    }));
+    setIsExercisePickerVisible(false);
+  };
 
   const reportBeginMeasure = () => {
     if (!onBeginMeasured) {
@@ -279,44 +325,70 @@ export function WorkoutPreviewScreen({
           </View>
         ) : null}
 
-        {exercises.length > 0 ? (
-          <View style={styles.exerciseSection}>
-            <View style={styles.exerciseSectionHeader}>
-              <Text style={[styles.sectionEyebrow, { color: accent }]}>
-                Exercises
-              </Text>
-            </View>
-
-            <View style={styles.exerciseList}>
-              {exercises.map(({ exercise }, index) => (
-                <View
-                  key={`${exercise.name}-${index}`}
-                  style={[
-                    styles.exerciseRow,
-                    index < exercises.length - 1 && styles.exerciseRowBorder,
-                  ]}
-                >
-                  <ExerciseThumb
-                    exerciseName={exercise.name}
-                    index={index}
-                    size="compact"
-                    themeMode={theme.mode}
-                    accentColor={accent}
-                  />
-                  <View style={styles.exerciseCopy}>
-                    <Text numberOfLines={2} style={styles.exerciseName}>
-                      {exercise.name}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.exerciseMeta}>
-                      {formatExerciseMeta(exercise)}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </View>
+        <View style={styles.exerciseSection}>
+          <View style={styles.exerciseSectionHeader}>
+            <Text style={[styles.sectionEyebrow, { color: accent }]}>
+              Exercises
+            </Text>
           </View>
-        ) : null}
+
+          <View style={styles.exerciseList}>
+            {exercises.map(({ exercise }, index) => (
+              <View
+                key={`${exercise.name}-${index}`}
+                style={[
+                  styles.exerciseRow,
+                  index < exercises.length - 1 && styles.exerciseRowBorder,
+                ]}
+              >
+                <ExerciseThumb
+                  exerciseName={exercise.name}
+                  index={index}
+                  size="compact"
+                  themeMode={theme.mode}
+                  accentColor={accent}
+                />
+                <View style={styles.exerciseCopy}>
+                  <Text numberOfLines={2} style={styles.exerciseName}>
+                    {exercise.name}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.exerciseMeta}>
+                    {formatExerciseMeta(exercise)}
+                  </Text>
+                </View>
+              </View>
+            ))}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add exercise"
+              onPress={() => setIsExercisePickerVisible(true)}
+              style={({ pressed }) => [
+                styles.addExerciseRow,
+                exercises.length > 0 ? styles.addExerciseRowBorder : null,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <View style={[styles.addExerciseIcon, { borderColor: accent }]}>
+                <Ionicons color={accent} name="add" size={18} />
+              </View>
+              <View style={styles.exerciseCopy}>
+                <Text style={styles.addExerciseTitle}>Add exercise</Text>
+                <Text style={styles.addExerciseHint}>Browse catalog</Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+            </Pressable>
+          </View>
+        </View>
       </ScrollView>
+
+      <ExercisePickerSheet
+        excludeNames={existingExerciseNames}
+        onClose={() => setIsExercisePickerVisible(false)}
+        onSelect={handleExercisePicked}
+        themeMode={themeMode}
+        visible={isExercisePickerVisible}
+      />
 
       <View style={styles.footer}>
         <View style={styles.footerRow}>
@@ -344,7 +416,7 @@ export function WorkoutPreviewScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Begin workout"
-              onPress={onBegin}
+              onPress={() => onBegin(routine)}
               style={({ pressed }) => [
                 styles.beginButton,
                 { backgroundColor: accent },
@@ -713,6 +785,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       fontSize: 13,
       lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    addExerciseRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
+    },
+    addExerciseRowBorder: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+    },
+    addExerciseIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.08)"
+          : "rgba(255, 111, 34, 0.05)",
+    },
+    addExerciseTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    addExerciseHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

@@ -38,6 +38,8 @@ import type {
   VerifyOtpRequest,
   VerifyOtpResponse,
   WorkoutPlan,
+  WorkoutPost,
+  WorkoutPostCreateRequest,
   WorkoutRow,
 } from "../types";
 
@@ -916,6 +918,113 @@ export async function deleteCompletedWorkout(
       message = humanizeErrorPayload(response.status, body);
     }
 
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
+  }
+}
+
+export async function listWorkoutPosts(
+  accessToken: string,
+): Promise<WorkoutPost[]> {
+  return request<WorkoutPost[]>("/workout-posts", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createWorkoutPost(
+  accessToken: string,
+  body: WorkoutPostCreateRequest,
+): Promise<WorkoutPost> {
+  return request<WorkoutPost>("/workout-posts", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function uploadWorkoutPostPhoto(
+  accessToken: string,
+  asset: { uri: string; mimeType?: string | null },
+): Promise<string> {
+  const mime = asset.mimeType?.trim() || guessImageMimeFromUri(asset.uri);
+  const name =
+    mime === "image/png"
+      ? "post.png"
+      : mime === "image/webp"
+        ? "post.webp"
+        : "post.jpg";
+
+  const form = new FormData();
+  form.append(
+    "file",
+    {
+      uri: asset.uri,
+      name,
+      type: mime,
+    } as unknown as Blob,
+  );
+
+  const response = await fetch(`${API_BASE}/workout-posts/photo`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: form,
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    let message = defaultMessageForStatus(response.status);
+    try {
+      const parsed = JSON.parse(bodyText) as { detail?: unknown };
+      const detail = parsed.detail;
+      if (typeof detail === "string" && detail.trim()) {
+        message = looksLikeHtmlPayload(detail)
+          ? defaultMessageForStatus(response.status)
+          : detail.trim();
+      }
+    } catch {
+      message = humanizeErrorPayload(response.status, bodyText);
+    }
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
+  }
+
+  const parsed = (await response.json()) as { photo_url?: string };
+  if (!parsed.photo_url) {
+    throw new ApiError(response.status, "Photo upload did not return a URL.");
+  }
+  return parsed.photo_url;
+}
+
+export async function deleteWorkoutPost(
+  accessToken: string,
+  postId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/workout-posts/${encodeURIComponent(postId)}`,
+    {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    let message = defaultMessageForStatus(response.status);
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      const detail = parsed.detail;
+      if (typeof detail === "string" && detail.trim()) {
+        message = looksLikeHtmlPayload(detail)
+          ? defaultMessageForStatus(response.status)
+          : detail.trim();
+      }
+    } catch {
+      message = humanizeErrorPayload(response.status, body);
+    }
     throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
 }

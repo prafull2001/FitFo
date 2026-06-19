@@ -88,6 +88,28 @@ class CompletedWorkoutResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
+class WorkoutPostCreateRequest(BaseModel):
+    caption: Optional[str] = Field(default=None, max_length=500)
+    photo_url: Optional[str] = Field(default=None, max_length=4096)
+    completed_workout_id: Optional[str] = None
+    stats: Dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkoutPostResponse(BaseModel):
+    id: str
+    user_id: str
+    completed_workout_id: Optional[str] = None
+    caption: Optional[str] = None
+    photo_url: Optional[str] = None
+    stats: Dict[str, Any] = Field(default_factory=dict)
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class WorkoutPostPhotoResponse(BaseModel):
+    photo_url: str
+
+
 class BodyWeightEntryCreateRequest(BaseModel):
     weight_lbs: float = Field(..., gt=0, le=1000)
 

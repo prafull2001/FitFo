@@ -33,6 +33,7 @@ from app.routers import (
     scheduled_workouts,
     voice_workouts,
     webhooks,
+    workout_posts,
 )
 from app.services import notification_scheduler
 
@@ -95,6 +96,7 @@ app.include_router(saved_workouts.router)
 app.include_router(voice_workouts.router)
 app.include_router(csv_imports.router)
 app.include_router(completed_workouts.router)
+app.include_router(workout_posts.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(body_weight.router)

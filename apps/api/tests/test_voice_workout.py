@@ -210,6 +210,20 @@ class MetadataTests(unittest.TestCase):
         self.assertIsInstance(result.estimated_duration_minutes, int)
         self.assertGreater(result.estimated_duration_minutes, 0)
 
+    def test_duration_estimate_uses_set_count_budget(self) -> None:
+        result = vw.assemble_draft(
+            _llm(
+                exercises=[
+                    _exercise("Squat", matched_id="squat", sets=4),
+                    _exercise("RDL", matched_id="rdl", sets=3),
+                    _exercise("Calf Raise", matched_id="calf_raise", sets=2),
+                ],
+            ),
+            transcript="t",
+            source="create_modal",
+        )
+        self.assertEqual(result.estimated_duration_minutes, 30)
+
     def test_duration_mismatch_warns(self) -> None:
         result = vw.assemble_draft(
             _llm(durationMinutes=120,
