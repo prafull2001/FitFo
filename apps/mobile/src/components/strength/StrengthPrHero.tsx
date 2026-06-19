@@ -23,6 +23,8 @@ export function StrengthPrHero({
 }: StrengthPrHeroProps) {
   const theme = getTheme(themeMode);
   const isDark = themeMode === "dark";
+  const accent = theme.colors.primary;
+  const accentBright = theme.colors.primaryBright ?? accent;
   const { latest, lifetimePoint, sessionCount, growthPct, isNewPr, isFirstLog, prDeltaLbs, lifetimeE1rm } =
     stats;
 
@@ -33,12 +35,21 @@ export function StrengthPrHero({
     : "PERSONAL BEST";
   const badgeIcon = isNewPr ? "trophy" : "barbell-outline";
   const showCelebration = isNewPr;
+  const showBoldCelebration = isNewPr && !isFirstLog;
 
-  const heroColors = isDark
-    ? (["#1c1917", "#14110f", "#14110f"] as const)
-    : (["#fff", "#fff", "#fff"] as const);
+  const heroColors = showBoldCelebration
+    ? isDark
+      ? (["rgba(255, 92, 40, 0.18)", "rgba(255, 92, 40, 0.05)", "#14110f"] as const)
+      : (["rgba(255, 92, 40, 0.1)", "rgba(255, 92, 40, 0.03)", "#fff"] as const)
+    : showCelebration
+      ? isDark
+        ? (["rgba(255, 92, 40, 0.12)", "rgba(255, 92, 40, 0.03)", "#14110f"] as const)
+        : (["rgba(255, 92, 40, 0.07)", "rgba(255, 92, 40, 0.02)", "#fff"] as const)
+      : isDark
+        ? (["#1c1917", "#14110f", "#14110f"] as const)
+        : (["#fff", "#fff", "#fff"] as const);
 
-  const styles = createStyles(theme, isDark);
+  const styles = createStyles(theme, isDark, showCelebration, showBoldCelebration, accent);
 
   return (
     <View style={styles.outer}>
@@ -49,9 +60,9 @@ export function StrengthPrHero({
         style={styles.hero}
       >
         <View style={styles.topRow}>
-          <View style={styles.badge}>
+          <View style={[styles.badge, showCelebration && styles.badgeCelebration]}>
             <Ionicons
-              color={showCelebration ? theme.colors.primary : theme.colors.textSecondary}
+              color={showCelebration ? accent : theme.colors.textSecondary}
               name={badgeIcon}
               size={12}
             />
@@ -111,6 +122,24 @@ export function StrengthPrHero({
             value={`${sessionCount}`}
           />
         </View>
+
+        {showCelebration ? (
+          <View
+            pointerEvents="none"
+            style={[styles.glowOrb, showBoldCelebration && styles.glowOrbBold]}
+          >
+            <LinearGradient
+              colors={
+                showBoldCelebration
+                  ? [`${accentBright}44`, `${accent}18`, "transparent"]
+                  : [`${accentBright}30`, `${accent}10`, "transparent"]
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.glowFill}
+            />
+          </View>
+        ) : null}
       </LinearGradient>
 
       {!showCelebration && lifetimeE1rm > latest.e1rm + 0.5 ? (
@@ -157,6 +186,9 @@ function MetricCell({
 function createStyles(
   theme: ReturnType<typeof getTheme>,
   isDark: boolean,
+  celebrating: boolean,
+  boldCelebration: boolean,
+  accent: string,
 ) {
   return StyleSheet.create({
     outer: {
@@ -168,7 +200,15 @@ function createStyles(
       paddingTop: 16,
       paddingBottom: 14,
       borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      borderColor: boldCelebration
+        ? isDark
+          ? "rgba(255, 120, 60, 0.35)"
+          : "rgba(255, 92, 40, 0.25)"
+        : celebrating
+          ? isDark
+            ? "rgba(255, 111, 34, 0.22)"
+            : "rgba(255, 111, 34, 0.18)"
+          : theme.colors.borderSoft,
       overflow: "hidden",
       ...theme.shadows.softCard,
     },
@@ -189,6 +229,14 @@ function createStyles(
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
     },
+    badgeCelebration: {
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.1)"
+        : "rgba(255, 111, 34, 0.06)",
+      borderColor: isDark
+        ? "rgba(255, 111, 34, 0.28)"
+        : "rgba(255, 111, 34, 0.2)",
+    },
     badgeText: {
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
@@ -197,7 +245,7 @@ function createStyles(
       color: theme.colors.textSecondary,
     },
     badgeTextCelebration: {
-      color: theme.colors.primary,
+      color: accent,
     },
     dateLabel: {
       fontSize: 11,
@@ -244,7 +292,7 @@ function createStyles(
       lineHeight: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      color: theme.colors.textMuted,
+      color: celebrating ? accent : theme.colors.textMuted,
     },
     metricsRow: {
       flexDirection: "row",
@@ -302,6 +350,25 @@ function createStyles(
       alignSelf: "stretch",
       backgroundColor: isDark ? "rgba(255,255,255,0.08)" : theme.colors.borderSoft,
       marginVertical: 2,
+    },
+    glowOrb: {
+      position: "absolute",
+      top: -24,
+      right: -16,
+      width: 128,
+      height: 128,
+      borderRadius: 64,
+      overflow: "hidden",
+    },
+    glowOrbBold: {
+      top: -30,
+      right: -20,
+      width: 148,
+      height: 148,
+      borderRadius: 74,
+    },
+    glowFill: {
+      flex: 1,
     },
     peakNote: {
       fontSize: 11,

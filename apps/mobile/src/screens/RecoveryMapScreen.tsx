@@ -833,8 +833,6 @@ function NeedsAttentionCard({
   );
 }
 
-const READY_GRID_COLUMNS = 3;
-
 const READY_UPPER_BODY_MUSCLES: readonly RecoveryMuscle[] = [
   "chest",
   "back",
@@ -853,79 +851,69 @@ const READY_LOWER_BODY_MUSCLES: readonly RecoveryMuscle[] = [
   "calves",
 ];
 
-function chunkRecoveryStates(
-  states: MuscleRecoveryState[],
-  size: number,
-): MuscleRecoveryState[][] {
-  const rows: MuscleRecoveryState[][] = [];
-  for (let index = 0; index < states.length; index += size) {
-    rows.push(states.slice(index, index + size));
-  }
-  return rows;
-}
-
-function readyStageLabel(state: MuscleRecoveryState): string {
+function readyBadgeLabel(state: MuscleRecoveryState): string {
   if (state.stage === "trainable") {
     return "Trainable";
   }
   if (state.overrideAt) {
-    return "Marked ready";
+    return "Ready";
   }
   return "Ready";
 }
 
-function MuscleChipGrid({
+function MuscleReadyList({
   onSelectMuscle,
   states,
   styles,
+  themeMode,
 }: {
   onSelectMuscle: (muscle: RecoveryMuscle) => void;
   states: MuscleRecoveryState[];
   styles: ReturnType<typeof createRecoverySummaryStyles>;
+  themeMode: ThemeMode;
 }) {
-  const rows = chunkRecoveryStates(states, READY_GRID_COLUMNS);
+  const theme = getTheme(themeMode);
 
   return (
-    <View style={styles.chipGrid}>
-      {rows.map((row, rowIndex) => (
-        <View key={`row-${rowIndex}`} style={styles.chipGridRow}>
-          {row.map((state) => (
+    <View>
+      {states.map((state, index) => {
+        const stageColor = RECOVERY_STAGE_META[state.stage].color;
+        return (
+          <View key={state.muscle}>
             <Pressable
-              key={state.muscle}
               accessibilityRole="button"
               accessibilityLabel={`Change recovery status for ${RECOVERY_MUSCLE_LABELS[state.muscle]}`}
               onPress={() => onSelectMuscle(state.muscle)}
               style={({ pressed }) => [
-                styles.muscleChip,
-                pressed ? styles.muscleChipPressed : null,
+                styles.readyListRow,
+                pressed ? styles.readyListRowPressed : null,
               ]}
             >
-              <Text numberOfLines={1} style={styles.muscleChipText}>
+              <Text style={styles.readyListMuscle}>
                 {RECOVERY_MUSCLE_LABELS[state.muscle]}
               </Text>
-              <Text
-                numberOfLines={1}
+              <View
                 style={[
-                  styles.muscleChipConfidence,
-                  { color: RECOVERY_STAGE_META[state.stage].color },
+                  styles.readyListBadge,
+                  {
+                    backgroundColor:
+                      theme.mode === "dark"
+                        ? `${stageColor}20`
+                        : `${stageColor}16`,
+                  },
                 ]}
               >
-                {readyStageLabel(state)}
-              </Text>
+                <Text style={[styles.readyListBadgeText, { color: stageColor }]}>
+                  {readyBadgeLabel(state)}
+                </Text>
+              </View>
             </Pressable>
-          ))}
-          {row.length < READY_GRID_COLUMNS
-            ? Array.from({ length: READY_GRID_COLUMNS - row.length }).map(
-                (_, padIndex) => (
-                  <View
-                    key={`pad-${rowIndex}-${padIndex}`}
-                    style={styles.chipGridPad}
-                  />
-                ),
-              )
-            : null}
-        </View>
-      ))}
+            {index < states.length - 1 ? (
+              <View style={styles.readyListDivider} />
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -963,19 +951,17 @@ function ReadyToTrainCard({
           <View style={styles.readyDot} />
           <Text style={styles.readyTitle}>Ready to train</Text>
         </View>
-        <Text style={styles.countText}>
-          {states.length} {states.length === 1 ? "group" : "groups"}
-        </Text>
       </View>
 
       <View style={styles.readySections}>
         {upperStates.length > 0 ? (
           <View style={styles.readySection}>
             <Text style={styles.readySectionLabel}>Upper body</Text>
-            <MuscleChipGrid
+            <MuscleReadyList
               onSelectMuscle={onSelectMuscle}
               states={upperStates}
               styles={styles}
+              themeMode={themeMode}
             />
           </View>
         ) : null}
@@ -983,10 +969,11 @@ function ReadyToTrainCard({
         {lowerStates.length > 0 ? (
           <View style={styles.readySection}>
             <Text style={styles.readySectionLabel}>Lower body</Text>
-            <MuscleChipGrid
+            <MuscleReadyList
               onSelectMuscle={onSelectMuscle}
               states={lowerStates}
               styles={styles}
+              themeMode={themeMode}
             />
           </View>
         ) : null}
@@ -1435,10 +1422,12 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.card,
     },
     readyCard: {
-      borderRadius: 22,
+      borderRadius: 24,
       backgroundColor: theme.colors.surface,
-      padding: 16,
-      gap: 12,
+      paddingHorizontal: 20,
+      paddingTop: 18,
+      paddingBottom: 16,
+      gap: 18,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
@@ -1518,13 +1507,8 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       color: theme.colors.textPrimary,
     },
-    countText: {
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      color: theme.colors.textMuted,
-    },
     readyConfidenceHint: {
+      marginTop: 2,
       fontSize: 12,
       lineHeight: 16,
       fontFamily: "Satoshi-Medium",
@@ -1532,63 +1516,60 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
     },
     readySections: {
-      gap: 14,
+      gap: 22,
     },
     readySection: {
-      gap: 8,
+      gap: 10,
     },
     readySectionLabel: {
       fontSize: 10,
       lineHeight: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.1,
+      letterSpacing: 1.2,
       textTransform: "uppercase",
       color: theme.colors.textMuted,
     },
-    chipGrid: {
-      gap: 8,
-    },
-    chipGridRow: {
+    readyListRow: {
       flexDirection: "row",
-      gap: 8,
-    },
-    chipGridPad: {
-      flex: 1,
-    },
-    muscleChip: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 42,
-      borderRadius: 14,
       alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 8,
-      paddingVertical: 6,
-      borderWidth: 1,
-      borderColor: `${theme.colors.success}44`,
-      backgroundColor:
-        theme.mode === "dark" ? `${theme.colors.success}14` : "#E7F8EF",
+      justifyContent: "space-between",
+      gap: 16,
+      paddingVertical: 14,
+      minHeight: 48,
     },
-    muscleChipPressed: {
-      opacity: 0.6,
+    readyListRowPressed: {
+      opacity: 0.65,
     },
-    muscleChipText: {
-      fontSize: 12,
+    readyListMuscle: {
+      flex: 1,
+      fontSize: 16,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
-      textAlign: "center",
+      letterSpacing: -0.3,
     },
-    muscleChipConfidence: {
-      marginTop: 1,
-      fontSize: 9,
-      lineHeight: 11,
+    readyListBadge: {
+      flexShrink: 0,
+      paddingHorizontal: 11,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    readyListBadgeText: {
+      fontSize: 10,
+      lineHeight: 12,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
-      letterSpacing: 0.4,
+      fontWeight: "800",
+      letterSpacing: 0.6,
       textTransform: "uppercase",
-      textAlign: "center",
+    },
+    readyListDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
     },
   });
 
