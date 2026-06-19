@@ -68,7 +68,6 @@ interface SavedWorkoutsScreenProps {
   onResumeWorkout: () => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
-  onScheduleTomorrow?: (workout: CompletedWorkoutRecord) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine?: SavedRoutinePreview) => void;
   onUnschedule: (scheduledWorkoutId: string) => void;
@@ -283,65 +282,6 @@ function CompletedTodayWorkoutRow({
         ) : null}
       </View>
     </Pressable>
-  );
-}
-
-function CompletedTodayPlaceholder({
-  onScheduleTomorrow,
-  onViewSession,
-  theme,
-}: {
-  onScheduleTomorrow?: () => void;
-  onViewSession?: () => void;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
-
-  return (
-    <View style={styles.completedTodayPlaceholderCard}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="View today's completed workout"
-        disabled={!onViewSession}
-        onPress={onViewSession}
-        style={({ pressed }) => [
-          styles.completedTodayMessageRow,
-          onViewSession && pressed ? styles.bentoPressed : null,
-        ]}
-      >
-        <View style={[styles.completedTodayIconWrap, { borderColor: accent }]}>
-          <Ionicons color={accent} name="checkmark" size={18} />
-        </View>
-        <Text style={styles.completedTodayMessage}>
-          You completed today's workout
-        </Text>
-        {onViewSession ? (
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-        ) : null}
-      </Pressable>
-
-      {onScheduleTomorrow ? (
-        <>
-          <View style={styles.completedTodayDivider} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Schedule tomorrow's workout"
-            onPress={onScheduleTomorrow}
-            style={({ pressed }) => [
-              styles.completedTodayScheduleButton,
-              { backgroundColor: accent },
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
-            <Ionicons color="#FFFFFF" name="calendar-outline" size={18} />
-            <Text style={styles.completedTodayScheduleButtonText}>
-              Schedule tomorrow
-            </Text>
-          </Pressable>
-        </>
-      ) : null}
-    </View>
   );
 }
 
@@ -777,7 +717,6 @@ export function SavedWorkoutsScreen({
   onResumeWorkout,
   onRetry,
   onScheduleWorkout,
-  onScheduleTomorrow,
   onRescheduleScheduledWorkout,
   onStartSession,
   onUnschedule,
@@ -1025,6 +964,118 @@ export function SavedWorkoutsScreen({
         </Pressable>
       </View>
 
+      <View style={styles.calendarSection} onLayout={handleScheduledSectionLayout}>
+        <View style={styles.dateHeaderRow}>
+          <View style={styles.dateHeaderNumberWrap}>
+            <Text style={[styles.dateHeaderNumber, { color: accent }]}>
+              {selectedDateObject.getDate()}
+            </Text>
+          </View>
+          <View style={styles.dateHeaderInfo}>
+            <Text style={styles.dateHeaderWeekday}>
+              {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+            </Text>
+            <Text style={styles.dateHeaderStatus}>
+              {MONTH_LABELS[selectedDateObject.getMonth()]}
+              {" • "}
+              {selectionHasPlans
+                ? `${scheduledForSelected.length} scheduled`
+                : selectionHasLogs
+                  ? `${completedForSelected.length} logged`
+                  : "nothing scheduled"}
+            </Text>
+          </View>
+          {!isViewingToday ? (
+            <Pressable
+              accessibilityLabel="Go to today"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={handleGoToToday}
+              style={({ pressed }) => [
+                styles.todayButton,
+                { borderColor: accent },
+                pressed && styles.bentoPressed,
+              ]}
+            >
+              <Text style={[styles.todayButtonText, { color: accent }]}>
+                Today
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View style={styles.calendarCluster}>
+          <ScrollView
+            ref={calendarStripRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.calendarStrip}
+            contentContainerStyle={styles.calendarStripContent}
+          >
+            {allCalendarDays.map((day) => {
+              const iso = toIsoDate(day);
+              const isSelected = selectedDate === iso;
+              const isToday = iso === todayIso;
+              const hasWorkout =
+                (scheduledByDate.get(iso) || []).length > 0 ||
+                (completedByDate.get(iso) || []).length > 0;
+              return (
+                <Pressable
+                  key={iso}
+                  onPress={() => setSelectedDate(iso)}
+                  accessibilityRole="button"
+                  style={[
+                    styles.stripDayButton,
+                    { width: calendarStripItemWidth },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.stripDayLetter,
+                      isToday && styles.stripDayLetterToday,
+                      isSelected && styles.stripDayLetterSelected,
+                    ]}
+                  >
+                    {DAY_LABELS[day.getDay()][0]}
+                  </Text>
+                  <View
+                    style={[
+                      styles.stripDayCircle,
+                      isToday && styles.stripDayCircleToday,
+                      isSelected && { backgroundColor: accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stripDayNumber,
+                        isToday && styles.stripDayNumberToday,
+                        isSelected && styles.stripDayNumberSelected,
+                      ]}
+                    >
+                      {day.getDate()}
+                    </Text>
+                  </View>
+                  {isSelected || hasWorkout ? (
+                    <View
+                      style={[
+                        styles.stripDayDot,
+                        {
+                          backgroundColor: isSelected
+                            ? accent
+                            : theme.colors.textMuted,
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <View style={styles.stripDayDotPlaceholder} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </View>
+
       {activeWorkout ? (
         <ResumeWorkoutRow
           activeWorkout={activeWorkout}
@@ -1095,131 +1146,7 @@ export function SavedWorkoutsScreen({
         />
       ) : null}
 
-      <View style={styles.section} onLayout={handleScheduledSectionLayout}>
-        <View style={styles.dateHeaderRow}>
-          <View style={styles.dateHeaderNumberWrap}>
-            <Text style={[styles.dateHeaderNumber, { color: accent }]}>
-              {selectedDateObject.getDate()}
-            </Text>
-          </View>
-          <View style={styles.dateHeaderInfo}>
-            <Text style={styles.dateHeaderWeekday}>
-              {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
-            </Text>
-            <Text style={styles.dateHeaderStatus}>
-              {MONTH_LABELS[selectedDateObject.getMonth()]}
-              {" • "}
-              {selectionHasPlans
-                ? `${scheduledForSelected.length} scheduled`
-                : selectionHasLogs
-                  ? `${completedForSelected.length} logged`
-                  : "nothing scheduled"}
-            </Text>
-          </View>
-          {!isViewingToday ? (
-            <Pressable
-              accessibilityLabel="Go to today"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={handleGoToToday}
-              style={({ pressed }) => [
-                styles.todayButton,
-                { borderColor: accent },
-                pressed && styles.bentoPressed,
-              ]}
-            >
-              <Text style={[styles.todayButtonText, { color: accent }]}>
-                Today
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.calendarCluster}>
-        <ScrollView
-          ref={calendarStripRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.calendarStrip}
-          contentContainerStyle={styles.calendarStripContent}
-        >
-          {allCalendarDays.map((day) => {
-            const iso = toIsoDate(day);
-            const isSelected = selectedDate === iso;
-            const isToday = iso === todayIso;
-            const hasWorkout =
-              (scheduledByDate.get(iso) || []).length > 0 ||
-              (completedByDate.get(iso) || []).length > 0;
-            return (
-              <Pressable
-                key={iso}
-                onPress={() => setSelectedDate(iso)}
-                accessibilityRole="button"
-                style={[
-                  styles.stripDayButton,
-                  { width: calendarStripItemWidth },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.stripDayLetter,
-                    isToday && styles.stripDayLetterToday,
-                    isSelected && styles.stripDayLetterSelected,
-                  ]}
-                >
-                  {DAY_LABELS[day.getDay()][0]}
-                </Text>
-                <View
-                  style={[
-                    styles.stripDayCircle,
-                    isToday && styles.stripDayCircleToday,
-                    isSelected && { backgroundColor: accent },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.stripDayNumber,
-                      isToday && styles.stripDayNumberToday,
-                      isSelected && styles.stripDayNumberSelected,
-                    ]}
-                  >
-                    {day.getDate()}
-                  </Text>
-                </View>
-                {isSelected || hasWorkout ? (
-                  <View
-                    style={[
-                      styles.stripDayDot,
-                      {
-                        backgroundColor: isSelected
-                          ? accent
-                          : theme.colors.textMuted,
-                      },
-                    ]}
-                  />
-                ) : (
-                  <View style={styles.stripDayDotPlaceholder} />
-                )}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        </View>
-
-        {isViewingToday && !activeWorkout && todayCompletedWorkout ? (
-          <View style={styles.completedTodayUnderCalendar}>
-            <CompletedTodayPlaceholder
-              onScheduleTomorrow={
-                onScheduleTomorrow
-                  ? () => onScheduleTomorrow(todayCompletedWorkout)
-                  : undefined
-              }
-              onViewSession={() => onOpenCompletedSession(todayCompletedWorkout)}
-              theme={theme}
-            />
-          </View>
-        ) : null}
-
+      <View style={styles.section}>
         {isScheduleLoading ? (
           <FeedbackCard
             body="Loading your scheduled workouts."
@@ -1481,19 +1408,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
+      paddingTop: 12,
       gap: 12,
     },
     headerRow: {
       flexDirection: "row",
       justifyContent: "space-between",
-      alignItems: "center",
+      alignItems: "flex-start",
       paddingHorizontal: 2,
       marginTop: 4,
       marginBottom: 4,
     },
     titleBlock: {
-      gap: 8,
+      gap: 2,
       flex: 1,
     },
     headerAddButton: {
@@ -1671,18 +1598,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
     },
-    completedTodayPlaceholderCard: {
-      borderRadius: 22,
-      padding: 16,
-      gap: 0,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.28)"
-          : "rgba(255, 111, 34, 0.22)",
-      backgroundColor: theme.colors.surface,
-      ...theme.shadows.softCard,
-    },
     completedTodayEyebrow: {
       color: theme.colors.textMuted,
       fontSize: 11,
@@ -1695,11 +1610,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-    },
-    completedTodayMessageRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
     },
     completedTodayIconWrap: {
       width: 36,
@@ -1742,39 +1652,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      letterSpacing: -0.2,
-    },
-    completedTodayMessage: {
-      flex: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    completedTodayDivider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: theme.colors.borderSoft,
-      marginVertical: 14,
-    },
-    completedTodayUnderCalendar: {
-      marginTop: 10,
-    },
-    completedTodayScheduleButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      borderRadius: 16,
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-      width: "100%",
-    },
-    completedTodayScheduleButtonText: {
-      color: "#FFFFFF",
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
       letterSpacing: -0.2,
     },
     todayWorkoutBadge: {
@@ -1947,7 +1824,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 
     dateHeaderRow: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       gap: 14,
       paddingHorizontal: 2,
       overflow: "visible",
@@ -1956,11 +1833,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexShrink: 0,
       overflow: "visible",
       paddingRight: 6,
-      paddingTop: 4,
     },
     dateHeaderNumber: {
       fontSize: 80,
-      lineHeight: 88,
+      lineHeight: 80,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -3,
@@ -1968,6 +1844,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dateHeaderInfo: {
       flex: 1,
       gap: 2,
+      paddingTop: 8,
     },
     dateHeaderWeekday: {
       color: theme.colors.textPrimary,
@@ -1985,7 +1862,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     todayButton: {
       alignSelf: "flex-start",
-      marginTop: 6,
+      marginTop: 8,
       borderRadius: 999,
       paddingHorizontal: 10,
       paddingVertical: 6,
@@ -2002,7 +1879,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarCluster: {
-      gap: 8,
+      marginTop: -2,
     },
     calendarStrip: {
       marginHorizontal: -2,
@@ -2013,8 +1890,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     stripDayButton: {
       alignItems: "center",
-      gap: 4,
-      paddingVertical: 4,
+      gap: 3,
+      paddingVertical: 2,
     },
     stripDayLetter: {
       color: theme.colors.textMuted,
@@ -2239,6 +2116,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
 
+    calendarSection: {
+      gap: 4,
+      paddingHorizontal: 2,
+      marginBottom: 4,
+    },
     section: {
       gap: 10,
       paddingHorizontal: 2,

@@ -1,0 +1,6 @@
+supabase
+README.md
+SECURITY.md
+node_modules
+.vercel
+.DS_Store

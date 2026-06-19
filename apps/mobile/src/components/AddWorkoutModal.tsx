@@ -816,6 +816,21 @@ export function AddWorkoutModal({
                   </Pressable>
                 </View>
 
+                {onStartGeneratedToday ? (
+                  <>
+                    <View style={styles.orDividerRow}>
+                      <View style={styles.orDividerLine} />
+                      <Text style={styles.orDividerText}>Or try quick start</Text>
+                      <View style={styles.orDividerLine} />
+                    </View>
+                    <GenerateTodayWorkoutSection
+                      availableEquipment={availableEquipment}
+                      onStartWorkout={onStartGeneratedToday}
+                      themeMode={themeMode}
+                    />
+                  </>
+                ) : null}
+
                 {showProgramOption ? (
                   <Pressable
                     accessibilityLabel={
@@ -827,6 +842,7 @@ export function AddWorkoutModal({
                     onPress={onBuildCustomProgram}
                     style={({ pressed }) => [
                       styles.programBanner,
+                      styles.programBannerRecommended,
                       pressed ? styles.programBannerPressed : null,
                     ]}
                   >
@@ -838,6 +854,7 @@ export function AddWorkoutModal({
                       />
                     </View>
                     <View style={styles.programBannerText}>
+                      <Text style={styles.programBannerEyebrow}>Recommended</Text>
                       <Text style={styles.programBannerTitle}>
                         {hasCustomProgram ? "Your program" : "Custom program"}
                       </Text>
@@ -855,21 +872,6 @@ export function AddWorkoutModal({
                       />
                     </View>
                   </Pressable>
-                ) : null}
-
-                {onStartGeneratedToday ? (
-                  <>
-                    <View style={styles.orDividerRow}>
-                      <View style={styles.orDividerLine} />
-                      <Text style={styles.orDividerText}>Or try quick start</Text>
-                      <View style={styles.orDividerLine} />
-                    </View>
-                    <GenerateTodayWorkoutSection
-                      availableEquipment={availableEquipment}
-                      onStartWorkout={onStartGeneratedToday}
-                      themeMode={themeMode}
-                    />
-                  </>
                 ) : null}
               </>
             ) : null}
@@ -1472,7 +1474,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
           : "rgba(71, 88, 240, 0.10)",
     },
     programBanner: {
-      marginTop: 8,
+      marginTop: 20,
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
@@ -1486,6 +1488,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
           : theme.colors.borderSoft,
       backgroundColor:
         theme.mode === "dark" ? "#161616" : theme.colors.surface,
+    },
+    programBannerRecommended: {
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.30)"
+          : "rgba(71, 88, 240, 0.20)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.07)",
     },
     programBannerPressed: {
       opacity: 0.85,
@@ -1505,6 +1517,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    programBannerEyebrow: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Black",
+      fontSize: 10,
+      fontWeight: "900",
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
     },
     programBannerTitle: {
       color: theme.colors.textPrimary,

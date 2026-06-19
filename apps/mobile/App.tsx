@@ -5570,7 +5570,6 @@ export default function App() {
             }
           }}
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
-          onScheduleTomorrow={handleScheduleTomorrowFromCompleted}
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
           onStartSession={handleStartSessionWithPreview}
           onUnschedule={handleUnscheduleWorkout}

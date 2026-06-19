@@ -9,7 +9,9 @@
     "mobile:ios": "pnpm --dir apps/mobile ios",
     "mobile:web": "pnpm --dir apps/mobile web",
     "android": "pnpm --dir apps/mobile android",
-    "ios": "pnpm --dir apps/mobile ios"
+    "ios": "pnpm --dir apps/mobile ios",
+    "coaching:dev": "pnpm --dir apps/coaching/app dev",
+    "web:dev": "pnpm --dir apps/web dev"
   },
   "devDependencies": {
     "@react-native-community/cli": "^20.1.3",
