@@ -759,25 +759,27 @@ function AllFreshCard({
 
   return (
     <View style={styles.allFreshCard}>
-      <LinearGradient
-        colors={[`${FRESH_GREEN}18`, "transparent"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.allFreshHeader}>
-        <View style={styles.freshIconCircle}>
-          <Ionicons color={FRESH_GREEN} name="checkmark" size={22} />
-        </View>
+      <View style={styles.freshIconCircle}>
+        <Ionicons color={FRESH_GREEN} name="checkmark" size={18} />
+      </View>
+      <View style={styles.allFreshCopy}>
         <Text style={styles.allFreshTitle}>All muscles ready</Text>
-        <Text style={styles.allFreshSubtitle}>
+        <Text numberOfLines={2} style={styles.allFreshSubtitle}>
           No meaningful recovery demand is detected from your logged sets.
         </Text>
       </View>
       {onStartWorkout ? (
-        <Pressable onPress={onStartWorkout} style={styles.startWorkoutButton}>
-          <Ionicons color={theme.colors.surface} name="add" size={18} />
-          <Text style={styles.startWorkoutText}>Start a workout</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start a workout"
+          onPress={onStartWorkout}
+          style={({ pressed }) => [
+            styles.startWorkoutButton,
+            pressed ? styles.startWorkoutButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.surface} name="add" size={15} />
+          <Text style={styles.startWorkoutText}>Start</Text>
         </Pressable>
       ) : null}
     </View>
@@ -831,6 +833,103 @@ function NeedsAttentionCard({
   );
 }
 
+const READY_GRID_COLUMNS = 3;
+
+const READY_UPPER_BODY_MUSCLES: readonly RecoveryMuscle[] = [
+  "chest",
+  "back",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "forearms",
+  "abs",
+];
+
+const READY_LOWER_BODY_MUSCLES: readonly RecoveryMuscle[] = [
+  "quads",
+  "adductors",
+  "hamstrings",
+  "glutes",
+  "calves",
+];
+
+function chunkRecoveryStates(
+  states: MuscleRecoveryState[],
+  size: number,
+): MuscleRecoveryState[][] {
+  const rows: MuscleRecoveryState[][] = [];
+  for (let index = 0; index < states.length; index += size) {
+    rows.push(states.slice(index, index + size));
+  }
+  return rows;
+}
+
+function readyStageLabel(state: MuscleRecoveryState): string {
+  if (state.stage === "trainable") {
+    return "Trainable";
+  }
+  if (state.overrideAt) {
+    return "Marked ready";
+  }
+  return "Ready";
+}
+
+function MuscleChipGrid({
+  onSelectMuscle,
+  states,
+  styles,
+}: {
+  onSelectMuscle: (muscle: RecoveryMuscle) => void;
+  states: MuscleRecoveryState[];
+  styles: ReturnType<typeof createRecoverySummaryStyles>;
+}) {
+  const rows = chunkRecoveryStates(states, READY_GRID_COLUMNS);
+
+  return (
+    <View style={styles.chipGrid}>
+      {rows.map((row, rowIndex) => (
+        <View key={`row-${rowIndex}`} style={styles.chipGridRow}>
+          {row.map((state) => (
+            <Pressable
+              key={state.muscle}
+              accessibilityRole="button"
+              accessibilityLabel={`Change recovery status for ${RECOVERY_MUSCLE_LABELS[state.muscle]}`}
+              onPress={() => onSelectMuscle(state.muscle)}
+              style={({ pressed }) => [
+                styles.muscleChip,
+                pressed ? styles.muscleChipPressed : null,
+              ]}
+            >
+              <Text numberOfLines={1} style={styles.muscleChipText}>
+                {RECOVERY_MUSCLE_LABELS[state.muscle]}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.muscleChipConfidence,
+                  { color: RECOVERY_STAGE_META[state.stage].color },
+                ]}
+              >
+                {readyStageLabel(state)}
+              </Text>
+            </Pressable>
+          ))}
+          {row.length < READY_GRID_COLUMNS
+            ? Array.from({ length: READY_GRID_COLUMNS - row.length }).map(
+                (_, padIndex) => (
+                  <View
+                    key={`pad-${rowIndex}-${padIndex}`}
+                    style={styles.chipGridPad}
+                  />
+                ),
+              )
+            : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function ReadyToTrainCard({
   onSelectMuscle,
   states,
@@ -843,6 +942,20 @@ function ReadyToTrainCard({
   const theme = getTheme(themeMode);
   const styles = createRecoverySummaryStyles(theme);
 
+  const stateByMuscle = useMemo(
+    () => new Map(states.map((state) => [state.muscle, state])),
+    [states],
+  );
+
+  const upperStates = READY_UPPER_BODY_MUSCLES.flatMap((muscle) => {
+    const state = stateByMuscle.get(muscle);
+    return state ? [state] : [];
+  });
+  const lowerStates = READY_LOWER_BODY_MUSCLES.flatMap((muscle) => {
+    const state = stateByMuscle.get(muscle);
+    return state ? [state] : [];
+  });
+
   return (
     <View style={styles.readyCard}>
       <View style={styles.readyHeader}>
@@ -854,36 +967,31 @@ function ReadyToTrainCard({
           {states.length} {states.length === 1 ? "group" : "groups"}
         </Text>
       </View>
-      <View style={styles.chipRow}>
-        {states.map((state) => (
-          <Pressable
-            key={state.muscle}
-            accessibilityRole="button"
-            accessibilityLabel={`Change recovery status for ${RECOVERY_MUSCLE_LABELS[state.muscle]}`}
-            onPress={() => onSelectMuscle(state.muscle)}
-            style={({ pressed }) => [
-              styles.muscleChip,
-              pressed ? styles.muscleChipPressed : null,
-            ]}
-          >
-            <Text style={styles.muscleChipText}>
-              {RECOVERY_MUSCLE_LABELS[state.muscle]}
-            </Text>
-            <Text
-              style={[
-                styles.muscleChipConfidence,
-                { color: RECOVERY_STAGE_META[state.stage].color },
-              ]}
-            >
-              {state.stage === "trainable"
-                ? "Trainable"
-                : state.overrideAt
-                  ? "Marked ready"
-                  : "Ready"}
-            </Text>
-          </Pressable>
-        ))}
+
+      <View style={styles.readySections}>
+        {upperStates.length > 0 ? (
+          <View style={styles.readySection}>
+            <Text style={styles.readySectionLabel}>Upper body</Text>
+            <MuscleChipGrid
+              onSelectMuscle={onSelectMuscle}
+              states={upperStates}
+              styles={styles}
+            />
+          </View>
+        ) : null}
+
+        {lowerStates.length > 0 ? (
+          <View style={styles.readySection}>
+            <Text style={styles.readySectionLabel}>Lower body</Text>
+            <MuscleChipGrid
+              onSelectMuscle={onSelectMuscle}
+              states={lowerStates}
+              styles={styles}
+            />
+          </View>
+        ) : null}
       </View>
+
       <Text style={styles.readyConfidenceHint}>
         Tap a group to set its status.
       </Text>
@@ -1250,68 +1358,70 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     allFreshCard: {
-      borderRadius: 24,
-      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
-      paddingVertical: 16,
-      paddingHorizontal: 18,
+      flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      overflow: "hidden",
+      gap: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surface,
       borderWidth: 1,
-      borderColor: "#22C55E40",
-      ...theme.shadows.card,
-    },
-    allFreshHeader: {
-      width: "100%",
-      alignItems: "center",
+      borderColor:
+        theme.mode === "dark" ? "rgba(34, 197, 94, 0.22)" : "rgba(34, 197, 94, 0.18)",
+      ...theme.shadows.softCard,
     },
     freshIconCircle: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "#22C55E22",
-      marginBottom: 8,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(34, 197, 94, 0.14)" : "rgba(34, 197, 94, 0.1)",
+      flexShrink: 0,
+    },
+    allFreshCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+      paddingRight: 4,
     },
     allFreshTitle: {
-      fontSize: 18,
-      lineHeight: 22,
+      fontSize: 16,
+      lineHeight: 20,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
       letterSpacing: -0.3,
-      textAlign: "center",
     },
     allFreshSubtitle: {
-      marginTop: 4,
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 17,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       color: theme.colors.textSecondary,
-      textAlign: "center",
     },
     startWorkoutButton: {
-      width: "100%",
-      minHeight: 48,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
+      flexShrink: 0,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      shadowColor: theme.colors.primary,
-      shadowOpacity: 0.55,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 8,
+      gap: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    startWorkoutButtonPressed: {
+      opacity: 0.82,
+      transform: [{ scale: 0.98 }],
     },
     startWorkoutText: {
-      fontSize: 16,
+      fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.surface,
+      letterSpacing: -0.1,
     },
     needsCard: {
       borderRadius: 24,
@@ -1327,8 +1437,8 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     readyCard: {
       borderRadius: 22,
       backgroundColor: theme.colors.surface,
-      padding: 18,
-      gap: 14,
+      padding: 16,
+      gap: 12,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
@@ -1416,44 +1526,69 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     readyConfidenceHint: {
       fontSize: 12,
-      lineHeight: 17,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       color: theme.colors.textMuted,
     },
-    chipRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
+    readySections: {
+      gap: 14,
+    },
+    readySection: {
       gap: 8,
     },
+    readySectionLabel: {
+      fontSize: 10,
+      lineHeight: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      color: theme.colors.textMuted,
+    },
+    chipGrid: {
+      gap: 8,
+    },
+    chipGridRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    chipGridPad: {
+      flex: 1,
+    },
     muscleChip: {
-      minHeight: 46,
-      borderRadius: 17,
+      flex: 1,
+      minWidth: 0,
+      minHeight: 42,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 13,
-      paddingVertical: 7,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
       borderWidth: 1,
-      borderColor: `${theme.colors.success}55`,
+      borderColor: `${theme.colors.success}44`,
       backgroundColor:
-        theme.mode === "dark" ? theme.colors.successSoft : "#E7F8EF",
+        theme.mode === "dark" ? `${theme.colors.success}14` : "#E7F8EF",
     },
     muscleChipPressed: {
       opacity: 0.6,
     },
     muscleChipText: {
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
+      textAlign: "center",
     },
     muscleChipConfidence: {
-      fontSize: 9.5,
-      lineHeight: 12,
+      marginTop: 1,
+      fontSize: 9,
+      lineHeight: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",
-      letterSpacing: 0.5,
+      letterSpacing: 0.4,
       textTransform: "uppercase",
+      textAlign: "center",
     },
   });
 

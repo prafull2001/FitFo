@@ -244,6 +244,7 @@ export function LogsScreen({
         </View>
       </View>
 
+      <View style={styles.progressStack}>
       {onOpenCoach ? (
         <Pressable
           accessibilityLabel="Talk to your coach"
@@ -337,6 +338,7 @@ export function LogsScreen({
           themeMode={themeMode}
         />
       )}
+      </View>
 
       {workouts.length > 0 ? (
       <View style={styles.recentSessionsSection}>
@@ -566,6 +568,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    progressStack: {
+      gap: 10,
     },
     coachLinkCard: {
       flexDirection: "row",

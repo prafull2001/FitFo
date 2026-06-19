@@ -407,13 +407,14 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingTop: 20,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      gap: 12,
     },
     headerRow: {
       flexDirection: "row",
       alignItems: "center",
-      marginBottom: 18,
-      paddingHorizontal: 20,
+      paddingHorizontal: 2,
     },
     iconRoundButton: {
       width: 40,
@@ -424,15 +425,15 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: theme.colors.surface,
     },
     titleBlock: {
-      gap: 6,
-      paddingHorizontal: 22,
-      marginBottom: 22,
+      gap: 3,
+      paddingHorizontal: 2,
     },
     eyebrow: {
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.6,
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
@@ -443,19 +444,18 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       letterSpacing: -1.3,
     },
     subtitle: {
+      marginTop: 2,
       color: theme.colors.textMuted,
       fontSize: 15,
-      lineHeight: 21,
+      lineHeight: 20,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
     comingSoonCard: {
-      marginHorizontal: 22,
-      marginTop: 8,
-      paddingVertical: 56,
-      paddingHorizontal: 28,
+      paddingVertical: 48,
+      paddingHorizontal: 24,
       alignItems: "center",
-      gap: 10,
+      gap: 8,
       borderRadius: 24,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
@@ -498,8 +498,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       maxWidth: 260,
     },
     stateBlock: {
-      marginHorizontal: 22,
-      paddingVertical: 48,
+      paddingVertical: 40,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -511,11 +510,9 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       textAlign: "center",
     },
     featured: {
-      marginHorizontal: 22,
       height: 230,
       borderRadius: 22,
       overflow: "hidden",
-      marginBottom: 34,
       backgroundColor: theme.colors.surfaceMuted,
       ...theme.shadows.card,
     },
@@ -580,11 +577,11 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       ...theme.shadows.card,
     },
     shelfHeader: {
-      paddingHorizontal: 22,
-      marginBottom: 14,
+      paddingHorizontal: 2,
+      marginBottom: 2,
     },
     coachesHeader: {
-      marginTop: 18,
+      marginTop: 4,
     },
     shelfTitle: {
       color: theme.colors.textPrimary,
@@ -594,7 +591,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       letterSpacing: -0.4,
     },
     shelfRow: {
-      paddingHorizontal: 22,
       gap: 14,
       paddingBottom: 4,
       marginBottom: 0,
@@ -641,8 +637,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontWeight: "500",
     },
     coachCard: {
-      marginHorizontal: 22,
-      marginTop: 0,
       borderRadius: 20,
       overflow: "hidden",
       backgroundColor: theme.colors.surface,
