@@ -3,9 +3,9 @@ const universalLinkHost =
 
 export default {
   expo: {
-    name: "Fitfo",
+    name: "FitFo: Train with Creators",
     slug: "fitfo-mobile",
-    version: "2.0.0",
+    version: "2.0.1",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -19,13 +19,13 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "43",
+      buildNumber: "44",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
-        CFBundleDisplayName: "Fitfo",
-        CFBundleName: "Fitfo",
+        CFBundleDisplayName: "FitFo: Train with Creators",
+        CFBundleName: "FitFo: Train with Creators",
         ITSAppUsesNonExemptEncryption: false,
         LSApplicationQueriesSchemes: ["instagram", "instagram-stories", "tiktok", "snssdk1180"],
       },
@@ -38,7 +38,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 43,
+      versionCode: 44,
       intentFilters: [
         {
           action: "VIEW",
