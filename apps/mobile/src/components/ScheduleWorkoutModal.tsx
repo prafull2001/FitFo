@@ -454,12 +454,7 @@ export function ScheduleWorkoutModal({
                       ) : null}
                     </View>
 
-                    <ScrollView
-                      horizontal
-                      nestedScrollEnabled
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.workoutStrip}
-                    >
+                    <View style={styles.workoutList}>
                       {activeWorkoutOptions.length > 0 ? (
                         activeWorkoutOptions.map((option) => {
                           const isSelected = targetsMatch(option, selectedTarget);
@@ -473,37 +468,46 @@ export function ScheduleWorkoutModal({
                               accessibilityState={{ selected: isSelected }}
                               onPress={() => setSelectedTarget(option)}
                               style={[
-                                styles.workoutCard,
-                                isSelected ? styles.workoutCardSelected : null,
+                                styles.workoutRow,
+                                isSelected ? styles.workoutRowSelected : null,
                               ]}
                             >
-                              {isSelected ? (
-                                <View style={styles.workoutCheckBadge}>
-                                  <Ionicons color="#0A0A0A" name="checkmark" size={12} />
-                                </View>
-                              ) : null}
-                              <WorkoutTargetIcon
-                                color={isSelected ? accent : theme.colors.textMuted}
-                                size={36}
-                              />
-                              <Text
-                                numberOfLines={2}
+                              <View style={styles.workoutRowIconWrap}>
+                                <WorkoutTargetIcon
+                                  color={isSelected ? accent : theme.colors.textMuted}
+                                  size={28}
+                                />
+                              </View>
+                              <View style={styles.workoutRowCopy}>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[
+                                    styles.workoutRowTitle,
+                                    !isSelected ? styles.workoutRowTitleMuted : null,
+                                  ]}
+                                >
+                                  {option.title}
+                                </Text>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[
+                                    styles.workoutRowMeta,
+                                    !isSelected ? styles.workoutRowMetaMuted : null,
+                                  ]}
+                                >
+                                  {meta}
+                                </Text>
+                              </View>
+                              <View
                                 style={[
-                                  styles.workoutCardTitle,
-                                  !isSelected ? styles.workoutCardTitleMuted : null,
+                                  styles.workoutRowCheck,
+                                  isSelected ? styles.workoutRowCheckSelected : null,
                                 ]}
                               >
-                                {option.title}
-                              </Text>
-                              <Text
-                                numberOfLines={1}
-                                style={[
-                                  styles.workoutCardMeta,
-                                  !isSelected ? styles.workoutCardMetaMuted : null,
-                                ]}
-                              >
-                                {meta}
-                              </Text>
+                                {isSelected ? (
+                                  <Ionicons color="#0A0A0A" name="checkmark" size={14} />
+                                ) : null}
+                              </View>
                             </Pressable>
                           );
                         })
@@ -516,7 +520,7 @@ export function ScheduleWorkoutModal({
                           </Text>
                         </View>
                       )}
-                    </ScrollView>
+                    </View>
                   </View>
                 ) : null}
 
@@ -695,62 +699,76 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sourceTabTextSelected: {
       color: theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface,
     },
-    workoutStrip: {
-      gap: 10,
-      paddingRight: 8,
-    },
-    workoutCard: {
-      width: 132,
-      minHeight: 138,
-      borderRadius: 16,
-      padding: 12,
+    workoutList: {
       gap: 8,
+    },
+    workoutRow: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: 16,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      alignItems: "flex-start",
-      position: "relative",
       ...theme.shadows.softCard,
     },
-    workoutCardSelected: {
+    workoutRowSelected: {
       borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.10)"
           : "rgba(71, 88, 240, 0.08)",
     },
-    workoutCheckBadge: {
-      position: "absolute",
-      top: 10,
-      right: 10,
-      width: 22,
-      height: 22,
-      borderRadius: 11,
-      backgroundColor: theme.colors.primary,
+    workoutRowIconWrap: {
+      width: 36,
+      height: 36,
       alignItems: "center",
       justifyContent: "center",
+      flexShrink: 0,
     },
-    workoutCardTitle: {
+    workoutRowCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    workoutRowTitle: {
       color: theme.colors.textPrimary,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.25,
     },
-    workoutCardTitleMuted: {
-      color: theme.colors.textMuted,
+    workoutRowTitleMuted: {
+      color: theme.colors.textSecondary,
     },
-    workoutCardMeta: {
+    workoutRowMeta: {
       color: theme.colors.textMuted,
-      fontSize: 11,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
-    workoutCardMetaMuted: {
-      opacity: 0.72,
+    workoutRowMetaMuted: {
+      opacity: 0.85,
+    },
+    workoutRowCheck: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    workoutRowCheckSelected: {
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.primary,
     },
     workoutEmptyCard: {
-      minWidth: 220,
+      width: "100%",
       borderRadius: 18,
       padding: 18,
       backgroundColor: theme.colors.surfaceMuted,

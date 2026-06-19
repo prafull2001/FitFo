@@ -30,6 +30,7 @@ import {
   LOGS_PREVIEW_ENABLED,
   LOGS_PREVIEW_WORKOUTS,
 } from "../lib/logsPreviewFixtures";
+import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -107,6 +108,8 @@ export function LogsScreen({
 }: LogsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [pendingDeleteWorkout, setPendingDeleteWorkout] =
+    useState<CompletedWorkoutRecord | null>(null);
   const headlineBreath = useRef(new Animated.Value(0)).current;
 
   const theme = getTheme(themeMode);
@@ -199,7 +202,28 @@ export function LogsScreen({
   const showStartWorkoutEmpty =
     workouts.length === 0 && !usingPreviewCharts && !isLoading;
 
+  const pendingDeleteTitle = pendingDeleteWorkout
+    ? getRoutineDisplayTitle({
+        sourceUrl: pendingDeleteWorkout.source_url,
+        title: pendingDeleteWorkout.title,
+        workoutPlan: pendingDeleteWorkout.workout_plan,
+      })
+    : "";
+
+  const handleConfirmDeletePastSession = async () => {
+    if (!pendingDeleteWorkout || !onDeleteCompletedSession) return;
+    const workout = pendingDeleteWorkout;
+    try {
+      await onDeleteCompletedSession(workout);
+      setPendingDeleteWorkout(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Try again.";
+      Alert.alert("Couldn't delete", msg);
+    }
+  };
+
   return (
+    <>
     <ScrollView
       style={styles.container}
       contentContainerStyle={[
@@ -302,28 +326,7 @@ export function LogsScreen({
 
               const confirmDeletePastSession = () => {
                 if (!onDeleteCompletedSession) return;
-                Alert.alert(
-                  "Delete this workout?",
-                  `Remove "${displayTitle}" from your history. This cannot be undone.`,
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Delete",
-                      style: "destructive",
-                      onPress: () => {
-                        void (async () => {
-                          try {
-                            await onDeleteCompletedSession(item);
-                          } catch (err) {
-                            const msg =
-                              err instanceof Error ? err.message : "Try again.";
-                            Alert.alert("Couldn't delete", msg);
-                          }
-                        })();
-                      },
-                    },
-                  ],
-                );
+                setPendingDeleteWorkout(item);
               };
 
               const isSchedulingThis = schedulingWorkoutId === item.id;
@@ -431,6 +434,21 @@ export function LogsScreen({
       </View>
       ) : null}
     </ScrollView>
+
+    <DeleteHistoryWorkoutConfirmModal
+      isDeleting={
+        pendingDeleteWorkout != null &&
+        deletingCompletedWorkoutId === pendingDeleteWorkout.id
+      }
+      onCancel={() => setPendingDeleteWorkout(null)}
+      onConfirm={() => {
+        void handleConfirmDeletePastSession();
+      }}
+      themeMode={themeMode}
+      visible={pendingDeleteWorkout != null}
+      workoutTitle={pendingDeleteTitle}
+    />
+    </>
   );
 }
 
