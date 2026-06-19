@@ -206,34 +206,30 @@ export function CoachScreen({
         visible={pendingDelete != null}
       />
 
-      <View style={styles.headerRow}>
+      <View style={styles.navHeader}>
         {onBack ? (
           <Pressable
             accessibilityLabel="Back"
             accessibilityRole="button"
             hitSlop={10}
             onPress={onBack}
-            style={({ pressed }) => [
-              styles.headerActionButton,
-              pressed && styles.headerActionButtonPressed,
-            ]}
+            style={styles.navSideButton}
           >
-            <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={20} />
+            <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
           </Pressable>
-        ) : null}
-        <View style={styles.titleBlock}>
-          <Text style={[styles.eyebrow, { color: accent }]}>Ask anything</Text>
-          <Text style={styles.title}>Coach</Text>
-        </View>
+        ) : (
+          <View style={styles.navSideButton} />
+        )}
+        <Text style={styles.navTitle}>Coach</Text>
         <Pressable
-          onPress={handleNewChat}
-          hitSlop={10}
-          style={({ pressed }) => [
-            styles.headerActionButton,
-            pressed && styles.headerActionButtonPressed,
-          ]}
           accessibilityLabel="New chat"
           accessibilityRole="button"
+          hitSlop={10}
+          onPress={handleNewChat}
+          style={({ pressed }) => [
+            styles.navSideButton,
+            pressed && styles.navSideButtonPressed,
+          ]}
         >
           <Ionicons color={accent} name="create-outline" size={22} />
         </Pressable>
@@ -322,49 +318,31 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     flex: { flex: 1 },
-    headerRow: {
+    navHeader: {
+      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 20,
-      paddingTop: 24,
-      paddingBottom: 12,
-      gap: 12,
+      paddingHorizontal: 12,
+      paddingTop: 8,
+      paddingBottom: 8,
     },
-    titleBlock: {
-      gap: 2,
-      flex: 1,
-    },
-    eyebrow: {
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    title: {
-      color: colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -1.4,
-    },
-    headerActionButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 999,
+    navSideButton: {
+      width: 44,
+      height: 44,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.1)"
-          : "rgba(20, 32, 85, 0.1)",
-      ...theme.shadows.softCard,
     },
-    headerActionButtonPressed: { opacity: 0.7 },
+    navSideButtonPressed: { opacity: 0.7 },
+    navTitle: {
+      flex: 1,
+      textAlign: "center",
+      color: colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.3,
+    },
     listContent: { paddingHorizontal: 0 },
     activeRow: {
       flexDirection: "row",

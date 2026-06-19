@@ -1,22 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
-import { Text, TextInput } from "../LocalizedText";
+import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { pickPostPhotoFromLibrary, type PickedPostPhoto } from "../../lib/pickPostPhoto";
+import {
+  takePostPhotoFromCamera,
+  type PickedPostPhoto,
+} from "../../lib/pickPostPhoto";
 import type { WorkoutPostStats } from "../../types";
 import { getTheme, type ThemeMode } from "../../theme";
-
-const MAX_CAPTION = 500;
 
 export interface PostComposerSubmit {
   caption: string;
@@ -33,7 +32,7 @@ interface PostComposerModalProps {
   themeMode?: ThemeMode;
 }
 
-/** Compose a workout post: caption + optional photo. Upload/persist happens in the parent. */
+/** Compose a workout post with a required camera photo. Upload/persist happens in the parent. */
 export function PostComposerModal({
   visible,
   onClose,
@@ -45,29 +44,43 @@ export function PostComposerModal({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
-  const [caption, setCaption] = useState("");
   const [photo, setPhoto] = useState<PickedPostPhoto | null>(null);
+  const [isOpeningCamera, setIsOpeningCamera] = useState(false);
+  const autoCameraLaunchedRef = useRef(false);
+
+  const handleTakePhoto = useCallback(async () => {
+    if (isSaving || isOpeningCamera) return;
+    setIsOpeningCamera(true);
+    try {
+      const picked = await takePostPhotoFromCamera();
+      if (picked) {
+        setPhoto(picked);
+      }
+    } finally {
+      setIsOpeningCamera(false);
+    }
+  }, [isOpeningCamera, isSaving]);
 
   useEffect(() => {
-    if (visible) {
-      setCaption("");
+    if (!visible) {
       setPhoto(null);
+      setIsOpeningCamera(false);
+      autoCameraLaunchedRef.current = false;
+      return;
     }
-  }, [visible]);
 
-  const canPost = (caption.trim().length > 0 || photo !== null) && !isSaving;
-
-  const handlePickPhoto = async () => {
-    if (isSaving) return;
-    const picked = await pickPostPhotoFromLibrary();
-    if (picked) {
-      setPhoto(picked);
+    if (autoCameraLaunchedRef.current) {
+      return;
     }
-  };
+    autoCameraLaunchedRef.current = true;
+    void handleTakePhoto();
+  }, [handleTakePhoto, visible]);
+
+  const canPost = photo !== null && !isSaving && !isOpeningCamera;
 
   const handlePost = () => {
-    if (!canPost) return;
-    onSubmit({ caption: caption.trim(), photo });
+    if (!canPost || !photo) return;
+    onSubmit({ caption: "", photo });
   };
 
   return (
@@ -85,17 +98,14 @@ export function PostComposerModal({
           onPress={onClose}
           style={styles.backdrop}
         />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.sheetWrap}
-        >
+        <View style={styles.sheetWrap}>
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <View style={styles.headerRow}>
               <Pressable disabled={isSaving} hitSlop={8} onPress={onClose}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </Pressable>
-              <Text style={styles.title}>New post</Text>
+              <Text style={styles.title}>Post photo</Text>
               <Pressable
                 disabled={!canPost}
                 hitSlop={8}
@@ -122,18 +132,6 @@ export function PostComposerModal({
               </View>
             ) : null}
 
-            <TextInput
-              editable={!isSaving}
-              maxLength={MAX_CAPTION}
-              multiline
-              onChangeText={setCaption}
-              placeholder="How did it go? Share a quick update…"
-              placeholderTextColor={theme.colors.textMuted}
-              selectionColor={theme.colors.primary}
-              style={styles.input}
-              value={caption}
-            />
-
             {photo ? (
               <View style={styles.photoWrap}>
                 <Image
@@ -142,27 +140,41 @@ export function PostComposerModal({
                   style={styles.photo}
                 />
                 <Pressable
-                  accessibilityLabel="Remove photo"
-                  disabled={isSaving}
+                  accessibilityLabel="Retake photo"
+                  disabled={isSaving || isOpeningCamera}
                   hitSlop={8}
-                  onPress={() => setPhoto(null)}
-                  style={styles.removePhoto}
+                  onPress={() => {
+                    void handleTakePhoto();
+                  }}
+                  style={styles.retakePhoto}
                 >
-                  <Ionicons color="#FFFFFF" name="close" size={16} />
+                  <Ionicons color="#FFFFFF" name="camera-outline" size={16} />
+                  <Text style={styles.retakePhotoText}>Retake</Text>
                 </Pressable>
               </View>
             ) : (
               <Pressable
-                disabled={isSaving}
-                onPress={handlePickPhoto}
-                style={styles.addPhotoButton}
+                disabled={isSaving || isOpeningCamera}
+                onPress={() => {
+                  void handleTakePhoto();
+                }}
+                style={styles.takePhotoButton}
               >
-                <Ionicons color={theme.colors.primary} name="image-outline" size={20} />
-                <Text style={styles.addPhotoText}>Add a photo</Text>
+                {isOpeningCamera ? (
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                ) : (
+                  <Ionicons color={theme.colors.primary} name="camera-outline" size={24} />
+                )}
+                <Text style={styles.takePhotoTitle}>
+                  {isOpeningCamera ? "Opening camera…" : "Take a photo to post"}
+                </Text>
+                <Text style={styles.takePhotoHint}>
+                  A photo is required to share on your profile.
+                </Text>
               </Pressable>
             )}
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     </Modal>
   );
@@ -255,21 +267,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
-    input: {
-      minHeight: 96,
-      maxHeight: 200,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      lineHeight: 22,
-      fontFamily: "satoshi",
-      textAlignVertical: "top",
-    },
     photoWrap: {
       position: "relative",
     },
@@ -279,33 +276,52 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 16,
       backgroundColor: theme.colors.surfaceMuted,
     },
-    removePhoto: {
+    retakePhoto: {
       position: "absolute",
       top: 10,
       right: 10,
-      width: 30,
-      height: 30,
-      borderRadius: 999,
+      flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 999,
       backgroundColor: "rgba(0,0,0,0.6)",
     },
-    addPhotoButton: {
-      flexDirection: "row",
+    retakePhotoText: {
+      color: "#FFFFFF",
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    takePhotoButton: {
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      minHeight: 52,
-      borderRadius: 16,
+      minHeight: 220,
+      borderRadius: 18,
       borderWidth: 1.5,
       borderStyle: "dashed",
-      borderColor: theme.colors.borderSoft,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : theme.colors.borderSoft,
       backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 24,
     },
-    addPhotoText: {
-      color: theme.colors.primary,
-      fontSize: 15,
+    takePhotoTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      textAlign: "center",
+    },
+    takePhotoHint: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
   });

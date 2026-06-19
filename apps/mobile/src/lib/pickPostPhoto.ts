@@ -31,3 +31,22 @@ export async function pickPostPhotoFromLibrary(): Promise<PickedPostPhoto | null
   }
   return { uri: asset.uri, mimeType: asset.mimeType };
 }
+
+/** Opens the camera for a required workout post photo. Returns null on cancel/denied. */
+export async function takePostPhotoFromCamera(): Promise<PickedPostPhoto | null> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) {
+    Alert.alert(
+      "Camera",
+      "Allow camera access in Settings to post a photo to your profile.",
+    );
+    return null;
+  }
+
+  const result = await ImagePicker.launchCameraAsync(POST_PHOTO_OPTIONS);
+  const asset = result.canceled ? undefined : result.assets?.[0];
+  if (!asset?.uri) {
+    return null;
+  }
+  return { uri: asset.uri, mimeType: asset.mimeType };
+}

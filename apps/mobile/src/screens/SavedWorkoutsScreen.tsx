@@ -59,7 +59,6 @@ interface SavedWorkoutsScreenProps {
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
-  onOpenCoach: () => void;
   onOpenCreatorWorkouts: () => void;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
   onOpenSavedList: () => void;
@@ -769,7 +768,6 @@ export function SavedWorkoutsScreen({
   isScheduleLoading,
   onAddWorkout,
   onBuildCustomProgram,
-  onOpenCoach,
   onOpenCreatorWorkouts,
   onOpenCompletedSession,
   onOpenSavedList,
@@ -1079,28 +1077,6 @@ export function SavedWorkoutsScreen({
               </Text>
               <Text numberOfLines={1} style={styles.listRowSub}>
                 {hasCustomProgram ? "Edit, restart, or delete" : "Tailored to your goals"}
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-          </Pressable>
-          <View style={styles.listRowDivider} />
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Talk to your coach"
-            onPress={onOpenCoach}
-            style={({ pressed }) => [
-              styles.listRow,
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
-            <Ionicons color={accent} name="chatbubbles-outline" size={20} />
-            <View style={styles.listRowTextBlock}>
-              <Text numberOfLines={1} style={styles.listRowTitle}>
-                Talk to Coach
-              </Text>
-              <Text numberOfLines={1} style={styles.listRowSub}>
-                Training advice and chat
               </Text>
             </View>
             <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />

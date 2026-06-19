@@ -49,6 +49,8 @@ interface LogsScreenProps {
   schedulingWorkoutId?: string | null;
   /** Permanently remove a logged session after confirmation. */
   onDeleteCompletedSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
+  /** Opens the AI coach chat from History. */
+  onOpenCoach?: () => void;
   /** Row id matching an in-flight delete (shows spinner instead of trash). */
   deletingCompletedWorkoutId?: string | null;
   workouts: CompletedWorkoutRecord[];
@@ -96,6 +98,7 @@ export function LogsScreen({
   error,
   isLoading,
   onDeleteCompletedSession,
+  onOpenCoach,
   onOpenWorkout,
   onResumeWorkout,
   onRetry,
@@ -240,6 +243,29 @@ export function LogsScreen({
           <Text style={styles.title}>Your progress</Text>
         </View>
       </View>
+
+      {onOpenCoach ? (
+        <Pressable
+          accessibilityLabel="Talk to your coach"
+          accessibilityRole="button"
+          onPress={onOpenCoach}
+          style={({ pressed }) => [
+            styles.coachLinkCard,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.primary} name="chatbubbles-outline" size={20} />
+          <View style={styles.coachLinkCopy}>
+            <Text numberOfLines={1} style={styles.coachLinkTitle}>
+              Talk to Coach
+            </Text>
+            <Text numberOfLines={1} style={styles.coachLinkSub}>
+              Training advice and chat
+            </Text>
+          </View>
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        </Pressable>
+      ) : null}
 
       {activeWorkout ? (
         <View style={styles.activeWorkoutCard}>
@@ -538,6 +564,38 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 15,
       lineHeight: 21,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    coachLinkCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: theme.radii.large,
+      backgroundColor: theme.colors.surface,
+      borderWidth: theme.mode === "dark" ? 1 : 0,
+      borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
+    },
+    coachLinkCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    coachLinkTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+      lineHeight: 19,
+    },
+    coachLinkSub: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 15,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
