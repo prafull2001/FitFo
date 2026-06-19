@@ -240,7 +240,7 @@ export function LogsScreen({
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>History</Text>
         <View style={styles.titleRow}>
-          <Text style={styles.title}>Your progress</Text>
+          <Text style={styles.title}>Progress</Text>
         </View>
       </View>
 
