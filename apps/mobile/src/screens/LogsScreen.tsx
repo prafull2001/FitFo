@@ -570,7 +570,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
     },
     progressStack: {
-      gap: 10,
+      gap: 8,
     },
     coachLinkCard: {
       flexDirection: "row",

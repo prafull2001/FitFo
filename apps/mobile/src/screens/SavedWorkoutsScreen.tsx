@@ -2294,7 +2294,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingRight: 4,
     },
     loggedSessionsBlock: {
-      marginTop: 20,
+      marginTop: 8,
       gap: 12,
     },
     loggedSessionsEyebrow: {

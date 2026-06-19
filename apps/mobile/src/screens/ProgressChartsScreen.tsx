@@ -2046,44 +2046,72 @@ export function StrengthProgressionSection({
   const s = strStyles(theme, palette);
   const hasAnyStrengthData = muscleGroups.length > 0;
 
-  const filterBar = (
-    <View style={s.filterBar}>
-      {STRENGTH_FILTER_GROUPS.map((group) => {
-        const isAvailable = availableGroups.has(group);
-        const isActive = isAvailable && group === selGroup;
-        return (
-          <Pressable
-            key={group}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !isAvailable, selected: isActive }}
-            disabled={!isAvailable}
-            onPress={() => setSelGroup(group)}
-            style={[
-              s.filterSegment,
-              isActive && s.filterSegmentActive,
-              !isAvailable && s.filterSegmentDisabled,
-            ]}
-          >
-            <Text
-              numberOfLines={1}
+  const orderedFilterGroups = useMemo(() => {
+    const withData: (typeof STRENGTH_FILTER_GROUPS)[number][] = [];
+    const placeholders: (typeof STRENGTH_FILTER_GROUPS)[number][] = [];
+    for (const group of STRENGTH_FILTER_GROUPS) {
+      if (availableGroups.has(group)) {
+        withData.push(group);
+      } else {
+        placeholders.push(group);
+      }
+    }
+    return [...withData, ...placeholders];
+  }, [availableGroups]);
+
+  const filterSection = (
+    <View style={s.filterSection}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.filterPillRow}
+      >
+        {orderedFilterGroups.map((group) => {
+          const isAvailable = availableGroups.has(group);
+          const isActive = isAvailable && group === selGroup;
+          return (
+            <Pressable
+              key={group}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !isAvailable, selected: isActive }}
+              disabled={!isAvailable}
+              onPress={() => setSelGroup(group)}
               style={[
-                s.filterSegmentText,
-                isActive && s.filterSegmentTextActive,
-                !isAvailable && s.filterSegmentTextDisabled,
+                s.filterPill,
+                isActive && s.filterPillActive,
+                !isAvailable && s.filterPillDisabled,
               ]}
             >
-              {group}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Text
+                numberOfLines={1}
+                style={[
+                  s.filterPillText,
+                  isActive && s.filterPillTextActive,
+                  !isAvailable && s.filterPillTextDisabled,
+                ]}
+              >
+                {group}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {hasAnyStrengthData && selGroup && availableGroups.has(selGroup) ? (
+        <Pressable onPress={() => setPickerOpen(true)} style={s.exPickerBtn}>
+          <Text numberOfLines={1} style={s.exPickerText}>
+            {selExercise ?? "Select exercise"}
+          </Text>
+          <Ionicons color={theme.colors.textMuted} name="chevron-down" size={16} />
+        </Pressable>
+      ) : null}
     </View>
   );
 
   if (!hasAnyStrengthData) {
     return (
-      <View style={{ gap: 12 }}>
-        {filterBar}
+      <View style={s.strengthSection}>
+        {filterSection}
         <View style={s.emptyCard}>
           <View style={s.emptyIconWrap}>
             <Ionicons color={theme.colors.primary} name="trending-up-outline" size={26} />
@@ -2098,16 +2126,8 @@ export function StrengthProgressionSection({
   }
 
   return (
-    <View style={{ gap: 12 }}>
-      {filterBar}
-
-      {/* Exercise picker button */}
-      {groupExs.length > 0 ? (
-        <Pressable onPress={() => setPickerOpen(true)} style={s.exPickerBtn}>
-          <Text style={s.exPickerText} numberOfLines={1}>{selExercise ?? "Select exercise"}</Text>
-          <Ionicons color={theme.colors.textMuted} name="chevron-down" size={16} />
-        </Pressable>
-      ) : null}
+    <View style={s.strengthSection}>
+      {filterSection}
 
       {/* Stats + chart */}
       {pts.length > 0 && prStats ? (
@@ -2163,43 +2183,44 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
   const isDark = theme.mode === "dark";
   const accent = theme.colors.primary;
   return StyleSheet.create({
-    filterBar: {
+    filterSection: {
+      marginTop: 12,
+      gap: 8,
+    },
+    strengthSection: {
+      gap: 10,
+    },
+    filterPillRow: {
       flexDirection: "row",
-      padding: 4,
-      borderRadius: 14,
-      backgroundColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)",
+      gap: 8,
+      paddingVertical: 2,
     },
-    filterSegment: {
-      flex: 1,
-      minWidth: 0,
+    filterPill: {
+      paddingHorizontal: 16,
       paddingVertical: 9,
-      paddingHorizontal: 8,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
+      borderRadius: 999,
+      backgroundColor: isDark ? "#1A1614" : theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
     },
-    filterSegmentActive: {
+    filterPillActive: {
       backgroundColor: accent,
-      shadowColor: accent,
-      shadowOpacity: isDark ? 0.28 : 0.18,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 2 },
-      elevation: 2,
+      borderColor: accent,
     },
-    filterSegmentText: {
+    filterPillDisabled: {
+      opacity: 0.4,
+    },
+    filterPillText: {
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      color: theme.colors.textMuted,
+      color: theme.colors.textSecondary,
       letterSpacing: -0.1,
     },
-    filterSegmentTextActive: {
+    filterPillTextActive: {
       color: "#fff",
     },
-    filterSegmentDisabled: {
-      opacity: 0.42,
-    },
-    filterSegmentTextDisabled: {
+    filterPillTextDisabled: {
       color: theme.colors.textMuted,
     },
     exPickerBtn: {

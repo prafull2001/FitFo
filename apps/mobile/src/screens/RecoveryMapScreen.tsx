@@ -1352,9 +1352,6 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 16,
       borderRadius: 20,
       backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? "rgba(34, 197, 94, 0.22)" : "rgba(34, 197, 94, 0.18)",
       ...theme.shadows.softCard,
     },
     freshIconCircle: {
