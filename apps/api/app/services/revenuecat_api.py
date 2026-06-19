@@ -1,0 +1,241 @@
+"""Read-only RevenueCat REST API helpers for server-side subscription lookups.
+
+Used by the admin users dashboard to backfill subscription details when the
+local webhook mirror is missing or still at the default ``unknown`` status.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any, Mapping, Optional
+from urllib.parse import quote
+
+import httpx
+
+from app.services import revenuecat_users, subscription_state
+
+_LOG = logging.getLogger(__name__)
+
+FITFO_PRO_ENTITLEMENT = "pro"
+RC_API_BASE = "https://api.revenuecat.com/v1"
+
+
+def _secret_api_key() -> str:
+    for name in (
+        "REVENUECAT_SECRET_API_KEY",
+        "REVENUE_CAT_API_KEY",
+        "REVENUECAT_API_KEY",
+    ):
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def is_configured() -> bool:
+    return bool(_secret_api_key())
+
+
+def _parse_dt(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _status_from_subscription(
+    *,
+    expires_at: Optional[datetime],
+    now: datetime,
+    period_type: Optional[str],
+    unsubscribe_detected_at: Optional[datetime],
+    billing_issues_detected_at: Optional[datetime],
+) -> str:
+    if billing_issues_detected_at and (
+        expires_at is None or expires_at > now
+    ):
+        return subscription_state.STATUS_GRACE
+    if expires_at is not None and expires_at <= now:
+        return subscription_state.STATUS_EXPIRED
+    if unsubscribe_detected_at is not None and (
+        expires_at is None or expires_at > now
+    ):
+        return subscription_state.STATUS_CANCELLED
+    if period_type == "trial":
+        return subscription_state.STATUS_TRIALING
+    if expires_at is not None and expires_at > now:
+        return subscription_state.STATUS_ACTIVE
+    return revenuecat_users.STATUS_UNKNOWN
+
+
+def _pick_subscription(
+    subscriber: Mapping[str, Any],
+    *,
+    product_id: Optional[str],
+) -> tuple[Optional[str], Mapping[str, Any]]:
+    subscriptions = subscriber.get("subscriptions")
+    if not isinstance(subscriptions, Mapping):
+        return product_id, {}
+
+    if product_id and product_id in subscriptions:
+        sub = subscriptions.get(product_id)
+        return product_id, sub if isinstance(sub, Mapping) else {}
+
+    best_product: Optional[str] = None
+    best_expires: Optional[datetime] = None
+    best_sub: Mapping[str, Any] = {}
+    for candidate_id, candidate in subscriptions.items():
+        if not isinstance(candidate, Mapping):
+            continue
+        expires = _parse_dt(candidate.get("expires_date"))
+        if expires is None:
+            continue
+        if best_expires is None or expires > best_expires:
+            best_expires = expires
+            best_product = str(candidate_id)
+            best_sub = candidate
+    return best_product, best_sub
+
+
+def subscriber_to_admin_snapshot(
+    payload: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Translate a GET /subscribers response into admin dashboard shapes."""
+    subscriber = payload.get("subscriber")
+    if not isinstance(subscriber, Mapping):
+        return None
+
+    entitlements = subscriber.get("entitlements")
+    entitlement: Mapping[str, Any] = {}
+    if isinstance(entitlements, Mapping):
+        pro = entitlements.get(FITFO_PRO_ENTITLEMENT)
+        if isinstance(pro, Mapping):
+            entitlement = pro
+        elif entitlements:
+            first = next(iter(entitlements.values()))
+            entitlement = first if isinstance(first, Mapping) else {}
+
+    product_id = (
+        entitlement.get("product_identifier")
+        if isinstance(entitlement.get("product_identifier"), str)
+        else None
+    )
+    product_id, subscription = _pick_subscription(subscriber, product_id=product_id)
+
+    now = datetime.now(tz=timezone.utc)
+    expires_at = _parse_dt(
+        entitlement.get("expires_date") or subscription.get("expires_date")
+    )
+    purchase_date = _parse_dt(
+        entitlement.get("purchase_date") or subscription.get("purchase_date")
+    )
+    period_type = (
+        str(subscription.get("period_type")).strip().lower()
+        if isinstance(subscription.get("period_type"), str)
+        else None
+    )
+    unsubscribe_detected_at = _parse_dt(subscription.get("unsubscribe_detected_at"))
+    billing_issues_detected_at = _parse_dt(
+        subscription.get("billing_issues_detected_at")
+    )
+
+    status = _status_from_subscription(
+        expires_at=expires_at,
+        now=now,
+        period_type=period_type,
+        unsubscribe_detected_at=unsubscribe_detected_at,
+        billing_issues_detected_at=billing_issues_detected_at,
+    )
+    if status == revenuecat_users.STATUS_UNKNOWN and not product_id and not expires_at:
+        return None
+
+    expires_iso = expires_at.isoformat() if expires_at else None
+    purchase_iso = purchase_date.isoformat() if purchase_date else None
+
+    revenuecat = {
+        "subscription_status": status,
+        "product_id": product_id,
+        "trial_started_at": purchase_iso if period_type == "trial" else None,
+        "expires_at": expires_iso,
+        "last_event_type": "REST_API",
+        "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+    subscription_row = {
+        "status": status,
+        "period_type": (
+            subscription_state.PERIOD_TRIAL
+            if period_type == "trial"
+            else subscription_state.PERIOD_NORMAL
+            if period_type in ("normal", "intro")
+            else period_type
+        ),
+        "product_id": product_id,
+        "trial_start_at": purchase_iso if period_type == "trial" else None,
+        "trial_end_at": expires_iso if period_type == "trial" else None,
+        "current_period_start_at": purchase_iso if period_type != "trial" else None,
+        "current_period_end_at": expires_iso if period_type != "trial" else None,
+        "next_charge_amount_micros": None,
+        "next_charge_currency": None,
+        "cancel_reason": None,
+        "cancelled_at": (
+            unsubscribe_detected_at.isoformat()
+            if unsubscribe_detected_at is not None
+            else None
+        ),
+        "last_event_type": "REST_API",
+        "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+    return {
+        "revenuecat": revenuecat,
+        "subscription": subscription_row,
+    }
+
+
+def fetch_subscriber(app_user_id: str) -> Optional[dict[str, Any]]:
+    """Fetch the current subscriber record from RevenueCat."""
+    secret = _secret_api_key()
+    if not secret or not app_user_id.strip():
+        return None
+
+    url = f"{RC_API_BASE}/subscribers/{quote(app_user_id.strip(), safe='')}"
+    try:
+        with httpx.Client(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+            response = client.get(
+                url,
+                headers={
+                    "Authorization": f"Bearer {secret}",
+                    "Accept": "application/json",
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+    except Exception as exc:
+        _LOG.warning(
+            "RevenueCat subscriber fetch failed for app_user_id=%s: %s",
+            app_user_id,
+            exc,
+        )
+        return None
+
+    if not isinstance(body, dict):
+        return None
+    return body
+
+
+def fetch_admin_subscription_snapshot(app_user_id: str) -> Optional[dict[str, Any]]:
+    payload = fetch_subscriber(app_user_id)
+    if payload is None:
+        return None
+    return subscriber_to_admin_snapshot(payload)

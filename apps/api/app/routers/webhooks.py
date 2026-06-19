@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import Response
 
-from app.services import revenuecat_webhook
+from app.services import revenuecat_users, revenuecat_webhook
 
 _LOG = logging.getLogger(__name__)
 
@@ -70,4 +70,16 @@ async def revenuecat(
         # retry storm. Log + accept; we'll catch missed events on the next
         # status-bearing webhook for the same subscriber.
         _LOG.exception("RC webhook handler crashed event=%s: %s", event.get("type"), exc)
+
+    # Keep the lightweight revenuecat_users mirror in sync from the same RC
+    # webhook URL — /revenuecat/webhook is a legacy alias and is usually not
+    # configured separately in the RC dashboard.
+    try:
+        revenuecat_users.handle_event(event)
+    except Exception as exc:
+        _LOG.exception(
+            "RC mapping webhook handler crashed event=%s: %s",
+            event.get("type"),
+            exc,
+        )
     return Response(status_code=204)

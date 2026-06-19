@@ -162,7 +162,7 @@ class _FakeSupabase:
             ],
             "revenuecat_users": [
                 {
-                    "user_id": "user-a",
+                    "supabase_user_id": "user-a",
                     "subscription_status": "active",
                     "product_id": "fitfo_premium_annual",
                     "trial_started_at": "2026-06-01T00:00:00Z",

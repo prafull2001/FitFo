@@ -259,15 +259,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       gap: 12,
     },
     summaryCard: {
-      borderRadius: 18,
+      borderRadius: 16,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.08)"
           : theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.primary,
-      padding: 16,
-      gap: 6,
+      padding: 14,
+      gap: 4,
     },
     summaryLabel: {
       color: theme.colors.primary,
@@ -279,10 +279,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     summaryValue: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
+      fontSize: 18,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.5,
+      letterSpacing: -0.35,
     },
     currentValue: {
       color: theme.colors.textMuted,
@@ -305,7 +305,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     timeValue: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
@@ -315,10 +315,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingRight: 8,
     },
     dayPill: {
-      minWidth: 62,
-      borderRadius: 18,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
+      minWidth: 56,
+      borderRadius: 16,
+      paddingVertical: 8,
+      paddingHorizontal: 8,
       alignItems: "center",
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
@@ -341,7 +341,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     dayPillNumber: {
       marginTop: 2,
       color: theme.colors.textPrimary,
-      fontSize: 20,
+      fontSize: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },

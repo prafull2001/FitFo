@@ -148,6 +148,7 @@ import {
 import { humanizeIngestError } from "./src/lib/ingestErrors";
 import { openFeatureSuggestion } from "./src/lib/featureSuggestion";
 import { hasBillingBypassForUser } from "./src/lib/billingBypass";
+import { buildRevenueCatSyncSubscriptionSnapshot } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { signInWithApple } from "./src/lib/appleAuth";
 import {
@@ -1014,6 +1015,25 @@ export default function App() {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const revenueCat = useRevenueCat(currentUser);
+
+  useEffect(() => {
+    if (!isAuthReady || !accessToken?.trim() || !currentUser?.id || !revenueCat.customerInfo) {
+      return;
+    }
+    const subscription = buildRevenueCatSyncSubscriptionSnapshot(
+      revenueCat.customerInfo,
+    );
+    void syncRevenueCatUser(accessToken, subscription).catch((error) => {
+      // eslint-disable-next-line no-console
+      console.log("[RevenueCat] sync-user snapshot failed", error);
+    });
+  }, [
+    isAuthReady,
+    accessToken,
+    currentUser?.id,
+    revenueCat.customerInfo,
+  ]);
+
   const isAccountBillingBypass = hasBillingBypassForUser(currentUser);
   const isServerProBypass = currentUser?.fitfo_pro_bypass === true;
   const hasProAccess =

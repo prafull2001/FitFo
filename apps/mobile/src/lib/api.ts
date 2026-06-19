@@ -41,6 +41,8 @@ import type {
   WorkoutRow,
 } from "../types";
 
+import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
+
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 const LOCAL_DEV_API_BASE = "http://localhost:8000";
 
@@ -678,6 +680,10 @@ export interface SyncRevenueCatUserResponse {
   revenuecat_app_user_id: string;
 }
 
+interface SyncRevenueCatUserRequest {
+  subscription?: RevenueCatSyncSubscriptionSnapshot;
+}
+
 /**
  * Tell the backend to upsert the RevenueCat ↔ Supabase user mapping for
  * the signed-in user. The client doesn't need to send identity fields —
@@ -689,11 +695,16 @@ export interface SyncRevenueCatUserResponse {
  */
 export async function syncRevenueCatUser(
   accessToken: string,
+  subscription?: RevenueCatSyncSubscriptionSnapshot | null,
 ): Promise<SyncRevenueCatUserResponse> {
+  const body: SyncRevenueCatUserRequest = {};
+  if (subscription) {
+    body.subscription = subscription;
+  }
   return request<SyncRevenueCatUserResponse>("/revenuecat/sync-user", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({}),
+    body: JSON.stringify(body),
   });
 }
 

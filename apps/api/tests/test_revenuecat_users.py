@@ -311,6 +311,34 @@ class RevenueCatUsersServiceTests(unittest.TestCase):
         # doesn't set it) — confirm absence doesn't blow up.
         self.assertEqual(row["last_event_type"], "RENEWAL")
 
+    def test_apply_client_snapshot_updates_mapping_row(self) -> None:
+        self._seed_mapping()
+        row = revenuecat_users.apply_client_snapshot(
+            supabase_user_id="user-uuid",
+            subscription_status="trialing",
+            product_id="fitfo_premium_annual",
+            trial_started_at="2026-06-01T00:00:00Z",
+            expires_at="2026-06-08T00:00:00Z",
+        )
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["subscription_status"], "trialing")
+        self.assertEqual(row["product_id"], "fitfo_premium_annual")
+        self.assertEqual(row["last_event_type"], "CLIENT_SYNC")
+
+    def test_snapshot_from_client_payload_derives_trialing_status(self) -> None:
+        snapshot = revenuecat_users.snapshot_from_client_payload(
+            {
+                "is_active": True,
+                "period_type": "trial",
+                "product_id": "fitfo_premium_annual",
+                "purchase_date": "2026-06-01T00:00:00Z",
+                "expires_at": "2026-06-08T00:00:00Z",
+            }
+        )
+        self.assertEqual(snapshot["subscription_status"], "trialing")
+        self.assertEqual(snapshot["trial_started_at"], "2026-06-01T00:00:00Z")
+
 
 if __name__ == "__main__":
     unittest.main()

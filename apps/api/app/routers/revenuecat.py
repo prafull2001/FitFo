@@ -42,6 +42,22 @@ class SyncUserResponse(BaseModel):
     revenuecat_app_user_id: str
 
 
+class SyncUserSubscriptionSnapshot(BaseModel):
+    subscription_status: Optional[str] = None
+    product_id: Optional[str] = None
+    trial_started_at: Optional[str] = None
+    expires_at: Optional[str] = None
+    purchase_date: Optional[str] = None
+    period_type: Optional[str] = None
+    is_active: Optional[bool] = None
+    unsubscribe_detected_at: Optional[str] = None
+    billing_issue_detected_at: Optional[str] = None
+
+
+class SyncUserRequest(BaseModel):
+    subscription: Optional[SyncUserSubscriptionSnapshot] = None
+
+
 def _expected_webhook_authorization() -> str:
     """Shared secret RevenueCat sends back as the ``Authorization`` header.
 
@@ -54,6 +70,7 @@ def _expected_webhook_authorization() -> str:
 
 @router.post("/sync-user", response_model=SyncUserResponse)
 def sync_user(
+    body: SyncUserRequest = SyncUserRequest(),
     profile_id: str = Depends(require_profile_id),
 ) -> SyncUserResponse:
     """Upsert the RevenueCat ↔ Supabase mapping for the authenticated user.
@@ -98,6 +115,22 @@ def sync_user(
         raise HTTPException(
             status_code=500, detail=f"Failed to sync RevenueCat mapping: {exc}"
         ) from exc
+
+    if body.subscription is not None:
+        try:
+            snapshot = revenuecat_users.snapshot_from_client_payload(
+                body.subscription.model_dump(exclude_none=True)
+            )
+            revenuecat_users.apply_client_snapshot(
+                supabase_user_id=profile_id,
+                **snapshot,
+            )
+        except Exception as exc:
+            _LOG.warning(
+                "sync_user subscription snapshot failed for %s: %s",
+                profile_id,
+                exc,
+            )
 
     return SyncUserResponse(
         ok=True,

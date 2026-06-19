@@ -129,6 +129,95 @@ export function hasFitfoPro(customerInfo: CustomerInfo | null) {
   return Boolean(customerInfo?.entitlements.active[FITFO_PRO_ENTITLEMENT]);
 }
 
+export interface RevenueCatSyncSubscriptionSnapshot {
+  subscription_status?: string;
+  product_id?: string | null;
+  trial_started_at?: string | null;
+  expires_at?: string | null;
+  purchase_date?: string | null;
+  period_type?: string | null;
+  is_active?: boolean;
+  unsubscribe_detected_at?: string | null;
+  billing_issue_detected_at?: string | null;
+}
+
+function readEntitlementPeriodType(
+  entitlement: Record<string, unknown> | undefined,
+): string | null {
+  const periodType = entitlement?.periodType;
+  if (typeof periodType !== "string" || !periodType.trim()) {
+    return null;
+  }
+  return periodType.trim().toLowerCase();
+}
+
+export function buildRevenueCatSyncSubscriptionSnapshot(
+  customerInfo: CustomerInfo | null,
+): RevenueCatSyncSubscriptionSnapshot | null {
+  if (!customerInfo) {
+    return null;
+  }
+
+  const active = customerInfo.entitlements.active[FITFO_PRO_ENTITLEMENT] as
+    | Record<string, unknown>
+    | undefined;
+  const all = customerInfo.entitlements.all[FITFO_PRO_ENTITLEMENT] as
+    | Record<string, unknown>
+    | undefined;
+  const entitlement = active ?? all;
+  if (!entitlement) {
+    return { subscription_status: "unknown", is_active: false };
+  }
+
+  const periodType = readEntitlementPeriodType(entitlement);
+  const isActive = Boolean(active);
+  const productId =
+    typeof entitlement.productIdentifier === "string"
+      ? entitlement.productIdentifier
+      : null;
+  const expiresAt =
+    typeof entitlement.expirationDate === "string" ? entitlement.expirationDate : null;
+  const purchaseDate =
+    typeof entitlement.latestPurchaseDate === "string"
+      ? entitlement.latestPurchaseDate
+      : typeof entitlement.originalPurchaseDate === "string"
+        ? entitlement.originalPurchaseDate
+        : null;
+  const unsubscribeDetectedAt =
+    typeof entitlement.unsubscribeDetectedAt === "string"
+      ? entitlement.unsubscribeDetectedAt
+      : null;
+  const billingIssueDetectedAt =
+    typeof entitlement.billingIssueDetectedAt === "string"
+      ? entitlement.billingIssueDetectedAt
+      : null;
+
+  let subscriptionStatus = "unknown";
+  if (billingIssueDetectedAt && isActive) {
+    subscriptionStatus = "active";
+  } else if (!isActive) {
+    subscriptionStatus = "expired";
+  } else if (unsubscribeDetectedAt) {
+    subscriptionStatus = "cancelled";
+  } else if (periodType === "trial") {
+    subscriptionStatus = "trialing";
+  } else if (isActive) {
+    subscriptionStatus = "active";
+  }
+
+  return {
+    subscription_status: subscriptionStatus,
+    product_id: productId,
+    trial_started_at: periodType === "trial" ? purchaseDate : null,
+    expires_at: expiresAt,
+    purchase_date: purchaseDate,
+    period_type: periodType,
+    is_active: isActive,
+    unsubscribe_detected_at: unsubscribeDetectedAt,
+    billing_issue_detected_at: billingIssueDetectedAt,
+  };
+}
+
 export async function getCustomerInfo() {
   return Purchases.getCustomerInfo();
 }

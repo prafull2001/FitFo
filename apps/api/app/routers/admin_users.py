@@ -16,6 +16,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services import revenuecat_api
 from app.services.supabase_db import get_supabase
 
 logger = logging.getLogger(__name__)
@@ -293,32 +294,59 @@ def _revenuecat_rows_by_user(
     supa: Any,
     user_ids: list[str],
 ) -> dict[str, dict[str, Any]]:
-    try:
-        rows = _rows_by_user(
-            supa,
-            "revenuecat_users",
-            "*",
-            user_ids,
-            raise_on_error=True,
-        )
-    except Exception:
-        # Older local installs used `supabase_user_id`; the production admin
-        # table uses `user_id`. Keep the fallback so the dashboard survives
-        # either schema during deploys/migrations.
-        rows = _rows_by_user(
-            supa,
-            "revenuecat_users",
-            "*",
-            user_ids,
-            user_column="supabase_user_id",
-        )
+    rows = _rows_by_user(
+        supa,
+        "revenuecat_users",
+        "*",
+        user_ids,
+        user_column="supabase_user_id",
+    )
 
     rc_by_user: dict[str, dict[str, Any]] = {}
     for row in rows:
-        uid = _row_user_id(row, "user_id", "supabase_user_id")
+        uid = _row_user_id(row, "supabase_user_id", "user_id")
         if uid:
             rc_by_user[uid] = row
     return rc_by_user
+
+
+def _subscription_data_is_stale(user: dict[str, Any]) -> bool:
+    subscription = user.get("subscription") or {}
+    revenuecat = user.get("revenuecat") or {}
+    sub_status = str(subscription.get("status") or "").strip().lower()
+    rc_status = str(revenuecat.get("subscription_status") or "").strip().lower()
+
+    if sub_status and sub_status not in ("unknown",):
+        return False
+    if rc_status and rc_status not in ("unknown",):
+        if revenuecat.get("product_id") or revenuecat.get("expires_at"):
+            return False
+    return True
+
+
+def _merge_subscription_snapshot(
+    user: dict[str, Any],
+    snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    merged = dict(user)
+    if _subscription_data_is_stale(user):
+        if snapshot.get("subscription"):
+            merged["subscription"] = snapshot["subscription"]
+        if snapshot.get("revenuecat"):
+            merged["revenuecat"] = snapshot["revenuecat"]
+    return merged
+
+
+def _enrich_subscription_from_revenuecat_api(
+    user: dict[str, Any],
+    user_id: str,
+) -> dict[str, Any]:
+    if not revenuecat_api.is_configured() or not _subscription_data_is_stale(user):
+        return user
+    snapshot = revenuecat_api.fetch_admin_subscription_snapshot(user_id)
+    if not snapshot:
+        return user
+    return _merge_subscription_snapshot(user, snapshot)
 
 
 def _resolved_subscription_status(user: dict[str, Any]) -> str:
@@ -679,6 +707,7 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="User not found")
 
     user = _hydrate_users(supa, [profile[0]])[0]
+    user = _enrich_subscription_from_revenuecat_api(user, user_id)
 
     workouts = (
         supa.table("completed_workouts")

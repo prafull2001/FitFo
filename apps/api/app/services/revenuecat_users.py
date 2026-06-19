@@ -128,6 +128,115 @@ def upsert_user_mapping(
     return rows[0] if rows else payload
 
 
+def _status_from_client_snapshot(
+    *,
+    is_active: bool,
+    period_type: Optional[str],
+    unsubscribe_detected_at: Optional[str],
+    billing_issue_detected_at: Optional[str],
+    expires_at: Optional[str],
+) -> str:
+    if billing_issue_detected_at and is_active:
+        return STATUS_ACTIVE
+    if not is_active:
+        return STATUS_EXPIRED
+    if unsubscribe_detected_at:
+        return STATUS_CANCELLED
+    if period_type == "trial":
+        return STATUS_TRIALING
+    if is_active:
+        return STATUS_ACTIVE
+    return STATUS_UNKNOWN
+
+
+def apply_client_snapshot(
+    *,
+    supabase_user_id: str,
+    subscription_status: Optional[str] = None,
+    product_id: Optional[str] = None,
+    trial_started_at: Optional[str] = None,
+    expires_at: Optional[str] = None,
+) -> Optional[dict]:
+    """Apply a lightweight subscription snapshot sent by the mobile SDK."""
+    if not supabase_user_id:
+        return None
+
+    status = _clean_str(subscription_status)
+    product = _clean_str(product_id)
+    trial_started = _clean_str(trial_started_at)
+    expires = _clean_str(expires_at)
+
+    if not any([status, product, trial_started, expires]):
+        return None
+
+    fields: dict[str, Any] = {
+        "updated_at": _utc_now_iso(),
+        "last_event_type": "CLIENT_SYNC",
+        "last_event_at": _utc_now_iso(),
+    }
+    if status:
+        fields["subscription_status"] = status.lower()
+    if product:
+        fields["product_id"] = product
+    if trial_started:
+        fields["trial_started_at"] = trial_started
+    if expires:
+        fields["expires_at"] = expires
+
+    supa = get_supabase()
+    result = (
+        supa.table(TABLE_NAME)
+        .update(fields)
+        .eq("supabase_user_id", supabase_user_id)
+        .execute()
+    )
+    rows = result.data or []
+    if rows:
+        return rows[0]
+
+    _LOG.info(
+        "RC client snapshot: no revenuecat_users row for supabase_user_id=%s",
+        supabase_user_id,
+    )
+    return None
+
+
+def snapshot_from_client_payload(payload: Mapping[str, Any]) -> dict[str, Optional[str]]:
+    """Normalize the mobile sync payload into DB column values."""
+    period_type = _clean_str(payload.get("period_type"))
+    if period_type:
+        period_type = period_type.lower()
+
+    is_active = payload.get("is_active") is True
+    unsubscribe_detected_at = _clean_str(payload.get("unsubscribe_detected_at"))
+    billing_issue_detected_at = _clean_str(payload.get("billing_issue_detected_at"))
+    expires_at = _clean_str(payload.get("expires_at"))
+    explicit_status = _clean_str(payload.get("subscription_status"))
+
+    status = (
+        explicit_status.lower()
+        if explicit_status
+        else _status_from_client_snapshot(
+            is_active=is_active,
+            period_type=period_type,
+            unsubscribe_detected_at=unsubscribe_detected_at,
+            billing_issue_detected_at=billing_issue_detected_at,
+            expires_at=expires_at,
+        )
+    )
+
+    trial_started_at = _clean_str(payload.get("trial_started_at"))
+    if not trial_started_at and period_type == "trial":
+        trial_started_at = _clean_str(payload.get("purchase_date"))
+
+    return {
+        "subscription_status": status,
+        "product_id": _clean_str(payload.get("product_id")),
+        "trial_started_at": trial_started_at,
+        "expires_at": expires_at,
+    }
+
+
 def _status_for_event(event_type: str) -> Optional[str]:
     if event_type in ("TRIAL_STARTED",):
         return STATUS_TRIALING

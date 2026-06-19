@@ -484,6 +484,7 @@ export function ScheduleWorkoutModal({
                               ) : null}
                               <WorkoutTargetIcon
                                 color={isSelected ? accent : theme.colors.textMuted}
+                                size={36}
                               />
                               <Text
                                 numberOfLines={2}
@@ -609,7 +610,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     headerTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.2,
@@ -623,29 +624,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     cardContent: {
       paddingHorizontal: 20,
-      paddingTop: 14,
-      paddingBottom: 24,
-      gap: 18,
+      paddingTop: 12,
+      paddingBottom: 20,
+      gap: 14,
     },
     cardContentCompact: {
       paddingHorizontal: 18,
-      paddingTop: 12,
-      paddingBottom: 20,
-      gap: 16,
+      paddingTop: 10,
+      paddingBottom: 18,
+      gap: 12,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 26,
-      lineHeight: 32,
+      fontSize: 22,
+      lineHeight: 28,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.5,
+      letterSpacing: -0.4,
     },
     subtitle: {
-      marginTop: -8,
+      marginTop: -6,
       color: theme.colors.textMuted,
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: 13,
+      lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
@@ -699,11 +700,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingRight: 8,
     },
     workoutCard: {
-      width: 148,
-      minHeight: 156,
-      borderRadius: 18,
-      padding: 14,
-      gap: 10,
+      width: 132,
+      minHeight: 138,
+      borderRadius: 16,
+      padding: 12,
+      gap: 8,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -731,17 +732,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutCardTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.3,
+      letterSpacing: -0.25,
     },
     workoutCardTitleMuted: {
       color: theme.colors.textMuted,
     },
     workoutCardMeta: {
       color: theme.colors.textMuted,
-      fontSize: 12,
+      fontSize: 11,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
@@ -788,9 +789,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
-      minHeight: 54,
+      minHeight: 48,
       paddingHorizontal: 18,
-      paddingVertical: 14,
+      paddingVertical: 12,
       ...theme.shadows.primary,
     },
     primaryButtonDisabled: {
@@ -800,9 +801,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface,
       flexShrink: 1,
       fontFamily: "Satoshi-Bold",
-      fontSize: 16,
+      fontSize: 15,
       fontWeight: "800",
-      lineHeight: 20,
+      lineHeight: 18,
       textAlign: "center",
     },
   });
