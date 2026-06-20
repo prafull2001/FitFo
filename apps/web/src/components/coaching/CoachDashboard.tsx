@@ -229,7 +229,7 @@ export function CoachDashboard() {
             Fitfo coaching
           </p>
           <p
-            className="mt-2 truncate text-[26px] font-bold leading-none tracking-[-0.5px] text-text-primary"
+            className="mt-2 truncate text-[26px] font-bold leading-tight tracking-[-0.5px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {coachName}
