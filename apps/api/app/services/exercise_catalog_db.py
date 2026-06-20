@@ -89,17 +89,27 @@ def get_exercise(exercise_id: str) -> Optional[dict]:
     return _attach_media_urls(rows[0])
 
 
+_RESOLVE_STOP_WORDS = frozenset({
+    "the", "and", "for", "with", "arm", "leg", "single", "double",
+    "both", "one", "two", "bar", "grip",
+})
+
+
 def resolve_exercise_by_name(name: str) -> Optional[dict]:
     """Find an exercise by display name (case-insensitive) or alias.
 
-    Does not filter by catalog_visible so legacy exercises are still
-    resolvable when the workout log references them by name.
+    Preference order:
+    1. Exact name match with media
+    2. Alias match with media
+    3. Word-based fuzzy search on catalog_visible exercises (most specific
+       word first) — handles legacy names like "Pec dec" finding "Machine Pec Fly"
+    4. Exact name match without media (last resort)
     """
     from app.data.exercise_catalog import normalize_name
 
     supa = get_supabase()
 
-    # Try case-insensitive name match — prefer rows that have media.
+    # 1. Exact name match — return immediately if it has media.
     result = (
         supa.table("exercises")
         .select(_EXERCISE_COLS)
@@ -107,12 +117,12 @@ def resolve_exercise_by_name(name: str) -> Optional[dict]:
         .eq("status", "approved")
         .execute()
     )
-    rows = result.data or []
-    if rows:
-        with_media = [r for r in rows if r.get("poster_path")]
-        return _attach_media_urls((with_media or rows)[0])
+    exact_rows = result.data or []
+    exact_with_media = [r for r in exact_rows if r.get("poster_path")]
+    if exact_with_media:
+        return _attach_media_urls(exact_with_media[0])
 
-    # Try alias
+    # 2. Alias match.
     norm = normalize_name(name)
     alias_result = (
         supa.table("exercise_aliases")
@@ -122,9 +132,36 @@ def resolve_exercise_by_name(name: str) -> Optional[dict]:
         .execute()
     )
     alias_rows = alias_result.data or []
-    if not alias_rows:
-        return None
-    return get_exercise(alias_rows[0]["exercise_id"])
+    if alias_rows:
+        ex = get_exercise(alias_rows[0]["exercise_id"])
+        if ex and ex.get("poster_url"):
+            return ex
+
+    # 3. Word-based fuzzy search on catalog_visible exercises.
+    # Sort words longest-first (most specific) to avoid overly broad matches.
+    words = sorted(
+        [w for w in name.lower().split() if len(w) >= 3 and w not in _RESOLVE_STOP_WORDS],
+        key=lambda w: -len(w),
+    )
+    for word in words:
+        fuzzy = (
+            supa.table("exercises")
+            .select(_EXERCISE_COLS)
+            .eq("catalog_visible", True)
+            .ilike("name", f"%{word}%")
+            .eq("status", "approved")
+            .limit(5)
+            .execute()
+        )
+        fuzzy_with_media = [r for r in (fuzzy.data or []) if r.get("poster_path")]
+        if fuzzy_with_media:
+            return _attach_media_urls(fuzzy_with_media[0])
+
+    # 4. Fall back to exact match even without media.
+    if exact_rows:
+        return _attach_media_urls(exact_rows[0])
+
+    return None
 
 
 def _load_aliases(exercise_ids: list[str]) -> dict[str, list[str]]:
