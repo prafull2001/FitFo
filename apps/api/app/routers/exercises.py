@@ -10,6 +10,15 @@ from app.services import exercise_catalog_db
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 
+@router.get("/resolve", response_model=ExerciseResponse)
+def resolve_exercise(name: str = Query(..., description="Exercise display name")) -> ExerciseResponse:
+    """Resolve an exercise by display name or alias. Used by mobile when only name is available."""
+    row = exercise_catalog_db.resolve_exercise_by_name(name)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Exercise not found.")
+    return ExerciseResponse(**row)
+
+
 @router.get("", response_model=list[ExerciseResponse])
 def list_exercises(
     coarse_group: Optional[str] = Query(default=None),

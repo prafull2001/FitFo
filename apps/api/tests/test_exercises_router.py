@@ -61,6 +61,12 @@ class ExercisesRouterTests(unittest.TestCase):
             return_value=row,
         )
 
+    def _patch_resolve(self, row=None):
+        return patch(
+            "app.routers.exercises.exercise_catalog_db.resolve_exercise_by_name",
+            return_value=row,
+        )
+
     def test_list_exercises_returns_200_with_rows(self):
         with self._patch_list():
             resp = self.client.get("/exercises")
@@ -116,3 +122,20 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertIn("benefits", body[0])
         self.assertIn("step_instructions", body[0])
         self.assertIn("catalog_visible", body[0])
+
+    def test_resolve_returns_exercise_by_name(self):
+        row = _fake_rows(1)[0]
+        row["name"] = "Barbell Bench Press"
+        with self._patch_resolve(row):
+            resp = self.client.get("/exercises/resolve?name=Barbell+Bench+Press")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["name"], "Barbell Bench Press")
+
+    def test_resolve_returns_404_when_not_found(self):
+        with self._patch_resolve(None):
+            resp = self.client.get("/exercises/resolve?name=Nonexistent+Exercise")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_resolve_requires_name_param(self):
+        resp = self.client.get("/exercises/resolve")
+        self.assertEqual(resp.status_code, 422)
