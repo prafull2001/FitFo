@@ -152,3 +152,175 @@ class ExerciseCatalogDbTests(unittest.TestCase):
         self.assertEqual(entry.default_sets, 3)
         self.assertEqual(entry.default_reps, 10)
         self.assertEqual(entry.default_rest_sec, 90)
+
+
+# ── New helper tests ──────────────────────────────────────────────────────────
+
+class GetExerciseByIdTests(unittest.TestCase):
+    def _mock_supa(self, rows):
+        mock = MagicMock()
+        chain = MagicMock()
+        chain.execute.return_value = MagicMock(data=rows)
+        chain.eq.return_value = chain
+        chain.select.return_value = chain
+        inner = MagicMock()
+        inner.select.return_value = chain
+        mock.table.return_value = inner
+        return mock
+
+    def test_returns_exercise_dict(self):
+        from app.services import exercise_catalog_db as db
+        row = _fake_exercise_row(id="lat_pulldown", name="Lat Pulldown",
+                                 coarse_group="back")
+        supa = self._mock_supa([row])
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa):
+            result = db.get_exercise_by_id("lat_pulldown")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["id"], "lat_pulldown")
+
+    def test_returns_none_for_missing(self):
+        from app.services import exercise_catalog_db as db
+        supa = self._mock_supa([])
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa):
+            result = db.get_exercise_by_id("no_such_exercise")
+        self.assertIsNone(result)
+
+
+class GetAliasMapTests(unittest.TestCase):
+    def _mock_supa_for_aliases(self, exercise_rows, alias_rows):
+        mock = MagicMock()
+
+        ex_chain = MagicMock()
+        ex_chain.execute.return_value = MagicMock(data=exercise_rows)
+        ex_chain.select.return_value = ex_chain
+        ex_chain.in_.return_value = ex_chain
+
+        alias_chain = MagicMock()
+        alias_chain.execute.return_value = MagicMock(data=alias_rows)
+        alias_chain.select.return_value = alias_chain
+        alias_chain.in_.return_value = alias_chain
+
+        def table_side(name):
+            inner = MagicMock()
+            if name == "exercises":
+                inner.select.return_value = ex_chain
+            else:
+                inner.select.return_value = alias_chain
+            return inner
+
+        mock.table.side_effect = table_side
+        return mock
+
+    def test_includes_display_name_as_first_alias(self):
+        from app.services import exercise_catalog_db as db
+        supa = self._mock_supa_for_aliases(
+            exercise_rows=[{"id": "lat_pulldown", "name": "Lat Pulldown"}],
+            alias_rows=[{"exercise_id": "lat_pulldown", "alias": "lat pull down"}],
+        )
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=supa):
+            result = db.get_alias_map(["lat_pulldown"])
+        self.assertIn("lat_pulldown", result)
+        aliases = result["lat_pulldown"]
+        self.assertIn("Lat Pulldown", aliases)
+        self.assertIn("lat pull down", aliases)
+
+    def test_empty_ids_returns_empty(self):
+        from app.services import exercise_catalog_db as db
+        result = db.get_alias_map([])
+        self.assertEqual(result, {})
+
+
+class GetFallbacksTests(unittest.TestCase):
+    def test_returns_ordered_fallback_ids(self):
+        from app.services import exercise_catalog_db as db
+        mock = MagicMock()
+        chain = MagicMock()
+        chain.execute.return_value = MagicMock(data=[
+            {"fallback_id": "overhead_press"},
+            {"fallback_id": "db_shoulder_press"},
+        ])
+        chain.select.return_value = chain
+        chain.eq.return_value = chain
+        chain.order.return_value = chain
+        inner = MagicMock()
+        inner.select.return_value = chain
+        mock.table.return_value = inner
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=mock):
+            result = db.get_fallbacks_for_exercise("machine_shoulder_press")
+        self.assertEqual(result, ["overhead_press", "db_shoulder_press"])
+
+    def test_returns_empty_list_for_no_fallbacks(self):
+        from app.services import exercise_catalog_db as db
+        mock = MagicMock()
+        chain = MagicMock()
+        chain.execute.return_value = MagicMock(data=[])
+        chain.select.return_value = chain
+        chain.eq.return_value = chain
+        chain.order.return_value = chain
+        inner = MagicMock()
+        inner.select.return_value = chain
+        mock.table.return_value = inner
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=mock):
+            result = db.get_fallbacks_for_exercise("no_fallbacks_exercise")
+        self.assertEqual(result, [])
+
+
+class GetMediaTests(unittest.TestCase):
+    def test_returns_media_dict_with_video_key(self):
+        from app.services import exercise_catalog_db as db
+        mock = MagicMock()
+        chain = MagicMock()
+        chain.execute.return_value = MagicMock(data=[{
+            "id": "machine_shoulder_press",
+            "image_key": "machine-shoulder-press",
+            "poster_path": "movekit/v1/machine-shoulder-press/poster.webp",
+            "animation_path": "movekit/v1/machine-shoulder-press/animation.mp4",
+        }])
+        chain.select.return_value = chain
+        chain.eq.return_value = chain
+        inner = MagicMock()
+        inner.select.return_value = chain
+        mock.table.return_value = inner
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=mock):
+            result = db.get_media_for_exercise("machine_shoulder_press")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["video_key"], "machine-shoulder-press")
+        self.assertEqual(result["poster_path"], "movekit/v1/machine-shoulder-press/poster.webp")
+
+    def test_returns_none_for_missing_exercise(self):
+        from app.services import exercise_catalog_db as db
+        mock = MagicMock()
+        chain = MagicMock()
+        chain.execute.return_value = MagicMock(data=[])
+        chain.select.return_value = chain
+        chain.eq.return_value = chain
+        inner = MagicMock()
+        inner.select.return_value = chain
+        mock.table.return_value = inner
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=mock):
+            result = db.get_media_for_exercise("nonexistent")
+        self.assertIsNone(result)
+
+
+class SaveUnmatchedQueryTests(unittest.TestCase):
+    def test_calls_rpc_with_correct_params(self):
+        from app.services import exercise_catalog_db as db
+        mock = MagicMock()
+        rpc_chain = MagicMock()
+        rpc_chain.execute.return_value = MagicMock(data=None)
+        mock.rpc.return_value = rpc_chain
+        with patch("app.services.exercise_catalog_db.get_supabase", return_value=mock):
+            db.save_unmatched_query(
+                "front military press",
+                "front military press",
+                0.65,
+                suggested_exercise_id="machine_shoulder_press",
+                source="voice_workout",
+            )
+        mock.rpc.assert_called_once_with("upsert_unmatched_query", {
+            "p_query": "front military press",
+            "p_query_normalized": "front military press",
+            "p_confidence": 0.65,
+            "p_suggested_exercise_id": "machine_shoulder_press",
+            "p_source": "voice_workout",
+        })
