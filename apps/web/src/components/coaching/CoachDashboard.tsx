@@ -23,11 +23,11 @@ import {
 
 import {
   CoachingApiError,
-  clearCoachPasscode,
+  clearCoachToken,
+  coachLogin,
   fetchClientDeepDive,
   fetchCohort,
-  getCoachPasscode,
-  setCoachPasscode,
+  getCoachToken,
   type ClientDeepDive,
   type CohortClient,
   type CohortOverview,
@@ -62,7 +62,9 @@ export function CoachDashboard() {
   const [overview, setOverview] = useState<CohortOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [passcodeInput, setPasscodeInput] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
   const [selected, setSelected] = useState<CohortClient | null>(null);
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
@@ -76,10 +78,9 @@ export function CoachDashboard() {
       setOverview(data);
       setAuthed(true);
     } catch (e) {
-      if (e instanceof CoachingApiError && (e.status === 401 || e.status === 500)) {
-        clearCoachPasscode();
+      if (e instanceof CoachingApiError && e.status === 401) {
+        clearCoachToken();
         setAuthed(false);
-        setError(e.status === 401 ? "That passcode didn't work." : null);
       } else {
         setError(e instanceof Error ? e.message : "Failed to load dashboard.");
       }
@@ -89,19 +90,33 @@ export function CoachDashboard() {
   }, []);
 
   useEffect(() => {
-    if (getCoachPasscode()) void load();
+    if (getCoachToken()) void load();
   }, [load]);
 
-  const submitPasscode = (e: FormEvent) => {
+  const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!passcodeInput.trim()) return;
-    setCoachPasscode(passcodeInput.trim());
-    setPasscodeInput("");
-    void load();
+    if (!email.trim() || !password || signingIn) return;
+    setSigningIn(true);
+    setError(null);
+    try {
+      await coachLogin(email.trim(), password);
+      setPassword("");
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof CoachingApiError && err.status === 401
+          ? "Wrong email or password."
+          : err instanceof Error
+            ? err.message
+            : "Sign in failed.",
+      );
+    } finally {
+      setSigningIn(false);
+    }
   };
 
   const signOut = () => {
-    clearCoachPasscode();
+    clearCoachToken();
     setAuthed(false);
     setOverview(null);
     setSelected(null);
@@ -116,12 +131,12 @@ export function CoachDashboard() {
     );
   }, [overview?.clients, search]);
 
-  // ── Passcode gate ──────────────────────────────────────────────────────
+  // ── Email + password gate ──────────────────────────────────────────────
   if (!authed) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-bg px-6">
         <form
-          onSubmit={submitPasscode}
+          onSubmit={submitLogin}
           className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
         >
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
@@ -131,26 +146,44 @@ export function CoachDashboard() {
             className="mt-2 text-2xl font-bold text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Coach dashboard
+            Coach sign in
           </h1>
           <p className="mt-2 text-sm text-text-secondary">
-            Enter your coach passcode to view your cohort.
+            Sign in with your coach email and password.
           </p>
-          <input
-            type="password"
-            autoFocus
-            value={passcodeInput}
-            onChange={(ev) => setPasscodeInput(ev.target.value)}
-            placeholder="Passcode"
-            className="mt-5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-          {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+
+          <label className="mt-5 block text-xs font-medium text-text-secondary">
+            Email
+            <input
+              type="email"
+              autoFocus
+              autoComplete="email"
+              value={email}
+              onChange={(ev) => setEmail(ev.target.value)}
+              placeholder="you@example.com"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Password
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(ev) => setPassword(ev.target.value)}
+              placeholder="••••••••"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+
+          {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
           <button
             type="submit"
-            disabled={loading}
+            disabled={signingIn || !email.trim() || !password}
             className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
           >
-            {loading ? "Checking…" : "Enter dashboard"}
+            {signingIn ? "Signing in…" : "Sign in"}
           </button>
         </form>
       </main>

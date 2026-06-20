@@ -1143,7 +1143,7 @@ export const APP_TRANSLATION_SOURCES = [
   "tracked with fitfo",
   "Train it tomorrow.",
   "Train like",
-  "Train with creators",
+  "Train with Creators",
   "Train with the coaches you follow. Free, just follow and start.",
   "trainable",
   "Trainable",

@@ -155,7 +155,7 @@ const structuredData = {
       "@type": ["MobileApplication", "SoftwareApplication"],
       "@id": `${SITE_URL}/#app`,
       name: "Fitfo",
-      alternateName: "Fitfo Workout App",
+      alternateName: "FitFo: Train with Creators",
       url: SITE_URL,
       downloadUrl: APP_STORE_URL,
       operatingSystem: "iOS",

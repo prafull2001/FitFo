@@ -17,7 +17,7 @@ export async function POST(
   const { id } = await context.params;
   const body = await request.text();
   return proxyAdminApi(
-    `/admin/coaching/coaches/${encodeURIComponent(id)}/passcode`,
+    `/admin/coaching/coaches/${encodeURIComponent(id)}/password`,
     { method: "POST", body },
   );
 }

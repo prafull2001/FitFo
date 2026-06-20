@@ -762,7 +762,7 @@ export function AddWorkoutModal({
                     <View style={styles.creatorBannerText}>
                       <Text style={styles.creatorBannerEyebrow}>FEATURED</Text>
                       <Text style={styles.creatorBannerTitle}>
-                        Train with creators
+                        Train with Creators
                       </Text>
                       <Text style={styles.creatorBannerSubtitle}>
                         Real programs from coaches

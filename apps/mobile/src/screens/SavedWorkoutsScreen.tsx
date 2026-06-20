@@ -540,7 +540,7 @@ function CreatorSpotlightCard({
           </Text>
         </View>
         <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
-          Train with creators
+          Train with Creators
         </Text>
         <Text numberOfLines={1} style={styles.creatorSpotlightSub}>
           Coach-built programs

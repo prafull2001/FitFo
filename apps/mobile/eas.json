@@ -17,5 +17,6 @@
   },
   "submit": {
     "production": {}
-  }
+  },
+  "metadataPath": "./store.config.json"
 }

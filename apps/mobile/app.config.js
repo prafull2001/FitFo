@@ -2,16 +2,9 @@ const universalLinkHost =
   process.env.APP_UNIVERSAL_LINK_HOST ?? "www.fitfo.app";
 
 const STORE_DISPLAY_NAME = "FitFo";
-const BETA_DISPLAY_NAME = "FitFo: Train with Creators";
 
-// EAS preview/development builds (TestFlight internal beta) keep the longer
-// label; production App Store builds use the short home-screen name.
-const buildProfile = process.env.EAS_BUILD_PROFILE ?? "";
-const isBetaBuild =
-  buildProfile === "preview" || buildProfile === "development";
 const displayName =
-  process.env.APP_DISPLAY_NAME?.trim() ||
-  (isBetaBuild ? BETA_DISPLAY_NAME : STORE_DISPLAY_NAME);
+  process.env.APP_DISPLAY_NAME?.trim() || STORE_DISPLAY_NAME;
 
 export default {
   expo: {

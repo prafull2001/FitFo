@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services.coaching_auth import _sha256_hex
+from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
 router = APIRouter(
@@ -22,7 +22,7 @@ router = APIRouter(
     dependencies=[Depends(require_admin_users_access)],
 )
 
-_SELECT = "id, name, email, handle, brand_name, active, created_at, passcode_hash"
+_SELECT = "id, name, email, handle, brand_name, active, created_at, passcode_hash, password_hash"
 
 
 class CoachCreateRequest(BaseModel):
@@ -30,8 +30,12 @@ class CoachCreateRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=320)
     handle: Optional[str] = Field(default=None, max_length=40)
     brand_name: Optional[str] = Field(default=None, max_length=200)
-    passcode: Optional[str] = Field(default=None, min_length=4, max_length=128)
+    password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     active: bool = True
+
+
+class PasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6, max_length=128)
 
 
 class CoachUpdateRequest(BaseModel):
@@ -42,12 +46,8 @@ class CoachUpdateRequest(BaseModel):
     active: Optional[bool] = None
 
 
-class PasscodeRequest(BaseModel):
-    passcode: str = Field(..., min_length=4, max_length=128)
-
-
 def _coach_out(row: Dict[str, Any]) -> Dict[str, Any]:
-    """Never leak the hash; expose whether a passcode is set."""
+    """Never leak the hash; expose whether a password is set."""
     return {
         "id": row.get("id"),
         "name": row.get("name"),
@@ -56,6 +56,7 @@ def _coach_out(row: Dict[str, Any]) -> Dict[str, Any]:
         "brand_name": row.get("brand_name"),
         "active": row.get("active"),
         "created_at": row.get("created_at"),
+        "has_password": bool(row.get("password_hash")),
         "has_passcode": bool(row.get("passcode_hash")),
     }
 
@@ -88,8 +89,8 @@ def create_coach(body: CoachCreateRequest) -> Dict[str, Any]:
         payload["handle"] = body.handle.strip().lower()
     if body.brand_name:
         payload["brand_name"] = body.brand_name.strip()
-    if body.passcode:
-        payload["passcode_hash"] = _sha256_hex(body.passcode)
+    if body.password:
+        payload["password_hash"] = hash_password(body.password)
 
     try:
         res = get_coaching_supabase().table("coaching_coaches").insert(payload).execute()
@@ -133,13 +134,18 @@ def update_coach(coach_id: str, body: CoachUpdateRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Could not update coach: {exc}") from exc
 
 
-@router.post("/coaches/{coach_id}/passcode")
-def set_passcode(coach_id: str, body: PasscodeRequest) -> Dict[str, Any]:
+@router.post("/coaches/{coach_id}/password")
+def set_password(coach_id: str, body: PasswordRequest) -> Dict[str, Any]:
     try:
         res = (
             get_coaching_supabase()
             .table("coaching_coaches")
-            .update({"passcode_hash": _sha256_hex(body.passcode)})
+            .update(
+                {
+                    "password_hash": hash_password(body.password),
+                    "password_set_at": "now()",
+                }
+            )
             .eq("id", coach_id)
             .execute()
         )
@@ -151,4 +157,4 @@ def set_passcode(coach_id: str, body: PasscodeRequest) -> Dict[str, Any]:
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not set passcode: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Could not set password: {exc}") from exc

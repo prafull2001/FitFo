@@ -69,50 +69,46 @@ class CoachingAdminTests(unittest.TestCase):
         self._patch.stop()
         app.dependency_overrides.pop(require_admin_users_access, None)
 
-    def test_create_coach_hashes_passcode_and_hides_it(self):
+    def test_create_coach_hashes_password_and_hides_it(self):
         resp = self.client.post(
             "/admin/coaching/coaches",
-            json={"name": "Jacob", "email": "JACOB@x.com", "passcode": "secret123"},
+            json={"name": "Jacob", "email": "JACOB@x.com", "password": "secret123"},
         )
         self.assertEqual(resp.status_code, 201)
         body = resp.json()
-        self.assertTrue(body["has_passcode"])
-        self.assertNotIn("passcode_hash", body)  # never leaked
+        self.assertTrue(body["has_password"])
+        self.assertNotIn("password_hash", body)  # never leaked
         self.assertEqual(body["email"], "jacob@x.com")  # normalized
-        # stored hash matches sha256 of the raw passcode
-        self.assertEqual(
-            self.store["last_insert"]["passcode_hash"],
-            hashlib.sha256(b"secret123").hexdigest(),
-        )
+        # stored hash is a PBKDF2 string, not the raw password
+        stored = self.store["last_insert"]["password_hash"]
+        self.assertTrue(stored.startswith("pbkdf2:"))
+        self.assertNotIn("secret123", stored)
 
-    def test_set_passcode(self):
+    def test_set_password(self):
         resp = self.client.post(
-            "/admin/coaching/coaches/c1/passcode", json={"passcode": "newpass99"}
+            "/admin/coaching/coaches/c1/password", json={"password": "newpass99"}
         )
         self.assertEqual(resp.status_code, 200)
-        self.assertTrue(resp.json()["has_passcode"])
-        self.assertEqual(
-            self.store["last_update"]["passcode_hash"],
-            hashlib.sha256(b"newpass99").hexdigest(),
-        )
+        self.assertTrue(resp.json()["has_password"])
+        self.assertTrue(self.store["last_update"]["password_hash"].startswith("pbkdf2:"))
 
-    def test_passcode_min_length_enforced(self):
+    def test_password_min_length_enforced(self):
         resp = self.client.post(
-            "/admin/coaching/coaches/c1/passcode", json={"passcode": "ab"}
+            "/admin/coaching/coaches/c1/password", json={"password": "abc"}
         )
         self.assertEqual(resp.status_code, 422)
 
-    def test_list_coaches_reports_has_passcode(self):
+    def test_list_coaches_reports_has_password(self):
         self.store["rows"] = [
-            {"id": "c1", "name": "Jacob", "email": "j@x.com", "passcode_hash": "abc"},
-            {"id": "c2", "name": "Nuno", "email": "n@x.com", "passcode_hash": None},
+            {"id": "c1", "name": "Jacob", "email": "j@x.com", "password_hash": "pbkdf2:1:a:b"},
+            {"id": "c2", "name": "Nuno", "email": "n@x.com", "password_hash": None},
         ]
         resp = self.client.get("/admin/coaching/coaches")
         self.assertEqual(resp.status_code, 200)
         rows = resp.json()
-        self.assertEqual(rows[0]["has_passcode"], True)
-        self.assertEqual(rows[1]["has_passcode"], False)
-        self.assertNotIn("passcode_hash", rows[0])
+        self.assertEqual(rows[0]["has_password"], True)
+        self.assertEqual(rows[1]["has_password"], False)
+        self.assertNotIn("password_hash", rows[0])
 
 
 class CoachingAdminAuthTests(unittest.TestCase):

@@ -980,7 +980,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "tracked with fitfo": "通过 Fitfo 跟踪",
   "Train it tomorrow.": "明天训练它。",
   "Train like": "训练方式",
-  "Train with creators": "与创作者一起训练",
+  "Train with Creators": "与创作者一起训练",
   "Train with the coaches you follow. Free, just follow and start.": "与您关注的教练一起训练。免费，只需关注并开始。",
   "trainable": "可训练的",
   "Trainable": "可训练的",

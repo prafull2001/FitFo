@@ -1,0 +1,25 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "info": {
+      "en-US": {
+        "title": "FitFo: Train with Creators",
+        "subtitle": "TikTok & Reels workout tracker",
+        "description": "FitFo lets you import your favorite fitness videos and turn them into real workouts in seconds. Whether it is a creator you already love, a routine you found online, or a video you want to save for later, FitFo helps you turn scattered content into something actionable.\n\nWith FitFo, you can:\n• Import fitness videos you already like\n• Turn them into structured workouts\n• Follow workouts in a cleaner, easier format\n• Stay consistent with routines built from content you actually enjoy\n\nInstead of scrolling, guessing, and replaying videos over and over, FitFo helps you go from inspiration to execution. Train with the content you already love, now organized into workouts that make sense.",
+        "keywords": [
+          "fitness",
+          "workout",
+          "TikTok",
+          "Instagram",
+          "Reels",
+          "creators",
+          "gym",
+          "training"
+        ],
+        "marketingUrl": "https://www.fitfo.app",
+        "supportUrl": "https://www.fitfo.app/support",
+        "privacyPolicyUrl": "https://www.fitfo.app/privacy"
+      }
+    }
+  }
+}

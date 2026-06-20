@@ -17,7 +17,7 @@ interface Coach {
   brand_name: string | null;
   active: boolean | null;
   created_at: string | null;
-  has_passcode: boolean;
+  has_password: boolean;
 }
 
 const BASE = "/api/admin/coaching/coaches";
@@ -59,12 +59,12 @@ export default function AdminCoachingPage() {
   const [email, setEmail] = useState("");
   const [handle, setHandle] = useState("");
   const [brand, setBrand] = useState("");
-  const [passcode, setPasscode] = useState("");
+  const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const [passcodeTarget, setPasscodeTarget] = useState<Coach | null>(null);
-  const [newPasscode, setNewPasscode] = useState("");
-  const [passcodeSaving, setPasscodeSaving] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState<Coach | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -102,14 +102,14 @@ export default function AdminCoachingPage() {
           email: email.trim(),
           handle: handle.trim() || undefined,
           brand_name: brand.trim() || undefined,
-          passcode: passcode.trim() || undefined,
+          password: password.trim() || undefined,
         }),
       });
       setName("");
       setEmail("");
       setHandle("");
       setBrand("");
-      setPasscode("");
+      setPassword("");
       setSuccess("Coach created.");
       await refresh();
     } catch (e) {
@@ -119,34 +119,34 @@ export default function AdminCoachingPage() {
     }
   };
 
-  const openPasscodeDialog = (c: Coach) => {
-    setPasscodeTarget(c);
-    setNewPasscode("");
+  const openPasswordDialog = (c: Coach) => {
+    setPasswordTarget(c);
+    setNewPassword("");
     setError(null);
   };
 
-  const savePasscode = async () => {
-    if (!passcodeTarget || passcodeSaving) return;
-    const pc = newPasscode.trim();
-    if (pc.length < 4) {
-      setError("Passcode must be at least 4 characters.");
+  const savePassword = async () => {
+    if (!passwordTarget || passwordSaving) return;
+    const pc = newPassword.trim();
+    if (pc.length < 6) {
+      setError("Password must be at least 6 characters.");
       return;
     }
-    setPasscodeSaving(true);
+    setPasswordSaving(true);
     setError(null);
     try {
-      await api(`${BASE}/${passcodeTarget.id}/passcode`, {
+      await api(`${BASE}/${passwordTarget.id}/password`, {
         method: "POST",
-        body: JSON.stringify({ passcode: pc }),
+        body: JSON.stringify({ password: pc }),
       });
-      setPasscodeTarget(null);
-      setNewPasscode("");
-      setSuccess(`Passcode updated for ${passcodeTarget.name ?? passcodeTarget.email}.`);
+      setPasswordTarget(null);
+      setNewPassword("");
+      setSuccess(`Password updated for ${passwordTarget.name ?? passwordTarget.email}.`);
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to set passcode.");
+      setError(e instanceof Error ? e.message : "Failed to set password.");
     } finally {
-      setPasscodeSaving(false);
+      setPasswordSaving(false);
     }
   };
 
@@ -183,7 +183,7 @@ export default function AdminCoachingPage() {
                 Coaches
               </h1>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-secondary">
-                Create coaches and set their dashboard passcode. Coaches sign in at{" "}
+                Create coaches and set their dashboard password. Coaches sign in at{" "}
                 <code className="rounded-md bg-surface-muted px-1.5 py-0.5 text-xs text-text-primary">
                   /coaching/dashboard
                 </code>
@@ -236,7 +236,7 @@ export default function AdminCoachingPage() {
                 New coach
               </h2>
               <p className="mt-1 text-xs text-text-muted">
-                Passcode can be set now or later from the table.
+                Password can be set now or later from the table.
               </p>
 
               <div className="mt-5 flex flex-col gap-4">
@@ -275,11 +275,11 @@ export default function AdminCoachingPage() {
                     placeholder="JO Coaching"
                   />
                 </Field>
-                <Field label="Passcode" hint="Optional · min 4 characters">
+                <Field label="Password" hint="Optional · min 6 characters">
                   <input
                     className={inputCls}
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••"
                     autoComplete="new-password"
                   />
@@ -306,7 +306,7 @@ export default function AdminCoachingPage() {
                   All coaches
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  Manage passcodes and activation status.
+                  Manage passwords and activation status.
                 </p>
               </div>
               <button
@@ -325,7 +325,7 @@ export default function AdminCoachingPage() {
                   <tr className="border-b border-border-soft">
                     <th className="px-5 py-3 font-medium sm:px-6">Coach</th>
                     <th className="px-5 py-3 font-medium sm:px-6">Handle</th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Passcode</th>
+                    <th className="px-5 py-3 font-medium sm:px-6">Password</th>
                     <th className="px-5 py-3 font-medium sm:px-6">Status</th>
                     <th className="px-5 py-3 font-medium sm:px-6">Actions</th>
                   </tr>
@@ -377,7 +377,7 @@ export default function AdminCoachingPage() {
                           )}
                         </td>
                         <td className="px-5 py-4 sm:px-6">
-                          {c.has_passcode ? (
+                          {c.has_password ? (
                             <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary-soft-text">
                               Set
                             </span>
@@ -402,10 +402,10 @@ export default function AdminCoachingPage() {
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
-                              onClick={() => openPasscodeDialog(c)}
+                              onClick={() => openPasswordDialog(c)}
                               className="rounded-lg border border-border-soft px-2.5 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
                             >
-                              Passcode
+                              Password
                             </button>
                             <button
                               type="button"
@@ -426,10 +426,10 @@ export default function AdminCoachingPage() {
         </div>
       </div>
 
-      {passcodeTarget ? (
+      {passwordTarget ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
-          onClick={() => !passcodeSaving && setPasscodeTarget(null)}
+          onClick={() => !passwordSaving && setPasswordTarget(null)}
         >
           <div
             className="w-full max-w-md rounded-2xl border border-border-soft bg-surface p-6 shadow-2xl"
@@ -439,35 +439,35 @@ export default function AdminCoachingPage() {
               className="text-lg font-bold text-text-primary"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              Set passcode
+              Set password
             </h3>
             <p className="mt-1 text-sm text-text-secondary">
-              For {passcodeTarget.name ?? passcodeTarget.email}
+              For {passwordTarget.name ?? passwordTarget.email}
             </p>
             <input
               className={`${inputCls} mt-4`}
-              value={newPasscode}
-              onChange={(e) => setNewPasscode(e.target.value)}
-              placeholder="min 4 characters"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="min 6 characters"
               autoFocus
               autoComplete="new-password"
             />
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                disabled={passcodeSaving}
-                onClick={() => setPasscodeTarget(null)}
+                disabled={passwordSaving}
+                onClick={() => setPasswordTarget(null)}
                 className="rounded-lg border border-border-soft px-4 py-2 text-sm text-text-secondary transition hover:text-text-primary disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={passcodeSaving || newPasscode.trim().length < 4}
-                onClick={() => void savePasscode()}
+                disabled={passwordSaving || newPassword.trim().length < 6}
+                onClick={() => void savePassword()}
                 className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright disabled:opacity-50"
               >
-                {passcodeSaving ? "Saving…" : "Save"}
+                {passwordSaving ? "Saving…" : "Save"}
               </button>
             </div>
           </div>

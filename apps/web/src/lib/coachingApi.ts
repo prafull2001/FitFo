@@ -17,6 +17,7 @@ export const COACHING_API_BASE = `${API_BASE}/coaching`;
 // session keeps working across the migration.
 const CLIENT_TOKEN_KEY = "fca.client_token";
 const COACH_PASSCODE_KEY = "fca.coach_passcode";
+const COACH_TOKEN_KEY = "fca.coach_token";
 
 export class CoachingApiError extends Error {
   constructor(
@@ -43,6 +44,28 @@ export function getClientToken(): string | null {
 
 export function getCoachPasscode(): string | null {
   return readStorage(COACH_PASSCODE_KEY);
+}
+
+export function getCoachToken(): string | null {
+  return readStorage(COACH_TOKEN_KEY);
+}
+
+function setCoachToken(token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COACH_TOKEN_KEY, token);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearCoachToken(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(COACH_TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function setCoachPasscode(passcode: string): void {
@@ -82,8 +105,13 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     const token = getClientToken();
     if (token) finalHeaders["X-Client-Token"] = token;
   } else if (auth === "coach") {
-    const passcode = getCoachPasscode();
-    if (passcode) finalHeaders["X-Coach-Passcode"] = passcode;
+    const token = getCoachToken();
+    if (token) {
+      finalHeaders["X-Coach-Token"] = token;
+    } else {
+      const passcode = getCoachPasscode();
+      if (passcode) finalHeaders["X-Coach-Passcode"] = passcode;
+    }
   }
 
   const res = await fetch(`${COACHING_API_BASE}${path}`, {
@@ -166,7 +194,30 @@ export function fetchLegalDoc(slug: string): Promise<{ doc: LegalDoc }> {
   return request<{ doc: LegalDoc }>(`/legal-docs?slug=${encodeURIComponent(slug)}`);
 }
 
-// ─── Coach dashboard (me-cohort, passcode-gated) ────────────────────────
+// ─── Coach auth (email + password) ──────────────────────────────────────
+
+export interface CoachProfile {
+  id: string;
+  name: string | null;
+  handle: string | null;
+  brand_name: string | null;
+  email: string | null;
+}
+
+/** Sign a coach in with email + password; stores the session token. */
+export async function coachLogin(
+  email: string,
+  password: string,
+): Promise<CoachProfile> {
+  const res = await request<{ token: string; coach: CoachProfile }>("/coach-login", {
+    method: "POST",
+    body: { email, password },
+  });
+  setCoachToken(res.token);
+  return res.coach;
+}
+
+// ─── Coach dashboard (me-cohort, token-gated) ───────────────────────────
 
 export interface CohortAdherence {
   workout_adherence_pct: number | null;

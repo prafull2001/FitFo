@@ -10,13 +10,40 @@ as plain dicts to guarantee byte-parity with the originals.
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from app.services import coaching_public
+from app.services import coaching_auth, coaching_public
 from app.services.coaching_db import SupabaseNotConfiguredError
 
 router = APIRouter(prefix="/coaching", tags=["coaching"])
+
+
+class CoachLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+@router.post("/coach-login")
+def coach_login(body: CoachLoginRequest) -> Dict[str, Any]:
+    """Authenticate a coach by email + password; return a session token + profile."""
+    try:
+        coach = coaching_auth.authenticate_coach(body.email, body.password)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not coach:
+        raise HTTPException(status_code=401, detail="invalid_credentials")
+    return {
+        "token": coaching_auth.mint_coach_token(coach["id"]),
+        "coach": {
+            "id": coach["id"],
+            "name": coach.get("name"),
+            "handle": coach.get("handle"),
+            "brand_name": coach.get("brand_name"),
+            "email": coach.get("email"),
+        },
+    }
 
 
 @router.api_route("/me-coach-public", methods=["GET", "POST"])
