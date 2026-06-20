@@ -97,7 +97,13 @@ export function ExerciseFormGuide({
         <Pressable style={StyleSheet.absoluteFillObject} onPress={onClose} />
 
         <View style={styles.sheet}>
-          <View style={styles.handle} />
+          {/* Header: handle + close button */}
+          <View style={styles.header}>
+            <View style={styles.handle} />
+            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
+              <Ionicons name="close" size={20} color={C.textSecondary} />
+            </Pressable>
+          </View>
 
           {/* Media area */}
           {hasMedia && (
@@ -243,15 +249,26 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       maxHeight: "96%",
       flex: 1,
     },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingTop: 8,
+      paddingBottom: 4,
+      paddingHorizontal: 16,
+    },
     handle: {
-      alignSelf: "center",
       width: 38,
       height: 4,
       borderRadius: 2,
       backgroundColor: C.border,
-      marginTop: 8,
-      marginBottom: 4,
       opacity: 0.7,
+    },
+    closeBtn: {
+      position: "absolute",
+      right: 16,
+      top: 8,
+      padding: 4,
     },
     mediaBox: {
       width: SCREEN_WIDTH,
