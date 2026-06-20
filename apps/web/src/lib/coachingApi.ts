@@ -204,6 +204,7 @@ export interface CoachProfile {
   email: string | null;
   bio?: string | null;
   pitch?: string | null;
+  photo_url?: string | null;
   timezone?: string | null;
   created_at?: string | null;
 }
@@ -296,6 +297,30 @@ export function updateCoachProfile(patch: CoachProfileUpdate): Promise<CoachProf
     method: "PATCH",
     body: patch,
   }).then((r) => r.coach);
+}
+
+/** Upload the coach's avatar/PFP (multipart) and return the updated profile. */
+export async function uploadCoachAvatar(file: File): Promise<CoachProfile> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${COACHING_API_BASE}/me/avatar`, {
+    method: "POST",
+    headers: token ? { "X-Coach-Token": token } : {},
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  const data = (await res.json()) as { coach: CoachProfile };
+  return data.coach;
 }
 
 export function updateCoachPassword(password: string): Promise<void> {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -117,7 +118,15 @@ export function CoachingScreen({
           {/* Coach */}
           <View style={styles.coachCard}>
             <View style={styles.coachAvatar}>
-              <Ionicons color={theme.colors.surface} name="barbell" size={20} />
+              {me.coach?.photo_url ? (
+                <Image
+                  source={{ uri: me.coach.photo_url }}
+                  style={styles.coachAvatarImg}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Ionicons color={theme.colors.surface} name="barbell" size={20} />
+              )}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.coachEyebrow}>YOUR COACH</Text>
@@ -127,6 +136,7 @@ export function CoachingScreen({
               ) : null}
             </View>
           </View>
+          {me.coach?.bio ? <Text style={styles.coachBio}>{me.coach.bio}</Text> : null}
 
           {/* This week */}
           {me.program && week ? (
@@ -320,6 +330,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
+      overflow: "hidden",
+    },
+    coachAvatarImg: {
+      width: "100%",
+      height: "100%",
+    },
+    coachBio: {
+      color: theme.colors.textSecondary,
+      fontFamily: "satoshi",
+      fontSize: 14,
+      lineHeight: 20,
+      paddingHorizontal: 2,
+      marginTop: -6,
     },
     coachEyebrow: {
       color: theme.colors.textMuted,

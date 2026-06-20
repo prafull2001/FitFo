@@ -223,7 +223,14 @@ export interface CoachingProgram {
 export interface CoachingClientMe {
   linked: boolean;
   my_username?: string | null;
-  coach?: { id: string; name?: string | null; handle?: string | null; brand_name?: string | null } | null;
+  coach?: {
+    id: string;
+    name?: string | null;
+    handle?: string | null;
+    brand_name?: string | null;
+    photo_url?: string | null;
+    bio?: string | null;
+  } | null;
   client?: {
     id: string;
     name?: string | null;

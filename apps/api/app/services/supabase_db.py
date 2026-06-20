@@ -1837,6 +1837,30 @@ def upload_profile_avatar_bytes(profile_id: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+def coach_avatar_object_storage_path(coach_id: str) -> str:
+    return f"coaches/{coach_id}"
+
+
+def upload_coach_avatar_bytes(coach_id: str, data: bytes) -> str:
+    """Upload a coaching coach's avatar (validated) and return its public URL.
+
+    Reuses the public profile-avatars bucket under a ``coaches/`` prefix.
+    """
+    if len(data) > AVATAR_MAX_UPLOAD_BYTES:
+        raise ValueError("Photo must be smaller than 2.5 MB.")
+    content_type = detect_profile_image_payload(data)
+    bucket = _avatar_bucket()
+    path = coach_avatar_object_storage_path(coach_id)
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
 def update_profile_avatar_url(profile_id: str, avatar_url: Optional[str]) -> Dict[str, Any]:
     """Set or clear ``profiles.avatar_url`` for one user."""
     supa = get_supabase()

@@ -7,10 +7,10 @@ to the single-client deep dive.
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.services import coaching_client, coaching_cohort, coaching_programs
+from app.services import coaching_client, coaching_cohort, coaching_programs, supabase_db
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -52,7 +52,7 @@ class CoachPasswordRequest(BaseModel):
 
 
 _COACH_PROFILE_SELECT = (
-    "id, name, email, handle, brand_name, bio, pitch, timezone, created_at"
+    "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, created_at"
 )
 
 
@@ -118,6 +118,36 @@ def update_me(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update profile: {exc}") from exc
+
+
+@router.post("/me/avatar")
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        raw = await file.read()
+        if len(raw) > supabase_db.AVATAR_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Photo must be smaller than 2.5 MB.")
+        url = supabase_db.upload_coach_avatar_bytes(coach["id"], raw)
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .update({"photo_url": url})
+            .eq("id", coach["id"])
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        return {"coach": _coach_profile_out(res.data[0])}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not upload photo: {exc}") from exc
 
 
 @router.post("/me/password")

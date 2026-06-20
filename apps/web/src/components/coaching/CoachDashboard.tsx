@@ -5,17 +5,19 @@ import {
   useEffect,
   useMemo,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from "react";
 import {
+  Camera,
   Dumbbell,
   Flag,
   LayoutDashboard,
   LogOut,
   Menu,
   Search,
-  Settings,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -32,6 +34,7 @@ import {
   unlinkClientProfile,
   updateCoachPassword,
   updateCoachProfile,
+  uploadCoachAvatar,
   type ClientDeepDive,
   type CoachProfile,
   type CohortClient,
@@ -211,14 +214,14 @@ export function CoachDashboard() {
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
     { key: "programs", label: "Programs", icon: Dumbbell },
-    { key: "settings", label: "Settings", icon: Settings },
+    { key: "settings", label: "Profile", icon: UserRound },
   ];
 
   const navLabels: Record<View, string> = {
     overview: "Overview",
     clients: "Clients",
     programs: "Programs",
-    settings: "Settings",
+    settings: "Profile",
   };
 
   const Sidebar = (
@@ -346,6 +349,8 @@ export function CoachDashboard() {
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
+                clientCount={overview.clients.length}
+                activeCount={stats?.active_clients ?? 0}
                 onSaved={(updated) =>
                   setOverview((prev) =>
                     prev
@@ -747,11 +752,21 @@ function LinkFitfoAccount({
   );
 }
 
+function initialsFrom(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (name.slice(0, 2) || "?").toUpperCase();
+}
+
 function CoachSettingsPanel({
   coach,
+  clientCount,
+  activeCount,
   onSaved,
 }: {
   coach: Record<string, unknown> & { id: string };
+  clientCount: number;
+  activeCount: number;
   onSaved: (updated: CoachProfile) => void;
 }) {
   const [name, setName] = useState(coachField(coach.name));
@@ -759,11 +774,30 @@ function CoachSettingsPanel({
   const [handle, setHandle] = useState(coachField(coach.handle).replace(/^@/, ""));
   const [email, setEmail] = useState(coachField(coach.email));
   const [bio, setBio] = useState(coachField(coach.bio));
+  const [photoUrl, setPhotoUrl] = useState(coachField(coach.photo_url) || null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setAvatarBusy(true);
+    setError(null);
+    try {
+      const updated = await uploadCoachAvatar(file);
+      setPhotoUrl(updated.photo_url ?? null);
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -782,12 +816,8 @@ function CoachSettingsPanel({
       onSaved(updated);
 
       if (password) {
-        if (password.length < 6) {
-          throw new Error("Password must be at least 6 characters.");
-        }
-        if (password !== confirmPassword) {
-          throw new Error("Passwords do not match.");
-        }
+        if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+        if (password !== confirmPassword) throw new Error("Passwords do not match.");
         await updateCoachPassword(password);
         setPassword("");
         setConfirmPassword("");
@@ -802,107 +832,261 @@ function CoachSettingsPanel({
   };
 
   return (
-    <form onSubmit={submit} className="w-full space-y-6">
-      <section className="rounded-2xl border border-border-soft bg-surface p-6">
-        <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
-        <p className="mt-1 text-sm text-text-muted">
-          Update how your name appears in the dashboard and to clients.
-        </p>
-
-        <label className="mt-5 block text-xs font-medium text-text-secondary">
-          Display name
-          <input
-            value={name}
-            onChange={(ev) => setName(ev.target.value)}
-            required
-            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
-
-        <label className="mt-3 block text-xs font-medium text-text-secondary">
-          Brand name
-          <input
-            value={brandName}
-            onChange={(ev) => setBrandName(ev.target.value)}
-            placeholder="AK Coaching"
-            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
-
-        <label className="mt-3 block text-xs font-medium text-text-secondary">
-          Handle
-          <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
-            <span className="px-3 py-3 text-text-muted">@</span>
-            <input
-              value={handle}
-              onChange={(ev) => setHandle(ev.target.value.replace(/^@/, ""))}
-              placeholder="ak-coaching"
-              className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none"
-            />
+    <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
+      {/* Editor */}
+      <form onSubmit={submit} className="space-y-6">
+        {/* Avatar + stats */}
+        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+          <div className="flex items-center gap-5">
+            <div className="relative">
+              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
+                {photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photoUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  initialsFrom(name || brandName || "Coach")
+                )}
+              </div>
+              <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg transition hover:bg-primary-bright">
+                {avatarBusy ? (
+                  <span className="text-[10px] font-bold">…</span>
+                ) : (
+                  <Camera size={15} />
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={onPickAvatar}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <div className="grid flex-1 grid-cols-2 gap-3">
+              <ProfileStat label="Total clients" value={clientCount} />
+              <ProfileStat label="Active" value={activeCount} />
+            </div>
           </div>
-        </label>
+        </section>
 
-        <label className="mt-3 block text-xs font-medium text-text-secondary">
-          Email
-          <input
-            type="email"
-            value={email}
-            onChange={(ev) => setEmail(ev.target.value)}
-            required
-            autoComplete="email"
-            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
+        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+          <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
+          <p className="mt-1 text-sm text-text-muted">
+            This is how you show up to clients in the app.
+          </p>
 
-        <label className="mt-3 block text-xs font-medium text-text-secondary">
-          Bio
-          <textarea
-            value={bio}
-            onChange={(ev) => setBio(ev.target.value)}
-            rows={4}
-            placeholder="Short intro for clients…"
-            className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
-      </section>
+          <label className="mt-5 block text-xs font-medium text-text-secondary">
+            Display name
+            <input
+              value={name}
+              onChange={(ev) => setName(ev.target.value)}
+              required
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
 
-      <section className="rounded-2xl border border-border-soft bg-surface p-6">
-        <h2 className="text-sm font-semibold text-text-primary">Password</h2>
-        <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Brand name
+            <input
+              value={brandName}
+              onChange={(ev) => setBrandName(ev.target.value)}
+              placeholder="AK Coaching"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
 
-        <label className="mt-5 block text-xs font-medium text-text-secondary">
-          New password
-          <input
-            type="password"
-            value={password}
-            onChange={(ev) => setPassword(ev.target.value)}
-            autoComplete="new-password"
-            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Handle
+            <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+              <span className="px-3 py-3 text-text-muted">@</span>
+              <input
+                value={handle}
+                onChange={(ev) => setHandle(ev.target.value.replace(/^@/, ""))}
+                placeholder="ak-coaching"
+                className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none"
+              />
+            </div>
+          </label>
 
-        <label className="mt-3 block text-xs font-medium text-text-secondary">
-          Confirm new password
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(ev) => setConfirmPassword(ev.target.value)}
-            autoComplete="new-password"
-            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-          />
-        </label>
-      </section>
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Email
+            <input
+              type="email"
+              value={email}
+              onChange={(ev) => setEmail(ev.target.value)}
+              required
+              autoComplete="email"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
 
-      {error ? <p className="text-sm text-red-400">{error}</p> : null}
-      {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Bio
+            <textarea
+              value={bio}
+              onChange={(ev) => setBio(ev.target.value)}
+              rows={4}
+              placeholder="Short intro for clients…"
+              className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+        </section>
 
-      <button
-        type="submit"
-        disabled={saving || !name.trim() || !email.trim()}
-        className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-      >
-        {saving ? "Saving…" : "Save changes"}
-      </button>
-    </form>
+        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+          <h2 className="text-sm font-semibold text-text-primary">Password</h2>
+          <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
+
+          <label className="mt-5 block text-xs font-medium text-text-secondary">
+            New password
+            <input
+              type="password"
+              value={password}
+              onChange={(ev) => setPassword(ev.target.value)}
+              autoComplete="new-password"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            Confirm new password
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(ev) => setConfirmPassword(ev.target.value)}
+              autoComplete="new-password"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+        </section>
+
+        {error ? <p className="text-sm text-red-400">{error}</p> : null}
+        {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+
+        <button
+          type="submit"
+          disabled={saving || !name.trim() || !email.trim()}
+          className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+      </form>
+
+      {/* Live mobile preview */}
+      <div className="lg:sticky lg:top-8">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wide text-text-muted">
+          Preview · how clients see you in the app
+        </p>
+        <CoachProfilePreview
+          name={name}
+          brandName={brandName}
+          handle={handle}
+          bio={bio}
+          photoUrl={photoUrl}
+          clientCount={clientCount}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ProfileStat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-border-soft bg-surface-muted/50 px-3 py-2.5 text-center">
+      <div className="text-xl font-bold text-text-primary">{value}</div>
+      <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Phone mock that mirrors the mobile Coaching tab's coach card so the coach
+ * sees exactly how they appear to clients while editing.
+ */
+function CoachProfilePreview({
+  name,
+  brandName,
+  handle,
+  bio,
+  photoUrl,
+  clientCount,
+}: {
+  name: string;
+  brandName: string;
+  handle: string;
+  bio: string;
+  photoUrl: string | null;
+  clientCount: number;
+}) {
+  const display = brandName.trim() || name.trim() || "Your coach";
+  return (
+    <div className="mx-auto w-full max-w-[320px] rounded-[2.25rem] border border-border-soft bg-black p-3 shadow-2xl shadow-black/50">
+      <div className="overflow-hidden rounded-[1.75rem] bg-black">
+        {/* status bar */}
+        <div className="flex items-center justify-center py-2">
+          <div className="h-1.5 w-24 rounded-full bg-white/15" />
+        </div>
+        <div className="px-5 pb-8 pt-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
+            Coaching
+          </p>
+          <h3
+            className="mt-1 text-3xl font-bold text-white"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Coaching
+          </h3>
+
+          {/* coach card — mirrors CoachingScreen */}
+          <div className="mt-4 flex items-center gap-3.5 rounded-2xl border border-white/10 bg-[#151517] p-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-black">
+              {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photoUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                initialsFrom(display)
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-zinc-500">
+                Your coach
+              </p>
+              <p
+                className="truncate text-lg font-bold text-white"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {display}
+              </p>
+              {handle.trim() ? (
+                <p className="truncate text-xs font-semibold text-zinc-400">@{handle.trim()}</p>
+              ) : null}
+            </div>
+          </div>
+
+          {bio.trim() ? (
+            <p className="mt-3 text-sm leading-relaxed text-zinc-300">{bio.trim()}</p>
+          ) : (
+            <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+              Your bio shows here for clients…
+            </p>
+          )}
+
+          <div className="mt-4 flex gap-2">
+            <div className="flex-1 rounded-xl bg-[#1f1f22] px-3 py-2.5 text-center">
+              <div className="text-lg font-bold text-white">{clientCount}</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                Clients
+              </div>
+            </div>
+            <div className="flex-1 rounded-xl bg-[#1f1f22] px-3 py-2.5 text-center">
+              <div className="text-lg font-bold text-white">★</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                Coach
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

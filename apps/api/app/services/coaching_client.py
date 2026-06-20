@@ -39,7 +39,7 @@ def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_coaches")
-        .select("id, name, handle, brand_name")
+        .select("id, name, handle, brand_name, photo_url, bio")
         .eq("id", coach_id)
         .limit(1)
         .execute()
