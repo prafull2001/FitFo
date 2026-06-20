@@ -203,7 +203,7 @@ export const CREATOR_WORKOUT_CATALOG: readonly CreatorWorkoutCatalog[] = [
     handle: "@jacoboestreichercoaching",
     avatar: require("../../assets/team/jacob.jpg"),
     accent: "#FF6F22",
-    tagline: "Building muscle, one clean rep at a time.",
+    tagline: "Let's go, let's get jacked.",
     bio: "Jacob is a hypertrophy coach obsessed with the details that actually move the needle. Controlled reps, smart volume, and showing up. Run his splits to train the exact way he coaches his own clients.",
     profileUrls: [
       "https://www.tiktok.com/@jacoboestreichercoaching",

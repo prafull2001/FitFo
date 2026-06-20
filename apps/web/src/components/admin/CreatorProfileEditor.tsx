@@ -310,7 +310,7 @@ export function CreatorProfileEditor({
               className={inputClass}
               value={edit.tagline}
               onChange={(e) => onChange({ tagline: e.target.value })}
-              placeholder="Building muscle, one clean rep at a time."
+              placeholder="Let's go, let's get jacked."
               disabled={disabled}
             />
           </label>

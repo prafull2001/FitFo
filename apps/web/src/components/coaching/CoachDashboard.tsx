@@ -758,23 +758,37 @@ function initialsFrom(name: string): string {
   return (name.slice(0, 2) || "?").toUpperCase();
 }
 
+type CoachSettingsCoach = {
+  id: string;
+  name?: string | null;
+  brand_name?: string | null;
+  handle?: string | null;
+  email?: string | null;
+  bio?: string | null;
+  photo_url?: string | null;
+};
+
+type CoachSettingsPanelProps = {
+  coach: CoachSettingsCoach;
+  clientCount: number;
+  activeCount: number;
+  onSaved: (updated: CoachProfile) => void;
+};
+
 function CoachSettingsPanel({
   coach,
   clientCount,
   activeCount,
   onSaved,
-}: {
-  coach: Record<string, unknown> & { id: string };
-  clientCount: number;
-  activeCount: number;
-  onSaved: (updated: CoachProfile) => void;
-}) {
+}: CoachSettingsPanelProps) {
   const [name, setName] = useState(coachField(coach.name));
   const [brandName, setBrandName] = useState(coachField(coach.brand_name));
   const [handle, setHandle] = useState(coachField(coach.handle).replace(/^@/, ""));
   const [email, setEmail] = useState(coachField(coach.email));
   const [bio, setBio] = useState(coachField(coach.bio));
-  const [photoUrl, setPhotoUrl] = useState(coachField(coach.photo_url) || null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(
+    coachField(coach.photo_url) || null,
+  );
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -966,7 +980,7 @@ function CoachSettingsPanel({
           disabled={saving || !name.trim() || !email.trim()}
           className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? "Saving..." : "Save changes"}
         </button>
       </form>
 

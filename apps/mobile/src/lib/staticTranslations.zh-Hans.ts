@@ -588,7 +588,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "No logged PR yet": "暂无记录的个人最佳",
   "No matches": "无匹配项",
   "No matches yet": "暂无匹配项",
-  "No meaningful recovery demand is detected from your logged sets.": "未检测到已记录组的有效恢复需求。",
+  "Nothing left to recover.": "无需恢复。",
   "No meaningful set data": "无有效组数据",
   "No saved workouts yet": "尚未保存锻炼",
   "No set details recorded": "未记录组详情",

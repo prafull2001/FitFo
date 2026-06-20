@@ -765,7 +765,7 @@ function AllFreshCard({
       <View style={styles.allFreshCopy}>
         <Text style={styles.allFreshTitle}>All muscles ready</Text>
         <Text numberOfLines={2} style={styles.allFreshSubtitle}>
-          No meaningful recovery demand is detected from your logged sets.
+          Nothing left to recover.
         </Text>
       </View>
       {onStartWorkout ? (

@@ -760,7 +760,7 @@ export const APP_TRANSLATION_SOURCES = [
   "No logged PR yet",
   "No matches",
   "No matches yet",
-  "No meaningful recovery demand is detected from your logged sets.",
+  "Nothing left to recover.",
   "No meaningful set data",
   "No saved workouts yet",
   "No set details recorded",
