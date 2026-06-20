@@ -330,7 +330,12 @@ def run_import(args: argparse.Namespace) -> None:
     supa = get_supabase()
 
     print("Loading existing exercises from DB...")
-    existing_rows = supa.table("exercises").select("id, name").execute().data or []
+    existing_rows = (
+        supa.table("exercises")
+        .select("id, name, coarse_group, primary_muscles, secondary_muscles, equipment, movement, default_sets, default_reps, default_rest_sec, default_duration_sec, unilateral, image_key, sort_order")
+        .execute()
+        .data or []
+    )
     existing_ids = {r["id"] for r in existing_rows}
 
     aliases_rows = (
@@ -375,9 +380,15 @@ def run_import(args: argparse.Namespace) -> None:
     videos_dir = Path(args.videos_dir).expanduser()
     posters_dir = Path(args.posters_dir).expanduser()
 
+    # Full existing row data so we can merge NOT-NULL columns into update rows.
+    existing_data: dict[str, dict] = {r["id"]: r for r in existing_rows}
+
     stats = {"uploaded_videos": 0, "uploaded_posters": 0,
              "matched": 0, "enriched": 0, "inserted": 0}
-    upsert_rows: list[dict] = []
+    # Use dicts keyed by exercise_id so multiple MoveKit slugs that collide
+    # on the same existing exercise don't produce duplicate ids in the batch.
+    update_rows: dict[str, dict] = {}
+    insert_rows: dict[str, dict] = {}
     touched_ids: set[str] = set()
 
     for ex in movekit_exercises:
@@ -410,18 +421,29 @@ def run_import(args: argparse.Namespace) -> None:
             stats["inserted"] += 1
 
         touched_ids.add(exercise_id)
-        upsert_rows.append(
-            build_exercise_row(
-                ex, exercise_id, match_quality, canonical_name,
-                r2_video_key, r2_poster_key, is_new,
-            )
+        row = build_exercise_row(
+            ex, exercise_id, match_quality, canonical_name,
+            r2_video_key, r2_poster_key, is_new,
         )
 
+        if is_new:
+            insert_rows[exercise_id] = row
+        else:
+            # Merge existing NOT-NULL columns so the upsert never tries to
+            # INSERT a row missing required fields (PostgREST upsert validates
+            # the INSERT side even when the row already exists).
+            existing = existing_data.get(exercise_id, {})
+            merged = {**existing, **row}
+            update_rows[exercise_id] = merged
+
     if args.dry_run:
-        print(f"\n[DRY] Would upsert {len(upsert_rows)} exercise rows.")
+        print(f"\n[DRY] Would update {len(update_rows)} matched rows, insert {len(insert_rows)} new rows.")
     else:
-        supa.table("exercises").upsert(upsert_rows, on_conflict="id").execute()
-        print(f"Upserted {len(upsert_rows)} exercises.")
+        if update_rows:
+            supa.table("exercises").upsert(list(update_rows.values()), on_conflict="id").execute()
+        if insert_rows:
+            supa.table("exercises").upsert(list(insert_rows.values()), on_conflict="id").execute()
+        print(f"Updated {len(update_rows)} matched, inserted {len(insert_rows)} new exercises.")
 
     legacy_count = len(existing_ids - touched_ids)
     print(f"\nSummary:")
