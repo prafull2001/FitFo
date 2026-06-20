@@ -24,7 +24,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "51",
+      buildNumber: "53",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
@@ -43,7 +43,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 51,
+      versionCode: 53,
       intentFilters: [
         {
           action: "VIEW",
