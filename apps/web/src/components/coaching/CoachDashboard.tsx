@@ -32,6 +32,7 @@ import {
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
+import { CoachingSidebarLinks } from "./CoachingShell";
 
 type View = "overview" | "clients" | "programs" | "sessions";
 
@@ -134,7 +135,7 @@ export function CoachDashboard() {
   // ── Email + password gate ──────────────────────────────────────────────
   if (!authed) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-bg px-6">
+      <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
         <form
           onSubmit={submitLogin}
           className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
@@ -262,6 +263,8 @@ export function CoachDashboard() {
         })}
       </nav>
 
+      <CoachingSidebarLinks onNavigate={() => setNavOpen(false)} />
+
       <div className="border-t border-border-soft p-3">
         <button
           onClick={signOut}
@@ -275,7 +278,7 @@ export function CoachDashboard() {
   );
 
   return (
-    <div className="flex min-h-dvh bg-bg text-text-primary">
+    <div className="flex min-h-0 flex-1 bg-bg text-text-primary">
       {/* Desktop sidebar */}
       <aside className="hidden md:block">{Sidebar}</aside>
 

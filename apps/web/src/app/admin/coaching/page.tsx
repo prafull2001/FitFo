@@ -202,12 +202,6 @@ export default function AdminCoachingPage() {
             >
               ← Admin dashboard
             </Link>
-            <Link
-              href="/coaching/dashboard"
-              className="font-medium text-primary transition hover:text-primary-bright"
-            >
-              Coach dashboard →
-            </Link>
           </nav>
         </header>
 
