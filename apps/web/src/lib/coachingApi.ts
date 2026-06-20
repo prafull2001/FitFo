@@ -206,6 +206,7 @@ export interface CoachProfile {
   pitch?: string | null;
   photo_url?: string | null;
   timezone?: string | null;
+  onboarded_at?: string | null;
   created_at?: string | null;
 }
 
@@ -215,6 +216,63 @@ export interface CoachProfileUpdate {
   handle?: string;
   brand_name?: string;
   bio?: string;
+  pitch?: string;
+}
+
+// ─── Coach onboarding (first-run wizard) ────────────────────────────────
+
+export interface CoachOnboarding {
+  coach_id: string;
+  primary_platform: string | null;
+  other_platforms: string[] | null;
+  audience_size: string | null;
+  audience_asks: string | null;
+  specialties: string[] | null;
+  experience_level: string | null;
+  who_you_help: string | null;
+  coaching_style: string | null;
+  offer_goal: string | null;
+  offer_level: string | null;
+  offer_length_weeks: number | null;
+  offer_days_per_week: number | null;
+  offer_is_paid: boolean | null;
+  offer_price_cents: number | null;
+  raw?: Record<string, unknown> | null;
+}
+
+export interface CoachOnboardingUpdate {
+  primary_platform?: string;
+  other_platforms?: string[];
+  audience_size?: string;
+  audience_asks?: string;
+  specialties?: string[];
+  experience_level?: string;
+  who_you_help?: string;
+  coaching_style?: string;
+  offer_goal?: string;
+  offer_level?: string;
+  offer_length_weeks?: number;
+  offer_days_per_week?: number;
+  offer_is_paid?: boolean;
+  offer_price_cents?: number;
+  raw?: Record<string, unknown>;
+  /** When true, marks the coach as onboarded (sets onboarded_at). */
+  complete?: boolean;
+}
+
+/** Load any saved onboarding answers (null if the wizard hasn't run yet). */
+export function fetchCoachOnboarding(): Promise<{ onboarding: CoachOnboarding | null }> {
+  return request<{ onboarding: CoachOnboarding | null }>("/me/onboarding", { auth: "coach" });
+}
+
+/** Save (upsert) onboarding answers; pass `complete: true` on the final step. */
+export function saveCoachOnboarding(
+  patch: CoachOnboardingUpdate,
+): Promise<{ onboarding: CoachOnboarding; onboarded_at: string | null }> {
+  return request<{ onboarding: CoachOnboarding; onboarded_at: string | null }>(
+    "/me/onboarding",
+    { auth: "coach", method: "PUT", body: patch },
+  );
 }
 
 /** Sign a coach in with email + password; stores the session token. */

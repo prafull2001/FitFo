@@ -5,6 +5,7 @@ header via `require_coach`. GET or POST (the SPA uses both); `?client_id=` switc
 to the single-client deep dive.
 """
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
@@ -45,6 +46,33 @@ class CoachSelfUpdateRequest(BaseModel):
     handle: Optional[str] = Field(default=None, max_length=40)
     brand_name: Optional[str] = Field(default=None, max_length=200)
     bio: Optional[str] = Field(default=None, max_length=4000)
+    pitch: Optional[str] = Field(default=None, max_length=280)
+
+
+class CoachOnboardingRequest(BaseModel):
+    """Answers captured by the first-run onboarding wizard. All fields optional
+    so the wizard can save progress step-by-step; `complete` flips
+    coaching_coaches.onboarded_at when the coach finishes."""
+
+    # Audience & platform
+    primary_platform: Optional[str] = Field(default=None, max_length=40)
+    other_platforms: Optional[List[str]] = None
+    audience_size: Optional[str] = Field(default=None, max_length=40)
+    audience_asks: Optional[str] = Field(default=None, max_length=2000)
+    # Niche & coaching style
+    specialties: Optional[List[str]] = None
+    experience_level: Optional[str] = Field(default=None, max_length=40)
+    who_you_help: Optional[str] = Field(default=None, max_length=2000)
+    coaching_style: Optional[str] = Field(default=None, max_length=2000)
+    # First offer & pricing
+    offer_goal: Optional[str] = Field(default=None, max_length=60)
+    offer_level: Optional[str] = Field(default=None, max_length=40)
+    offer_length_weeks: Optional[int] = Field(default=None, ge=1, le=52)
+    offer_days_per_week: Optional[int] = Field(default=None, ge=1, le=7)
+    offer_is_paid: Optional[bool] = None
+    offer_price_cents: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    raw: Optional[Dict[str, Any]] = None
+    complete: bool = False
 
 
 class CoachPasswordRequest(BaseModel):
@@ -52,7 +80,15 @@ class CoachPasswordRequest(BaseModel):
 
 
 _COACH_PROFILE_SELECT = (
-    "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, created_at"
+    "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
+    "onboarded_at, created_at"
+)
+
+_ONBOARDING_SELECT = (
+    "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
+    "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
+    "offer_level, offer_length_weeks, offer_days_per_week, offer_is_paid, "
+    "offer_price_cents, raw, created_at, updated_at"
 )
 
 
@@ -99,6 +135,8 @@ def update_me(
         patch["brand_name"] = str(patch["brand_name"]).strip() or None
     if "bio" in patch:
         patch["bio"] = str(patch["bio"]).strip() or None
+    if "pitch" in patch:
+        patch["pitch"] = str(patch["pitch"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -118,6 +156,63 @@ def update_me(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update profile: {exc}") from exc
+
+
+@router.get("/me/onboarding")
+def get_my_onboarding(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coach_onboarding")
+            .select(_ONBOARDING_SELECT)
+            .eq("coach_id", coach["id"])
+            .limit(1)
+            .execute()
+        )
+        return {"onboarding": res.data[0] if res.data else None}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load onboarding: {exc}") from exc
+
+
+@router.put("/me/onboarding")
+def upsert_my_onboarding(
+    body: CoachOnboardingRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    answers = {
+        k: v
+        for k, v in body.model_dump(exclude_unset=True).items()
+        if k != "complete"
+    }
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"coach_id": coach["id"], "updated_at": now, **answers}
+    try:
+        supa = get_coaching_supabase()
+        res = (
+            supa.table("coaching_coach_onboarding")
+            .upsert(payload, on_conflict="coach_id")
+            .execute()
+        )
+        onboarded_at: Optional[str] = None
+        if body.complete:
+            coach_res = (
+                supa.table("coaching_coaches")
+                .update({"onboarded_at": now})
+                .eq("id", coach["id"])
+                .execute()
+            )
+            if coach_res.data:
+                onboarded_at = coach_res.data[0].get("onboarded_at")
+        return {
+            "onboarding": res.data[0] if res.data else payload,
+            "onboarded_at": onboarded_at,
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save onboarding: {exc}") from exc
 
 
 @router.post("/me/avatar")

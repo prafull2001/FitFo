@@ -42,6 +42,7 @@ import {
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
+import { CoachOnboarding } from "./CoachOnboarding";
 
 type View = "overview" | "clients" | "programs" | "settings";
 
@@ -85,6 +86,7 @@ export function CoachDashboard() {
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const [justOnboarded, setJustOnboarded] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -202,6 +204,37 @@ export function CoachDashboard() {
             {signingIn ? "Signing in…" : "Sign in"}
           </button>
         </form>
+      </main>
+    );
+  }
+
+  // ── First-run onboarding ───────────────────────────────────────────────
+  // A brand-new coach has no onboarded_at yet — walk them through the wizard
+  // before the dashboard, ending in their first launched program.
+  if (
+    overview &&
+    !justOnboarded &&
+    (overview.coach as { onboarded_at?: string | null }).onboarded_at == null
+  ) {
+    return (
+      <main className="flex flex-1 flex-col bg-bg text-text-primary">
+        <CoachOnboarding
+          coach={
+            overview.coach as {
+              id: string;
+              name?: string | null;
+              brand_name?: string | null;
+              handle?: string | null;
+              photo_url?: string | null;
+              pitch?: string | null;
+            }
+          }
+          onComplete={() => {
+            setJustOnboarded(true);
+            setView("programs");
+            void load();
+          }}
+        />
       </main>
     );
   }
