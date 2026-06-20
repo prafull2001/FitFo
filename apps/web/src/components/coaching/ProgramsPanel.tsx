@@ -158,11 +158,19 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [highlightTemplateId, setHighlightTemplateId] = useState<string | null>(null);
+
+  const refreshTemplates = async () => {
+    try {
+      const r = await fetchTemplates();
+      setTemplates(r.templates);
+    } catch {
+      // Keep existing list if refresh fails.
+    }
+  };
 
   useEffect(() => {
-    fetchTemplates()
-      .then((r) => setTemplates(r.templates))
-      .catch(() => undefined);
+    void refreshTemplates();
   }, []);
 
   useEffect(() => {
@@ -219,6 +227,40 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setStep("build");
   };
 
+  const openTemplate = (tpl: CoachProgram) => {
+    setError(null);
+    setMode("template");
+    setStartFrom(tpl.id);
+    setDraft({
+      id: tpl.id,
+      name: tpl.name,
+      description: tpl.description ?? "",
+      weeks: programToWeeks(tpl),
+    });
+    setActiveWeek(0);
+    setStep("build");
+  };
+
+  const viewPrograms = async () => {
+    await refreshTemplates();
+    if (mode === "client" && clientId) {
+      try {
+        const r = await fetchClientPrograms(clientId);
+        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
+      } catch {
+        // Non-blocking.
+      }
+    }
+    setDraft({ id: null, name: "", description: "", weeks: [] });
+    if (mode === "template" && highlightTemplateId) {
+      setStartFrom(highlightTemplateId);
+    } else {
+      setStartFrom("blank");
+    }
+    setStep("start");
+    setError(null);
+  };
+
   const publish = async () => {
     if (saving) return;
     if (!draft.name.trim()) {
@@ -230,16 +272,17 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
+      let created: CoachProgram | null = null;
       if (draft.id) {
-        await updateProgram(draft.id, {
+        created = await updateProgram(draft.id, {
           name: draft.name.trim(),
           description: draft.description.trim(),
           weeks,
         });
       } else if (mode === "template") {
-        await createProgram({ is_template: true, name: draft.name.trim(), weeks });
+        created = await createProgram({ is_template: true, name: draft.name.trim(), weeks });
       } else {
-        await createProgram({
+        created = await createProgram({
           client_id: clientId,
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -247,10 +290,22 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           status: "active",
         });
       }
+
       if (mode === "template") {
-        fetchTemplates()
-          .then((r) => setTemplates(r.templates))
-          .catch(() => undefined);
+        await refreshTemplates();
+        if (created?.id) {
+          setHighlightTemplateId(created.id);
+        }
+      } else if (clientId) {
+        try {
+          const r = await fetchClientPrograms(clientId);
+          setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
+        } catch {
+          // Non-blocking.
+        }
+      }
+      if (created) {
+        setDraft((d) => ({ ...d, id: created.id }));
       }
       setStep("done");
     } catch (e) {
@@ -260,11 +315,12 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     }
   };
 
-  const resetFlow = () => {
+  const resetFlow = async () => {
     setDraft({ id: null, name: "", description: "", weeks: [] });
     setStartFrom("blank");
     setStep("start");
     setError(null);
+    await refreshTemplates();
   };
 
   const totals = useMemo(() => countTotals(draft), [draft]);
@@ -293,6 +349,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           clientId={clientId}
           setClientId={setClientId}
           templates={templates}
+          highlightTemplateId={highlightTemplateId}
           startFrom={startFrom}
           setStartFrom={setStartFrom}
           weeksCount={weeksCount}
@@ -301,6 +358,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           setDaysPerWeek={setDaysPerWeek}
           existingActive={existingActive}
           onEditExisting={editExisting}
+          onOpenTemplate={openTemplate}
           onBegin={beginBuild}
         />
       ) : step === "build" ? (
@@ -309,7 +367,6 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           activeWeek={activeWeek}
           setActiveWeek={setActiveWeek}
           mutate={mutate}
-          mode={mode}
           targetLabel={targetLabel}
           editingExisting={editingExisting}
           onBack={() => setStep("start")}
@@ -326,7 +383,6 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
         <ReviewStep
           draft={draft}
           totals={totals}
-          targetLabel={targetLabel}
           mode={mode}
           saving={saving}
           onBack={() => setStep("build")}
@@ -337,8 +393,9 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           mode={mode}
           targetLabel={targetLabel}
           name={draft.name}
-          onAnother={resetFlow}
+          onAnother={() => void resetFlow()}
           onEdit={() => setStep("build")}
+          onViewPrograms={() => void viewPrograms()}
         />
       )}
     </div>
@@ -355,7 +412,7 @@ function Stepper({ step }: { step: Step }) {
   const idx = order.indexOf(step);
 
   return (
-    <div className="mb-2 flex items-center justify-center gap-3 sm:gap-4">
+    <div className="mb-8 flex items-center justify-center gap-3 sm:mb-10 sm:gap-4">
       {steps.map((s, i) => {
         const sIdx = order.indexOf(s.key);
         const done = idx > sIdx;
@@ -399,6 +456,7 @@ function StartStep(props: {
   clientId: string;
   setClientId: (id: string) => void;
   templates: CoachProgram[];
+  highlightTemplateId: string | null;
   startFrom: string;
   setStartFrom: (v: string) => void;
   weeksCount: number;
@@ -407,6 +465,7 @@ function StartStep(props: {
   setDaysPerWeek: (n: number) => void;
   existingActive: CoachProgram | null;
   onEditExisting: () => void;
+  onOpenTemplate: (tpl: CoachProgram) => void;
   onBegin: () => void;
 }) {
   const {
@@ -416,6 +475,7 @@ function StartStep(props: {
     clientId,
     setClientId,
     templates,
+    highlightTemplateId,
     startFrom,
     setStartFrom,
     weeksCount,
@@ -424,6 +484,7 @@ function StartStep(props: {
     setDaysPerWeek,
     existingActive,
     onEditExisting,
+    onOpenTemplate,
     onBegin,
   } = props;
 
@@ -439,6 +500,71 @@ function StartStep(props: {
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
+      {templates.length > 0 ? (
+        <div className={panelCard}>
+          <div className="flex items-baseline justify-between gap-3">
+            <h3
+              className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Your templates
+            </h3>
+            <span className="text-[13px] text-text-muted">
+              {templates.length} saved
+            </span>
+          </div>
+          <p className="mt-1 text-[13.5px] text-text-muted">
+            Open any template to edit it, or branch from it below.
+          </p>
+
+          <div className="mt-4 flex flex-col gap-2">
+            {templates.map((t) => {
+              const highlighted = highlightTemplateId === t.id;
+              return (
+                <div
+                  key={t.id}
+                  className={`flex items-center gap-3 rounded-[14px] border px-3.5 py-3 transition ${
+                    highlighted
+                      ? "border-primary/55 bg-primary/10"
+                      : "border-border-soft bg-bg"
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] ${
+                      highlighted
+                        ? "bg-primary/20 text-primary-bright"
+                        : "bg-surface-muted text-text-muted"
+                    }`}
+                  >
+                    <FileText size={17} strokeWidth={1.7} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14.5px] font-semibold text-text-primary">
+                      {t.name}
+                    </span>
+                    <span className="block truncate text-[12.5px] text-text-muted">
+                      {templateMeta(t)}
+                    </span>
+                  </span>
+                  {highlighted ? (
+                    <span className="shrink-0 rounded-full bg-primary/20 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary-bright">
+                      New
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onOpenTemplate(t)}
+                    className="shrink-0 rounded-[10px] border border-primary/40 px-3 py-1.5 text-[13px] font-semibold text-primary-bright transition hover:bg-primary/10"
+                  >
+                    Open
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       <div className={panelCard}>
         <h2
           className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
@@ -571,7 +697,7 @@ function StartStep(props: {
                   <span className="text-[13.5px] text-text-secondary">
                     Active:{" "}
                     <span className="font-semibold text-text-primary">{existingActive.name}</span>
-                    {" — publishing will replace it."}
+                    . Publishing will replace it.
                   </span>
                   <button
                     type="button"
@@ -610,6 +736,7 @@ function StartStep(props: {
             <StartFromCard
               key={t.id}
               active={startFrom === t.id}
+              highlighted={highlightTemplateId === t.id}
               icon={<FileText size={16} strokeWidth={1.7} />}
               title={t.name}
               subtitle={templateMeta(t)}
@@ -620,7 +747,7 @@ function StartStep(props: {
 
         {templates.length === 0 ? (
           <p className="mt-3 rounded-2xl border border-dashed border-border-soft px-5 py-4 text-[13.5px] text-text-muted">
-            No templates yet — blank is a great start.
+            No templates yet. Blank is a great start.
           </p>
         ) : null}
 
@@ -672,7 +799,6 @@ function BuildStep(props: {
   activeWeek: number;
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: Draft) => void) => void;
-  mode: Mode;
   targetLabel: string;
   editingExisting: boolean;
   onBack: () => void;
@@ -683,7 +809,6 @@ function BuildStep(props: {
     activeWeek,
     setActiveWeek,
     mutate,
-    mode,
     targetLabel,
     editingExisting,
     onBack,
@@ -703,10 +828,6 @@ function BuildStep(props: {
       ) : null}
 
       <div>
-        <div className="mb-2 flex items-center gap-2 text-[12.5px] text-text-muted">
-          <ModeChip>{mode === "template" ? "Template" : "Client program"}</ModeChip>
-          {mode === "client" ? <span>· for {targetLabel}</span> : null}
-        </div>
         <input
           value={draft.name}
           onChange={(e) => mutate((d) => void (d.name = e.target.value))}
@@ -848,7 +969,7 @@ function BuildStep(props: {
                                 void (d.weeks[wi].workouts[di].exercises[ei].reps = e.target.value),
                             )
                           }
-                          placeholder="8–10"
+                          placeholder="8-10"
                           className={`${fieldInput} text-center`}
                         />
                         <input
@@ -921,21 +1042,16 @@ function BuildStep(props: {
 function ReviewStep(props: {
   draft: Draft;
   totals: { weeks: number; workouts: number; exercises: number };
-  targetLabel: string;
   mode: Mode;
   saving: boolean;
   onBack: () => void;
   onPublish: () => void;
 }) {
-  const { draft, totals, targetLabel, mode, saving, onBack, onPublish } = props;
+  const { draft, totals, mode, saving, onBack, onPublish } = props;
 
   return (
     <div className="space-y-6">
       <div>
-        <div className="mb-2 flex items-center gap-2 text-[12.5px] text-text-muted">
-          <ModeChip>{mode === "template" ? "Template" : "Client program"}</ModeChip>
-          {mode === "client" ? <span>· for {targetLabel}</span> : null}
-        </div>
         <h2
           className="text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
           style={{ fontFamily: "var(--font-display)" }}
@@ -988,7 +1104,7 @@ function ReviewStep(props: {
                               ) : null}
                             </div>
                             <div className="shrink-0 text-[13px] tabular-nums text-text-muted">
-                              {(e.sets || "–") + " × " + (e.reps || "–")}
+                              {(e.sets || "?") + " x " + (e.reps || "?")}
                             </div>
                           </div>
                         ))
@@ -1027,8 +1143,9 @@ function DoneStep(props: {
   name: string;
   onAnother: () => void;
   onEdit: () => void;
+  onViewPrograms: () => void;
 }) {
-  const { mode, targetLabel, name, onAnother, onEdit } = props;
+  const { mode, targetLabel, name, onAnother, onEdit, onViewPrograms } = props;
 
   return (
     <div className="flex min-h-[56vh] flex-col items-center justify-center px-4 py-10 text-center">
@@ -1047,11 +1164,15 @@ function DoneStep(props: {
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
         {mode === "template"
-          ? "Reuse it any time — assign it to a client from their profile."
+          ? "Reuse it any time. Assign it to a client from their profile."
           : `${targetLabel} can see it in their app now. It replaced any previously active program.`}
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <button type="button" onClick={onAnother} className={primaryBtn}>
+        <button type="button" onClick={onViewPrograms} className={primaryBtn}>
+          {mode === "template" ? "View templates" : "View programs"}
+          <ArrowRight size={18} strokeWidth={2.2} />
+        </button>
+        <button type="button" onClick={onAnother} className={ghostBtn}>
           <Plus size={17} /> Make another
         </button>
         <button type="button" onClick={onEdit} className={ghostBtn}>
@@ -1100,6 +1221,7 @@ function ModeCard(props: {
 
 function StartFromCard(props: {
   active: boolean;
+  highlighted?: boolean;
   icon: ReactNode;
   title: string;
   subtitle: string;
@@ -1112,7 +1234,9 @@ function StartFromCard(props: {
       className={`rounded-2xl border p-4 text-left transition ${
         props.active
           ? "border-primary/55 bg-primary/10"
-          : "border-border-soft bg-surface-muted hover:border-primary/30"
+          : props.highlighted
+            ? "border-primary/40 bg-primary/5"
+            : "border-border-soft bg-surface-muted hover:border-primary/30"
       }`}
     >
       <div className="flex items-center gap-2.5">
@@ -1168,14 +1292,6 @@ function NumberStepper(props: {
         </button>
       </div>
     </div>
-  );
-}
-
-function ModeChip({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center rounded-[7px] bg-primary/12 px-2.5 py-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-primary-bright">
-      {children}
-    </span>
   );
 }
 
