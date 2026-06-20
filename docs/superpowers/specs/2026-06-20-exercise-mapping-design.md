@@ -170,12 +170,16 @@ CREATE TABLE IF NOT EXISTS public.unmatched_exercise_queries (
   last_seen_at         timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_unmatched_queries_normalized
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unmatched_queries_normalized_unique
   ON public.unmatched_exercise_queries (query_normalized);
 CREATE INDEX IF NOT EXISTS idx_unmatched_queries_unreviewed
   ON public.unmatched_exercise_queries (reviewed_at)
   WHERE reviewed_at IS NULL;
 ```
+
+`save_unmatched_query` upserts on `query_normalized` (unique index above). On conflict: increments `occurrence_count`, updates `last_seen_at`, and sets `confidence` to the higher of the existing vs new value.
+
+`source` is a free-text caller tag, e.g. `"voice_workout"`, `"creator_import"`, `"ingest_pipeline"`, `"exercise_router"`. Used for admin triage.
 
 RLS: `exercise_fallbacks` readable by `anon, authenticated` (same pattern as `exercises`). `unmatched_exercise_queries` is service-role write only; no anon read.
 
@@ -394,6 +398,8 @@ All tests mock the DB layer via constructor injection. No Supabase calls.
 | `"db bench"` | `dumbbell_bench_press` | `fuzzy` |
 | `"lat pull down"` | `lat_pulldown` | `exact` |
 | `"rdl"` | `romanian_deadlift` | `exact` |
+
+**Note on `dumbbell_bench_press` vs `db_bench_press`:** The hardcoded fallback catalog in `exercise_catalog.py` uses id `db_bench_press`. The new seed JSON uses `dumbbell_bench_press` as the canonical id. These coexist: `db_bench_press` lives in the Python-only fallback path; `dumbbell_bench_press` is the DB-seeded canonical. The seeder should add `"db bench"` and `"db bench press"` as aliases for `dumbbell_bench_press`. Unit tests mock the DB layer and use `dumbbell_bench_press` throughout.
 
 ### Additional cases
 
