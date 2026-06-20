@@ -149,7 +149,6 @@ export function StoryShareComposeModal({
 
     setIsSharing(true);
     try {
-      await Image.prefetch(backgroundUri);
       setIsExportReady(true);
 
       await new Promise<void>((resolve) => {

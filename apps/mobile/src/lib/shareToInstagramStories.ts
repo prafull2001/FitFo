@@ -3,6 +3,7 @@ import { Linking, Platform } from "react-native";
 import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
+import { Paths } from "expo-file-system";
 
 import { buildInstagramStorySharePayload } from "./fitfoStoryShare";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./storyShareLayout";
 
 const FITFO_BUNDLE_ID = "com.fitfo.mobile";
+const INSTAGRAM_STORIES_URL = "instagram-stories://share";
 
 function resolveStoryShareConfig() {
   const extra = Constants.expoConfig?.extra;
@@ -25,6 +27,7 @@ function resolveStoryShareConfig() {
         : undefined),
   };
 }
+
 export {
   STORY_EXPORT_HEIGHT,
   STORY_EXPORT_WIDTH,
@@ -52,6 +55,15 @@ function normalizeFileUri(uri: string): string {
     return uri;
   }
   return `file://${uri}`;
+}
+
+function localFileExists(uri: string): boolean {
+  try {
+    const info = Paths.info(normalizeFileUri(uri));
+    return info.exists === true;
+  } catch {
+    return false;
+  }
 }
 
 async function loadShareModule() {
@@ -93,7 +105,7 @@ export async function shareStoryToInstagramStories({
 }: {
   backgroundImageUri: string;
   stickerImageUri: string;
-  /** Universal link opened when viewers tap "View on Fitfo". */
+  /** Optional universal link when a Facebook App ID is configured. */
   linkUrl?: string;
 }): Promise<InstagramShareResult> {
   if (!isInstagramStoriesShareAvailable()) {
@@ -123,9 +135,27 @@ export async function shareStoryToInstagramStories({
     };
   }
 
-  const { facebookAppId, universalLinkHost } = resolveStoryShareConfig();
   const normalizedBackground = normalizeFileUri(backgroundImageUri);
   const normalizedSticker = normalizeFileUri(stickerImageUri);
+
+  if (!localFileExists(normalizedBackground) || !localFileExists(normalizedSticker)) {
+    return {
+      ok: false,
+      reason: "capture_failed",
+      message: "Could not prepare your story image.",
+    };
+  }
+
+  const canOpenInstagramStories = await Linking.canOpenURL(INSTAGRAM_STORIES_URL);
+  if (!canOpenInstagramStories) {
+    return {
+      ok: false,
+      reason: "not_installed",
+      message: "Install Instagram to share your workout story.",
+    };
+  }
+
+  const { facebookAppId, universalLinkHost } = resolveStoryShareConfig();
   const payload = buildInstagramStorySharePayload({
     backgroundImageUri: normalizedBackground,
     stickerImageUri: normalizedSticker,
