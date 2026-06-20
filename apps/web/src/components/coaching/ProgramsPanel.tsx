@@ -367,6 +367,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           activeWeek={activeWeek}
           setActiveWeek={setActiveWeek}
           mutate={mutate}
+          mode={mode}
           targetLabel={targetLabel}
           editingExisting={editingExisting}
           onBack={() => setStep("start")}
@@ -799,6 +800,7 @@ function BuildStep(props: {
   activeWeek: number;
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: Draft) => void) => void;
+  mode: Mode;
   targetLabel: string;
   editingExisting: boolean;
   onBack: () => void;
@@ -809,6 +811,7 @@ function BuildStep(props: {
     activeWeek,
     setActiveWeek,
     mutate,
+    mode,
     targetLabel,
     editingExisting,
     onBack,
@@ -822,8 +825,21 @@ function BuildStep(props: {
       {editingExisting ? (
         <div className="flex items-center gap-3 rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
           <span className="text-primary-bright">✎</span>
-          Editing <span className="font-semibold text-text-primary">{targetLabel}</span>&apos;s
-          active program. Changes go live when you publish.
+          {mode === "template" ? (
+            <>
+              Editing template{" "}
+              <span className="font-semibold text-text-primary">
+                {draft.name.trim() || "Untitled"}
+              </span>
+              . Save when you publish.
+            </>
+          ) : (
+            <>
+              Editing{" "}
+              <span className="font-semibold text-text-primary">{targetLabel}</span>
+              {"'s active program. Changes go live when you publish."}
+            </>
+          )}
         </div>
       ) : null}
 

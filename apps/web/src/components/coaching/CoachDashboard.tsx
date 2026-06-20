@@ -27,6 +27,7 @@ import {
   clearCoachToken,
   coachLogin,
   fetchClientDeepDive,
+  fetchCoachOnboarding,
   fetchCohort,
   getCoachToken,
   linkClientProfile,
@@ -36,6 +37,7 @@ import {
   updateCoachProfile,
   uploadCoachAvatar,
   type ClientDeepDive,
+  type CoachOnboarding,
   type CoachProfile,
   type CohortClient,
   type ProfileSearchResult,
@@ -798,6 +800,7 @@ type CoachSettingsCoach = {
   handle?: string | null;
   email?: string | null;
   bio?: string | null;
+  pitch?: string | null;
   photo_url?: string | null;
 };
 
@@ -819,15 +822,36 @@ function CoachSettingsPanel({
   const [handle, setHandle] = useState(coachField(coach.handle).replace(/^@/, ""));
   const [email, setEmail] = useState(coachField(coach.email));
   const [bio, setBio] = useState(coachField(coach.bio));
+  const [pitch, setPitch] = useState(coachField(coach.pitch));
   const [photoUrl, setPhotoUrl] = useState<string | null>(
     coachField(coach.photo_url) || null,
   );
+  const [onboarding, setOnboarding] = useState<CoachOnboarding | null>(null);
+  const [onboardingLoading, setOnboardingLoading] = useState(true);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setOnboardingLoading(true);
+    void fetchCoachOnboarding()
+      .then((res) => {
+        if (!cancelled) setOnboarding(res.onboarding);
+      })
+      .catch(() => {
+        if (!cancelled) setOnboarding(null);
+      })
+      .finally(() => {
+        if (!cancelled) setOnboardingLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coach.id]);
 
   const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -859,6 +883,7 @@ function CoachSettingsPanel({
         handle: handle.trim() || undefined,
         email: email.trim(),
         bio: bio.trim() || undefined,
+        pitch: pitch.trim() || undefined,
       });
       onSaved(updated);
 
@@ -976,7 +1001,20 @@ function CoachSettingsPanel({
               className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
             />
           </label>
+
+          <label className="mt-3 block text-xs font-medium text-text-secondary">
+            One-line pitch
+            <input
+              value={pitch}
+              onChange={(ev) => setPitch(ev.target.value)}
+              maxLength={140}
+              placeholder="Get strong without living in the gym."
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
         </section>
+
+        <OnboardingDetails loading={onboardingLoading} onboarding={onboarding} />
 
         <section className="rounded-2xl border border-border-soft bg-surface p-6">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
@@ -1024,6 +1062,7 @@ function CoachSettingsPanel({
           brandName={brandName}
           handle={handle}
           bio={bio}
+          pitch={pitch}
           photoUrl={photoUrl}
         />
       </div>
@@ -1042,6 +1081,192 @@ function ProfileStat({ label, value }: { label: string; value: number }) {
   );
 }
 
+const PLATFORM_LABELS: Record<string, string> = {
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  other: "Other",
+};
+
+const OFFER_GOAL_LABELS: Record<string, string> = {
+  muscle: "Build muscle",
+  fat_loss: "Lose fat",
+  strength: "Get stronger",
+  general: "General fitness",
+};
+
+const OFFER_LEVEL_LABELS: Record<string, string> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+};
+
+const EXPERIENCE_LABELS: Record<string, string> = {
+  new: "Just starting out",
+  building: "Building it up",
+  established: "Established",
+  expert: "Full-time coach",
+};
+
+function onboardingValue(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed || "—";
+}
+
+function onboardingList(items: string[] | null | undefined): string {
+  if (!items?.length) return "—";
+  return items.join(", ");
+}
+
+function formatPlatformHandles(raw: Record<string, unknown> | null | undefined): string {
+  const handles = raw?.platform_handles;
+  if (!handles || typeof handles !== "object" || Array.isArray(handles)) return "—";
+
+  const lines = Object.entries(handles as Record<string, string>)
+    .filter(([, handle]) => handle?.trim())
+    .map(([platform, handle]) => {
+      const label = PLATFORM_LABELS[platform] ?? platform;
+      const value =
+        platform === "other" ? handle.trim() : `@${handle.trim().replace(/^@/, "")}`;
+      return `${label}: ${value}`;
+    });
+
+  return lines.length ? lines.join(" · ") : "—";
+}
+
+function formatOfferPrice(cents: number | null | undefined, isPaid: boolean | null): string {
+  if (isPaid === false) return "Free";
+  if (cents == null) return "—";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(cents / 100);
+}
+
+function OnboardingDetails({
+  loading,
+  onboarding,
+}: {
+  loading: boolean;
+  onboarding: CoachOnboarding | null;
+}) {
+  if (loading) {
+    return (
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <p className="text-sm text-text-muted">Loading onboarding details…</p>
+      </section>
+    );
+  }
+
+  if (!onboarding) {
+    return (
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">Onboarding</h2>
+        <p className="mt-2 text-sm text-text-muted">
+          No onboarding answers saved yet.
+        </p>
+      </section>
+    );
+  }
+
+  const platforms =
+    onboarding.other_platforms?.length
+      ? onboarding.other_platforms
+          .map((platform) => PLATFORM_LABELS[platform] ?? platform)
+          .join(", ")
+      : onboarding.primary_platform
+        ? PLATFORM_LABELS[onboarding.primary_platform] ?? onboarding.primary_platform
+        : "—";
+
+  const offerParts = [
+    onboarding.offer_goal
+      ? OFFER_GOAL_LABELS[onboarding.offer_goal] ?? onboarding.offer_goal
+      : null,
+    onboarding.offer_level
+      ? OFFER_LEVEL_LABELS[onboarding.offer_level] ?? onboarding.offer_level
+      : null,
+    onboarding.offer_length_weeks != null
+      ? `${onboarding.offer_length_weeks} weeks`
+      : null,
+    onboarding.offer_days_per_week != null
+      ? `${onboarding.offer_days_per_week} day${onboarding.offer_days_per_week === 1 ? "" : "s"}/week`
+      : null,
+    formatOfferPrice(onboarding.offer_price_cents, onboarding.offer_is_paid),
+  ].filter(Boolean);
+
+  return (
+    <>
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">Audience</h2>
+        <p className="mt-1 text-sm text-text-muted">Where your community lives.</p>
+        <dl className="mt-5 space-y-4">
+          <OnboardingInfoRow label="Platforms" value={platforms} />
+          <OnboardingInfoRow
+            label="Social handles"
+            value={formatPlatformHandles(onboarding.raw ?? undefined)}
+          />
+          <OnboardingInfoRow
+            label="Following size"
+            value={onboardingValue(onboarding.audience_size)}
+          />
+          <OnboardingInfoRow
+            label="Followers ask for"
+            value={onboardingValue(onboarding.audience_asks)}
+          />
+        </dl>
+      </section>
+
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">Niche</h2>
+        <p className="mt-1 text-sm text-text-muted">What you coach and who you help.</p>
+        <dl className="mt-5 space-y-4">
+          <OnboardingInfoRow
+            label="Specialties"
+            value={onboardingList(onboarding.specialties)}
+          />
+          <OnboardingInfoRow
+            label="Experience"
+            value={
+              onboarding.experience_level
+                ? EXPERIENCE_LABELS[onboarding.experience_level] ??
+                  onboarding.experience_level
+                : "—"
+            }
+          />
+          <OnboardingInfoRow
+            label="Who you help"
+            value={onboardingValue(onboarding.who_you_help)}
+          />
+          <OnboardingInfoRow
+            label="Coaching style"
+            value={onboardingValue(onboarding.coaching_style)}
+          />
+        </dl>
+      </section>
+
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">First program</h2>
+        <p className="mt-1 text-sm text-text-muted">The offer you launched from onboarding.</p>
+        <dl className="mt-5 space-y-4">
+          <OnboardingInfoRow
+            label="Program shape"
+            value={offerParts.length ? offerParts.join(" · ") : "—"}
+          />
+        </dl>
+      </section>
+    </>
+  );
+}
+
+function OnboardingInfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs font-medium text-text-muted">{label}</dt>
+      <dd className="mt-1 text-sm leading-relaxed text-text-primary">{value}</dd>
+    </div>
+  );
+}
+
 /**
  * Phone mock that mirrors the mobile Coaching tab's coach card so the coach
  * sees exactly how they appear to clients while editing.
@@ -1051,12 +1276,14 @@ function CoachProfilePreview({
   brandName,
   handle,
   bio,
+  pitch,
   photoUrl,
 }: {
   name: string;
   brandName: string;
   handle: string;
   bio: string;
+  pitch: string;
   photoUrl: string | null;
 }) {
   const display = brandName.trim() || name.trim() || "Your coach";
@@ -1106,6 +1333,8 @@ function CoachProfilePreview({
 
           {bio.trim() ? (
             <p className="mt-3 text-sm leading-relaxed text-zinc-300">{bio.trim()}</p>
+          ) : pitch.trim() ? (
+            <p className="mt-3 text-sm leading-relaxed text-zinc-300">{pitch.trim()}</p>
           ) : (
             <p className="mt-3 text-sm leading-relaxed text-zinc-600">
               Your bio shows here for clients…
