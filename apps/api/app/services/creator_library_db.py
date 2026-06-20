@@ -8,7 +8,11 @@ explicit kwargs, surface RuntimeErrors). Backs the admin pipeline that turns
 pasted creator video links into reviewable, taggable workouts.
 """
 
+import logging
 from typing import Any, Optional
+from urllib.parse import urlparse
+
+import httpx
 
 from app.services.supabase_db import (
     AVATAR_MAX_UPLOAD_BYTES,
@@ -18,6 +22,23 @@ from app.services.supabase_db import (
     profile_avatar_public_url,
     upload_bytes_to_storage,
 )
+
+_log = logging.getLogger(__name__)
+
+_EPHEMERAL_AVATAR_MARKERS = (
+    "tiktokcdn",
+    "cdninstagram",
+    "fbcdn.net",
+    "instagram.com",
+)
+
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    ),
+    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+}
 
 
 # ─── creators ───────────────────────────────────────────────────────────
@@ -186,6 +207,47 @@ def upload_creator_avatar_bytes(creator_id: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+def _is_hosted_avatar_url(url: str) -> bool:
+    """True when the avatar already lives on our Supabase storage."""
+    bucket = _avatar_bucket().lower()
+    host = (urlparse(url).netloc or "").lower()
+    return bucket in host or "supabase.co" in host
+
+
+def _is_external_avatar_url(url: str) -> bool:
+    cleaned = (url or "").strip()
+    return cleaned.startswith("http") and not _is_hosted_avatar_url(cleaned)
+
+
+def _mirror_avatar_url_to_storage(creator_id: str, url: str) -> Optional[str]:
+    """Fetch a third-party avatar and store a permanent copy in Supabase."""
+    cleaned = url.strip()
+    if not _is_external_avatar_url(cleaned):
+        return None
+
+    referer = "https://www.tiktok.com/"
+    if "instagram" in cleaned.lower():
+        referer = "https://www.instagram.com/"
+
+    try:
+        with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+            response = client.get(
+                cleaned,
+                headers={**_BROWSER_HEADERS, "Referer": referer},
+            )
+        if response.status_code != 200 or not response.content:
+            _log.warning(
+                "avatar mirror failed for creator %s: HTTP %s",
+                creator_id,
+                response.status_code,
+            )
+            return None
+        return upload_creator_avatar_bytes(creator_id, response.content)
+    except Exception as exc:
+        _log.warning("avatar mirror failed for creator %s: %s", creator_id, exc)
+        return None
+
+
 def update_creator(creator_id: str, *, fields: dict[str, Any]) -> dict[str, Any]:
     """
     Patch an existing creator's editable info. Only whitelisted columns are
@@ -203,6 +265,12 @@ def update_creator(creator_id: str, *, fields: dict[str, Any]) -> dict[str, Any]
             patch[key] = cleaned
         else:
             patch[key] = value
+
+    avatar_url = patch.get("avatar_url")
+    if isinstance(avatar_url, str) and _is_external_avatar_url(avatar_url):
+        mirrored = _mirror_avatar_url_to_storage(creator_id, avatar_url)
+        if mirrored:
+            patch["avatar_url"] = mirrored
 
     if not patch:
         raise ValueError("No creator fields to update")

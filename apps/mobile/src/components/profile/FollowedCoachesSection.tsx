@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,12 +9,12 @@ import {
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { CreatorAvatar } from "../CreatorAvatar";
 import { useCreatorWorkoutCatalog } from "../../hooks/useCreatorWorkoutCatalog";
 import { useFollowedCreators } from "../../hooks/useFollowedCreators";
 import { creatorMatchesFollow } from "../../lib/followedCreatorsStorage";
 import {
   coachSpecialtyLabel,
-  pickSpotlightCreators,
   type CreatorWorkoutCatalog,
 } from "../../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -81,8 +80,6 @@ export function FollowedCoachesSection({
           showsHorizontalScrollIndicator={false}
         >
           {followedCreators.map((creator) => {
-            const avatar =
-              pickSpotlightCreators([creator], { limit: 1 })[0]?.source ?? creator.avatar;
             const accent = creator.accent ?? theme.colors.primary;
 
             return (
@@ -94,7 +91,7 @@ export function FollowedCoachesSection({
                 style={({ pressed }) => [styles.coachTile, pressed ? styles.pressed : null]}
               >
                 <View style={[styles.avatarRing, { borderColor: `${accent}44` }]}>
-                  <Image source={avatar} style={styles.avatar} />
+                  <CreatorAvatar creator={creator} style={styles.avatar} />
                 </View>
                 <Text numberOfLines={2} style={styles.coachName}>
                   {creator.name}

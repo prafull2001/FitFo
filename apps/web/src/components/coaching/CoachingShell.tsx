@@ -47,13 +47,14 @@ export function CoachingShell() {
             >
               Coach home
             </Link>
-          ) : null}
-          <Link
-            href="/support"
-            className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary sm:text-sm"
-          >
-            Help
-          </Link>
+          ) : (
+            <Link
+              href="/support"
+              className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary sm:text-sm"
+            >
+              Help
+            </Link>
+          )}
           {!onDashboard ? (
             <Link
               href="/coaching/dashboard"

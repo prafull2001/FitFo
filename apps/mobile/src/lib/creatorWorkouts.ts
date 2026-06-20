@@ -5,7 +5,7 @@ import type { CreatorWorkoutApiCreator } from "./api";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
 
-const DEFAULT_CREATOR_AVATAR: ImageSourcePropType = require("../../assets/coach.png");
+const DEFAULT_CREATOR_AVATAR: ImageSourcePropType = require("../../assets/team/jacob.jpg");
 
 export interface CreatorWorkoutCatalogEntry {
   id: string;
@@ -30,6 +30,8 @@ export interface CreatorWorkoutCatalog {
   tagline?: string;
   /** Longer "about" paragraph that makes the page feel human. */
   bio?: string;
+  /** Remote avatar from the creators table when set in admin. */
+  avatarUrl?: string | null;
   workouts: readonly CreatorWorkoutCatalogEntry[];
 }
 
@@ -286,13 +288,6 @@ export const CREATOR_WORKOUT_CATALOG: readonly CreatorWorkoutCatalog[] = [
   },
 ] as const;
 
-export function getCreatorWorkoutCatalog(
-  creatorId: string,
-): CreatorWorkoutCatalog | undefined {
-  return CREATOR_WORKOUT_CATALOG.find((creator) => creator.id === creatorId);
-}
-
-/** Stable avatar chips for spotlight banners — always prefer bundled assets. */
 const LOCAL_AVATAR_BY_HANDLE = new Map(
   CREATOR_WORKOUT_CATALOG.map((creator) => [
     creator.handle.replace(/^@/, "").toLowerCase(),
@@ -300,13 +295,104 @@ const LOCAL_AVATAR_BY_HANDLE = new Map(
   ]),
 );
 
+const LOCAL_AVATAR_BY_ID = new Map(
+  CREATOR_WORKOUT_CATALOG.map((creator) => [creator.id.toLowerCase(), creator.avatar]),
+);
+
+function bundledCatalogMatch(
+  handle?: string | null,
+  id?: string | null,
+): CreatorWorkoutCatalog | undefined {
+  const handleKey = (handle ?? "").replace(/^@/, "").toLowerCase();
+  if (handleKey) {
+    const byHandle = CREATOR_WORKOUT_CATALOG.find(
+      (creator) => creator.handle.replace(/^@/, "").toLowerCase() === handleKey,
+    );
+    if (byHandle) return byHandle;
+  }
+  const idKey = (id ?? "").toLowerCase();
+  if (idKey) {
+    return CREATOR_WORKOUT_CATALOG.find((creator) => creator.id.toLowerCase() === idKey);
+  }
+  return undefined;
+}
+
+function isHostedAvatarUrl(url: string): boolean {
+  const host = url.toLowerCase();
+  return host.includes("supabase.co") || host.includes("fitfo.app");
+}
+
+function isEphemeralAvatarUrl(url: string): boolean {
+  const host = url.toLowerCase();
+  return (
+    host.includes("tiktokcdn") ||
+    host.includes("cdninstagram") ||
+    host.includes("fbcdn.net") ||
+    host.includes("instagram.com")
+  );
+}
+
+export function resolveCreatorAvatar(args: {
+  handle?: string | null;
+  id?: string | null;
+  avatarUrl?: string | null;
+  thumbnailUrl?: string | null;
+  preferRemote?: boolean;
+}): ImageSourcePropType {
+  const remote = args.avatarUrl?.trim() || "";
+  const bundled = bundledCatalogMatch(args.handle, args.id);
+
+  if (remote && isHostedAvatarUrl(remote)) {
+    return { uri: remote };
+  }
+
+  if (remote && isEphemeralAvatarUrl(remote) && bundled && !args.preferRemote) {
+    return bundled.avatar;
+  }
+
+  if (remote) return { uri: remote };
+  if (args.thumbnailUrl?.trim()) return { uri: args.thumbnailUrl.trim() };
+
+  const handleKey = (args.handle ?? "").replace(/^@/, "").toLowerCase();
+  const localByHandle = handleKey ? LOCAL_AVATAR_BY_HANDLE.get(handleKey) : undefined;
+  if (localByHandle) return localByHandle;
+
+  const localById = args.id
+    ? LOCAL_AVATAR_BY_ID.get(args.id.toLowerCase())
+    : undefined;
+  if (localById) return localById;
+
+  if (bundled) return bundled.avatar;
+
+  return DEFAULT_CREATOR_AVATAR;
+}
+
+export function resolveCreatorAvatarFallback(
+  args: Parameters<typeof resolveCreatorAvatar>[0],
+): ImageSourcePropType {
+  return resolveCreatorAvatar({
+    ...args,
+    avatarUrl: null,
+    thumbnailUrl: null,
+    preferRemote: false,
+  });
+}
+
+export function getCreatorWorkoutCatalog(
+  creatorId: string,
+): CreatorWorkoutCatalog | undefined {
+  return CREATOR_WORKOUT_CATALOG.find((creator) => creator.id === creatorId);
+}
+
+/** Prefer remote avatar_url; fall back to bundled team photos. */
 function stableSpotlightAvatar(
   creator: CreatorWorkoutCatalog,
 ): ImageSourcePropType {
-  const local = LOCAL_AVATAR_BY_HANDLE.get(
-    creator.handle.replace(/^@/, "").toLowerCase(),
-  );
-  return local ?? creator.avatar;
+  return resolveCreatorAvatar({
+    handle: creator.handle,
+    id: creator.id,
+    avatarUrl: creator.avatarUrl,
+  });
 }
 
 export function pickSpotlightCreators(
@@ -518,25 +604,33 @@ export function buildCreatorWorkoutCatalogFromApi(
         }));
 
       const firstThumb = entries.find((entry) => entry.thumbnailUrl)?.thumbnailUrl;
-      const avatar: ImageSourcePropType = creator.avatar_url
-        ? { uri: creator.avatar_url }
-        : firstThumb
-          ? { uri: firstThumb }
-          : DEFAULT_CREATOR_AVATAR;
+      const bundled = bundledCatalogMatch(creator.handle, creator.id);
+      const avatar = resolveCreatorAvatar({
+        handle: creator.handle,
+        id: creator.id,
+        avatarUrl: creator.avatar_url,
+        thumbnailUrl: firstThumb,
+      });
 
       return {
         id: creator.id,
-        name: creator.display_name || creator.handle || "Creator",
+        name:
+          creator.display_name ||
+          bundled?.name ||
+          creator.handle ||
+          "Creator",
         specialty:
           formatCoachType(creator.coach_type) ||
           deriveSpecialty(creator.workouts) ||
+          bundled?.specialty ||
           "Coach",
-        handle: (creator.handle || "").replace(/^@/, ""),
+        handle: (creator.handle || bundled?.handle || "").replace(/^@/, ""),
         avatar,
+        avatarUrl: creator.avatar_url,
         profileUrls: buildProfileUrls(creator),
-        accent: creator.accent_color ?? undefined,
-        tagline: creator.tagline ?? undefined,
-        bio: creator.bio ?? undefined,
+        accent: creator.accent_color ?? bundled?.accent,
+        tagline: creator.tagline ?? bundled?.tagline,
+        bio: creator.bio ?? bundled?.bio,
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
     });

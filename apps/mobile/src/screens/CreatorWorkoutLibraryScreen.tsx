@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { WorkoutCard } from "../components/WorkoutCard";
+import { CreatorAvatar } from "../components/CreatorAvatar";
 import {
   coachBioPlaceholder,
   coachSpecialtyLabel,
@@ -97,8 +98,8 @@ export function CreatorWorkoutLibraryScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.hero, { height: heroHeight }]}>
-        <Image
-          source={creator.avatar}
+        <CreatorAvatar
+          creator={creator}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
         />

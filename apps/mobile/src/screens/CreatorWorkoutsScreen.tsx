@@ -1,10 +1,10 @@
 import {
+  useEffect,
   useMemo,
   useState,
 } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,12 +15,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrandAccent } from "../components/WorkoutCard";
+import { CreatorAvatar } from "../components/CreatorAvatar";
 import { ProfileSection } from "../components/profile/ProfileSection";
 import {
   coachSpecialtyLabel,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
-  pickSpotlightCreators,
   type CreatorWorkoutCatalog,
   type CreatorWorkoutCatalogEntry,
 } from "../lib/creatorWorkouts";
@@ -234,8 +234,8 @@ function FeaturedProgramCard({
         pressed ? styles.pressedCard : null,
       ]}
     >
-      <Image
-        source={item.creator.avatar}
+      <CreatorAvatar
+        creator={item.creator}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
       />
@@ -298,8 +298,8 @@ function ProgramHorizontalShelf({
           ]}
         >
           <View style={styles.shelfCover}>
-            <Image
-              source={item.creator.avatar}
+            <CreatorAvatar
+              creator={item.creator}
               style={StyleSheet.absoluteFill}
               resizeMode="cover"
             />
@@ -365,9 +365,6 @@ function CoachListRows({
   return (
     <View style={styles.coachList}>
       {creators.map((creator, index) => {
-        const avatar =
-          pickSpotlightCreators([creator], { limit: 1 })[0]?.source ??
-          creator.avatar;
         const coachAccent = creator.accent ?? accent;
 
         return (
@@ -383,7 +380,7 @@ function CoachListRows({
             ]}
           >
             <View style={[styles.coachAvatarRing, { borderColor: `${coachAccent}55` }]}>
-              <Image source={avatar} style={styles.coachAvatar} />
+              <CreatorAvatar creator={creator} style={styles.coachAvatar} />
             </View>
             <View style={styles.coachTextBlock}>
               <Text numberOfLines={1} style={styles.coachName}>
@@ -431,8 +428,12 @@ export function CreatorWorkoutsScreen({
     [availableEquipment],
   );
 
-  const { catalog, loading } = useCreatorWorkoutCatalog();
+  const { catalog, loading, refetch } = useCreatorWorkoutCatalog();
   const { followedRefs } = useFollowedCreators(userId);
+
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
 
   const followedCreators = useMemo(
     () =>
