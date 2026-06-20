@@ -32,6 +32,12 @@ _DETAIL_SELECT = (
     "passcode_hash, password_hash"
 )
 
+_DETAIL_CORE_SELECT = (
+    "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
+    "active, created_at, onboarded_at, password_set_at, "
+    "passcode_hash, password_hash"
+)
+
 _ONBOARDING_SELECT = (
     "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
     "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
@@ -96,37 +102,85 @@ def _coach_detail_out(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _coach_stats(supa: Any, coach_id: str) -> Dict[str, int]:
-    clients = (
-        supa.table("coaching_clients")
-        .select("status")
-        .eq("coach_id", coach_id)
-        .execute()
-        .data
-        or []
-    )
-    programs = (
-        supa.table("coaching_programs")
-        .select("id", count="exact")
-        .eq("coach_id", coach_id)
-        .execute()
-    )
-    programs_count = getattr(programs, "count", None)
-    if programs_count is None:
-        programs_count = len(programs.data or [])
-
-    by_status: Dict[str, int] = {}
-    for client in clients:
-        status = str(client.get("status") or "unknown")
-        by_status[status] = by_status.get(status, 0) + 1
-
-    return {
-        "clients_total": len(clients),
-        "clients_active": by_status.get("active", 0),
-        "clients_waitlist": by_status.get("waitlist", 0),
-        "clients_paused": by_status.get("paused", 0),
-        "clients_cancelled": by_status.get("cancelled", 0),
-        "programs_count": int(programs_count or 0),
+    empty = {
+        "clients_total": 0,
+        "clients_active": 0,
+        "clients_waitlist": 0,
+        "clients_paused": 0,
+        "clients_cancelled": 0,
+        "programs_count": 0,
     }
+    try:
+        clients = (
+            supa.table("coaching_clients")
+            .select("status")
+            .eq("coach_id", coach_id)
+            .execute()
+            .data
+            or []
+        )
+        programs = (
+            supa.table("coaching_programs")
+            .select("id", count="exact")
+            .eq("coach_id", coach_id)
+            .execute()
+        )
+        programs_count = getattr(programs, "count", None)
+        if programs_count is None:
+            programs_count = len(programs.data or [])
+
+        by_status: Dict[str, int] = {}
+        for client in clients:
+            status = str(client.get("status") or "unknown")
+            by_status[status] = by_status.get(status, 0) + 1
+
+        return {
+            "clients_total": len(clients),
+            "clients_active": by_status.get("active", 0),
+            "clients_waitlist": by_status.get("waitlist", 0),
+            "clients_paused": by_status.get("paused", 0),
+            "clients_cancelled": by_status.get("cancelled", 0),
+            "programs_count": int(programs_count or 0),
+        }
+    except Exception:
+        return empty
+
+
+def _fetch_coach_row(supa: Any, coach_id: str) -> Optional[Dict[str, Any]]:
+    """Load a coach row, falling back to fewer columns on older schemas."""
+    last_exc: Optional[Exception] = None
+    for select in (_DETAIL_SELECT, _DETAIL_CORE_SELECT, _SELECT):
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .select(select)
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data:
+                return res.data[0]
+            return None
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc:
+        raise last_exc
+    return None
+
+
+def _fetch_onboarding_row(supa: Any, coach_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        res = (
+            supa.table("coaching_coach_onboarding")
+            .select(_ONBOARDING_SELECT)
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+    except Exception:
+        return None
 
 
 @router.get("/coaches")
@@ -150,28 +204,13 @@ def list_coaches() -> List[Dict[str, Any]]:
 def get_coach(coach_id: str) -> Dict[str, Any]:
     try:
         supa = get_coaching_supabase()
-        res = (
-            supa.table("coaching_coaches")
-            .select(_DETAIL_SELECT)
-            .eq("id", coach_id)
-            .limit(1)
-            .execute()
-        )
-        if not res.data:
+        row = _fetch_coach_row(supa, coach_id)
+        if not row:
             raise HTTPException(status_code=404, detail="Coach not found.")
-        row = res.data[0]
-
-        onboarding_res = (
-            supa.table("coaching_coach_onboarding")
-            .select(_ONBOARDING_SELECT)
-            .eq("coach_id", coach_id)
-            .limit(1)
-            .execute()
-        )
 
         return {
             "coach": _coach_detail_out(row),
-            "onboarding": onboarding_res.data[0] if onboarding_res.data else None,
+            "onboarding": _fetch_onboarding_row(supa, coach_id),
             "stats": _coach_stats(supa, coach_id),
         }
     except HTTPException:
