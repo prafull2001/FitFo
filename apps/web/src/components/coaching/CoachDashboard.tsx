@@ -152,11 +152,11 @@ export function CoachDashboard() {
           onSubmit={submitLogin}
           className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
         >
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
             Fitfo coaching
           </p>
           <h1
-            className="mt-2 text-2xl font-bold text-text-primary"
+            className="mt-2 text-[26px] font-bold tracking-[-0.5px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Coach sign in
@@ -214,15 +214,22 @@ export function CoachDashboard() {
     { key: "settings", label: "Settings", icon: Settings },
   ];
 
+  const navLabels: Record<View, string> = {
+    overview: "Overview",
+    clients: "Clients",
+    programs: "Programs",
+    settings: "Settings",
+  };
+
   const Sidebar = (
     <div className="flex h-full w-64 flex-col border-r border-border-soft bg-surface">
       <div className="flex items-center justify-between px-5 py-5">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">
+          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
             Fitfo coaching
           </p>
           <p
-            className="mt-1 truncate text-lg font-bold text-text-primary"
+            className="mt-2 truncate text-[26px] font-bold leading-none tracking-[-0.5px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {coachName}
@@ -306,10 +313,10 @@ export function CoachDashboard() {
             <Menu size={20} />
           </button>
           <h1
-            className="text-lg font-bold capitalize text-text-primary"
+            className="text-lg font-bold text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            {view}
+            {navLabels[view]}
           </h1>
           {view === "clients" ? (
             <div className="ml-auto flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">

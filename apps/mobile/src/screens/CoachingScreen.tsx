@@ -79,8 +79,10 @@ export function CoachingScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>COACHING</Text>
-        <Text style={styles.title}>Coaching</Text>
+        <View style={styles.titleBlock}>
+          <Text style={styles.eyebrow}>Get Help</Text>
+          <Text style={styles.title}>Coaching</Text>
+        </View>
       </View>
 
       {loading && !me ? (
@@ -217,13 +219,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.colors.background },
     content: { paddingHorizontal: 20, paddingTop: 24, gap: 16 },
-    header: { gap: 2, marginTop: 4, marginBottom: 4, paddingHorizontal: 2 },
+    header: {
+      paddingHorizontal: 2,
+      marginTop: 4,
+      marginBottom: 4,
+    },
+    titleBlock: {
+      gap: 4,
+    },
     eyebrow: {
       color: theme.colors.primary,
-      fontSize: 11,
+      fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.4,
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,

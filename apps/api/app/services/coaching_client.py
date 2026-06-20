@@ -16,7 +16,7 @@ from app.services import coaching_programs
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
-    "start_date, created_at"
+    "created_at"
 )
 
 
