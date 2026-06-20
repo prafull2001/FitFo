@@ -5492,6 +5492,8 @@ export default function App() {
             onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser?.id ?? null}
+            userAvatarUrl={currentUser?.avatar_url ?? null}
+            userDisplayName={currentUser?.full_name ?? null}
             availableEquipment={currentUser?.onboarding?.available_equipment ?? null}
           />
         );

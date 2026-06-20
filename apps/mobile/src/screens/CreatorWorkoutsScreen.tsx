@@ -1,6 +1,6 @@
 import {
   useMemo,
-  useCallback,
+  useState,
 } from "react";
 import {
   ActivityIndicator,
@@ -10,11 +10,12 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { Text } from "../components/LocalizedText";
+import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrandAccent } from "../components/WorkoutCard";
+import { ProfileSection } from "../components/profile/ProfileSection";
 import {
   coachSpecialtyLabel,
   coachWorkoutsMeta,
@@ -42,8 +43,12 @@ interface CreatorWorkoutsScreenProps {
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
   userId?: string | null;
+  userAvatarUrl?: string | null;
+  userDisplayName?: string | null;
   availableEquipment?: string[] | null;
 }
+
+type DiscoverFilter = "all" | "programs" | "coaches" | "following";
 
 interface ShelfItem {
   key: string;
@@ -52,7 +57,143 @@ interface ShelfItem {
   routine: SavedRoutinePreview;
 }
 
-function ComingSoonPlaceholder({
+const FILTER_TABS: { id: DiscoverFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "programs", label: "Programs" },
+  { id: "coaches", label: "Coaches" },
+  { id: "following", label: "Following" },
+];
+
+function matchesCreatorSearch(
+  creator: CreatorWorkoutCatalog,
+  query: string,
+): boolean {
+  if (!query) {
+    return true;
+  }
+  const haystack = [
+    creator.name,
+    creator.specialty,
+    creator.handle,
+    creator.tagline ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
+function matchesShelfSearch(item: ShelfItem, query: string): boolean {
+  if (!query) {
+    return true;
+  }
+  const haystack = [
+    item.creator.name,
+    item.workout.title,
+    item.workout.description,
+    item.creator.specialty,
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
+function DiscoverSearchBar({
+  accent,
+  onChangeText,
+  styles,
+  theme,
+  value,
+}: {
+  accent: string;
+  onChangeText: (text: string) => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+  value: string;
+}) {
+  return (
+    <View style={styles.searchBar}>
+      <Ionicons color={theme.colors.textMuted} name="search" size={18} />
+      <View style={styles.searchInputWrap}>
+        {!value ? (
+          <Text pointerEvents="none" style={styles.searchPlaceholder}>
+            Search coaches...
+          </Text>
+        ) : null}
+        <TextInput
+          accessibilityLabel="Search coaches"
+          autoCorrect={false}
+          onChangeText={onChangeText}
+          placeholder=""
+          placeholderTextColor="transparent"
+          returnKeyType="search"
+          selectionColor={accent}
+          style={styles.searchInput}
+          textAlignVertical="center"
+          value={value}
+        />
+      </View>
+      {value.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          hitSlop={8}
+          onPress={() => onChangeText("")}
+          style={({ pressed }) => [pressed ? styles.pressed : null]}
+        >
+          <Ionicons color={theme.colors.textMuted} name="close-circle" size={18} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function FilterTabs({
+  accent,
+  active,
+  onChange,
+  styles,
+  theme,
+}: {
+  accent: string;
+  active: DiscoverFilter;
+  onChange: (filter: DiscoverFilter) => void;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  return (
+    <View style={styles.filterTabs}>
+      {FILTER_TABS.map((tab) => {
+        const selected = tab.id === active;
+        return (
+          <Pressable
+            key={tab.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(tab.id)}
+            style={({ pressed }) => [
+              styles.filterTab,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterTabText,
+                selected ? { color: theme.colors.textPrimary } : null,
+              ]}
+            >
+              {tab.label}
+            </Text>
+            {selected ? (
+              <View style={[styles.filterTabIndicator, { backgroundColor: accent }]} />
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function ProgramsEmptyCard({
   loading,
   styles,
   accent,
@@ -62,32 +203,141 @@ function ComingSoonPlaceholder({
   accent: string;
 }) {
   return (
-    <View style={styles.comingSoonCard}>
-      <View style={styles.comingSoonIconWrap}>
-        {loading ? (
-          <ActivityIndicator color={accent} size="small" />
-        ) : (
-          <Ionicons color={accent} name="people-outline" size={26} />
-        )}
-      </View>
-      <Text style={styles.comingSoonTitle}>Coming soon</Text>
-      <Text style={styles.comingSoonBody}>
-        Curated programs from top fitness creators are on the way.
+    <View style={styles.programsEmptyCard}>
+      {loading ? <ActivityIndicator color={accent} size="small" /> : null}
+      <Text style={styles.programsEmptyTitle}>Programs coming soon</Text>
+      <Text style={styles.programsEmptyBody}>
+        Follow coaches below. Programs land here as they go live.
       </Text>
     </View>
   );
 }
 
-function CoachListCard({
+function FeaturedProgramCard({
+  accent,
+  item,
+  onOpenWorkout,
+  styles,
+}: {
+  accent: string;
+  item: ShelfItem;
+  onOpenWorkout: (routine: SavedRoutinePreview) => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Featured: ${item.workout.title} by ${item.creator.name}`}
+      onPress={() => onOpenWorkout(item.routine)}
+      style={({ pressed }) => [
+        styles.featured,
+        pressed ? styles.pressedCard : null,
+      ]}
+    >
+      <Image
+        source={item.creator.avatar}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
+      />
+      <LinearGradient
+        colors={["rgba(0,0,0,0.05)", "rgba(0,0,0,0.2)", "rgba(0,0,0,0.85)"]}
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.featuredBadge}>
+        <View style={[styles.featuredDot, { backgroundColor: accent }]} />
+        <Text style={styles.featuredBadgeText}>FEATURED</Text>
+      </View>
+      <View style={styles.featuredBottom}>
+        <Text style={styles.featuredMeta}>
+          {item.creator.name}
+          {"  ·  "}
+          {item.creator.specialty}
+        </Text>
+        <View style={styles.featuredTitleRow}>
+          <Text numberOfLines={2} style={styles.featuredTitle}>
+            {item.workout.title}
+          </Text>
+          <View style={[styles.featuredPlay, { backgroundColor: accent }]}>
+            <Ionicons color="#FFFFFF" name="play" size={20} />
+          </View>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function ProgramHorizontalShelf({
+  items,
+  onOpenWorkout,
+  styles,
+}: {
+  items: ShelfItem[];
+  onOpenWorkout: (routine: SavedRoutinePreview) => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.shelfRow}
+    >
+      {items.map((item) => (
+        <Pressable
+          key={item.key}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.workout.title} by ${item.creator.name}`}
+          onPress={() => onOpenWorkout(item.routine)}
+          style={({ pressed }) => [
+            styles.shelfCard,
+            pressed ? styles.pressedCard : null,
+          ]}
+        >
+          <View style={styles.shelfCover}>
+            <Image
+              source={item.creator.avatar}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+            <LinearGradient
+              colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.55)"]}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.shelfCoverBadge}>
+              <Text style={styles.shelfCoverBadgeText}>
+                {item.routine.metaLeft}
+              </Text>
+            </View>
+          </View>
+          <Text numberOfLines={1} style={styles.shelfCardTitle}>
+            {item.workout.title}
+          </Text>
+          <Text numberOfLines={1} style={styles.shelfCardMeta}>
+            {item.creator.name}
+          </Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+function CoachListRows({
   creators,
-  emptyMessage,
+  emptyBody,
+  emptyTitle,
   loading,
   onOpenCreator,
   styles,
   theme,
 }: {
   creators: CreatorWorkoutCatalog[];
-  emptyMessage: string;
+  emptyBody: string;
+  emptyTitle: string;
   loading: boolean;
   onOpenCreator: (creator: CreatorWorkoutCatalog) => void;
   styles: ReturnType<typeof createStyles>;
@@ -97,30 +347,29 @@ function CoachListCard({
 
   if (loading && creators.length === 0) {
     return (
-      <View style={styles.coachCard}>
-        <View style={styles.coachEmpty}>
-          <ActivityIndicator color={accent} />
-        </View>
+      <View style={styles.coachEmpty}>
+        <ActivityIndicator color={accent} />
       </View>
     );
   }
 
   if (creators.length === 0) {
     return (
-      <View style={styles.coachCard}>
-        <View style={styles.coachEmpty}>
-          <Text style={styles.stateText}>{emptyMessage}</Text>
-        </View>
+      <View style={styles.coachEmpty}>
+        <Text style={styles.coachEmptyTitle}>{emptyTitle}</Text>
+        <Text style={styles.coachEmptyBody}>{emptyBody}</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.coachCard}>
+    <View style={styles.coachList}>
       {creators.map((creator, index) => {
         const avatar =
           pickSpotlightCreators([creator], { limit: 1 })[0]?.source ??
           creator.avatar;
+        const coachAccent = creator.accent ?? accent;
+
         return (
           <Pressable
             key={creator.id}
@@ -133,7 +382,9 @@ function CoachListCard({
               pressed ? styles.pressed : null,
             ]}
           >
-            <Image source={avatar} style={styles.coachAvatar} />
+            <View style={[styles.coachAvatarRing, { borderColor: `${coachAccent}55` }]}>
+              <Image source={avatar} style={styles.coachAvatar} />
+            </View>
             <View style={styles.coachTextBlock}>
               <Text numberOfLines={1} style={styles.coachName}>
                 {creator.name}
@@ -168,6 +419,10 @@ export function CreatorWorkoutsScreen({
   const accent = getBrandAccent(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = createStyles(theme, accent);
+  const [activeFilter, setActiveFilter] = useState<DiscoverFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
   const equipmentFilter = useMemo(
     () =>
       normalizeEquipmentList(availableEquipment).length > 0
@@ -179,28 +434,20 @@ export function CreatorWorkoutsScreen({
   const { catalog, loading } = useCreatorWorkoutCatalog();
   const { followedRefs } = useFollowedCreators(userId);
 
-  const creatorHasCompatibleWorkout = useCallback(
-    (creator: CreatorWorkoutCatalog) =>
-      creator.workouts.some((workout) =>
-        workoutPlanMatchesEquipment(workout.plan, equipmentFilter),
-      ),
-    [equipmentFilter],
-  );
-
   const followedCreators = useMemo(
     () =>
       catalog
         .filter((creator) => creatorMatchesFollow(creator, followedRefs))
-        .filter(creatorHasCompatibleWorkout),
-    [catalog, creatorHasCompatibleWorkout, followedRefs],
+        .filter((creator) => matchesCreatorSearch(creator, normalizedSearch)),
+    [catalog, followedRefs, normalizedSearch],
   );
 
   const discoverCreators = useMemo(
     () =>
       catalog
         .filter((creator) => !creatorMatchesFollow(creator, followedRefs))
-        .filter(creatorHasCompatibleWorkout),
-    [catalog, creatorHasCompatibleWorkout, followedRefs],
+        .filter((creator) => matchesCreatorSearch(creator, normalizedSearch)),
+    [catalog, followedRefs, normalizedSearch],
   );
 
   const shelf = useMemo<ShelfItem[]>(() => {
@@ -210,20 +457,31 @@ export function CreatorWorkoutsScreen({
         if (!workoutPlanMatchesEquipment(workout.plan, equipmentFilter)) {
           continue;
         }
-        items.push({
+        const item: ShelfItem = {
           key: `${creator.id}:${workout.id}`,
           creator,
           workout,
           routine: createCreatorWorkoutPreview(creator, workout),
-        });
+        };
+        if (!matchesShelfSearch(item, normalizedSearch)) {
+          continue;
+        }
+        items.push(item);
       }
     }
     return items;
-  }, [catalog, equipmentFilter]);
+  }, [catalog, equipmentFilter, normalizedSearch]);
 
   const featured = shelf[0] ?? null;
   const trending = featured ? shelf.slice(1) : shelf;
-  const showComingSoon = !loading && shelf.length === 0;
+  const hasPrograms = shelf.length > 0;
+  const showPrograms =
+    activeFilter === "all" || activeFilter === "programs" || activeFilter === "following";
+  const showFollowing = activeFilter === "all" || activeFilter === "following";
+  const showDiscover = activeFilter === "all" || activeFilter === "coaches";
+
+  const followedCountLabel = null;
+  const discoverCountLabel = null;
 
   return (
     <ScrollView
@@ -232,169 +490,95 @@ export function CreatorWorkoutsScreen({
         styles.content,
         { paddingBottom: tabBarScrollPad },
       ]}
+      keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headerRow}>
         <Pressable
           onPress={onBack}
-          style={({ pressed }) => [
-            styles.iconRoundButton,
-            pressed ? styles.pressed : null,
-          ]}
-          hitSlop={10}
+          style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}
+          hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={20} />
+          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={22} />
         </Pressable>
+        <Text style={styles.title}>Discover</Text>
       </View>
 
-      <View style={styles.titleBlock}>
-        <Text style={[styles.eyebrow, { color: accent }]}>DISCOVER</Text>
-        <Text style={styles.title}>Creator Workouts</Text>
-        <Text style={styles.subtitle}>
-          {showComingSoon || loading
-            ? "Programs from the coaches you follow."
-            : "Train with the coaches you follow."}
-        </Text>
-      </View>
+      <DiscoverSearchBar
+        accent={accent}
+        onChangeText={setSearchQuery}
+        styles={styles}
+        theme={theme}
+        value={searchQuery}
+      />
 
-      {showComingSoon || (loading && shelf.length === 0) ? (
-        <ComingSoonPlaceholder
+      <FilterTabs
+        accent={accent}
+        active={activeFilter}
+        onChange={setActiveFilter}
+        styles={styles}
+        theme={theme}
+      />
+
+      {showPrograms && !hasPrograms ? (
+        <ProgramsEmptyCard accent={accent} loading={loading} styles={styles} />
+      ) : null}
+
+      {showPrograms && featured ? (
+        <FeaturedProgramCard
           accent={accent}
-          loading={loading}
+          item={featured}
+          onOpenWorkout={onOpenWorkout}
           styles={styles}
         />
       ) : null}
 
-      {featured ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Featured: ${featured.workout.title} by ${featured.creator.name}`}
-          onPress={() => onOpenWorkout(featured.routine)}
-          style={({ pressed }) => [
-            styles.featured,
-            pressed ? styles.pressedCard : null,
-          ]}
+      {showPrograms && trending.length > 0 ? (
+        <ProfileSection themeMode={themeMode} title="Trending programs">
+          <ProgramHorizontalShelf
+            items={trending}
+            onOpenWorkout={onOpenWorkout}
+            styles={styles}
+          />
+        </ProfileSection>
+      ) : null}
+
+      {showFollowing ? (
+        <ProfileSection
+          subtitle={followedCountLabel}
+          themeMode={themeMode}
+          title="Coaches you follow"
         >
-          <Image
-            source={featured.creator.avatar}
-            style={StyleSheet.absoluteFill}
-            resizeMode="cover"
+          <CoachListRows
+            creators={followedCreators}
+            emptyBody="You haven't followed any coaches yet. Browse discover below and tap Follow on a coach page."
+            emptyTitle="Nothing here yet"
+            loading={loading}
+            onOpenCreator={onOpenCreator}
+            styles={styles}
+            theme={theme}
           />
-          <LinearGradient
-            colors={[
-              "rgba(0,0,0,0.05)",
-              "rgba(0,0,0,0.2)",
-              "rgba(0,0,0,0.85)",
-            ]}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.featuredBadge}>
-            <View style={[styles.featuredDot, { backgroundColor: accent }]} />
-            <Text style={styles.featuredBadgeText}>FEATURED</Text>
-          </View>
-          <View style={styles.featuredBottom}>
-            <Text style={styles.featuredMeta}>
-              {featured.creator.name}
-              {"  ·  "}
-              {featured.creator.specialty}
-            </Text>
-            <View style={styles.featuredTitleRow}>
-              <Text numberOfLines={2} style={styles.featuredTitle}>
-                {featured.workout.title}
-              </Text>
-              <View style={[styles.featuredPlay, { backgroundColor: accent }]}>
-                <Ionicons color="#FFFFFF" name="play" size={20} />
-              </View>
-            </View>
-          </View>
-        </Pressable>
+        </ProfileSection>
       ) : null}
 
-      {trending.length > 0 ? (
-        <>
-          <View style={styles.shelfHeader}>
-            <Text style={styles.shelfTitle}>Trending programs</Text>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.shelfRow}
-          >
-            {trending.map((item) => {
-              return (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.workout.title} by ${item.creator.name}`}
-                  onPress={() => onOpenWorkout(item.routine)}
-                  style={({ pressed }) => [
-                    styles.shelfCard,
-                    pressed ? styles.pressedCard : null,
-                  ]}
-                >
-                  <View style={styles.shelfCover}>
-                    <Image
-                      source={item.creator.avatar}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                    <LinearGradient
-                      colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.55)"]}
-                      pointerEvents="none"
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <View style={styles.shelfCoverBadge}>
-                      <Text style={styles.shelfCoverBadgeText}>
-                        {item.routine.metaLeft}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text numberOfLines={1} style={styles.shelfCardTitle}>
-                    {item.workout.title}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.shelfCardMeta}>
-                    {item.creator.name}
-                    {"  ·  "}
-                    {item.creator.specialty}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </>
-      ) : null}
-
-      {!showComingSoon && !loading ? (
-        <>
-      <View style={[styles.shelfHeader, styles.coachesHeader]}>
-        <Text style={styles.shelfTitle}>Coaches you follow</Text>
-      </View>
-
-      <CoachListCard
-        creators={followedCreators}
-        emptyMessage="You haven't followed any coaches yet. Open a coach and tap Follow to add them here."
-        loading={loading}
-        onOpenCreator={onOpenCreator}
-        styles={styles}
-        theme={theme}
-      />
-
-      <View style={[styles.shelfHeader, styles.coachesHeader]}>
-        <Text style={styles.shelfTitle}>Discover Coaches</Text>
-      </View>
-
-      <CoachListCard
-        creators={discoverCreators}
-        emptyMessage="No more coaches to discover right now."
-        loading={loading}
-        onOpenCreator={onOpenCreator}
-        styles={styles}
-        theme={theme}
-      />
-        </>
+      {showDiscover ? (
+        <ProfileSection
+          subtitle={discoverCountLabel}
+          themeMode={themeMode}
+          title="Discover coaches"
+        >
+          <CoachListRows
+            creators={discoverCreators}
+            emptyBody="More creators are on the way. Check back soon for new coaches to follow."
+            emptyTitle="Nothing here yet"
+            loading={loading}
+            onOpenCreator={onOpenCreator}
+            styles={styles}
+            theme={theme}
+          />
+        </ProfileSection>
       ) : null}
     </ScrollView>
   );
@@ -408,110 +592,110 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 12,
+      paddingTop: 20,
       gap: 12,
     },
     headerRow: {
       flexDirection: "row",
       alignItems: "center",
+      gap: 10,
       paddingHorizontal: 2,
+      marginBottom: 2,
     },
-    iconRoundButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 999,
+    backButton: {
+      width: 32,
+      height: 32,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-    },
-    titleBlock: {
-      gap: 3,
-      paddingHorizontal: 2,
-    },
-    eyebrow: {
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
+      marginLeft: -4,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -1.3,
-    },
-    subtitle: {
-      marginTop: 2,
-      color: theme.colors.textMuted,
-      fontSize: 15,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    comingSoonCard: {
-      paddingVertical: 48,
-      paddingHorizontal: 24,
-      alignItems: "center",
-      gap: 8,
-      borderRadius: 24,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
-    },
-    comingSoonIconWrap: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: 4,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.1)"
-          : "rgba(255, 111, 34, 0.06)",
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.18)"
-          : "rgba(255, 111, 34, 0.12)",
-    },
-    comingSoonTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 24,
-      lineHeight: 28,
+      fontSize: 28,
+      lineHeight: 32,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.5,
-      textAlign: "center",
+      letterSpacing: -0.8,
     },
-    comingSoonBody: {
-      color: theme.colors.textMuted,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
-      maxWidth: 260,
-    },
-    stateBlock: {
-      paddingVertical: 40,
+    searchBar: {
+      flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      borderRadius: 14,
+      backgroundColor: theme.colors.surfaceMuted,
     },
-    stateText: {
+    searchInputWrap: {
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 22,
+      position: "relative",
+    },
+    searchPlaceholder: {
       color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 15,
+      fontWeight: "500",
+      left: 0,
+      lineHeight: 20,
+      position: "absolute",
+      right: 0,
+    },
+    searchInput: {
+      flex: 1,
+      padding: 0,
+      color: theme.colors.textPrimary,
       fontSize: 15,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      textAlign: "center",
+      minHeight: 22,
+    },
+    filterTabs: {
+      flexDirection: "row",
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
+    },
+    filterTab: {
+      flex: 1,
+      alignItems: "center",
+      paddingBottom: 12,
+      paddingTop: 4,
+      gap: 8,
+    },
+    filterTabText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    filterTabIndicator: {
+      width: "65%",
+      height: 3,
+      borderRadius: 999,
+    },
+    programsEmptyCard: {
+      gap: 6,
+      paddingVertical: 4,
+      paddingHorizontal: 2,
+    },
+    programsEmptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.2,
+    },
+    programsEmptyBody: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     featured: {
-      height: 230,
-      borderRadius: 22,
+      height: 200,
+      borderRadius: 18,
       overflow: "hidden",
       backgroundColor: theme.colors.surfaceMuted,
       ...theme.shadows.card,
@@ -562,45 +746,30 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     featuredTitle: {
       flex: 1,
       color: "#FFFFFF",
-      fontSize: 27,
-      lineHeight: 29,
+      fontSize: 26,
+      lineHeight: 28,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -0.8,
     },
     featuredPlay: {
-      width: 52,
-      height: 52,
-      borderRadius: 26,
+      width: 50,
+      height: 50,
+      borderRadius: 25,
       alignItems: "center",
       justifyContent: "center",
       ...theme.shadows.card,
     },
-    shelfHeader: {
-      paddingHorizontal: 2,
-      marginBottom: 2,
-    },
-    coachesHeader: {
-      marginTop: 4,
-    },
-    shelfTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 21,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.4,
-    },
     shelfRow: {
       gap: 14,
-      paddingBottom: 4,
-      marginBottom: 0,
+      paddingBottom: 2,
     },
     shelfCard: {
-      width: 158,
+      width: 148,
     },
     shelfCover: {
-      width: 158,
-      height: 158,
+      width: 148,
+      height: 148,
       borderRadius: 16,
       overflow: "hidden",
       marginBottom: 10,
@@ -636,34 +805,28 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    coachCard: {
-      borderRadius: 20,
-      overflow: "hidden",
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-    },
-    coachEmpty: {
-      paddingVertical: 32,
-      paddingHorizontal: 20,
-      alignItems: "center",
-      justifyContent: "center",
+    coachList: {
+      gap: 0,
     },
     coachRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 15,
-      paddingHorizontal: 17,
-      paddingVertical: 15,
+      gap: 14,
+      paddingVertical: 12,
     },
     coachRowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
     },
+    coachAvatarRing: {
+      padding: 2,
+      borderRadius: 999,
+      borderWidth: 2,
+    },
     coachAvatar: {
-      width: 58,
-      height: 58,
-      borderRadius: 29,
+      width: 52,
+      height: 52,
+      borderRadius: 26,
       backgroundColor: theme.colors.surfaceMuted,
     },
     coachTextBlock: {
@@ -672,7 +835,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     coachName: {
       color: theme.colors.textPrimary,
-      fontSize: 19,
+      fontSize: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       letterSpacing: -0.3,
@@ -680,7 +843,25 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     coachMeta: {
       marginTop: 2,
       color: theme.colors.textMuted,
-      fontSize: 13.5,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    coachEmpty: {
+      paddingVertical: 16,
+      paddingHorizontal: 2,
+      gap: 6,
+    },
+    coachEmptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    coachEmptyBody: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

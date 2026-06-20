@@ -231,7 +231,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       : clientLabel(clients.find((c) => c.id === clientId) ?? {});
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="w-full space-y-5">
       <Stepper step={step} />
       {error ? <p className="text-sm text-red-400">{error}</p> : null}
 

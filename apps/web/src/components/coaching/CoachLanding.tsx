@@ -33,15 +33,6 @@ export function CoachLanding() {
           </Link>
         </div>
       </div>
-
-      <footer className="border-t border-border-soft px-5 py-4 sm:px-8">
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-3 text-xs text-text-muted">
-          <span>Coaches only</span>
-          <Link href="/" className="transition hover:text-text-primary">
-            FitFo app
-          </Link>
-        </div>
-      </footer>
     </main>
   );
 }

@@ -711,7 +711,7 @@ function CoachSettingsPanel({
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-xl space-y-6">
+    <form onSubmit={submit} className="w-full space-y-6">
       <section className="rounded-2xl border border-border-soft bg-surface p-6">
         <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
         <p className="mt-1 text-sm text-text-muted">
