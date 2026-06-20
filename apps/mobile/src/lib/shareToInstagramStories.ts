@@ -3,37 +3,10 @@ import { Linking, Platform } from "react-native";
 import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
-import { Paths } from "expo-file-system";
 
-import { buildInstagramStorySharePayload } from "./fitfoStoryShare";
-import {
-  STORY_EXPORT_HEIGHT,
-  STORY_EXPORT_WIDTH,
-} from "./storyShareLayout";
+import { APP_STORE_URL } from "./storeUrls";
 
 const FITFO_BUNDLE_ID = "com.fitfo.mobile";
-const INSTAGRAM_STORIES_URL = "instagram-stories://share";
-
-function resolveStoryShareConfig() {
-  const extra = Constants.expoConfig?.extra;
-  return {
-    facebookAppId:
-      process.env.EXPO_PUBLIC_FACEBOOK_APP_ID?.trim() ||
-      (typeof extra?.facebookAppId === "string" ? extra.facebookAppId.trim() : ""),
-    universalLinkHost:
-      process.env.APP_UNIVERSAL_LINK_HOST?.trim() ||
-      (typeof extra?.universalLinkHost === "string"
-        ? extra.universalLinkHost.trim()
-        : undefined),
-  };
-}
-
-export {
-  STORY_EXPORT_HEIGHT,
-  STORY_EXPORT_WIDTH,
-  STORY_LAYOUT_HEIGHT,
-  STORY_LAYOUT_WIDTH,
-} from "./storyShareLayout";
 
 export type InstagramShareResult =
   | { ok: true }
@@ -57,15 +30,6 @@ function normalizeFileUri(uri: string): string {
   return `file://${uri}`;
 }
 
-function localFileExists(uri: string): boolean {
-  try {
-    const info = Paths.info(normalizeFileUri(uri));
-    return info.exists === true;
-  } catch {
-    return false;
-  }
-}
-
 async function loadShareModule() {
   if (!isInstagramStoriesShareAvailable()) {
     return null;
@@ -78,36 +42,10 @@ async function loadShareModule() {
   }
 }
 
-export async function captureStoryStickerImage(
+export async function shareStickerViewToInstagramStories(
   captureTarget: RefObject<View | null>,
-): Promise<string | null> {
-  if (!captureTarget.current) {
-    return null;
-  }
-
-  try {
-    return await captureRef(captureTarget, {
-      format: "png",
-      quality: 1,
-      result: "tmpfile",
-      width: STORY_EXPORT_WIDTH,
-      height: STORY_EXPORT_HEIGHT,
-    });
-  } catch {
-    return null;
-  }
-}
-
-export async function shareStoryToInstagramStories({
-  backgroundImageUri,
-  stickerImageUri,
-  linkUrl,
-}: {
-  backgroundImageUri: string;
-  stickerImageUri: string;
-  /** Optional universal link when a Facebook App ID is configured. */
-  linkUrl?: string;
-}): Promise<InstagramShareResult> {
+  backgroundImageUri: string,
+): Promise<InstagramShareResult> {
   if (!isInstagramStoriesShareAvailable()) {
     return {
       ok: false,
@@ -127,62 +65,37 @@ export async function shareStoryToInstagramStories({
     };
   }
 
-  if (!backgroundImageUri || !stickerImageUri) {
+  if (!captureTarget.current) {
     return {
       ok: false,
       reason: "capture_failed",
-      message: "Could not prepare your story image.",
+      message: "Could not prepare your share sticker.",
     };
   }
 
-  const normalizedBackground = normalizeFileUri(backgroundImageUri);
-  const normalizedSticker = normalizeFileUri(stickerImageUri);
-
-  if (!localFileExists(normalizedBackground) || !localFileExists(normalizedSticker)) {
+  let stickerUri: string;
+  try {
+    stickerUri = await captureRef(captureTarget, {
+      format: "png",
+      quality: 1,
+      result: "tmpfile",
+    });
+  } catch {
     return {
       ok: false,
       reason: "capture_failed",
-      message: "Could not prepare your story image.",
+      message: "Could not render your workout sticker.",
     };
   }
-
-  const canOpenInstagramStories = await Linking.canOpenURL(INSTAGRAM_STORIES_URL);
-  if (!canOpenInstagramStories) {
-    return {
-      ok: false,
-      reason: "not_installed",
-      message: "Install Instagram to share your workout story.",
-    };
-  }
-
-  const { facebookAppId, universalLinkHost } = resolveStoryShareConfig();
-  const payload = buildInstagramStorySharePayload({
-    backgroundImageUri: normalizedBackground,
-    stickerImageUri: normalizedSticker,
-    linkUrl,
-    facebookAppId,
-    universalLinkHost,
-  });
-
-  const shareOptions = payload
-    ? {
-        social: shareModule.Social.InstagramStories,
-        appId: payload.appId,
-        backgroundImage: payload.backgroundImage,
-        stickerImage: payload.stickerImage,
-        attributionURL: payload.attributionURL,
-        linkUrl: payload.linkUrl,
-        linkText: payload.linkText,
-      }
-    : {
-        social: shareModule.Social.InstagramStories,
-        appId: FITFO_BUNDLE_ID,
-        backgroundImage: normalizedBackground,
-        stickerImage: normalizedSticker,
-      };
 
   try {
-    await shareModule.default.shareSingle(shareOptions);
+    await shareModule.default.shareSingle({
+      social: shareModule.Social.InstagramStories,
+      appId: FITFO_BUNDLE_ID,
+      backgroundImage: normalizeFileUri(backgroundImageUri),
+      stickerImage: normalizeFileUri(stickerUri),
+      attributionURL: APP_STORE_URL,
+    });
     return { ok: true };
   } catch (error) {
     const message =
@@ -199,11 +112,11 @@ export async function shareStoryToInstagramStories({
       return {
         ok: false,
         reason: "not_installed",
-        message: "Install Instagram to share your workout story.",
+        message: "Install Instagram to share your workout sticker.",
       };
     }
 
-    if (message.includes("rnshare") || message.includes("turboModuleRegistry".toLowerCase())) {
+    if (message.includes("rnshare") || message.includes("turbomoduleregistry")) {
       return {
         ok: false,
         reason: "unavailable",

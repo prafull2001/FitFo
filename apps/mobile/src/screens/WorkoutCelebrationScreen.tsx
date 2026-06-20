@@ -1,8 +1,11 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,9 +16,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
-import { StoryShareComposeModal } from "../components/workout/StoryShareComposeModal";
-import { isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
+import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
+import { pickStoryBackgroundPhoto } from "../lib/pickStoryBackgroundPhoto";
+import {
+  isInstagramStoriesShareAvailable,
+  shareStickerViewToInstagramStories,
+} from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
   type WorkoutProgressInsightKind,
@@ -77,10 +83,8 @@ export function WorkoutCelebrationScreen({
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets.bottom);
-  const [composeBackgroundUri, setComposeBackgroundUri] = useState<string | null>(
-    null,
-  );
-  const [photoSourceModalVisible, setPhotoSourceModalVisible] = useState(false);
+  const stickerCaptureRef = useRef<View>(null);
+  const [isSharing, setIsSharing] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
@@ -117,11 +121,46 @@ export function WorkoutCelebrationScreen({
     workout.id,
   ]);
 
-  const handleShare = () => {
-    if (composeBackgroundUri) {
+  const handleShare = async () => {
+    if (isSharing || !instagramShareAvailable) {
       return;
     }
-    setPhotoSourceModalVisible(true);
+
+    setIsSharing(true);
+
+    const backgroundImageUri = await pickStoryBackgroundPhoto();
+    if (!backgroundImageUri) {
+      setIsSharing(false);
+      return;
+    }
+
+    posthog.capture("workout_share_started", {
+      workout_id: workout.id,
+      has_top_lift: Boolean(stats.topLift),
+      has_pr: stats.hasPersonalRecord,
+      has_background_photo: true,
+    });
+
+    const result = await shareStickerViewToInstagramStories(
+      stickerCaptureRef,
+      backgroundImageUri,
+    );
+    setIsSharing(false);
+
+    if (result.ok) {
+      posthog.capture("workout_share_completed", {
+        workout_id: workout.id,
+        destination: "instagram_stories",
+      });
+      return;
+    }
+
+    posthog.capture("workout_share_failed", {
+      workout_id: workout.id,
+      reason: result.reason,
+    });
+
+    Alert.alert("Could not share", result.message);
   };
 
   const handleScheduleAgain = () => {
@@ -242,7 +281,7 @@ export function WorkoutCelebrationScreen({
 
       <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
-          snap your pic, drag your stats into place, then share. tag{" "}
+          snap your pic, we&apos;ll add your stats on top. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it. might repost.
         </Text>
@@ -250,22 +289,28 @@ export function WorkoutCelebrationScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Share workout to Instagram Stories"
-          disabled={composeBackgroundUri != null || !instagramShareAvailable}
-          onPress={handleShare}
+          disabled={isSharing || !instagramShareAvailable}
+          onPress={() => {
+            void handleShare();
+          }}
           style={({ pressed }) => [
             styles.shareButton,
             pressed ? styles.shareButtonPressed : null,
-            composeBackgroundUri != null || !instagramShareAvailable
+            isSharing || !instagramShareAvailable
               ? styles.shareButtonDisabled
               : null,
           ]}
         >
-          <>
-            <Ionicons color="#fff" name="logo-instagram" size={20} />
-            <Text style={styles.shareButtonText}>
-              {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
-            </Text>
-          </>
+          {isSharing ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <>
+              <Ionicons color="#fff" name="logo-instagram" size={20} />
+              <Text style={styles.shareButtonText}>
+                {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
+              </Text>
+            </>
+          )}
         </Pressable>
 
         {!instagramShareAvailable ? (
@@ -305,35 +350,9 @@ export function WorkoutCelebrationScreen({
         </Pressable>
       </View>
 
-      <StoryShareComposeModal
-        backgroundUri={composeBackgroundUri ?? ""}
-        onClose={() => setComposeBackgroundUri(null)}
-        onShared={() => {
-          posthog.capture("workout_share_completed", {
-            workout_id: workout.id,
-            destination: "instagram_stories",
-          });
-        }}
-        stats={stats}
-        themeMode={themeMode}
-        visible={composeBackgroundUri != null}
-      />
-
-      <StoryPhotoSourceModal
-        onClose={() => setPhotoSourceModalVisible(false)}
-        onPhotoPicked={(uri) => {
-          setPhotoSourceModalVisible(false);
-          posthog.capture("workout_share_started", {
-            workout_id: workout.id,
-            has_top_lift: Boolean(stats.topLift),
-            has_pr: stats.hasPersonalRecord,
-            has_background_photo: true,
-          });
-          setComposeBackgroundUri(uri);
-        }}
-        themeMode={themeMode}
-        visible={photoSourceModalVisible}
-      />
+      <View pointerEvents="none" style={styles.offscreenSticker}>
+        <WorkoutShareSticker ref={stickerCaptureRef} stats={stats} />
+      </View>
     </View>
   );
 }
@@ -642,5 +661,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontSize: 15,
       color: theme.colors.primary,
       letterSpacing: 0.2,
+    },
+    offscreenSticker: {
+      position: "absolute",
+      left: -5000,
+      top: 0,
     },
   });
