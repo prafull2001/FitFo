@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  CalendarDays,
   Dumbbell,
   Flag,
   LayoutDashboard,
@@ -37,7 +36,7 @@ import {
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
 
-type View = "overview" | "clients" | "programs" | "sessions" | "settings";
+type View = "overview" | "clients" | "programs" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -208,12 +207,6 @@ export function CoachDashboard() {
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
     { key: "programs", label: "Programs", icon: Dumbbell },
-    {
-      key: "sessions",
-      label: "Sessions",
-      icon: CalendarDays,
-      count: overview?.upcoming_sessions.length,
-    },
     { key: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -339,7 +332,7 @@ export function CoachDashboard() {
               <ClientsTable clients={filteredClients} onPick={setSelected} />
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
-            ) : view === "settings" ? (
+            ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
                 onSaved={(updated) =>
@@ -355,15 +348,6 @@ export function CoachDashboard() {
                       : prev,
                   )
                 }
-              />
-            ) : (
-              <RecordList
-                items={overview.upcoming_sessions}
-                empty="No upcoming sessions."
-                render={(s) => ({
-                  title: str(s.title) === "—" ? str(s.type) : str(s.title),
-                  meta: `${relativeTime(s.scheduled_for as string)} · ${str(s.duration_min)} min`,
-                })}
               />
             )}
           </div>
@@ -500,40 +484,6 @@ function ClientsTable({
         </table>
       </div>
     </section>
-  );
-}
-
-function RecordList({
-  items,
-  empty,
-  render,
-}: {
-  items: Record<string, unknown>[];
-  empty: string;
-  render: (item: Record<string, unknown>) => { title: string; meta: string };
-}) {
-  if (items.length === 0) {
-    return (
-      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-12 text-center text-text-muted">
-        {empty}
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {items.map((item, i) => {
-        const { title, meta } = render(item);
-        return (
-          <div
-            key={(item.id as string) ?? i}
-            className="flex items-center justify-between rounded-xl border border-border-soft bg-surface px-4 py-3"
-          >
-            <p className="font-medium text-text-primary">{title}</p>
-            <p className="text-sm text-text-muted">{meta}</p>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
