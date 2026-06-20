@@ -134,6 +134,27 @@ def update_coach(coach_id: str, body: CoachUpdateRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Could not update coach: {exc}") from exc
 
 
+@router.delete("/coaches/{coach_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_coach(coach_id: str) -> None:
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .delete()
+            .eq("id", coach_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        return None
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete coach: {exc}") from exc
+
+
 @router.post("/coaches/{coach_id}/password")
 def set_password(coach_id: str, body: PasswordRequest) -> Dict[str, Any]:
     try:

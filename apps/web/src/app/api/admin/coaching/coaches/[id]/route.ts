@@ -21,3 +21,16 @@ export async function PATCH(
     body,
   });
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  if (!(await isAdminAuthenticated())) {
+    return adminUnauthorizedResponse();
+  }
+  const { id } = await context.params;
+  return proxyAdminApi(`/admin/coaching/coaches/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}

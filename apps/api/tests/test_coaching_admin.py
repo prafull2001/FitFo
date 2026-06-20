@@ -40,7 +40,17 @@ class _Query:
         self.store["_result"] = [{**patch, "id": self.store.get("last_eq", (None, "c1"))[1]}]
         return self
 
+    def delete(self):
+        self.store["last_delete"] = True
+        return self
+
     def execute(self):
+        if self.store.pop("last_delete", False):
+            eq = self.store.get("last_eq")
+            coach_id = eq[1] if eq else None
+            if coach_id == "missing":
+                return _Result([])
+            return _Result([{"id": coach_id or "c1"}])
         if "_result" in self.store:
             return _Result(self.store.pop("_result"))
         return _Result(self.store.get("rows", []))
@@ -109,6 +119,15 @@ class CoachingAdminTests(unittest.TestCase):
         self.assertEqual(rows[0]["has_password"], True)
         self.assertEqual(rows[1]["has_password"], False)
         self.assertNotIn("password_hash", rows[0])
+
+    def test_delete_coach(self):
+        resp = self.client.delete("/admin/coaching/coaches/c1")
+        self.assertEqual(resp.status_code, 204)
+
+    def test_delete_coach_not_found(self):
+        self.store["last_eq"] = ("id", "missing")
+        resp = self.client.delete("/admin/coaching/coaches/missing")
+        self.assertEqual(resp.status_code, 404)
 
 
 class CoachingAdminAuthTests(unittest.TestCase):

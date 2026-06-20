@@ -65,6 +65,7 @@ export default function AdminCoachingPage() {
   const [passwordTarget, setPasswordTarget] = useState<Coach | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -160,6 +161,30 @@ export default function AdminCoachingPage() {
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to update coach.");
+    }
+  };
+
+  const deleteCoach = async (c: Coach) => {
+    const label = c.name ?? c.email ?? "this coach";
+    if (
+      !window.confirm(
+        `Delete ${label}? This permanently removes the coach and their coaching data.`,
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId(c.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await api(`${BASE}/${c.id}`, { method: "DELETE" });
+      setSuccess(`${label} deleted.`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete coach.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -300,7 +325,7 @@ export default function AdminCoachingPage() {
                   All coaches
                 </h2>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  Manage passwords and activation status.
+                  Manage passwords, activation, and deletion.
                 </p>
               </div>
               <button
@@ -407,6 +432,14 @@ export default function AdminCoachingPage() {
                               className="rounded-lg border border-border-soft px-2.5 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
                             >
                               {c.active ? "Deactivate" : "Activate"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === c.id}
+                              onClick={() => void deleteCoach(c)}
+                              className="rounded-lg border border-red-500/30 px-2.5 py-1.5 text-xs font-medium text-red-300 transition hover:border-red-400/50 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {deletingId === c.id ? "Deleting…" : "Delete"}
                             </button>
                           </div>
                         </td>
