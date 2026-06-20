@@ -685,3 +685,19 @@ export interface LiftLatestSetSnapshot {
   personal_record_reps?: number | null;
   personal_record_recorded_at?: string | null;
 }
+
+export interface ExerciseFormGuideData {
+  id: string;
+  name: string;
+  poster_path: string | null;
+  animation_path: string | null;
+  poster_url: string | null;
+  animation_url: string | null;
+  benefits: string[];
+  step_instructions: Array<{ step: number; text: string }>;
+  common_mistakes: string[];
+  about: string | null;
+  media_match_quality: "exact" | "equipment_variant" | "similar_movement" | null;
+  media_canonical_name: string | null;
+  catalog_visible: boolean;
+}

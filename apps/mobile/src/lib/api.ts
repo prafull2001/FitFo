@@ -14,6 +14,7 @@ import type {
   CreatorPassRedeemRequest,
   CreatorPassRedeemResponse,
   CsvImportResponse,
+  ExerciseFormGuideData,
   LiftLatestSetSnapshot,
   IngestRequest,
   IngestResponse,
@@ -449,6 +450,25 @@ export async function getWorkoutByJob(
   return request<WorkoutRow>(`/jobs/${jobId}/workout`, {
     accessToken,
   });
+}
+
+export async function fetchExerciseById(
+  exerciseId: string,
+): Promise<ExerciseFormGuideData> {
+  return request<ExerciseFormGuideData>(
+    `/exercises/${encodeURIComponent(exerciseId)}`,
+  );
+}
+
+export async function resolveExerciseByName(
+  name: string,
+): Promise<ExerciseFormGuideData | null> {
+  const res = await fetch(
+    `${API_BASE}/exercises/resolve?name=${encodeURIComponent(name)}`,
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`resolve exercise failed: ${res.status}`);
+  return res.json() as Promise<ExerciseFormGuideData>;
 }
 
 export async function checkAccountStatus(
