@@ -11,6 +11,7 @@ export function trackFormVideoPlayed(exerciseName: string): void {
   posthog.capture("form_video_played", { exercise_name: exerciseName });
 }
 
+// Exported for future step-scroll tracking; not yet wired to a UI event.
 export function trackFormStepViewed(
   exerciseName: string,
   stepNumber: number,

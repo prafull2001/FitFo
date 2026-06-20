@@ -18,9 +18,15 @@ alter table public.exercises
   add column if not exists catalog_visible   boolean  not null default false;
 
 alter table public.exercises
-  add constraint if not exists exercises_media_match_quality_chk
-    check (media_match_quality in ('exact', 'equipment_variant', 'similar_movement')),
-  add constraint if not exists exercises_catalog_source_chk
+  drop constraint if exists exercises_media_match_quality_chk;
+alter table public.exercises
+  add constraint exercises_media_match_quality_chk
+    check (media_match_quality in ('exact', 'equipment_variant', 'similar_movement'));
+
+alter table public.exercises
+  drop constraint if exists exercises_catalog_source_chk;
+alter table public.exercises
+  add constraint exercises_catalog_source_chk
     check (catalog_source in ('movekit', 'legacy'));
 
 -- Mark all pre-existing rows as legacy

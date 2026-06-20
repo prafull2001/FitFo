@@ -19,6 +19,7 @@ import { useExerciseFormGuide } from "../../hooks/useExerciseFormGuide";
 import {
   trackFormGuideOpened,
   trackFormGuideOpenedDuringWorkout,
+  trackFormVideoPlayed,
 } from "../../lib/formGuideAnalytics";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -59,6 +60,7 @@ export function ExerciseFormGuide({
     if (visible && data?.animation_url) {
       player.replace(data.animation_url);
       player.play();
+      trackFormVideoPlayed(exerciseName);
     } else if (!visible) {
       player.pause();
     }

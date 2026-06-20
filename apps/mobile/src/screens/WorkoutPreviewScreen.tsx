@@ -404,6 +404,7 @@ export function WorkoutPreviewScreen({
         visible={isExercisePickerVisible}
       />
 
+      {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}
       <ExerciseFormGuide
         exerciseName={formGuideExercise ?? ""}
         visible={formGuideExercise !== null}
