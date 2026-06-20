@@ -19,6 +19,7 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
+import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { titleCase } from "../lib/fitfo";
 import {
@@ -153,6 +154,7 @@ export function WorkoutPreviewScreen({
   const { width: screenWidth } = useWindowDimensions();
   const [routine, setRoutine] = useState(initialRoutine);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
+  const [formGuideExercise, setFormGuideExercise] = useState<string | null>(null);
 
   useEffect(() => {
     setRoutine(initialRoutine);
@@ -356,6 +358,18 @@ export function WorkoutPreviewScreen({
                     {formatExerciseMeta(exercise)}
                   </Text>
                 </View>
+                <Pressable
+                  onPress={() => setFormGuideExercise(exercise.name)}
+                  hitSlop={8}
+                  style={styles.formGuideIcon}
+                  accessibilityLabel={`View form guide for ${exercise.name}`}
+                >
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={20}
+                    color={theme.colors.textMuted}
+                  />
+                </Pressable>
               </View>
             ))}
 
@@ -388,6 +402,13 @@ export function WorkoutPreviewScreen({
         onSelect={handleExercisePicked}
         themeMode={themeMode}
         visible={isExercisePickerVisible}
+      />
+
+      <ExerciseFormGuide
+        exerciseName={formGuideExercise ?? ""}
+        visible={formGuideExercise !== null}
+        onClose={() => setFormGuideExercise(null)}
+        themeMode={themeMode}
       />
 
       <View style={styles.footer}>
@@ -787,6 +808,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 17,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    formGuideIcon: {
+      paddingLeft: 8,
+      justifyContent: "center",
     },
     addExerciseRow: {
       flexDirection: "row",
