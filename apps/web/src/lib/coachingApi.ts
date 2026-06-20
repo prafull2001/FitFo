@@ -289,3 +289,73 @@ export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
     auth: "coach",
   });
 }
+
+// ─── Programs (assignment + editing) ────────────────────────────────────
+
+export interface ProgramExercise {
+  name: string;
+  sets?: string;
+  reps?: string;
+  notes?: string;
+}
+
+export interface ProgramWorkout {
+  day?: number;
+  name: string;
+  exercises: ProgramExercise[];
+}
+
+export interface ProgramWeek {
+  week?: number;
+  label?: string;
+  workouts: ProgramWorkout[];
+}
+
+export interface CoachProgram {
+  id: string;
+  coach_id?: string | null;
+  client_id: string | null;
+  name: string;
+  description?: string | null;
+  status: string;
+  is_template: boolean;
+  weeks: ProgramWeek[];
+  assigned_at?: string | null;
+  start_date?: string | null;
+  created_at?: string | null;
+}
+
+export interface ProgramCreate {
+  name: string;
+  weeks: ProgramWeek[];
+  client_id?: string | null;
+  is_template?: boolean;
+  status?: string;
+  description?: string | null;
+}
+
+export function fetchClientPrograms(clientId: string): Promise<{ programs: CoachProgram[] }> {
+  return request<{ programs: CoachProgram[] }>(
+    `/programs?client_id=${encodeURIComponent(clientId)}`,
+    { auth: "coach" },
+  );
+}
+
+export function fetchTemplates(): Promise<{ templates: CoachProgram[] }> {
+  return request<{ templates: CoachProgram[] }>(`/programs?templates=1`, { auth: "coach" });
+}
+
+export function createProgram(body: ProgramCreate): Promise<CoachProgram> {
+  return request<CoachProgram>(`/programs`, { auth: "coach", method: "POST", body });
+}
+
+export function updateProgram(
+  programId: string,
+  patch: Partial<Pick<CoachProgram, "name" | "weeks" | "status" | "description">>,
+): Promise<CoachProgram> {
+  return request<CoachProgram>(`/programs/${encodeURIComponent(programId)}`, {
+    auth: "coach",
+    method: "PATCH",
+    body: patch,
+  });
+}

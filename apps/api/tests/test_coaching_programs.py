@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.coaching_auth import require_coach
+
+
+class _Result:
+    def __init__(self, data):
+        self.data = data
+
+
+class _Query:
+    def __init__(self, table, store):
+        self.table = table
+        self.store = store
+        self._op = None
+        self._payload = None
+
+    def select(self, *_a, **_k):
+        self._op = "select"
+        return self
+
+    def insert(self, payload):
+        self._op = "insert"
+        self._payload = payload
+        self.store["last_insert"] = payload
+        return self
+
+    def update(self, patch):
+        self._op = "update"
+        self._payload = patch
+        self.store.setdefault("updates", []).append(patch)
+        return self
+
+    def eq(self, *_a, **_k):
+        return self
+
+    def order(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a, **_k):
+        return self
+
+    def execute(self):
+        if self._op == "insert":
+            return _Result([{**self._payload, "id": "prog-new"}])
+        if self._op == "update":
+            return _Result([{**self.store.get("existing", {"id": "p1"}), **self._payload}])
+        return _Result(self.store.get("rows", []))
+
+
+class _Supabase:
+    def __init__(self, store):
+        self.store = store
+
+    def table(self, name):
+        return _Query(name, self.store)
+
+
+class CoachingProgramsTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_coach] = lambda: {"id": "coach-1", "handle": "jacob"}
+        self.store: dict = {}
+        self._patch = patch(
+            "app.services.coaching_programs.get_coaching_supabase",
+            return_value=_Supabase(self.store),
+        )
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        app.dependency_overrides.pop(require_coach, None)
+
+    def test_create_client_program_archives_then_inserts(self):
+        resp = self.client.post(
+            "/coaching/programs",
+            json={
+                "client_id": "c1",
+                "name": "Summer Cut",
+                "weeks": [{"week": 1, "workouts": []}],
+            },
+        )
+        self.assertEqual(resp.status_code, 201)
+        body = resp.json()
+        self.assertEqual(body["client_id"], "c1")
+        self.assertEqual(body["status"], "active")
+        self.assertFalse(body["is_template"])
+        # archived the prior active before inserting
+        self.assertIn({"status": "archived"}, self.store.get("updates", []))
+        self.assertEqual(self.store["last_insert"]["client_id"], "c1")
+
+    def test_create_template(self):
+        resp = self.client.post(
+            "/coaching/programs",
+            json={"is_template": True, "name": "PPL base", "weeks": []},
+        )
+        self.assertEqual(resp.status_code, 201)
+        body = resp.json()
+        self.assertTrue(body["is_template"])
+        self.assertEqual(body["status"], "draft")
+        self.assertNotIn("client_id", self.store["last_insert"])
+
+    def test_update_program_weeks(self):
+        resp = self.client.patch(
+            "/coaching/programs/p1",
+            json={"weeks": [{"week": 1, "workouts": [{"day": 1, "name": "Lower"}]}]},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.store["updates"][-1]["weeks"][0]["workouts"][0]["name"], "Lower")
+
+    def test_list_requires_client_id(self):
+        resp = self.client.get("/coaching/programs")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_list_templates(self):
+        self.store["rows"] = [{"id": "t1", "name": "PPL", "is_template": True}]
+        resp = self.client.get("/coaching/programs?templates=1")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.json()["templates"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

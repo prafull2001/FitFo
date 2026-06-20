@@ -10,13 +10,12 @@ import {
 } from "react";
 import {
   CalendarDays,
+  Dumbbell,
   Flag,
   LayoutDashboard,
   LogOut,
   Menu,
   Search,
-  Star,
-  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -32,8 +31,9 @@ import {
   type CohortClient,
   type CohortOverview,
 } from "@/lib/coachingApi";
+import { ProgramsPanel } from "./ProgramsPanel";
 
-type View = "overview" | "clients" | "reviews" | "leads" | "sessions";
+type View = "overview" | "clients" | "programs" | "sessions";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -197,8 +197,7 @@ export function CoachDashboard() {
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
-    { key: "reviews", label: "Reviews", icon: Star, count: overview?.pending_reviews.length },
-    { key: "leads", label: "Leads", icon: UserPlus, count: overview?.leads.length },
+    { key: "programs", label: "Programs", icon: Dumbbell },
     {
       key: "sessions",
       label: "Sessions",
@@ -327,24 +326,8 @@ export function CoachDashboard() {
               <OverviewView overview={overview} stats={stats} onPick={setSelected} />
             ) : view === "clients" ? (
               <ClientsTable clients={filteredClients} onPick={setSelected} />
-            ) : view === "reviews" ? (
-              <RecordList
-                items={overview.pending_reviews}
-                empty="No pending reviews."
-                render={(r) => ({
-                  title: `Review · ${str(r.status)}`,
-                  meta: `submitted ${relativeTime(r.submitted_at as string)}`,
-                })}
-              />
-            ) : view === "leads" ? (
-              <RecordList
-                items={overview.leads}
-                empty="No leads yet."
-                render={(l) => ({
-                  title: str(l.name) === "—" ? str(l.email) : str(l.name),
-                  meta: `${str(l.status)} · ${str(l.source)} · ${relativeTime(l.created_at as string)}`,
-                })}
-              />
+            ) : view === "programs" ? (
+              <ProgramsPanel clients={overview.clients} />
             ) : (
               <RecordList
                 items={overview.upcoming_sessions}
@@ -381,11 +364,10 @@ function OverviewView({
 
   return (
     <div className="space-y-7">
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section className="grid grid-cols-3 gap-3">
         <StatTile label="Active clients" value={stats?.active_clients ?? 0} />
         <StatTile label="Hit yesterday" value={stats?.hit_yesterday ?? 0} />
-        <StatTile label="Leads" value={stats?.leads.total ?? 0} />
-        <StatTile label="Pending reviews" value={overview.pending_reviews.length} />
+        <StatTile label="Total clients" value={overview.clients.length} />
       </section>
 
       <section>
