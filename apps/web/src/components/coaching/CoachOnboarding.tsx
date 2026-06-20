@@ -357,7 +357,7 @@ export function CoachOnboarding({
   const isLaunch = step === TOTAL_STEPS - 1;
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-5 py-8 sm:py-10">
+    <div className="w-full px-5 py-8 sm:px-8 lg:px-10">
       {/* Progress */}
       <div className="mb-8">
         <div className="mb-2.5 flex items-center justify-between">

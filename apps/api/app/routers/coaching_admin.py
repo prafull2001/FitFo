@@ -24,6 +24,21 @@ router = APIRouter(
 
 _SELECT = "id, name, email, handle, brand_name, active, created_at, passcode_hash, password_hash"
 
+_DETAIL_SELECT = (
+    "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
+    "active, created_at, onboarded_at, password_set_at, "
+    "founder_price_cents, steady_price_cents, cohort_cap, "
+    "one_on_one_capacity, one_on_one_price_cents, is_accepting_one_on_one, "
+    "passcode_hash, password_hash"
+)
+
+_ONBOARDING_SELECT = (
+    "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
+    "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
+    "offer_level, offer_length_weeks, offer_days_per_week, offer_is_paid, "
+    "offer_price_cents, raw, created_at, updated_at"
+)
+
 
 class CoachCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
@@ -61,6 +76,59 @@ def _coach_out(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _coach_detail_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Full admin profile view — still never leaks password/passcode hashes."""
+    return {
+        **_coach_out(row),
+        "bio": row.get("bio"),
+        "pitch": row.get("pitch"),
+        "photo_url": row.get("photo_url"),
+        "timezone": row.get("timezone"),
+        "onboarded_at": row.get("onboarded_at"),
+        "password_set_at": row.get("password_set_at"),
+        "founder_price_cents": row.get("founder_price_cents"),
+        "steady_price_cents": row.get("steady_price_cents"),
+        "cohort_cap": row.get("cohort_cap"),
+        "one_on_one_capacity": row.get("one_on_one_capacity"),
+        "one_on_one_price_cents": row.get("one_on_one_price_cents"),
+        "is_accepting_one_on_one": row.get("is_accepting_one_on_one"),
+    }
+
+
+def _coach_stats(supa: Any, coach_id: str) -> Dict[str, int]:
+    clients = (
+        supa.table("coaching_clients")
+        .select("status")
+        .eq("coach_id", coach_id)
+        .execute()
+        .data
+        or []
+    )
+    programs = (
+        supa.table("coaching_programs")
+        .select("id", count="exact")
+        .eq("coach_id", coach_id)
+        .execute()
+    )
+    programs_count = getattr(programs, "count", None)
+    if programs_count is None:
+        programs_count = len(programs.data or [])
+
+    by_status: Dict[str, int] = {}
+    for client in clients:
+        status = str(client.get("status") or "unknown")
+        by_status[status] = by_status.get(status, 0) + 1
+
+    return {
+        "clients_total": len(clients),
+        "clients_active": by_status.get("active", 0),
+        "clients_waitlist": by_status.get("waitlist", 0),
+        "clients_paused": by_status.get("paused", 0),
+        "clients_cancelled": by_status.get("cancelled", 0),
+        "programs_count": int(programs_count or 0),
+    }
+
+
 @router.get("/coaches")
 def list_coaches() -> List[Dict[str, Any]]:
     try:
@@ -76,6 +144,42 @@ def list_coaches() -> List[Dict[str, Any]]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to list coaches: {exc}") from exc
+
+
+@router.get("/coaches/{coach_id}")
+def get_coach(coach_id: str) -> Dict[str, Any]:
+    try:
+        supa = get_coaching_supabase()
+        res = (
+            supa.table("coaching_coaches")
+            .select(_DETAIL_SELECT)
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        row = res.data[0]
+
+        onboarding_res = (
+            supa.table("coaching_coach_onboarding")
+            .select(_ONBOARDING_SELECT)
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+
+        return {
+            "coach": _coach_detail_out(row),
+            "onboarding": onboarding_res.data[0] if onboarding_res.data else None,
+            "stats": _coach_stats(supa, coach_id),
+        }
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load coach: {exc}") from exc
 
 
 @router.post("/coaches", status_code=status.HTTP_201_CREATED)

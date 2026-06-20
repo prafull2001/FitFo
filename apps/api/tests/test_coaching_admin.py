@@ -11,8 +11,9 @@ from app.routers.admin_auth import require_admin_users_access
 
 
 class _Result:
-    def __init__(self, data):
+    def __init__(self, data, count=None):
         self.data = data
+        self.count = count
 
 
 class _Query:
@@ -24,6 +25,9 @@ class _Query:
         return self
 
     def order(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a, **_k):
         return self
 
     def eq(self, col, val):
@@ -53,6 +57,28 @@ class _Query:
             return _Result([{"id": coach_id or "c1"}])
         if "_result" in self.store:
             return _Result(self.store.pop("_result"))
+        if self.table == "coaching_coaches":
+            eq = self.store.get("last_eq")
+            if eq and eq[0] == "id":
+                coach_id = eq[1]
+                for row in self.store.get("rows", []):
+                    if row.get("id") == coach_id:
+                        return _Result([row])
+                if coach_id == "missing":
+                    return _Result([])
+                return _Result([{"id": coach_id, "name": "Jacob", "email": "j@x.com"}])
+        if self.table == "coaching_coach_onboarding":
+            eq = self.store.get("last_eq")
+            if eq and eq[0] == "coach_id":
+                onboarding = self.store.get("onboarding")
+                if onboarding and onboarding.get("coach_id") == eq[1]:
+                    return _Result([onboarding])
+                return _Result([])
+        if self.table == "coaching_clients":
+            return _Result(self.store.get("clients", []))
+        if self.table == "coaching_programs":
+            programs = self.store.get("programs", [])
+            return _Result(programs, count=len(programs))
         return _Result(self.store.get("rows", []))
 
 
@@ -127,6 +153,50 @@ class CoachingAdminTests(unittest.TestCase):
     def test_delete_coach_not_found(self):
         self.store["last_eq"] = ("id", "missing")
         resp = self.client.delete("/admin/coaching/coaches/missing")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_get_coach_detail(self):
+        self.store["rows"] = [
+            {
+                "id": "c1",
+                "name": "Jacob",
+                "email": "j@x.com",
+                "handle": "jacob",
+                "brand_name": "JO Coaching",
+                "active": True,
+                "created_at": "2026-01-01T00:00:00Z",
+                "password_hash": "pbkdf2:1:a:b",
+                "passcode_hash": "abc123",
+                "bio": "Coach bio",
+                "timezone": "America/Los_Angeles",
+            }
+        ]
+        self.store["onboarding"] = {
+            "coach_id": "c1",
+            "primary_platform": "instagram",
+            "other_platforms": ["tiktok"],
+            "specialties": ["strength"],
+        }
+        self.store["clients"] = [
+            {"status": "active"},
+            {"status": "waitlist"},
+        ]
+        self.store["programs"] = [{"id": "p1"}]
+
+        resp = self.client.get("/admin/coaching/coaches/c1")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["coach"]["email"], "j@x.com")
+        self.assertTrue(body["coach"]["has_password"])
+        self.assertTrue(body["coach"]["has_passcode"])
+        self.assertNotIn("password_hash", body["coach"])
+        self.assertEqual(body["onboarding"]["primary_platform"], "instagram")
+        self.assertEqual(body["stats"]["clients_total"], 2)
+        self.assertEqual(body["stats"]["clients_active"], 1)
+        self.assertEqual(body["stats"]["programs_count"], 1)
+
+    def test_get_coach_not_found(self):
+        resp = self.client.get("/admin/coaching/coaches/missing")
         self.assertEqual(resp.status_code, 404)
 
 
