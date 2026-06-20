@@ -241,6 +241,7 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: C.borderSoft,
       maxHeight: "96%",
+      flex: 1,
     },
     handle: {
       alignSelf: "center",
