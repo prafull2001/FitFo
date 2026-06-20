@@ -322,6 +322,42 @@ export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   });
 }
 
+// ─── Link a client to a FitFo app account ───────────────────────────────
+
+export interface ProfileSearchResult {
+  id: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
+export function searchFitfoProfiles(q: string): Promise<{ results: ProfileSearchResult[] }> {
+  return request<{ results: ProfileSearchResult[] }>(
+    `/profiles/search?q=${encodeURIComponent(q)}`,
+    { auth: "coach" },
+  );
+}
+
+export function linkClientProfile(
+  clientId: string,
+  body: { username?: string; profile_id?: string },
+): Promise<{ id: string; profile_id: string; linked_username: string | null }> {
+  return request(`/clients/${encodeURIComponent(clientId)}/link`, {
+    auth: "coach",
+    method: "POST",
+    body,
+  });
+}
+
+export async function unlinkClientProfile(clientId: string): Promise<void> {
+  const token = getCoachToken();
+  const res = await fetch(`${COACHING_API_BASE}/clients/${encodeURIComponent(clientId)}/link`, {
+    method: "DELETE",
+    headers: token ? { "X-Coach-Token": token } : {},
+  });
+  if (!res.ok) throw new CoachingApiError(res.status, "Failed to unlink");
+}
+
 // ─── Programs (assignment + editing) ────────────────────────────────────
 
 export interface ProgramExercise {

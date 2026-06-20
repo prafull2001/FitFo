@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.services import coaching_cohort, coaching_programs
+from app.services import coaching_client, coaching_cohort, coaching_programs
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -32,6 +32,11 @@ class ProgramUpdateRequest(BaseModel):
     weeks: Optional[List[Dict[str, Any]]] = None
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
+
+
+class LinkClientRequest(BaseModel):
+    username: Optional[str] = Field(default=None, max_length=40)
+    profile_id: Optional[str] = None
 
 
 class CoachSelfUpdateRequest(BaseModel):
@@ -237,3 +242,53 @@ def update_program(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update program: {exc}") from exc
+
+
+# ─── Link a client to a FitFo app account ───────────────────────────────
+
+
+@router.get("/profiles/search")
+def search_profiles(
+    q: str = Query(default=""),
+    _coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return {"results": coaching_client.search_profiles(q)}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Search failed: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/link")
+def link_client(
+    client_id: str,
+    body: LinkClientRequest,
+    _coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    if not body.username and not body.profile_id:
+        raise HTTPException(status_code=400, detail="username or profile_id required")
+    try:
+        return coaching_client.link_profile_to_client(
+            client_id, username=body.username, profile_id=body.profile_id
+        )
+    except LookupError as exc:
+        detail = str(exc) or "not_found"
+        raise HTTPException(status_code=404, detail=detail) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not link client: {exc}") from exc
+
+
+@router.delete("/clients/{client_id}/link", status_code=204)
+def unlink_client(
+    client_id: str,
+    _coach: Dict[str, Any] = Depends(require_coach),
+):
+    try:
+        coaching_client.unlink_profile(client_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not unlink: {exc}") from exc

@@ -188,7 +188,60 @@ export interface SendOtpResponse {
   message: string;
 }
 
-export type AppTab = "saved" | "logs" | "coach" | "profile" | "charts" | "ai_coach";
+export type AppTab =
+  | "saved"
+  | "logs"
+  | "coach"
+  | "coaching"
+  | "profile"
+  | "charts"
+  | "ai_coach";
+
+// ── Coaching (client side of the coaching product) ──────────────────────
+export interface CoachingProgramExercise {
+  name: string;
+  sets?: string;
+  reps?: string;
+  notes?: string;
+}
+export interface CoachingProgramWorkout {
+  day?: number;
+  name: string;
+  exercises: CoachingProgramExercise[];
+}
+export interface CoachingProgramWeek {
+  week?: number;
+  label?: string;
+  workouts: CoachingProgramWorkout[];
+}
+export interface CoachingProgram {
+  id: string;
+  name: string;
+  status: string;
+  weeks: CoachingProgramWeek[];
+}
+export interface CoachingClientMe {
+  linked: boolean;
+  my_username?: string | null;
+  coach?: { id: string; name?: string | null; handle?: string | null; brand_name?: string | null } | null;
+  client?: {
+    id: string;
+    name?: string | null;
+    preferred_name?: string | null;
+    status?: string | null;
+    tier?: string | null;
+  } | null;
+  program?: CoachingProgram | null;
+  current_week?: number | null;
+  recent_sessions?: { id: string; day?: number | null; completed_at: string | null }[];
+  recent_checkins?: {
+    id: string;
+    date: string;
+    workout_completed?: string | null;
+    weight?: number | null;
+    mood?: number | null;
+  }[];
+}
 
 import type { ChatCitation } from "../lib/chat";
 export type { ChatCitation };

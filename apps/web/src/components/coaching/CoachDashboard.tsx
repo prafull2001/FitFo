@@ -27,11 +27,15 @@ import {
   fetchClientDeepDive,
   fetchCohort,
   getCoachToken,
+  linkClientProfile,
+  searchFitfoProfiles,
+  unlinkClientProfile,
   updateCoachPassword,
   updateCoachProfile,
   type ClientDeepDive,
   type CoachProfile,
   type CohortClient,
+  type ProfileSearchResult,
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
@@ -566,6 +570,13 @@ function ClientDrawer({
           <p className="mt-6 text-red-400">{error}</p>
         ) : data ? (
           <div className="mt-6 space-y-5">
+            <DrawerSection title="FitFo app account">
+              <LinkFitfoAccount
+                clientId={client.id}
+                initialLinked={Boolean((data.client as { profile_id?: string }).profile_id)}
+              />
+            </DrawerSection>
+
             <DrawerSection title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
               {data.weekly_check_ins.slice(0, 4).map((w, i) => (
                 <div
@@ -603,6 +614,129 @@ function DrawerSection({ title, children }: { title: string; children: ReactNode
       <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
       <div className="space-y-2">{children}</div>
     </section>
+  );
+}
+
+function LinkFitfoAccount({
+  clientId,
+  initialLinked,
+}: {
+  clientId: string;
+  initialLinked: boolean;
+}) {
+  const [linked, setLinked] = useState(initialLinked);
+  const [linkedUsername, setLinkedUsername] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<ProfileSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setResults([]);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const t = window.setTimeout(() => {
+      searchFitfoProfiles(q)
+        .then((r) => {
+          if (!cancelled) setResults(r.results);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [query]);
+
+  const link = async (p: ProfileSearchResult) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await linkClientProfile(clientId, { profile_id: p.id });
+      setLinked(true);
+      setLinkedUsername(res.linked_username ?? p.username ?? null);
+      setQuery("");
+      setResults([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not link.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlink = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await unlinkClientProfile(clientId);
+      setLinked(false);
+      setLinkedUsername(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not unlink.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (linked) {
+    return (
+      <div className="flex items-center justify-between rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5">
+        <span className="text-sm text-text-secondary">
+          Linked{linkedUsername ? ` to @${linkedUsername}` : " to a FitFo account"} — they see this
+          plan in the app.
+        </span>
+        <button
+          onClick={() => void unlink()}
+          disabled={busy}
+          className="ml-3 shrink-0 rounded-md border border-border-soft px-2.5 py-1 text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
+        >
+          Unlink
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search FitFo by name or @username"
+        className="w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary"
+      />
+      {error ? <p className="mt-1.5 text-xs text-red-400">{error}</p> : null}
+      {searching ? <p className="mt-1.5 text-xs text-text-muted">Searching…</p> : null}
+      {results.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          {results.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => void link(p)}
+              disabled={busy}
+              className="flex w-full items-center justify-between rounded-lg border border-border-soft px-3 py-2 text-left text-sm transition hover:border-primary/40 disabled:opacity-50"
+            >
+              <span>
+                <span className="font-medium text-text-primary">
+                  {p.full_name || p.username || "Unnamed"}
+                </span>
+                {p.username ? (
+                  <span className="ml-2 text-xs text-text-muted">@{p.username}</span>
+                ) : null}
+              </span>
+              <span className="text-xs text-primary">Link</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

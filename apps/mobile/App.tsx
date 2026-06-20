@@ -110,11 +110,14 @@ import {
   ApiError,
   appleSignIn,
   checkAccountStatus,
+  completeCoachingWorkout,
   createBodyWeightEntry,
   createCompletedWorkout,
   createIngestionJob,
   createScheduledWorkout,
   createWorkoutPost,
+  fetchCoachingClientMe,
+  submitCoachingCheckin,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
@@ -270,6 +273,7 @@ import {
   isV2MigrationNeeded,
 } from "./src/lib/v2Migration";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
   PostComposerModal,
@@ -316,6 +320,7 @@ import type {
   WorkoutPlan,
   WorkoutPost,
   WorkoutPostStats,
+  CoachingClientMe,
 } from "./src/types";
 
 // Fabric: skipped inside `fonts.ts`; Paper legacy may patch Text/TextInput.
@@ -864,6 +869,10 @@ export default function App() {
   const [workoutPosts, setWorkoutPosts] = useState<WorkoutPost[]>([]);
   const [workoutPostsLoading, setWorkoutPostsLoading] = useState(false);
   const [workoutPostsLoaded, setWorkoutPostsLoaded] = useState(false);
+  // Coaching (client side)
+  const [coachingMe, setCoachingMe] = useState<CoachingClientMe | null>(null);
+  const [coachingLoading, setCoachingLoading] = useState(false);
+  const [coachingError, setCoachingError] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState(false);
   const [composerVisible, setComposerVisible] = useState(false);
   const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
@@ -1738,6 +1747,40 @@ export default function App() {
     }
   }, []);
 
+  const loadCoachingMe = useCallback(async (token: string) => {
+    setCoachingLoading(true);
+    setCoachingError(null);
+    try {
+      const me = await fetchCoachingClientMe(token);
+      setCoachingMe(me);
+    } catch (error) {
+      setCoachingError(
+        error instanceof Error ? error.message : "Unable to load coaching.",
+      );
+    } finally {
+      setCoachingLoading(false);
+    }
+  }, []);
+
+  const handleCompleteCoachingWorkout = useCallback(
+    async (args: { week: number; day: number; name: string }) => {
+      if (!accessToken) {
+        return;
+      }
+      await completeCoachingWorkout(accessToken, args);
+      void loadCoachingMe(accessToken);
+    },
+    [accessToken, loadCoachingMe],
+  );
+
+  const handleCoachingCheckin = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+    await submitCoachingCheckin(accessToken, { workout_completed: "yes" });
+    void loadCoachingMe(accessToken);
+  }, [accessToken, loadCoachingMe]);
+
   const handleOpenComposer = useCallback(
     (stats?: WorkoutPostStats | null, completedWorkoutId?: string | null) => {
       setComposerStats(stats ?? null);
@@ -1947,6 +1990,8 @@ export default function App() {
       setDeletingCompletedWorkoutId(null);
       setWorkoutPosts([]);
       setWorkoutPostsLoaded(false);
+      setCoachingMe(null);
+      setCoachingError(null);
       setLatestLiftSnapshots([]);
       setBodyWeightEntries([]);
       setBodyWeightEntriesError(null);
@@ -1997,6 +2042,14 @@ export default function App() {
     void loadWorkoutPosts(accessToken);
     void loadCompletedWorkouts(accessToken);
   }, [activeTab, accessToken, currentUser, loadWorkoutPosts, loadCompletedWorkouts]);
+
+  // Load coaching data when the Coaching tab opens.
+  useEffect(() => {
+    if (activeTab !== "coaching" || !accessToken || !currentUser) {
+      return;
+    }
+    void loadCoachingMe(accessToken);
+  }, [activeTab, accessToken, currentUser, loadCoachingMe]);
 
   const refreshHubWorkoutData = useCallback(async () => {
     if (!accessToken) {
@@ -5679,6 +5732,22 @@ export default function App() {
           onOpenSuggestFeatures={() => openFeatureSuggestion((event) => posthog.capture(event))}
         />
       );
+    }
+
+    if (activeTab === "coaching") {
+      return currentUser ? (
+        <CoachingScreen
+          me={coachingMe}
+          loading={coachingLoading}
+          error={coachingError}
+          onRefresh={() => {
+            if (accessToken) void loadCoachingMe(accessToken);
+          }}
+          onCompleteWorkout={handleCompleteCoachingWorkout}
+          onCheckin={handleCoachingCheckin}
+          themeMode={themeMode}
+        />
+      ) : null;
     }
 
     if (activeTab === "profile") {

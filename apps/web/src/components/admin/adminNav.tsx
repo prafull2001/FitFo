@@ -5,8 +5,7 @@ import {
   ClipboardCheck,
   Dumbbell,
   Home,
-  LayoutDashboard,
-  Sparkles,
+  Star,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -41,14 +40,8 @@ export const ADMIN_NAV: AdminNavItem[] = [
   {
     label: "Creators",
     href: "/admin/creators",
-    icon: Sparkles,
+    icon: Star,
     description: "Manage creator profiles for the library.",
-  },
-  {
-    label: "Coach portal",
-    href: "/coaching",
-    icon: LayoutDashboard,
-    description: "Coach sign-in and client dashboard.",
   },
   {
     label: "Coaching admin",

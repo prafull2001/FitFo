@@ -202,12 +202,6 @@ export default function AppHealthDashboardPage() {
           >
             Notifications
           </Link>
-          <Link
-            href="/coaching"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            Coach portal
-          </Link>
           {corpusAdmin ? (
             <Link
               href="/admin/review"

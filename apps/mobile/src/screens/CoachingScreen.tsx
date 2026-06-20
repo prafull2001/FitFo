@@ -1,0 +1,430 @@
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Text } from "../components/LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
+
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { getTheme, type ThemeMode } from "../theme";
+import type { CoachingClientMe, CoachingProgramWorkout } from "../types";
+
+interface CoachingScreenProps {
+  me: CoachingClientMe | null;
+  loading?: boolean;
+  error?: string | null;
+  onRefresh: () => void;
+  onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
+  onCheckin: () => Promise<void>;
+  themeMode?: ThemeMode;
+}
+
+export function CoachingScreen({
+  me,
+  loading = false,
+  error = null,
+  onRefresh,
+  onCompleteWorkout,
+  onCheckin,
+  themeMode = "dark",
+}: CoachingScreenProps) {
+  const tabBarScrollPad = useTabBarScrollPadding();
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [done, setDone] = useState<Record<string, boolean>>({});
+  const [checkinBusy, setCheckinBusy] = useState(false);
+  const [checkedIn, setCheckedIn] = useState(false);
+
+  const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
+  const week = me?.program?.weeks?.[weekIndex] ?? me?.program?.weeks?.[0] ?? null;
+  const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
+
+  const markDone = async (dayIdx: number, workout: CoachingProgramWorkout) => {
+    const key = `${weekIndex}-${dayIdx}`;
+    if (busy[key] || done[key]) return;
+    setBusy((b) => ({ ...b, [key]: true }));
+    try {
+      await onCompleteWorkout({
+        week: weekIndex + 1,
+        day: workout.day ?? dayIdx + 1,
+        name: workout.name,
+      });
+      setDone((d) => ({ ...d, [key]: true }));
+    } finally {
+      setBusy((b) => ({ ...b, [key]: false }));
+    }
+  };
+
+  const doCheckin = async () => {
+    if (checkinBusy) return;
+    setCheckinBusy(true);
+    try {
+      await onCheckin();
+      setCheckedIn(true);
+    } finally {
+      setCheckinBusy(false);
+    }
+  };
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: tabBarScrollPad }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.header}>
+        <Text style={styles.eyebrow}>COACHING</Text>
+        <Text style={styles.title}>Coaching</Text>
+      </View>
+
+      {loading && !me ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      ) : error ? (
+        <View style={styles.stateCard}>
+          <Text style={styles.stateBody}>{error}</Text>
+          <Pressable onPress={onRefresh} style={styles.ghostBtn}>
+            <Text style={styles.ghostBtnText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : !me?.linked ? (
+        <View style={styles.stateCard}>
+          <View style={styles.stateIcon}>
+            <Ionicons color={theme.colors.primary} name="people-outline" size={22} />
+          </View>
+          <Text style={styles.stateTitle}>Not connected yet</Text>
+          <Text style={styles.stateBody}>
+            Your coach hasn&apos;t linked your account yet. Share your username with them
+            and you&apos;ll see your plan here.
+          </Text>
+          {me?.my_username ? (
+            <View style={styles.usernamePill}>
+              <Text style={styles.usernamePillText}>@{me.my_username}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <>
+          {/* Coach */}
+          <View style={styles.coachCard}>
+            <View style={styles.coachAvatar}>
+              <Ionicons color={theme.colors.surface} name="barbell" size={20} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.coachEyebrow}>YOUR COACH</Text>
+              <Text style={styles.coachName}>{coachName}</Text>
+              {me.coach?.handle ? (
+                <Text style={styles.coachHandle}>@{me.coach.handle}</Text>
+              ) : null}
+            </View>
+          </View>
+
+          {/* This week */}
+          {me.program && week ? (
+            <View style={styles.weekCard}>
+              <Text style={styles.programName}>{me.program.name}</Text>
+              <Text style={styles.weekLabel}>{week.label || `Week ${weekIndex + 1}`}</Text>
+
+              <View style={styles.dayList}>
+                {week.workouts.map((workout, di) => {
+                  const key = `${weekIndex}-${di}`;
+                  const isDone = done[key];
+                  return (
+                    <View key={di} style={styles.dayCard}>
+                      <View style={styles.dayHeader}>
+                        <Text style={styles.dayName}>{workout.name}</Text>
+                        <Pressable
+                          disabled={busy[key] || isDone}
+                          onPress={() => markDone(di, workout)}
+                          style={[styles.doneBtn, isDone ? styles.doneBtnDone : null]}
+                        >
+                          {busy[key] ? (
+                            <ActivityIndicator color={theme.colors.surface} size="small" />
+                          ) : (
+                            <Text style={[styles.doneBtnText, isDone ? styles.doneBtnTextDone : null]}>
+                              {isDone ? "Done ✓" : "Mark done"}
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                      {workout.exercises.length > 0 ? (
+                        <View style={styles.exerciseList}>
+                          {workout.exercises.map((ex, ei) => (
+                            <View key={ei} style={styles.exerciseRow}>
+                              <Text style={styles.exerciseName}>{ex.name}</Text>
+                              {ex.sets || ex.reps ? (
+                                <Text style={styles.exerciseMeta}>
+                                  {ex.sets || "?"} × {ex.reps || "?"}
+                                  {ex.notes ? `  ·  ${ex.notes}` : ""}
+                                </Text>
+                              ) : ex.notes ? (
+                                <Text style={styles.exerciseMeta}>{ex.notes}</Text>
+                              ) : null}
+                            </View>
+                          ))}
+                        </View>
+                      ) : (
+                        <Text style={styles.exerciseMeta}>Rest / no exercises</Text>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : (
+            <View style={styles.stateCard}>
+              <Text style={styles.stateBody}>
+                {coachName} hasn&apos;t assigned a program yet. It&apos;ll show up here.
+              </Text>
+            </View>
+          )}
+
+          {/* Daily check-in */}
+          <Pressable
+            disabled={checkinBusy || checkedIn}
+            onPress={doCheckin}
+            style={[styles.checkinBtn, checkedIn ? styles.checkinBtnDone : null]}
+          >
+            {checkinBusy ? (
+              <ActivityIndicator color={theme.colors.surface} />
+            ) : (
+              <>
+                <Ionicons
+                  color={checkedIn ? theme.colors.success : theme.colors.surface}
+                  name={checkedIn ? "checkmark-circle" : "create-outline"}
+                  size={18}
+                />
+                <Text style={[styles.checkinText, checkedIn ? styles.checkinTextDone : null]}>
+                  {checkedIn ? "Checked in today" : "Log today's check-in"}
+                </Text>
+              </>
+            )}
+          </Pressable>
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: theme.colors.background },
+    content: { paddingHorizontal: 20, paddingTop: 24, gap: 16 },
+    header: { gap: 2, marginTop: 4, marginBottom: 4, paddingHorizontal: 2 },
+    eyebrow: {
+      color: theme.colors.primary,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.4,
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      fontSize: 34,
+      lineHeight: 38,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -1.4,
+    },
+    center: { paddingVertical: 48, alignItems: "center" },
+    stateCard: {
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 22,
+      gap: 10,
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    stateIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    stateTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    stateBody: {
+      color: theme.colors.textSecondary,
+      fontFamily: "satoshi",
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: "center",
+    },
+    usernamePill: {
+      marginTop: 4,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    usernamePillText: {
+      color: theme.colors.primary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    ghostBtn: {
+      marginTop: 6,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+    },
+    ghostBtnText: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      fontSize: 14,
+    },
+    coachCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.card,
+    },
+    coachAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+    },
+    coachEyebrow: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.1,
+    },
+    coachName: {
+      color: theme.colors.textPrimary,
+      fontSize: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.4,
+    },
+    coachHandle: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    weekCard: {
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 18,
+      gap: 4,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    programName: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.4,
+    },
+    weekLabel: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    dayList: { marginTop: 10, gap: 12 },
+    dayCard: {
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+      padding: 14,
+      gap: 8,
+    },
+    dayHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+    },
+    dayName: {
+      flex: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    doneBtn: {
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      minWidth: 92,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    doneBtnDone: { backgroundColor: theme.colors.surfaceStrong },
+    doneBtnText: {
+      color: theme.colors.surface,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    doneBtnTextDone: { color: theme.colors.success },
+    exerciseList: { gap: 6 },
+    exerciseRow: { gap: 1 },
+    exerciseName: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    exerciseMeta: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "satoshi",
+    },
+    checkinBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      minHeight: 54,
+      borderRadius: 18,
+      backgroundColor: theme.colors.primary,
+      ...theme.shadows.primary,
+    },
+    checkinBtnDone: {
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.success,
+      shadowOpacity: 0,
+      elevation: 0,
+    },
+    checkinText: {
+      color: theme.colors.surface,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    checkinTextDone: { color: theme.colors.success },
+  });

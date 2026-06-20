@@ -41,6 +41,7 @@ import type {
   WorkoutPost,
   WorkoutPostCreateRequest,
   WorkoutRow,
+  CoachingClientMe,
 } from "../types";
 
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
@@ -1027,6 +1028,46 @@ export async function deleteWorkoutPost(
     }
     throw new ApiError(response.status, normalizeApiErrorMessage(message));
   }
+}
+
+// ── Coaching (client side) ──────────────────────────────────────────────
+
+export async function fetchCoachingClientMe(
+  accessToken: string,
+): Promise<CoachingClientMe> {
+  return request<CoachingClientMe>("/coaching/client/me", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function completeCoachingWorkout(
+  accessToken: string,
+  body: { week?: number; day?: number; name?: string },
+): Promise<unknown> {
+  return request<unknown>("/coaching/client/workout-complete", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function submitCoachingCheckin(
+  accessToken: string,
+  body: {
+    date?: string;
+    workout_completed?: string;
+    weight?: number;
+    mood?: number;
+    sleep_hours?: number;
+    notes?: string;
+  },
+): Promise<unknown> {
+  return request<unknown>("/coaching/client/checkin", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
 }
 
 export async function fetchLiftLatestSnapshot(

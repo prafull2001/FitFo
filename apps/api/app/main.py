@@ -16,6 +16,7 @@ from app.routers import (
     admin_library,
     admin_notifications,
     coaching_admin,
+    coaching_client,
     coaching_coach,
     coaching_public,
     admin_users,
@@ -103,6 +104,7 @@ app.include_router(workout_posts.router)
 app.include_router(coaching_public.router)
 app.include_router(coaching_coach.router)
 app.include_router(coaching_admin.router)
+app.include_router(coaching_client.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(body_weight.router)

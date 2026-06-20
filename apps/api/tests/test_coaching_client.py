@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routers.deps import require_profile_id
+from app.services.coaching_auth import require_coach
+
+
+class _Result:
+    def __init__(self, data):
+        self.data = data
+
+
+class _UpdateQuery:
+    def __init__(self, store):
+        self.store = store
+
+    def update(self, patch):
+        self.store["last_update"] = patch
+        return self
+
+    def eq(self, *_a, **_k):
+        return self
+
+    def execute(self):
+        return _Result([{"id": "c1"}])
+
+
+class _Supabase:
+    def __init__(self, store):
+        self.store = store
+
+    def table(self, _name):
+        return _UpdateQuery(self.store)
+
+
+# ── Client (mobile) API ─────────────────────────────────────────────────
+class ClientApiTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_profile_id] = lambda: "prof-1"
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_profile_id, None)
+
+    def test_me_unlinked(self):
+        with patch(
+            "app.routers.coaching_client.supabase_db.get_profile_by_id",
+            return_value={"username": "arjun"},
+        ), patch(
+            "app.routers.coaching_client.coaching_client.get_me",
+            return_value={"linked": False, "my_username": "arjun"},
+        ):
+            resp = self.client.get("/coaching/client/me")
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["linked"])
+        self.assertEqual(resp.json()["my_username"], "arjun")
+
+    def test_me_linked(self):
+        payload = {"linked": True, "coach": {"id": "co"}, "program": {"id": "p1"}}
+        with patch(
+            "app.routers.coaching_client.supabase_db.get_profile_by_id",
+            return_value={"username": "arjun"},
+        ), patch(
+            "app.routers.coaching_client.coaching_client.get_me", return_value=payload
+        ):
+            resp = self.client.get("/coaching/client/me")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["linked"])
+
+    def test_workout_complete(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.complete_workout",
+            return_value={"id": "s1"},
+        ):
+            resp = self.client.post("/coaching/client/workout-complete", json={"day": 1})
+        self.assertEqual(resp.status_code, 200)
+
+    def test_workout_complete_not_linked(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.complete_workout",
+            side_effect=PermissionError("not_linked"),
+        ):
+            resp = self.client.post("/coaching/client/workout-complete", json={})
+        self.assertEqual(resp.status_code, 403)
+
+    def test_checkin(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.submit_checkin",
+            return_value={"id": "ci1"},
+        ):
+            resp = self.client.post(
+                "/coaching/client/checkin", json={"workout_completed": "yes", "mood": 4}
+            )
+        self.assertEqual(resp.status_code, 200)
+
+
+# ── Coach-side link + search ────────────────────────────────────────────
+class CoachLinkTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_coach] = lambda: {"id": "coach-1", "handle": "jacob"}
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_coach, None)
+
+    def test_search(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_client.search_profiles",
+            return_value=[{"id": "p1", "username": "arjun", "full_name": "Arjun K"}],
+        ):
+            resp = self.client.get("/coaching/profiles/search?q=arj")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["results"][0]["username"], "arjun")
+
+    def test_link_by_username(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_client.link_profile_to_client",
+            return_value={"id": "c1", "profile_id": "p9", "linked_username": "arjun"},
+        ):
+            resp = self.client.post("/coaching/clients/c1/link", json={"username": "arjun"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["linked_username"], "arjun")
+
+    def test_link_requires_input(self):
+        resp = self.client.post("/coaching/clients/c1/link", json={})
+        self.assertEqual(resp.status_code, 400)
+
+
+# ── Link resolution service ─────────────────────────────────────────────
+class LinkServiceTests(unittest.TestCase):
+    def test_link_resolves_username_to_profile(self):
+        from app.services import coaching_client as svc
+
+        store: dict = {}
+        with patch(
+            "app.services.supabase_db.get_profile_by_username",
+            return_value={"id": "prof-9", "username": "arjun"},
+        ), patch(
+            "app.services.coaching_client.get_coaching_supabase",
+            return_value=_Supabase(store),
+        ):
+            out = svc.link_profile_to_client("c1", username="arjun")
+        self.assertEqual(out["profile_id"], "prof-9")
+        self.assertEqual(out["linked_username"], "arjun")
+        self.assertEqual(store["last_update"]["profile_id"], "prof-9")
+
+
+if __name__ == "__main__":
+    unittest.main()
