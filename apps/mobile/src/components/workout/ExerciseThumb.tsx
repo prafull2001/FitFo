@@ -1,4 +1,5 @@
-import { Image, StyleSheet, View } from "react-native";
+import { Image } from "expo-image";
+import { Image as RNImage, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getExerciseImage } from "../../lib/workoutImages";
@@ -18,6 +19,7 @@ interface ExerciseThumbProps {
   exerciseName: string;
   /** Zero-based position in the workout exercise list. */
   index: number;
+  posterUrl?: string;
   size?: ExerciseThumbSize;
   themeMode?: ThemeMode;
   accentColor?: string;
@@ -26,31 +28,46 @@ interface ExerciseThumbProps {
 export function ExerciseThumb({
   exerciseName,
   index: _index,
+  posterUrl,
   size = "compact",
   themeMode = "dark",
   accentColor,
 }: ExerciseThumbProps) {
   const theme = getTheme(themeMode);
   const accent = accentColor ?? theme.colors.primary;
-  const image = getExerciseImage(exerciseName);
   const { box, radius, iconSize } = SIZE_CONFIG[size];
 
-  if (image) {
+  const containerStyle = [
+    styles.thumb,
+    {
+      width: box,
+      height: box,
+      borderRadius: radius,
+      backgroundColor:
+        theme.mode === "dark" ? theme.colors.surfaceMuted : "#F0F0F0",
+    },
+  ];
+
+  // Prefer R2 poster from API
+  if (posterUrl) {
     return (
-      <View
-        style={[
-          styles.thumb,
-          {
-            width: box,
-            height: box,
-            borderRadius: radius,
-            backgroundColor:
-              theme.mode === "dark" ? theme.colors.surfaceMuted : "#F0F0F0",
-          },
-        ]}
-      >
+      <View style={containerStyle}>
         <Image
-          source={image}
+          source={{ uri: posterUrl }}
+          style={{ width: box, height: box, borderRadius: radius }}
+          contentFit="cover"
+        />
+      </View>
+    );
+  }
+
+  // Fall back to local static image
+  const localImage = getExerciseImage(exerciseName);
+  if (localImage) {
+    return (
+      <View style={containerStyle}>
+        <RNImage
+          source={localImage}
           style={{ width: box, height: box }}
           resizeMode="cover"
         />
@@ -58,6 +75,7 @@ export function ExerciseThumb({
     );
   }
 
+  // Placeholder icon
   return (
     <View
       style={[
