@@ -26,6 +26,20 @@ def _fake_rows(count: int = 2) -> list[dict]:
             "image_key": None,
             "status": "approved",
             "updated_at": "2026-06-17T00:00:00+00:00",
+            # Form guide fields
+            "benefits": [],
+            "step_instructions": [],
+            "common_mistakes": [],
+            "about": None,
+            "poster_path": f"movekit/v1/posters/exercise-{i}.webp",
+            "animation_path": f"movekit/v1/videos/exercise-{i}.mp4",
+            "poster_url": f"https://example.r2.dev/movekit/v1/posters/exercise-{i}.webp",
+            "animation_url": f"https://example.r2.dev/movekit/v1/videos/exercise-{i}.mp4",
+            "media_provider": "movekit",
+            "media_match_quality": "exact",
+            "media_canonical_name": None,
+            "catalog_source": "movekit",
+            "catalog_visible": True,
         }
         for i in range(count)
     ]
@@ -91,3 +105,14 @@ class ExercisesRouterTests(unittest.TestCase):
         with self._patch_list():
             resp = self.client.get("/exercises")
         self.assertNotEqual(resp.status_code, 401)
+
+    def test_list_exercises_returns_media_urls(self):
+        with self._patch_list():
+            resp = self.client.get("/exercises")
+        body = resp.json()
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("poster_url", body[0])
+        self.assertIn("animation_url", body[0])
+        self.assertIn("benefits", body[0])
+        self.assertIn("step_instructions", body[0])
+        self.assertIn("catalog_visible", body[0])
