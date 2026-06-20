@@ -1022,7 +1022,7 @@ export function SavedWorkoutsScreen({
     >
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
-          <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
+          <Text style={styles.eyebrow}>YOUR HUB</Text>
           <Text style={styles.title}>Workouts</Text>
         </View>
         <Pressable
@@ -1421,13 +1421,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 12,
+      paddingTop: 24,
       gap: 12,
     },
     headerRow: {
       flexDirection: "row",
-      justifyContent: "space-between",
       alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: 12,
       paddingHorizontal: 2,
       marginTop: 4,
       marginBottom: 4,
@@ -1451,6 +1452,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     eyebrow: {
+      color: theme.colors.primary,
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

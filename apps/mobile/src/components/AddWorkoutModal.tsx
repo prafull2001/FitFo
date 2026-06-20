@@ -35,7 +35,7 @@ import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import { getTheme, type ThemeMode } from "../theme";
-import type { JobResponse, SavedRoutinePreview, WorkoutPlan } from "../types";
+import type { CompletedWorkoutRecord, JobResponse, SavedRoutinePreview, WorkoutPlan } from "../types";
 
 interface AddWorkoutModalProps {
   visible: boolean;
@@ -65,6 +65,7 @@ interface AddWorkoutModalProps {
   onCreateManual: () => void;
   onStartGeneratedToday?: (plan: WorkoutPlan, title: string) => void;
   availableEquipment?: readonly string[];
+  completedWorkouts?: readonly CompletedWorkoutRecord[];
   onBuildCustomProgram?: () => void;
   /** Opens the creator-workouts catalog. Surfaced as a "Creators" option. */
   onOpenCreatorWorkouts?: () => void;
@@ -180,6 +181,7 @@ export function AddWorkoutModal({
   onCreateManual,
   onStartGeneratedToday,
   availableEquipment = [],
+  completedWorkouts = [],
   onBuildCustomProgram,
   onOpenCreatorWorkouts,
   onSaveImported,
@@ -868,7 +870,9 @@ export function AddWorkoutModal({
                     </View>
                     <GenerateTodayWorkoutSection
                       availableEquipment={availableEquipment}
+                      completedWorkouts={completedWorkouts}
                       onStartWorkout={onStartGeneratedToday}
+                      resetKey={visible}
                       themeMode={themeMode}
                     />
                   </>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -10,46 +10,69 @@ import { Text } from "./LocalizedText";
 import {
   buildTodayWorkoutPlan,
   formatTodayWorkoutSetLabel,
+  recommendTodayWorkoutFocus,
+  recommendTodayWorkoutFocusHint,
   summarizeTodayWorkoutPlan,
   TODAY_WORKOUT_FOCUSES,
   type TodayWorkoutFocusId,
 } from "../lib/generateTodayWorkout";
 import { getTheme, type ThemeMode } from "../theme";
-import type { WorkoutPlan } from "../types";
+import type { CompletedWorkoutRecord, WorkoutPlan } from "../types";
 
 interface GenerateTodayWorkoutSectionProps {
   availableEquipment?: readonly string[];
+  completedWorkouts?: readonly CompletedWorkoutRecord[];
   onStartWorkout: (plan: WorkoutPlan, title: string) => void;
+  resetKey?: string | number | boolean;
   themeMode?: ThemeMode;
 }
 
 export function GenerateTodayWorkoutSection({
   availableEquipment = [],
+  completedWorkouts = [],
   onStartWorkout,
+  resetKey,
   themeMode = "dark",
 }: GenerateTodayWorkoutSectionProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const [focus, setFocus] = useState<TodayWorkoutFocusId | null>(null);
+  const recommendedFocus = useMemo(
+    () => recommendTodayWorkoutFocus(completedWorkouts),
+    [completedWorkouts],
+  );
+  const [focus, setFocus] = useState<TodayWorkoutFocusId>(recommendedFocus);
   const [shuffleSeed, setShuffleSeed] = useState(1);
+  const [manualFocus, setManualFocus] = useState(false);
+
+  useEffect(() => {
+    if (!resetKey) {
+      setManualFocus(false);
+    }
+  }, [resetKey]);
+
+  useEffect(() => {
+    if (!manualFocus) {
+      setFocus(recommendedFocus);
+    }
+  }, [manualFocus, recommendedFocus]);
+
+  const recommendationHint = useMemo(
+    () => recommendTodayWorkoutFocusHint(completedWorkouts, focus),
+    [completedWorkouts, focus],
+  );
 
   const plan = useMemo(() => {
-    if (!focus) {
-      return null;
-    }
     return buildTodayWorkoutPlan(focus, {
       availableEquipment,
       seed: shuffleSeed,
     });
   }, [availableEquipment, focus, shuffleSeed]);
 
-  const summary = useMemo(
-    () => (plan ? summarizeTodayWorkoutPlan(plan) : null),
-    [plan],
-  );
-  const exercises = plan?.blocks.flatMap((block) => block.exercises) ?? [];
+  const summary = useMemo(() => summarizeTodayWorkoutPlan(plan), [plan]);
+  const exercises = plan.blocks.flatMap((block) => block.exercises);
 
   const handleFocusSelect = (nextFocus: TodayWorkoutFocusId) => {
+    setManualFocus(true);
     setFocus(nextFocus);
     if (nextFocus !== focus) {
       setShuffleSeed(1);
@@ -65,7 +88,8 @@ export function GenerateTodayWorkoutSection({
       <View style={styles.header}>
         <Text style={styles.eyebrow}>Quick start</Text>
         <Text style={styles.subtitle}>
-          Tap a focus and get a ready-to-go session in seconds.
+          {recommendationHint ??
+            "Tap a focus and get a ready-to-go session in seconds."}
         </Text>
       </View>
 
@@ -100,66 +124,64 @@ export function GenerateTodayWorkoutSection({
         })}
       </ScrollView>
 
-      {plan && summary ? (
-        <View style={styles.previewCard}>
-          <View style={styles.previewHeader}>
-            <View style={styles.previewHeaderCopy}>
-              <Text style={styles.previewTitle}>{plan.title}</Text>
-              <Text style={styles.previewMeta}>
-                {summary.exerciseCount} exercises · {summary.setCount} sets · ~
-                {summary.estimatedMinutes} min
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Shuffle exercises"
-              onPress={handleShuffle}
-              style={({ pressed }) => [
-                styles.shuffleButton,
-                pressed ? styles.shuffleButtonPressed : null,
-              ]}
-            >
-              <Text style={styles.shuffleButtonText}>Shuffle</Text>
-            </Pressable>
+      <View style={styles.previewCard}>
+        <View style={styles.previewHeader}>
+          <View style={styles.previewHeaderCopy}>
+            <Text style={styles.previewTitle}>{plan.title}</Text>
+            <Text style={styles.previewMeta}>
+              {summary.exerciseCount} exercises · {summary.setCount} sets · ~
+              {summary.estimatedMinutes} min
+            </Text>
           </View>
-
-          <View style={styles.exerciseList}>
-            {exercises.map((exercise, index) => (
-              <View key={`${exercise.name}-${index}`} style={styles.exerciseRow}>
-                <View style={styles.exerciseIndex}>
-                  <Text style={styles.exerciseIndexText}>{index + 1}</Text>
-                </View>
-                <Text numberOfLines={1} style={styles.exerciseName}>
-                  {exercise.name}
-                </Text>
-                <Text style={styles.exerciseSets}>
-                  {formatTodayWorkoutSetLabel(exercise)}
-                </Text>
-              </View>
-            ))}
-          </View>
-
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Start today's workout"
-            onPress={() =>
-              onStartWorkout(
-                plan,
-                plan.title ||
-                  TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)
-                    ?.label ||
-                  "Workout",
-              )
-            }
+            accessibilityLabel="Shuffle exercises"
+            onPress={handleShuffle}
             style={({ pressed }) => [
-              styles.startButton,
-              pressed ? styles.startButtonPressed : null,
+              styles.shuffleButton,
+              pressed ? styles.shuffleButtonPressed : null,
             ]}
           >
-            <Text style={styles.startButtonText}>Start today&apos;s workout</Text>
+            <Text style={styles.shuffleButtonText}>Shuffle</Text>
           </Pressable>
         </View>
-      ) : null}
+
+        <View style={styles.exerciseList}>
+          {exercises.map((exercise, index) => (
+            <View key={`${exercise.name}-${index}`} style={styles.exerciseRow}>
+              <View style={styles.exerciseIndex}>
+                <Text style={styles.exerciseIndexText}>{index + 1}</Text>
+              </View>
+              <Text numberOfLines={1} style={styles.exerciseName}>
+                {exercise.name}
+              </Text>
+              <Text style={styles.exerciseSets}>
+                {formatTodayWorkoutSetLabel(exercise)}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start today's workout"
+          onPress={() =>
+            onStartWorkout(
+              plan,
+              plan.title ||
+                TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)
+                  ?.label ||
+                "Workout",
+            )
+          }
+          style={({ pressed }) => [
+            styles.startButton,
+            pressed ? styles.startButtonPressed : null,
+          ]}
+        >
+          <Text style={styles.startButtonText}>Start today&apos;s workout</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

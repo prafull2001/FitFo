@@ -6222,6 +6222,7 @@ export default function App() {
         onCreateManual={handleCreateManualWorkout}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
         availableEquipment={currentUser?.onboarding?.available_equipment ?? []}
+        completedWorkouts={completedWorkouts}
         onOpenCreatorWorkouts={() => {
           handleCloseAddWorkout();
           setIsActiveWorkoutVisible(false);

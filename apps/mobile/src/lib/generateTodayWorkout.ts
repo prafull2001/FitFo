@@ -7,7 +7,19 @@ import {
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
 import { estimateExerciseMinutes } from "./workoutDuration";
 import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
-import type { MuscleGroup, SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
+import type {
+  CompletedWorkoutRecord,
+  MuscleGroup,
+  SavedRoutinePreview,
+  WorkoutExercise,
+  WorkoutPlan,
+} from "../types";
+import {
+  getRecommendedNextSplitKind,
+  getWorkoutSplitKind,
+  splitKindLabel,
+  type WorkoutSplitKind,
+} from "./workoutSessionRecommendation";
 
 export type TodayWorkoutFocusId =
   | "push"
@@ -282,4 +294,68 @@ export function createTodayWorkoutRoutinePreview(
     metaRight: `~${summary.estimatedMinutes} min`,
     workoutPlan: plan,
   };
+}
+
+const SPLIT_TO_TODAY_FOCUS: Record<WorkoutSplitKind, TodayWorkoutFocusId> = {
+  push: "push",
+  pull: "pull",
+  legs: "legs",
+  upper: "upper",
+  lower: "lower",
+  "full body": "full_body",
+};
+
+const DEFAULT_TODAY_FOCUS: TodayWorkoutFocusId = "push";
+
+function splitKindToTodayFocus(kind: WorkoutSplitKind): TodayWorkoutFocusId {
+  return SPLIT_TO_TODAY_FOCUS[kind];
+}
+
+export function recommendTodayWorkoutFocus(
+  completedWorkouts: readonly Pick<
+    CompletedWorkoutRecord,
+    "title" | "workout_plan" | "completed_at"
+  >[],
+): TodayWorkoutFocusId {
+  const sorted = [...completedWorkouts].sort(
+    (a, b) =>
+      new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime(),
+  );
+  const last = sorted[0];
+  if (!last) {
+    return DEFAULT_TODAY_FOCUS;
+  }
+
+  const lastKind = getWorkoutSplitKind(last);
+  const nextKind = getRecommendedNextSplitKind(lastKind);
+  const pick = nextKind ?? lastKind;
+  return pick ? splitKindToTodayFocus(pick) : DEFAULT_TODAY_FOCUS;
+}
+
+export function recommendTodayWorkoutFocusHint(
+  completedWorkouts: readonly Pick<
+    CompletedWorkoutRecord,
+    "title" | "workout_plan" | "completed_at"
+  >[],
+  focus: TodayWorkoutFocusId,
+): string | null {
+  const sorted = [...completedWorkouts].sort(
+    (a, b) =>
+      new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime(),
+  );
+  const last = sorted[0];
+  if (!last) {
+    return null;
+  }
+
+  const lastKind = getWorkoutSplitKind(last);
+  const nextKind = getRecommendedNextSplitKind(lastKind);
+  if (!nextKind || splitKindToTodayFocus(nextKind) !== focus) {
+    return null;
+  }
+
+  const currentLabel = lastKind ? splitKindLabel(lastKind) : null;
+  return currentLabel
+    ? `You just did ${currentLabel}. ${splitKindLabel(nextKind)} is up next.`
+    : `${splitKindLabel(nextKind)} is a smart follow-up.`;
 }
