@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   Dumbbell,
   Home,
+  LayoutDashboard,
   Sparkles,
   Users,
   type LucideIcon,
@@ -44,7 +45,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     description: "Manage creator profiles for the library.",
   },
   {
-    label: "Coaching",
+    label: "Coach portal",
+    href: "/coaching",
+    icon: LayoutDashboard,
+    description: "Coach sign-in and client dashboard.",
+  },
+  {
+    label: "Coaching admin",
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Create coaches and set dashboard passwords.",

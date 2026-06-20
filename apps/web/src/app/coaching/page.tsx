@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { CoachLanding } from "@/components/coaching/CoachLanding";
+import { CoachingShell } from "@/components/coaching/CoachingShell";
 
 export const metadata: Metadata = {
   title: "Coaching",
@@ -9,5 +10,10 @@ export const metadata: Metadata = {
 };
 
 export default function CoachingPage() {
-  return <CoachLanding />;
+  return (
+    <>
+      <CoachingShell />
+      <CoachLanding />
+    </>
+  );
 }
