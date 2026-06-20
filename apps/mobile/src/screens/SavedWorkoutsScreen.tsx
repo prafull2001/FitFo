@@ -39,6 +39,7 @@ import {
 import { pickSpotlightCreators, CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
 import { StackedCreatorAvatars } from "../components/StackedCreatorAvatars";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
+import { openRandomSocialApp } from "../lib/openSocialApps";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -628,6 +629,91 @@ function CreatorSpotlightCard({
   );
 }
 
+function HubFillSection({
+  recentWorkouts,
+  onOpenCompletedSession,
+  theme,
+}: {
+  recentWorkouts: CompletedWorkoutRecord[];
+  onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  if (recentWorkouts.length > 0) {
+    return (
+      <View style={styles.hubFillSection}>
+        <Text style={styles.hubFillEyebrow}>Recent</Text>
+        <View style={styles.completedDayCardList}>
+          {recentWorkouts.map((session) => {
+            const title = getRoutineDisplayTitle({
+              sourceUrl: session.source_url,
+              title: session.title,
+              workoutPlan: session.workout_plan,
+            });
+            return (
+              <Pressable
+                key={session.id}
+                accessibilityRole="button"
+                accessibilityLabel={`View completed workout: ${title}`}
+                onPress={() => onOpenCompletedSession(session)}
+                style={({ pressed }) => [
+                  styles.loggedSessionCard,
+                  pressed ? styles.bentoPressed : null,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.loggedSessionIconWrap,
+                    {
+                      backgroundColor:
+                        theme.mode === "dark"
+                          ? "rgba(49, 196, 141, 0.18)"
+                          : "rgba(44, 182, 125, 0.14)",
+                    },
+                  ]}
+                >
+                  <Ionicons color={theme.colors.success} name="checkmark" size={16} />
+                </View>
+                <View style={styles.loggedSessionCopy}>
+                  <Text numberOfLines={2} style={styles.loggedSessionTitle}>
+                    {title}
+                  </Text>
+                  <Text style={styles.loggedSessionMeta}>
+                    {formatCompletedWorkoutDate(session.completed_at)}
+                  </Text>
+                </View>
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.hubFillSection}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open TikTok or Instagram to find a workout video"
+        onPress={() => {
+          void openRandomSocialApp();
+        }}
+        style={({ pressed }) => [
+          styles.hubImportTip,
+          pressed ? styles.bentoPressed : null,
+        ]}
+      >
+        <Text style={styles.hubImportTipTitle}>Import from TikTok or Reels</Text>
+        <Text style={styles.hubImportTipBody}>
+          Share a workout video into Fitfo and train it when you are ready.
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function SavedLibraryBento({
   onMeasured,
   onPress,
@@ -989,6 +1075,24 @@ export function SavedWorkoutsScreen({
     [isUpcomingExpanded, upcomingAfterSelected],
   );
 
+  const showHubFillSection =
+    isViewingToday &&
+    !selectionHasPlans &&
+    !selectionHasVisibleLogs &&
+    upcomingAfterSelected.length === 0;
+
+  const recentHubWorkouts = useMemo(
+    () =>
+      [...completedWorkouts]
+        .sort(
+          (left, right) =>
+            new Date(right.completed_at).getTime() -
+            new Date(left.completed_at).getTime(),
+        )
+        .slice(0, 3),
+    [completedWorkouts],
+  );
+
   const handleScheduledSectionLayout = (event: LayoutChangeEvent) => {
     setScheduledSectionY(event.nativeEvent.layout.y);
   };
@@ -1218,6 +1322,14 @@ export function SavedWorkoutsScreen({
           </Pressable>
         </View>
       </View>
+
+      {showHubFillSection ? (
+        <HubFillSection
+          onOpenCompletedSession={onOpenCompletedSession}
+          recentWorkouts={recentHubWorkouts}
+          theme={theme}
+        />
+      ) : null}
 
       {completedWorkoutsError ? (
         <FeedbackCard
@@ -1803,6 +1915,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubLinksBlock: {
       gap: 0,
+    },
+    hubFillSection: {
+      marginTop: 8,
+      gap: 10,
+      paddingHorizontal: 2,
+    },
+    hubFillEyebrow: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+    },
+    hubImportTip: {
+      borderRadius: 18,
+      padding: 16,
+      gap: 6,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    hubImportTipTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
+    hubImportTipBody: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     hubLinksList: {
       marginTop: 12,

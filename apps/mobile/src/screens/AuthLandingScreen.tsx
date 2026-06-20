@@ -2187,8 +2187,17 @@ function StepSlide({
         </ScrollView>
         {overlay}
         <View style={styles.footer}>
-          <Pressable onPress={back} style={styles.backButton}>
-            <Ionicons color={colors.text} name="arrow-back" size={18} />
+          <Pressable
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={back}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
           </Pressable>
           {showContinue ? (
             <PrimaryButton
@@ -3081,23 +3090,21 @@ function createAuthStyles(colors: AuthColors) {
   stepSlide: {
     backgroundColor: colors.stepBackground,
     flex: 1,
-    gap: 20,
+    gap: 14,
     paddingBottom: Platform.OS === "ios" ? 24 : 20,
     paddingHorizontal: 24,
-    paddingTop: Platform.OS === "ios" ? 58 : 34,
+    paddingTop: 6,
     position: "relative",
   },
   stepSlideCompact: {
-    gap: 12,
-    paddingTop: Platform.OS === "ios" ? 32 : 22,
+    gap: 10,
   },
   stepSlideTight: {
-    gap: 10,
+    gap: 8,
     paddingBottom: Platform.OS === "ios" ? 16 : 14,
-    paddingTop: Platform.OS === "ios" ? 24 : 16,
   },
   progressShell: {
-    gap: 9,
+    gap: 6,
   },
   progressText: {
     color: colors.accent,
@@ -3163,13 +3170,12 @@ function createAuthStyles(colors: AuthColors) {
     gap: 10,
   },
   backButton: {
-    width: 54,
-    borderRadius: 18,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
   },
   primaryButton: {
     alignItems: "center",

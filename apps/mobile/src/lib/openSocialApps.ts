@@ -30,3 +30,12 @@ export async function openTikTokApp(): Promise<void> {
   }
   await openUrl(TIKTOK_WEB);
 }
+
+/** Opens TikTok or Instagram at random (app when installed, otherwise web). */
+export async function openRandomSocialApp(): Promise<void> {
+  if (Math.random() < 0.5) {
+    await openTikTokApp();
+    return;
+  }
+  await openInstagramApp();
+}
