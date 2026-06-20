@@ -345,7 +345,8 @@ def run_import(args: argparse.Namespace) -> None:
         .data
         or []
     )
-    alias_map = {r["alias_normalized"]: r["exercise_id"] for r in aliases_rows}
+    # Normalize alias keys to underscores so they match normalize_slug() output.
+    alias_map = {r["alias_normalized"].replace(" ", "_"): r["exercise_id"] for r in aliases_rows}
     print(f"  {len(existing_ids)} existing exercises, {len(alias_map)} aliases loaded.")
 
     # Parse metadata or build stubs from filenames

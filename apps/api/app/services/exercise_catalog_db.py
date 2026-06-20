@@ -99,18 +99,18 @@ def resolve_exercise_by_name(name: str) -> Optional[dict]:
 
     supa = get_supabase()
 
-    # Try case-insensitive name match
+    # Try case-insensitive name match — prefer rows that have media.
     result = (
         supa.table("exercises")
         .select(_EXERCISE_COLS)
         .ilike("name", name)
         .eq("status", "approved")
-        .limit(1)
         .execute()
     )
     rows = result.data or []
     if rows:
-        return _attach_media_urls(rows[0])
+        with_media = [r for r in rows if r.get("poster_path")]
+        return _attach_media_urls((with_media or rows)[0])
 
     # Try alias
     norm = normalize_name(name)
