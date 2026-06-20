@@ -1,12 +1,10 @@
 /**
- * Xcode's GENERATE_INFOPLIST_FILE merges a synthesized plist with the extension
- * plist. That merge can duplicate or corrupt NSExtensionActivationRule and
- * fail App Store / TestFlight validation.
- *
- * Forces GENERATE_INFOPLIST_FILE = NO for the share extension target and aligns
- * PRODUCT_BUNDLE_IDENTIFIER with expo-share-intent's iosShareExtensionBundleIdentifier when set.
+ * Forces GENERATE_INFOPLIST_FILE = NO for the share extension and pins
+ * CFBundleExecutable to fitfoShare for App Store validation.
  */
 
+const fs = require("fs");
+const path = require("path");
 const { withXcodeProject } = require("@expo/config-plugins");
 
 function getShareIntentOptions(config) {
@@ -19,12 +17,30 @@ function getShareIntentOptions(config) {
   return {};
 }
 
-/** Paths from expo-share-intent (`ShareExtension-Info.plist`) or manual `fitfoShare/Info.plist`. */
 function isShareExtensionPlist(plistPath) {
   const p = String(plistPath || "").replace(/"/g, "");
   return (
-    p.includes("ShareExtension-Info.plist") || p.includes("fitfoShare/Info.plist")
+    p.includes("ShareExtension-Info.plist") ||
+    p.includes("fitfoShare/ShareExtension-Info.plist")
   );
+}
+
+function patchShareExtensionPlist(projectRoot) {
+  const plistPath = path.join(
+    projectRoot,
+    "ios",
+    "fitfoShare",
+    "ShareExtension-Info.plist",
+  );
+  if (!fs.existsSync(plistPath)) {
+    return;
+  }
+
+  const contents = fs.readFileSync(plistPath, "utf8").replace(
+    /<key>CFBundleExecutable<\/key>\s*<string>[^<]*<\/string>/,
+    "<key>CFBundleExecutable</key>\n    <string>fitfoShare</string>",
+  );
+  fs.writeFileSync(plistPath, contents);
 }
 
 function withIosShareExtensionManualInfoPlist(config) {
@@ -67,7 +83,11 @@ function withIosShareExtensionManualInfoPlist(config) {
 
       bs.GENERATE_INFOPLIST_FILE = "NO";
       bs.PRODUCT_BUNDLE_IDENTIFIER = shareBundleId;
+      bs.PRODUCT_NAME = "fitfoShare";
+      bs.EXECUTABLE_NAME = "fitfoShare";
     }
+
+    patchShareExtensionPlist(cfg.modRequest.projectRoot);
     return cfg;
   });
 }

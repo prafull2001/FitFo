@@ -6309,7 +6309,7 @@ export default function App() {
         onScheduleImported={handleScheduleImportedWorkout}
         onStartImported={() => {
           if (latestImportedRoutine) {
-            handleStartSessionWithPreview(latestImportedRoutine, "import");
+            handleStartSession(latestImportedRoutine, "import");
             return;
           }
           handleStartSession(undefined, "import");

@@ -24,7 +24,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "44",
+      buildNumber: "51",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
@@ -43,7 +43,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 44,
+      versionCode: 51,
       intentFilters: [
         {
           action: "VIEW",
@@ -63,6 +63,7 @@ export default {
       favicon: "./assets/favicon.png",
     },
     plugins: [
+      "./plugins/withIosShareExtensionManualInfoPlist.js",
       [
         "expo-build-properties",
         {
@@ -96,13 +97,12 @@ export default {
             NSExtensionActivationSupportsText: true,
             NSExtensionActivationDictionaryVersion: 2,
           },
-          iosShareExtensionName: "fit fo Share",
+          iosShareExtensionName: "fitfoShare",
           iosShareExtensionBundleIdentifier: "com.fitfo.mobile.fitfoShare",
           androidIntentFilters: ["text/*"],
           scheme: "fitfo",
         },
       ],
-      "./plugins/withIosShareExtensionManualInfoPlist.js",
       [
         "react-native-share",
         {

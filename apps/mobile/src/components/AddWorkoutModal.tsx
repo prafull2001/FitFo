@@ -487,6 +487,7 @@ export function AddWorkoutModal({
             contentContainerStyle={[
               styles.cardContent,
               isCompactPhone ? styles.cardContentCompact : null,
+              isCompiling ? styles.cardContentCompiling : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
@@ -1177,6 +1178,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingTop: 12,
       paddingBottom: 40,
     },
+    cardContentCompiling: {
+      flexGrow: 1,
+      justifyContent: "center",
+      paddingTop: 0,
+    },
     title: {
       color: theme.colors.textPrimary,
       fontSize: 26,
@@ -1672,8 +1678,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       backgroundColor: theme.colors.borderSoft,
     },
     compilingBlock: {
-      paddingTop: 8,
-      paddingBottom: 4,
       alignItems: "center",
       gap: 16,
     },
