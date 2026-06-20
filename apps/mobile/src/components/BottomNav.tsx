@@ -47,8 +47,8 @@ const tabs: TabConfig[] = [
   {
     key: "coaching",
     label: "Coaching",
-    icon: "clipboard-outline",
-    activeIcon: "clipboard",
+    icon: "people-outline",
+    activeIcon: "people",
   },
   {
     key: "profile",

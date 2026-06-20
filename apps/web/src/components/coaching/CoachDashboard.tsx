@@ -832,7 +832,7 @@ function CoachSettingsPanel({
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       {/* Editor */}
       <form onSubmit={submit} className="space-y-6">
         {/* Avatar + stats */}
@@ -971,17 +971,13 @@ function CoachSettingsPanel({
       </form>
 
       {/* Live mobile preview */}
-      <div className="lg:sticky lg:top-8">
-        <p className="mb-3 text-xs font-medium uppercase tracking-wide text-text-muted">
-          Preview · how clients see you in the app
-        </p>
+      <div className="xl:sticky xl:top-8">
         <CoachProfilePreview
           name={name}
           brandName={brandName}
           handle={handle}
           bio={bio}
           photoUrl={photoUrl}
-          clientCount={clientCount}
         />
       </div>
     </div>
@@ -1009,36 +1005,34 @@ function CoachProfilePreview({
   handle,
   bio,
   photoUrl,
-  clientCount,
 }: {
   name: string;
   brandName: string;
   handle: string;
   bio: string;
   photoUrl: string | null;
-  clientCount: number;
 }) {
   const display = brandName.trim() || name.trim() || "Your coach";
   return (
-    <div className="mx-auto w-full max-w-[320px] rounded-[2.25rem] border border-border-soft bg-black p-3 shadow-2xl shadow-black/50">
-      <div className="overflow-hidden rounded-[1.75rem] bg-black">
-        {/* status bar */}
-        <div className="flex items-center justify-center py-2">
-          <div className="h-1.5 w-24 rounded-full bg-white/15" />
+    <div className="mx-auto w-full max-w-[390px]">
+      <p className="mb-3 text-center text-xs font-medium text-text-muted">Client preview</p>
+      <div className="relative flex min-h-[844px] flex-col overflow-hidden rounded-[3rem] border-[10px] border-[#1c1c1e] bg-black shadow-2xl shadow-black/60">
+        {/* Dynamic Island */}
+        <div className="flex shrink-0 justify-center pt-3">
+          <div className="h-[30px] w-[118px] rounded-full bg-black ring-1 ring-white/10" />
         </div>
-        <div className="px-5 pb-8 pt-2">
-          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-            Coaching
-          </p>
+
+        <div className="flex flex-1 flex-col px-5 pb-6 pt-5">
+          <p className="text-[10px] font-bold uppercase tracking-[1.1px] text-primary">Get Help</p>
           <h3
-            className="mt-1 text-3xl font-bold text-white"
+            className="mt-1 text-[34px] font-bold leading-[38px] tracking-[-1.4px] text-white"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Coaching
           </h3>
 
           {/* coach card — mirrors CoachingScreen */}
-          <div className="mt-4 flex items-center gap-3.5 rounded-2xl border border-white/10 bg-[#151517] p-4">
+          <div className="mt-4 flex items-center gap-3.5 rounded-[22px] border border-white/10 bg-[#151517] p-4 shadow-lg shadow-black/20">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-black">
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -1048,17 +1042,17 @@ function CoachProfilePreview({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-zinc-500">
+              <p className="text-[10px] font-extrabold uppercase tracking-[1.1px] text-zinc-500">
                 Your coach
               </p>
               <p
-                className="truncate text-lg font-bold text-white"
+                className="truncate text-xl font-bold leading-tight tracking-[-0.4px] text-white"
                 style={{ fontFamily: "var(--font-display)" }}
               >
                 {display}
               </p>
               {handle.trim() ? (
-                <p className="truncate text-xs font-semibold text-zinc-400">@{handle.trim()}</p>
+                <p className="truncate text-[13px] font-semibold text-zinc-400">@{handle.trim()}</p>
               ) : null}
             </div>
           </div>
@@ -1071,20 +1065,38 @@ function CoachProfilePreview({
             </p>
           )}
 
-          <div className="mt-4 flex gap-2">
-            <div className="flex-1 rounded-xl bg-[#1f1f22] px-3 py-2.5 text-center">
-              <div className="text-lg font-bold text-white">{clientCount}</div>
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                Clients
+          <div className="mt-4 flex-1 rounded-[22px] border border-white/10 bg-[#151517] p-[18px]">
+            <p className="text-lg font-bold tracking-[-0.4px] text-white">Your program</p>
+            <p className="mt-1 text-[13px] font-extrabold text-primary">Week 1</p>
+            <div className="mt-3 space-y-3">
+              <div className="rounded-2xl bg-[#1f1f22] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[15px] font-bold text-white">Day 1</p>
+                  <span className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-bold text-black">
+                    Mark done
+                  </span>
+                </div>
+                <p className="mt-2 text-[13px] text-zinc-500">Assigned workouts appear here</p>
               </div>
-            </div>
-            <div className="flex-1 rounded-xl bg-[#1f1f22] px-3 py-2.5 text-center">
-              <div className="text-lg font-bold text-white">★</div>
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                Coach
+              <div className="rounded-2xl bg-[#1f1f22] p-3.5 opacity-70">
+                <p className="text-[15px] font-bold text-white">Day 2</p>
+                <p className="mt-2 text-[13px] text-zinc-500">Rest / no exercises</p>
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            disabled
+            className="mt-4 flex h-[54px] w-full items-center justify-center gap-2 rounded-[18px] bg-primary text-[15px] font-bold text-black"
+          >
+            Log today&apos;s check-in
+          </button>
+        </div>
+
+        {/* Home indicator */}
+        <div className="flex shrink-0 justify-center pb-2 pt-1">
+          <div className="h-1 w-28 rounded-full bg-white/25" />
         </div>
       </div>
     </div>

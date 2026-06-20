@@ -98,18 +98,17 @@ export function CoachingScreen({
           </Pressable>
         </View>
       ) : !me?.linked ? (
-        <View style={styles.stateCard}>
-          <View style={styles.stateIcon}>
-            <Ionicons color={theme.colors.primary} name="people-outline" size={22} />
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyCopy}>
+            <Text style={styles.emptyTitle}>Not connected yet</Text>
+            <Text style={styles.emptyBody}>
+              Share your username with your coach to get linked.
+            </Text>
           </View>
-          <Text style={styles.stateTitle}>Not connected yet</Text>
-          <Text style={styles.stateBody}>
-            Your coach hasn&apos;t linked your account yet. Share your username with them
-            and you&apos;ll see your plan here.
-          </Text>
           {me?.my_username ? (
-            <View style={styles.usernamePill}>
-              <Text style={styles.usernamePillText}>@{me.my_username}</Text>
+            <View style={styles.usernameBox}>
+              <Text style={styles.usernameLabel}>Your username</Text>
+              <Text style={styles.usernameValue}>@{me.my_username}</Text>
             </View>
           ) : null}
         </View>
@@ -191,8 +190,8 @@ export function CoachingScreen({
               </View>
             </View>
           ) : (
-            <View style={styles.stateCard}>
-              <Text style={styles.stateBody}>
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyBody}>
                 {coachName} hasn&apos;t assigned a program yet. It&apos;ll show up here.
               </Text>
             </View>
@@ -254,6 +253,54 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: -1.4,
     },
     center: { paddingVertical: 48, alignItems: "center" },
+    emptyCard: {
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 18,
+      gap: 14,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    emptyCopy: {
+      gap: 6,
+    },
+    emptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
+    emptyBody: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    usernameBox: {
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 4,
+    },
+    usernameLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+    },
+    usernameValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
     stateCard: {
       borderRadius: 22,
       backgroundColor: theme.colors.surface,
@@ -264,39 +311,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.softCard,
     },
-    stateIcon: {
-      width: 48,
-      height: 48,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    stateTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
     stateBody: {
       color: theme.colors.textSecondary,
       fontFamily: "satoshi",
       fontSize: 14,
       lineHeight: 20,
       textAlign: "center",
-    },
-    usernamePill: {
-      marginTop: 4,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-    },
-    usernamePillText: {
-      color: theme.colors.primary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     ghostBtn: {
       marginTop: 6,
