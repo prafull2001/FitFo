@@ -33,6 +33,7 @@ export function Footer() {
               title="Product"
               links={[
                 { label: "App Store", href: APP_STORE_URL, external: true },
+                { label: "Coaches", href: "/coaching" },
               ]}
             />
             <FooterCol
