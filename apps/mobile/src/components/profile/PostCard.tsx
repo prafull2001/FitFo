@@ -9,6 +9,10 @@ interface PostCardProps {
   post: WorkoutPost;
   onDelete?: (post: WorkoutPost) => void;
   themeMode?: ThemeMode;
+  /** Flat layout inside a parent ProfileSection card. */
+  embedded?: boolean;
+  /** Suppress top divider for the first item in an embedded list. */
+  embeddedFirst?: boolean;
 }
 
 function relativeDate(iso: string | null): string {
@@ -49,14 +53,26 @@ function buildChips(post: WorkoutPost): string[] {
 }
 
 /** A single workout-feed post: optional photo, caption, workout title + stat chips. */
-export function PostCard({ post, onDelete, themeMode = "dark" }: PostCardProps) {
+export function PostCard({
+  post,
+  onDelete,
+  themeMode = "dark",
+  embedded = false,
+  embeddedFirst = false,
+}: PostCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const chips = buildChips(post);
   const title = post.stats?.title;
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[
+        styles.card,
+        embedded ? styles.cardEmbedded : null,
+        embedded && embeddedFirst ? styles.cardEmbeddedFirst : null,
+      ]}
+    >
       <View style={styles.topRow}>
         <View style={styles.topCopy}>
           {title ? (
@@ -120,6 +136,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.softCard,
+    },
+    cardEmbedded: {
+      borderRadius: 0,
+      backgroundColor: "transparent",
+      paddingHorizontal: 0,
+      paddingTop: 14,
+      borderWidth: 0,
+      shadowOpacity: 0,
+      elevation: 0,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+    },
+    cardEmbeddedFirst: {
+      paddingTop: 0,
+      borderTopWidth: 0,
     },
     topRow: {
       flexDirection: "row",

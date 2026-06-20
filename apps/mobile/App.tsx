@@ -5694,6 +5694,17 @@ export default function App() {
             postsLoading={workoutPostsLoading}
             profile={currentUser}
             themeMode={themeMode}
+            userId={currentUser.id}
+            onOpenCreator={(creator) => {
+              setActiveTab("saved");
+              setSelectedCreator(creator);
+              setIsCreatorWorkoutsVisible(false);
+            }}
+            onBrowseCreators={() => {
+              setActiveTab("saved");
+              setIsCreatorWorkoutsVisible(true);
+              setSelectedCreator(null);
+            }}
           />
         );
       }

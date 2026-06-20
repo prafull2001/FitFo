@@ -17,10 +17,13 @@ import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
+import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
 import { PostCard } from "../components/profile/PostCard";
+import { ProfileSection } from "../components/profile/ProfileSection";
 import { buildContributionWeeks } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord, UserProfile, WorkoutPost } from "../types";
+import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 const USERNAME_DEBOUNCE_MS = 350;
@@ -47,6 +50,9 @@ interface ProfileScreenProps {
   postsLoading?: boolean;
   profile: UserProfile;
   themeMode?: ThemeMode;
+  userId?: string | null;
+  onOpenCreator?: (creator: CreatorWorkoutCatalog) => void;
+  onBrowseCreators?: () => void;
 }
 
 export function ProfileScreen({
@@ -61,6 +67,9 @@ export function ProfileScreen({
   postsLoading = false,
   profile,
   themeMode = "dark",
+  userId = null,
+  onOpenCreator,
+  onBrowseCreators,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
 
@@ -161,6 +170,9 @@ export function ProfileScreen({
     () => buildContributionWeeks(completedWorkouts, { weeks: CONTRIBUTION_WEEKS }),
     [completedWorkouts],
   );
+
+  const postsSubtitle =
+    posts.length > 0 ? `${posts.length} post${posts.length === 1 ? "" : "s"}` : null;
 
   const hasProfilePhoto = Boolean(profile.avatar_url?.trim());
   const showAvatarEditHint =
@@ -266,38 +278,47 @@ export function ProfileScreen({
           </View>
         </View>
 
+        {onOpenCreator && onBrowseCreators ? (
+          <FollowedCoachesSection
+            onBrowseCreators={onBrowseCreators}
+            onOpenCreator={onOpenCreator}
+            themeMode={themeMode}
+            userId={userId}
+          />
+        ) : null}
+
         <WorkoutContributionGraph graph={contributionGraph} themeMode={themeMode} />
 
-        <View style={styles.feedHeader}>
-          <Text style={styles.feedTitle}>Posts</Text>
-        </View>
-
-        {postsLoading && posts.length === 0 ? (
-          <View style={styles.feedLoading}>
-            <ActivityIndicator color={theme.colors.primary} />
-          </View>
-        ) : posts.length === 0 ? (
-          <View style={styles.emptyState}>
-            <View style={styles.emptyIconWrap}>
-              <Ionicons color={theme.colors.primary} name="trophy-outline" size={22} />
+        <ProfileSection subtitle={postsSubtitle} themeMode={themeMode} title="Posts">
+          {postsLoading && posts.length === 0 ? (
+            <View style={styles.feedLoading}>
+              <ActivityIndicator color={theme.colors.primary} />
             </View>
-            <Text style={styles.emptyTitle}>Share your first win</Text>
-            <Text style={styles.emptyBody}>
-              Finish a workout and post an update. Your training journal lives right here.
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.feed}>
-            {posts.map((post) => (
-              <PostCard
-                key={post.id}
-                onDelete={onDeletePost}
-                post={post}
-                themeMode={themeMode}
-              />
-            ))}
-          </View>
-        )}
+          ) : posts.length === 0 ? (
+            <View style={styles.postsEmptyState}>
+              <View style={styles.emptyIconWrap}>
+                <Ionicons color={theme.colors.primary} name="trophy-outline" size={22} />
+              </View>
+              <Text style={styles.emptyTitle}>Share your first win</Text>
+              <Text style={styles.emptyBody}>
+                Finish a workout and post an update. Your training journal lives right here.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.feed}>
+              {posts.map((post, index) => (
+                <PostCard
+                  key={post.id}
+                  embedded
+                  embeddedFirst={index === 0}
+                  onDelete={onDeletePost}
+                  post={post}
+                  themeMode={themeMode}
+                />
+              ))}
+            </View>
+          )}
+        </ProfileSection>
       </ScrollView>
 
       {/* Username edit modal */}
@@ -451,13 +472,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     settingsButton: {
       width: 44,
       height: 44,
-      borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
     },
     profileHero: {
       alignItems: "center",
@@ -547,37 +563,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
       textAlign: "center",
     },
-    feedHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      marginTop: 4,
-      paddingHorizontal: 2,
-    },
-    feedTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
-    },
     feed: {
-      gap: 12,
+      gap: 0,
     },
     feedLoading: {
-      paddingVertical: 32,
+      paddingVertical: 20,
       alignItems: "center",
     },
-    emptyState: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 28,
-      paddingHorizontal: 20,
+    postsEmptyState: {
       alignItems: "center",
       gap: 8,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
     },
     emptyIconWrap: {
       width: 48,

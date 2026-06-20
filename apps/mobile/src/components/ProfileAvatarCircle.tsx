@@ -45,6 +45,8 @@ export function ProfileAvatarCircle({
 }: ProfileAvatarCircleProps) {
   const radius = diameter / 2;
   const trimmedUri = uri?.trim() || "";
+  const initialsText = fallbackInitials?.trim().slice(0, 2).toUpperCase() ?? "";
+  const initialsFontSize = Math.round(diameter * (initialsText.length > 1 ? 0.32 : 0.4));
 
   return (
     <View
@@ -80,8 +82,13 @@ export function ProfileAvatarCircle({
             },
           ]}
         >
-          <Text style={[styles.initials, { color: initialsColor }]}>
-            {fallbackInitials.trim().slice(0, 2).toUpperCase()}
+          <Text
+            style={[
+              styles.initials,
+              { color: initialsColor, fontSize: initialsFontSize },
+            ]}
+          >
+            {initialsText}
           </Text>
         </View>
       ) : (
@@ -114,7 +121,6 @@ const styles = StyleSheet.create({
   initials: {
     fontFamily: "Satoshi-Bold",
     fontWeight: "800",
-    fontSize: 16,
     letterSpacing: -0.3,
   },
 });

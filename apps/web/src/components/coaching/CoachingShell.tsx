@@ -67,27 +67,3 @@ export function CoachingShell() {
     </header>
   );
 }
-
-export function CoachingSidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <div className="space-y-1 border-t border-border-soft p-3">
-      <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">
-        Portal
-      </p>
-      <Link
-        href="/coaching"
-        onClick={onNavigate}
-        className="block rounded-lg px-3 py-2 text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
-      >
-        Coach home
-      </Link>
-      <Link
-        href="/support"
-        onClick={onNavigate}
-        className="block rounded-lg px-3 py-2 text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
-      >
-        Help
-      </Link>
-    </div>
-  );
-}

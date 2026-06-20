@@ -285,6 +285,81 @@ function CompletedTodayWorkoutRow({
   );
 }
 
+function SelectedDayEmptyCard({
+  accent,
+  onAddWorkout,
+  onOpenSavedList,
+  theme,
+}: {
+  accent: string;
+  onAddWorkout: () => void;
+  onOpenSavedList: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <View style={styles.scheduledEmptyCard}>
+      <View style={styles.scheduledEmptyTopRow}>
+        <View
+          style={[
+            styles.scheduledEmptyIcon,
+            {
+              backgroundColor:
+                theme.mode === "dark"
+                  ? "rgba(255, 111, 34, 0.14)"
+                  : "rgba(71, 88, 240, 0.10)",
+            },
+          ]}
+        >
+          <Ionicons color={accent} name="calendar-outline" size={22} />
+        </View>
+        <View style={styles.scheduledEmptyTextBlock}>
+          <Text style={styles.scheduledEmptyTitle}>Nothing on this day</Text>
+          <Text style={styles.scheduledEmptyBody}>
+            Browse your library or create a workout.
+          </Text>
+        </View>
+      </View>
+      <View style={styles.scheduledEmptyActions}>
+        <Pressable
+          onPress={onOpenSavedList}
+          style={({ pressed }) => [
+            styles.scheduledEmptyCtaOutline,
+            {
+              borderColor:
+                theme.mode === "dark"
+                  ? "rgba(255, 111, 34, 0.42)"
+                  : "rgba(71, 88, 240, 0.35)",
+            },
+            pressed ? styles.bentoPressed : null,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Browse saved workouts library"
+        >
+          <Ionicons color={accent} name="folder-open-outline" size={16} />
+          <Text style={[styles.scheduledEmptyCtaOutlineText, { color: accent }]}>
+            Browse library
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={onAddWorkout}
+          style={({ pressed }) => [
+            styles.scheduledEmptyCtaFill,
+            { backgroundColor: accent },
+            pressed ? styles.bentoPressed : null,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Create a new workout"
+        >
+          <Ionicons color="#FFFFFF" name="add" size={16} />
+          <Text style={styles.scheduledEmptyCtaFillText}>Create workout</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function TodayWorkoutHubCard({
   accessibilityLabel,
   ctaIcon = "arrow-forward",
@@ -1076,27 +1151,36 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      {activeWorkout ? (
-        <ResumeWorkoutRow
-          activeWorkout={activeWorkout}
-          onPress={onResumeWorkout}
+      {isViewingToday ? (
+        activeWorkout ? (
+          <ResumeWorkoutRow
+            activeWorkout={activeWorkout}
+            onPress={onResumeWorkout}
+            theme={theme}
+          />
+        ) : todayCompletedWorkout ? (
+          <CompletedTodayWorkoutRow
+            onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
+            theme={theme}
+            workout={todayCompletedWorkout}
+          />
+        ) : todayScheduledWorkout ? (
+          <StartTodayWorkoutRow
+            onPress={() => onStartSession(todayScheduledWorkout)}
+            routine={todayScheduledWorkout}
+            theme={theme}
+          />
+        ) : (
+          <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
+        )
+      ) : !selectionHasPlans && !selectionHasLogs ? (
+        <SelectedDayEmptyCard
+          accent={accent}
+          onAddWorkout={onAddWorkout}
+          onOpenSavedList={onOpenSavedList}
           theme={theme}
         />
-      ) : todayCompletedWorkout ? (
-        <CompletedTodayWorkoutRow
-          onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
-          theme={theme}
-          workout={todayCompletedWorkout}
-        />
-      ) : todayScheduledWorkout ? (
-        <StartTodayWorkoutRow
-          onPress={() => onStartSession(todayScheduledWorkout)}
-          routine={todayScheduledWorkout}
-          theme={theme}
-        />
-      ) : (
-        <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
-      )}
+      ) : null}
 
       <View style={styles.hubLinksBlock}>
         <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
@@ -1260,77 +1344,6 @@ export function SavedWorkoutsScreen({
               </>
             ) : null}
 
-            {!selectionHasPlans && !selectionHasLogs ? (
-              <View style={styles.scheduledEmptyCard}>
-                <View style={styles.scheduledEmptyTopRow}>
-                  <View
-                    style={[
-                      styles.scheduledEmptyIcon,
-                      {
-                        backgroundColor:
-                          theme.mode === "dark"
-                            ? "rgba(255, 111, 34, 0.14)"
-                            : "rgba(71, 88, 240, 0.10)",
-                      },
-                    ]}
-                  >
-                    <Ionicons color={accent} name="calendar-outline" size={22} />
-                  </View>
-                  <View style={styles.scheduledEmptyTextBlock}>
-                    <Text style={styles.scheduledEmptyTitle}>Nothing on this day</Text>
-                    <Text style={styles.scheduledEmptyBody}>
-                      Pull from your library, create something new, or pick another date
-                      in the strip above.
-                    </Text>
-                  </View>
-                  <View style={styles.scheduledEmptyDecor}>
-                    <Ionicons
-                      color={theme.colors.textMuted}
-                      name="calendar"
-                      size={56}
-                      style={{ opacity: 0.2 }}
-                    />
-                  </View>
-                </View>
-                <View style={styles.scheduledEmptyActions}>
-                  <Pressable
-                    onPress={onOpenSavedList}
-                    style={({ pressed }) => [
-                      styles.scheduledEmptyCtaOutline,
-                      {
-                        borderColor:
-                          theme.mode === "dark"
-                            ? "rgba(255, 111, 34, 0.42)"
-                            : "rgba(71, 88, 240, 0.35)",
-                      },
-                      pressed ? styles.bentoPressed : null,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Browse saved workouts library"
-                  >
-                    <Ionicons color={accent} name="folder-open-outline" size={16} />
-                    <Text
-                      style={[styles.scheduledEmptyCtaOutlineText, { color: accent }]}
-                    >
-                      Browse library
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={onAddWorkout}
-                    style={({ pressed }) => [
-                      styles.scheduledEmptyCtaFill,
-                      { backgroundColor: accent },
-                      pressed ? styles.bentoPressed : null,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create a new workout"
-                  >
-                    <Ionicons color="#FFFFFF" name="add" size={16} />
-                    <Text style={styles.scheduledEmptyCtaFillText}>Create workout</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
           </>
         )}
 
@@ -2425,12 +2438,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    scheduledEmptyDecor: {
-      width: 60,
-      height: 60,
-      alignItems: "center",
-      justifyContent: "center",
-    },
     scheduledEmptyActions: {
       flexDirection: "row",
       gap: 10,
@@ -2442,10 +2449,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      paddingVertical: 12,
+      gap: 6,
+      paddingVertical: 9,
       paddingHorizontal: 10,
-      borderRadius: 14,
+      borderRadius: 12,
       borderWidth: 1,
       backgroundColor:
         theme.mode === "dark"
@@ -2463,10 +2470,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      paddingVertical: 12,
+      gap: 6,
+      paddingVertical: 9,
       paddingHorizontal: 10,
-      borderRadius: 14,
+      borderRadius: 12,
     },
     scheduledEmptyCtaFillText: {
       color: "#FFFFFF",

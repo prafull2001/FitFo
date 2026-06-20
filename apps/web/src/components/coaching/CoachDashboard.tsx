@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Search,
+  Settings,
   Users,
   X,
 } from "lucide-react";
@@ -27,14 +28,16 @@ import {
   fetchClientDeepDive,
   fetchCohort,
   getCoachToken,
+  updateCoachPassword,
+  updateCoachProfile,
   type ClientDeepDive,
+  type CoachProfile,
   type CohortClient,
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
-import { CoachingSidebarLinks } from "./CoachingShell";
 
-type View = "overview" | "clients" | "programs" | "sessions";
+type View = "overview" | "clients" | "programs" | "sessions" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -57,6 +60,12 @@ function adherencePct(c: CohortClient): string {
 }
 
 const str = (v: unknown): string => (v == null ? "—" : String(v));
+
+function coachField(v: unknown): string {
+  if (v == null) return "";
+  const s = String(v);
+  return s === "—" ? "" : s;
+}
 
 export function CoachDashboard() {
   const [authed, setAuthed] = useState(false);
@@ -205,6 +214,7 @@ export function CoachDashboard() {
       icon: CalendarDays,
       count: overview?.upcoming_sessions.length,
     },
+    { key: "settings", label: "Settings", icon: Settings },
   ];
 
   const Sidebar = (
@@ -262,8 +272,6 @@ export function CoachDashboard() {
           );
         })}
       </nav>
-
-      <CoachingSidebarLinks onNavigate={() => setNavOpen(false)} />
 
       <div className="border-t border-border-soft p-3">
         <button
@@ -331,6 +339,23 @@ export function CoachDashboard() {
               <ClientsTable clients={filteredClients} onPick={setSelected} />
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
+            ) : view === "settings" ? (
+              <CoachSettingsPanel
+                coach={overview.coach}
+                onSaved={(updated) =>
+                  setOverview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          coach: {
+                            ...prev.coach,
+                            ...updated,
+                          } as CohortOverview["coach"],
+                        }
+                      : prev,
+                  )
+                }
+              />
             ) : (
               <RecordList
                 items={overview.upcoming_sessions}
@@ -628,5 +653,165 @@ function DrawerSection({ title, children }: { title: string; children: ReactNode
       <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
       <div className="space-y-2">{children}</div>
     </section>
+  );
+}
+
+function CoachSettingsPanel({
+  coach,
+  onSaved,
+}: {
+  coach: Record<string, unknown> & { id: string };
+  onSaved: (updated: CoachProfile) => void;
+}) {
+  const [name, setName] = useState(coachField(coach.name));
+  const [brandName, setBrandName] = useState(coachField(coach.brand_name));
+  const [handle, setHandle] = useState(coachField(coach.handle).replace(/^@/, ""));
+  const [email, setEmail] = useState(coachField(coach.email));
+  const [bio, setBio] = useState(coachField(coach.bio));
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const updated = await updateCoachProfile({
+        name: name.trim(),
+        brand_name: brandName.trim() || undefined,
+        handle: handle.trim() || undefined,
+        email: email.trim(),
+        bio: bio.trim() || undefined,
+      });
+      onSaved(updated);
+
+      if (password) {
+        if (password.length < 6) {
+          throw new Error("Password must be at least 6 characters.");
+        }
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+        await updateCoachPassword(password);
+        setPassword("");
+        setConfirmPassword("");
+      }
+
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="mx-auto max-w-xl space-y-6">
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Update how your name appears in the dashboard and to clients.
+        </p>
+
+        <label className="mt-5 block text-xs font-medium text-text-secondary">
+          Display name
+          <input
+            value={name}
+            onChange={(ev) => setName(ev.target.value)}
+            required
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+
+        <label className="mt-3 block text-xs font-medium text-text-secondary">
+          Brand name
+          <input
+            value={brandName}
+            onChange={(ev) => setBrandName(ev.target.value)}
+            placeholder="AK Coaching"
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+
+        <label className="mt-3 block text-xs font-medium text-text-secondary">
+          Handle
+          <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+            <span className="px-3 py-3 text-text-muted">@</span>
+            <input
+              value={handle}
+              onChange={(ev) => setHandle(ev.target.value.replace(/^@/, ""))}
+              placeholder="ak-coaching"
+              className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none"
+            />
+          </div>
+        </label>
+
+        <label className="mt-3 block text-xs font-medium text-text-secondary">
+          Email
+          <input
+            type="email"
+            value={email}
+            onChange={(ev) => setEmail(ev.target.value)}
+            required
+            autoComplete="email"
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+
+        <label className="mt-3 block text-xs font-medium text-text-secondary">
+          Bio
+          <textarea
+            value={bio}
+            onChange={(ev) => setBio(ev.target.value)}
+            rows={4}
+            placeholder="Short intro for clients…"
+            className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+      </section>
+
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <h2 className="text-sm font-semibold text-text-primary">Password</h2>
+        <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
+
+        <label className="mt-5 block text-xs font-medium text-text-secondary">
+          New password
+          <input
+            type="password"
+            value={password}
+            onChange={(ev) => setPassword(ev.target.value)}
+            autoComplete="new-password"
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+
+        <label className="mt-3 block text-xs font-medium text-text-secondary">
+          Confirm new password
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(ev) => setConfirmPassword(ev.target.value)}
+            autoComplete="new-password"
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+        </label>
+      </section>
+
+      {error ? <p className="text-sm text-red-400">{error}</p> : null}
+      {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+
+      <button
+        type="submit"
+        disabled={saving || !name.trim() || !email.trim()}
+        className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+      >
+        {saving ? "Saving…" : "Save changes"}
+      </button>
+    </form>
   );
 }

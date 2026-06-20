@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.services import coaching_cohort, coaching_programs
-from app.services.coaching_auth import require_coach
-from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.coaching_auth import hash_password, require_coach
+from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
 router = APIRouter(prefix="/coaching", tags=["coaching"])
 
@@ -32,6 +32,116 @@ class ProgramUpdateRequest(BaseModel):
     weeks: Optional[List[Dict[str, Any]]] = None
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
+
+
+class CoachSelfUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    email: Optional[str] = Field(default=None, min_length=3, max_length=320)
+    handle: Optional[str] = Field(default=None, max_length=40)
+    brand_name: Optional[str] = Field(default=None, max_length=200)
+    bio: Optional[str] = Field(default=None, max_length=4000)
+
+
+class CoachPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+_COACH_PROFILE_SELECT = (
+    "id, name, email, handle, brand_name, bio, pitch, timezone, created_at"
+)
+
+
+def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: row.get(k) for k in _COACH_PROFILE_SELECT.split(", ")}
+
+
+@router.get("/me")
+def get_me(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select(_COACH_PROFILE_SELECT)
+            .eq("id", coach["id"])
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        return {"coach": _coach_profile_out(res.data[0])}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load profile: {exc}") from exc
+
+
+@router.patch("/me")
+def update_me(
+    body: CoachSelfUpdateRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if "name" in patch:
+        patch["name"] = str(patch["name"]).strip()
+    if "email" in patch:
+        patch["email"] = str(patch["email"]).strip().lower()
+    if "handle" in patch:
+        handle = str(patch["handle"]).strip().lower().lstrip("@")
+        patch["handle"] = handle or None
+    if "brand_name" in patch:
+        patch["brand_name"] = str(patch["brand_name"]).strip() or None
+    if "bio" in patch:
+        patch["bio"] = str(patch["bio"]).strip() or None
+    if not patch:
+        raise HTTPException(status_code=400, detail="No fields to update.")
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .update(patch)
+            .eq("id", coach["id"])
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        return {"coach": _coach_profile_out(res.data[0])}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update profile: {exc}") from exc
+
+
+@router.post("/me/password")
+def set_me_password(
+    body: CoachPasswordRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .update(
+                {
+                    "password_hash": hash_password(body.password),
+                    "password_set_at": "now()",
+                }
+            )
+            .eq("id", coach["id"])
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not set password: {exc}") from exc
 
 
 @router.api_route("/me-cohort", methods=["GET", "POST"])

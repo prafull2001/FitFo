@@ -202,6 +202,18 @@ export interface CoachProfile {
   handle: string | null;
   brand_name: string | null;
   email: string | null;
+  bio?: string | null;
+  pitch?: string | null;
+  timezone?: string | null;
+  created_at?: string | null;
+}
+
+export interface CoachProfileUpdate {
+  name?: string;
+  email?: string;
+  handle?: string;
+  brand_name?: string;
+  bio?: string;
 }
 
 /** Sign a coach in with email + password; stores the session token. */
@@ -272,6 +284,26 @@ export interface ClientDeepDive {
   prs: Record<string, unknown>[];
   weekly_check_ins: Record<string, unknown>[];
   consents: Record<string, unknown>[];
+}
+
+export function fetchCoachProfile(): Promise<CoachProfile> {
+  return request<{ coach: CoachProfile }>("/me", { auth: "coach" }).then((r) => r.coach);
+}
+
+export function updateCoachProfile(patch: CoachProfileUpdate): Promise<CoachProfile> {
+  return request<{ coach: CoachProfile }>("/me", {
+    auth: "coach",
+    method: "PATCH",
+    body: patch,
+  }).then((r) => r.coach);
+}
+
+export function updateCoachPassword(password: string): Promise<void> {
+  return request<{ ok: boolean }>("/me/password", {
+    auth: "coach",
+    method: "POST",
+    body: { password },
+  }).then(() => undefined);
 }
 
 /** Coach dashboard hydrator (passcode-gated). */

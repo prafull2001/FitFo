@@ -700,7 +700,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "Pull day": "拉力日",
   "Pull Day": "拉力日",
   "Quads": "股四头肌",
-  "Pull from your library, create something new, or pick another date in the strip above.": "从您的库中拉取，创建新内容，或在上方条带中选择其他日期。",
+  "Browse your library or create a workout.": "浏览您的库或创建锻炼。",
   "Pull-Up Session": "引体向上训练",
   "Pulling your saved routines from your Fitfo account.": "正在从您的 Fitfo 账户拉取已保存的训练计划。",
   "Pulling your workout logs and body weight history from your account.": "正在从您的账户拉取锻炼记录和体重历史。",

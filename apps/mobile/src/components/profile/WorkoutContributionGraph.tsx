@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
 
+import { ProfileSection } from "./ProfileSection";
 import type { ContributionGraph } from "../../lib/stats";
 import { getTheme, type ThemeMode } from "../../theme";
 
@@ -42,14 +43,11 @@ export function WorkoutContributionGraph({
   const columns = useMemo(() => graph.weeks, [graph.weeks]);
 
   return (
-    <View style={styles.card}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Activity</Text>
-        <Text style={styles.subtitle}>
-          {graph.totalDays} active {graph.totalDays === 1 ? "day" : "days"}
-        </Text>
-      </View>
-
+    <ProfileSection
+      subtitle={`${graph.totalDays} active ${graph.totalDays === 1 ? "day" : "days"}`}
+      themeMode={themeMode}
+      title="Activity"
+    >
       <View style={styles.gridRow}>
         <View style={styles.weekdayCol}>
           {WEEKDAY_LABELS.map((label, index) => (
@@ -91,7 +89,7 @@ export function WorkoutContributionGraph({
         <View style={[styles.legendCell, { backgroundColor: theme.colors.primary }]} />
         <Text style={styles.legendText}>More</Text>
       </View>
-    </View>
+    </ProfileSection>
   );
 }
 
@@ -106,33 +104,6 @@ function withAlpha(hex: string, alpha: number): string {
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
-    card: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 16,
-      gap: 12,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
-    },
-    headerRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    title: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    subtitle: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
     gridRow: {
       flexDirection: "row",
       alignItems: "stretch",
