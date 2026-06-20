@@ -37,7 +37,7 @@ import {
   updateCoachProfile,
   uploadCoachAvatar,
   type ClientDeepDive,
-  type CoachOnboarding,
+  type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
   type CohortClient,
   type ProfileSearchResult,
@@ -826,7 +826,7 @@ function CoachSettingsPanel({
   const [photoUrl, setPhotoUrl] = useState<string | null>(
     coachField(coach.photo_url) || null,
   );
-  const [onboarding, setOnboarding] = useState<CoachOnboarding | null>(null);
+  const [onboarding, setOnboarding] = useState<CoachOnboardingData | null>(null);
   const [onboardingLoading, setOnboardingLoading] = useState(true);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -1148,7 +1148,7 @@ function OnboardingDetails({
   onboarding,
 }: {
   loading: boolean;
-  onboarding: CoachOnboarding | null;
+  onboarding: CoachOnboardingData | null;
 }) {
   if (loading) {
     return (
