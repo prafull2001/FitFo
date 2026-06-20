@@ -1,62 +1,30 @@
-import { CalendarCheck, Dumbbell, Users } from "lucide-react";
-
-const FEATURES = [
-  {
-    icon: Users,
-    title: "Clients",
-    body: "See who's active, who needs a nudge, and link app accounts.",
-  },
-  {
-    icon: Dumbbell,
-    title: "Programs",
-    body: "Build templates, assign plans, and publish in a few clicks.",
-  },
-  {
-    icon: CalendarCheck,
-    title: "Check-ins",
-    body: "Track adherence and weekly progress without chasing spreadsheets.",
-  },
-] as const;
-
 export function CoachLanding() {
   return (
-    <main className="relative flex flex-1 flex-col overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,90,20,0.08),transparent_55%)]" />
-
-      <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-5 py-16 sm:px-8 sm:py-24">
+    <main className="flex flex-1 flex-col">
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-16 sm:px-8 sm:py-24">
         <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-          Fitfo coaching
+          Fitfo for creators
         </p>
         <h1
-          className="mt-3 max-w-xl text-[2.5rem] font-bold leading-[1.05] tracking-[-0.04em] text-text-primary sm:text-5xl"
+          className="mt-3 text-[2.5rem] font-bold leading-[1.05] tracking-[-0.04em] text-text-primary sm:text-5xl"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          Your roster, programs, and check-ins in one place.
+          The business layer for fitness creators.
         </h1>
-        <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-text-secondary">
-          The coach dashboard for FitFo. Manage clients, write programs, and see
-          who&apos;s on track — athletes see their plan in the app.
+        <p className="mt-5 text-[15px] leading-relaxed text-text-secondary">
+          We give fitness creators the coaching business they would never have time
+          to build, run it for them, and take a cut while their community drives the
+          sales.
         </p>
-
-        <div className="mt-10 grid gap-3 sm:grid-cols-3">
-          {FEATURES.map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <div
-                key={feature.title}
-                className="rounded-2xl border border-border-soft bg-surface/80 p-4 backdrop-blur-sm"
-              >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                  <Icon size={18} strokeWidth={2} />
-                </span>
-                <p className="mt-3 text-sm font-semibold text-text-primary">{feature.title}</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
-                  {feature.body}
-                </p>
-              </div>
-            );
-          })}
-        </div>
+        <p className="mt-4 text-[15px] leading-relaxed text-text-secondary">
+          Every fitness creator already has the audience. Fitfo gives them the app,
+          product, and monetization engine. You bring the community. We build and run
+          the business.
+        </p>
+        <p className="mt-4 text-[15px] leading-relaxed text-text-muted">
+          You post. Fans train in Fitfo and buy your programs. Results become proof.
+          More fans join. You earn more. You post more.
+        </p>
       </div>
     </main>
   );

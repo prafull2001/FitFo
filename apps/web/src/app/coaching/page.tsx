@@ -5,7 +5,8 @@ import { CoachingShell } from "@/components/coaching/CoachingShell";
 
 export const metadata: Metadata = {
   title: "Coaching",
-  description: "FitFo coaching dashboard for trainers and online coaches.",
+  description:
+    "Fitfo is the business layer for fitness creators. App, programs, payments, and operations while their community drives sales.",
   robots: { index: false, follow: false },
 };
 
