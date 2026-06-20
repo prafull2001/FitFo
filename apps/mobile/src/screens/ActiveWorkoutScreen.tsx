@@ -13,6 +13,7 @@ import { Keyboard,
   StyleSheet,
   Pressable,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 
 import CoachSheet from "../components/CoachSheet";
@@ -62,6 +63,7 @@ import {
 import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
+import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
@@ -197,6 +199,7 @@ export function ActiveWorkoutScreen({
   const preferredWeightUnit: "lb" | "kg" =
     unitSystem === "metric" ? "kg" : "lb";
   // ── Core state ──────────────────────────────────────────────────────────────
+  const [formGuideExercise, setFormGuideExercise] = useState<string | null>(null);
   const [exercises, setExercises] = useState<ActiveExercisePreview[]>(() =>
     deepCloneExercises(session.exercises),
   );
@@ -721,6 +724,30 @@ export function ActiveWorkoutScreen({
         </View>
       ) : null}
 
+      {/* Exercise name header with form guide icon */}
+      {cursor ? (
+        <View style={styles.exerciseHeaderRow}>
+          <Text style={styles.exerciseName}>
+            {exercises[cursor.exerciseIndex]?.name ?? ""}
+          </Text>
+          <Pressable
+            onPress={() => {
+              const name = exercises[cursor.exerciseIndex]?.name;
+              if (name) setFormGuideExercise(name);
+            }}
+            hitSlop={8}
+            style={styles.formGuideIconActive}
+            accessibilityLabel="View form guide"
+          >
+            <Ionicons
+              name="information-circle-outline"
+              size={18}
+              color={C.textMuted}
+            />
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Card stack area */}
       <View style={styles.stackArea}>
         {stack.length > 0 ? (
@@ -975,6 +1002,14 @@ export function ActiveWorkoutScreen({
         accessToken={accessToken}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
       />
+
+      {/* Form guide sheet */}
+      <ExerciseFormGuide
+        exerciseName={formGuideExercise ?? ""}
+        visible={formGuideExercise !== null}
+        onClose={() => setFormGuideExercise(null)}
+        workoutId={session.sourceWorkoutId ?? undefined}
+      />
     </Pressable>
   );
 }
@@ -1075,6 +1110,22 @@ const styles = StyleSheet.create({
     padding: 12,
     paddingBottom: 16,
     position: "relative",
+  },
+  exerciseHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  exerciseName: {
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: darkColors.textPrimary,
+    flexShrink: 1,
+  },
+  formGuideIconActive: {
+    paddingTop: 2,
   },
 });
 
