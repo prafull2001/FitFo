@@ -14,9 +14,12 @@ import {
   Dumbbell,
   Rocket,
   Smartphone,
-  Sparkles,
-  Video,
 } from "lucide-react";
+
+import {
+  PlatformLogo,
+  type PlatformLogoId,
+} from "@/components/coaching/PlatformLogos";
 
 import {
   createProgram,
@@ -27,12 +30,52 @@ import {
 } from "@/lib/coachingApi";
 
 // ── Options ──────────────────────────────────────────────────────────────
-const PLATFORMS = [
-  { value: "instagram", label: "Instagram", icon: Camera },
-  { value: "tiktok", label: "TikTok", icon: Sparkles },
-  { value: "youtube", label: "YouTube", icon: Video },
-  { value: "other", label: "Somewhere else", icon: Smartphone },
-] as const;
+const PLATFORMS: {
+  value: "instagram" | "tiktok" | "youtube" | "other";
+  label: string;
+  logo: PlatformLogoId | "other";
+}[] = [
+  { value: "instagram", label: "Instagram", logo: "instagram" },
+  { value: "tiktok", label: "TikTok", logo: "tiktok" },
+  { value: "youtube", label: "YouTube", logo: "youtube" },
+  { value: "other", label: "Somewhere else", logo: "other" },
+];
+
+const PLATFORM_HANDLE_FIELDS: Record<
+  (typeof PLATFORMS)[number]["value"],
+  { label: string; placeholder: string; prefix?: string }
+> = {
+  instagram: { label: "Instagram handle", placeholder: "yourname", prefix: "@" },
+  tiktok: { label: "TikTok handle", placeholder: "yourname", prefix: "@" },
+  youtube: { label: "YouTube channel", placeholder: "yourchannel", prefix: "@" },
+  other: { label: "Other platform", placeholder: "Substack, newsletter, link…" },
+};
+
+type PlatformValue = (typeof PLATFORMS)[number]["value"];
+
+function buildAudiencePayload(
+  selectedPlatforms: PlatformValue[],
+  platformHandles: Partial<Record<PlatformValue, string>>,
+  audienceSize: string,
+  audienceAsks: string,
+) {
+  const handles = Object.fromEntries(
+    selectedPlatforms
+      .map((platform) => [
+        platform,
+        (platformHandles[platform] || "").trim().replace(/^@/, ""),
+      ])
+      .filter((entry): entry is [string, string] => Boolean(entry[1])),
+  );
+
+  return {
+    primary_platform: selectedPlatforms[0] || undefined,
+    other_platforms: selectedPlatforms.length ? selectedPlatforms : undefined,
+    audience_size: audienceSize || undefined,
+    audience_asks: audienceAsks.trim() || undefined,
+    raw: Object.keys(handles).length ? { platform_handles: handles } : undefined,
+  };
+}
 
 const AUDIENCE_SIZES = ["Under 1k", "1k–10k", "10k–50k", "50k–250k", "250k+"] as const;
 
@@ -205,7 +248,10 @@ export function CoachOnboarding({
   const [photoUrl, setPhotoUrl] = useState<string | null>(coach.photo_url || null);
 
   // Audience
-  const [primaryPlatform, setPrimaryPlatform] = useState("");
+  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformValue[]>([]);
+  const [platformHandles, setPlatformHandles] = useState<
+    Partial<Record<PlatformValue, string>>
+  >({});
   const [audienceSize, setAudienceSize] = useState("");
   const [audienceAsks, setAudienceAsks] = useState("");
 
@@ -254,12 +300,27 @@ export function CoachOnboarding({
       prev.includes(s) ? prev.filter((x) => x !== s) : prev.length >= 4 ? prev : [...prev, s],
     );
 
+  const togglePlatform = (value: PlatformValue) => {
+    setSelectedPlatforms((prev) => {
+      if (prev.includes(value)) {
+        setPlatformHandles((handles) => {
+          const next = { ...handles };
+          delete next[value];
+          return next;
+        });
+        return prev.filter((platform) => platform !== value);
+      }
+      return [...prev, value];
+    });
+  };
+
+  const audiencePayload = () =>
+    buildAudiencePayload(selectedPlatforms, platformHandles, audienceSize, audienceAsks);
+
   // Best-effort progress save so we keep the data even if they bail before launch.
   const persistProgress = () => {
     void saveCoachOnboarding({
-      primary_platform: primaryPlatform || undefined,
-      audience_size: audienceSize || undefined,
-      audience_asks: audienceAsks.trim() || undefined,
+      ...audiencePayload(),
       specialties: specialties.length ? specialties : undefined,
       experience_level: experience || undefined,
       who_you_help: whoYouHelp.trim() || undefined,
@@ -299,9 +360,7 @@ export function CoachOnboarding({
       });
       await createProgram({ is_template: true, name: programName, weeks: starterWeeks });
       await saveCoachOnboarding({
-        primary_platform: primaryPlatform || undefined,
-        audience_size: audienceSize || undefined,
-        audience_asks: audienceAsks.trim() || undefined,
+        ...audiencePayload(),
         specialties: specialties.length ? specialties : undefined,
         experience_level: experience || undefined,
         who_you_help: whoYouHelp.trim() || undefined,
@@ -455,29 +514,94 @@ export function CoachOnboarding({
           title="Where's your community?"
           subtitle="Tells us where your sales will come from. Skip anything you'd rather not share."
         >
-          <Field label="Main platform">
+          <Field label="Your platforms" hint="Pick all that apply.">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {PLATFORMS.map((p) => {
-                const Icon = p.icon;
-                const active = primaryPlatform === p.value;
+                const active = selectedPlatforms.includes(p.value);
                 return (
                   <button
                     key={p.value}
                     type="button"
-                    onClick={() => setPrimaryPlatform(active ? "" : p.value)}
-                    className={`flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-[13px] font-semibold transition ${
+                    onClick={() => togglePlatform(p.value)}
+                    className={`relative flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-[13px] font-semibold transition ${
                       active
                         ? "border-primary/55 bg-primary/10 text-text-primary"
                         : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
                     }`}
                   >
-                    <Icon size={20} className={active ? "text-primary" : "text-text-muted"} />
+                    {active ? (
+                      <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-black">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                    ) : null}
+                    {p.logo === "other" ? (
+                      <Smartphone
+                        size={20}
+                        className={active ? "text-primary" : "text-text-muted"}
+                      />
+                    ) : (
+                      <PlatformLogo platform={p.logo} className="h-5 w-5 shrink-0" />
+                    )}
                     {p.label}
                   </button>
                 );
               })}
             </div>
           </Field>
+
+          {selectedPlatforms.length > 0 ? (
+            <Field label="Your handles" hint="Optional — add the ones you want to share.">
+              <div className="flex flex-col gap-4">
+                {PLATFORMS.filter((p) => selectedPlatforms.includes(p.value)).map((p) => {
+                  const field = PLATFORM_HANDLE_FIELDS[p.value];
+                  const value = platformHandles[p.value] || "";
+
+                  if (field.prefix) {
+                    return (
+                      <label key={p.value} className="block">
+                        <span className="mb-2 block text-[13px] font-semibold text-text-primary">
+                          {field.label}
+                        </span>
+                        <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                          <span className="px-3 py-3 text-text-muted">{field.prefix}</span>
+                          <input
+                            value={value}
+                            onChange={(e) =>
+                              setPlatformHandles((prev) => ({
+                                ...prev,
+                                [p.value]: e.target.value.replace(/^@/, ""),
+                              }))
+                            }
+                            placeholder={field.placeholder}
+                            className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none placeholder:text-text-muted/70"
+                          />
+                        </div>
+                      </label>
+                    );
+                  }
+
+                  return (
+                    <label key={p.value} className="block">
+                      <span className="mb-2 block text-[13px] font-semibold text-text-primary">
+                        {field.label}
+                      </span>
+                      <input
+                        value={value}
+                        onChange={(e) =>
+                          setPlatformHandles((prev) => ({
+                            ...prev,
+                            [p.value]: e.target.value,
+                          }))
+                        }
+                        placeholder={field.placeholder}
+                        className={inputCls}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
+          ) : null}
 
           <Field label="Rough following size">
             <ChipRow

@@ -791,11 +791,12 @@ function CoachDetailPanel({ detail }: { detail: CoachDetail }) {
         </h3>
         {ob ? (
           <dl className="mt-4 space-y-3 text-sm">
-            <DetailField label="Primary platform" value={ob.primary_platform} />
+            <DetailField label="Platforms" value={listJoin(ob.other_platforms)} />
             <DetailField
-              label="Other platforms"
-              value={listJoin(ob.other_platforms)}
+              label="Platform handles"
+              value={formatPlatformHandles(ob.raw)}
             />
+            <DetailField label="Primary platform" value={ob.primary_platform} />
             <DetailField label="Audience size" value={ob.audience_size} />
             <DetailField label="Audience asks" value={ob.audience_asks} />
             <DetailField label="Specialties" value={listJoin(ob.specialties)} />
@@ -902,4 +903,29 @@ function formatNumber(value: number | null | undefined): string {
 function listJoin(items: string[] | null | undefined): string | null {
   if (!items?.length) return null;
   return items.join(", ");
+}
+
+function formatPlatformHandles(
+  raw: Record<string, unknown> | null | undefined,
+): string | null {
+  const handles = raw?.platform_handles;
+  if (!handles || typeof handles !== "object" || Array.isArray(handles)) return null;
+
+  const lines = Object.entries(handles as Record<string, string>)
+    .filter(([, handle]) => handle?.trim())
+    .map(([platform, handle]) => {
+      const label =
+        platform === "instagram"
+          ? "Instagram"
+          : platform === "tiktok"
+            ? "TikTok"
+            : platform === "youtube"
+              ? "YouTube"
+              : "Other";
+      const value =
+        platform === "other" ? handle.trim() : `@${handle.trim().replace(/^@/, "")}`;
+      return `${label}: ${value}`;
+    });
+
+  return lines.length ? lines.join(" · ") : null;
 }
