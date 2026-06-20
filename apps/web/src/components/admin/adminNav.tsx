@@ -44,7 +44,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     description: "Manage creator profiles for the library.",
   },
   {
-    label: "Coaching admin",
+    label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Create coaches and set dashboard passwords.",
