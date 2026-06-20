@@ -388,7 +388,12 @@ def run_import(args: argparse.Namespace) -> None:
              "matched": 0, "enriched": 0, "inserted": 0}
     # Use dicts keyed by exercise_id so multiple MoveKit slugs that collide
     # on the same existing exercise don't produce duplicate ids in the batch.
+    # Track best quality per exercise_id so exact alias matches aren't
+    # overwritten by later equipment_variant matches (e.g. barbell-bench-press
+    # should win over kettlebell-bench-press for bb_bench_press).
+    QUALITY_RANK = {"exact": 2, "equipment_variant": 1, "similar_movement": 0}
     update_rows: dict[str, dict] = {}
+    update_row_quality: dict[str, int] = {}
     insert_rows: dict[str, dict] = {}
     touched_ids: set[str] = set()
 
@@ -430,12 +435,11 @@ def run_import(args: argparse.Namespace) -> None:
         if is_new:
             insert_rows[exercise_id] = row
         else:
-            # Merge existing NOT-NULL columns so the upsert never tries to
-            # INSERT a row missing required fields (PostgREST upsert validates
-            # the INSERT side even when the row already exists).
-            existing = existing_data.get(exercise_id, {})
-            merged = {**existing, **row}
-            update_rows[exercise_id] = merged
+            new_rank = QUALITY_RANK.get(match_quality, 0)
+            if new_rank >= update_row_quality.get(exercise_id, -1):
+                existing = existing_data.get(exercise_id, {})
+                update_rows[exercise_id] = {**existing, **row}
+                update_row_quality[exercise_id] = new_rank
 
     if args.dry_run:
         print(f"\n[DRY] Would update {len(update_rows)} matched rows, insert {len(insert_rows)} new rows.")
