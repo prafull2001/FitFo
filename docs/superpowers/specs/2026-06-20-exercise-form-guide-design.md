@@ -213,8 +213,10 @@ benefits: list[str] = []
 step_instructions: list[dict] = []   # [{step: int, text: str}]
 common_mistakes: list[str] = []
 about: Optional[str] = None
-poster_path: Optional[str] = None
-animation_path: Optional[str] = None
+poster_path: Optional[str] = None       # stored path — kept for internal use
+animation_path: Optional[str] = None    # stored path — kept for internal use
+poster_url: Optional[str] = None        # computed by API: EXERCISE_MEDIA_BASE_URL + poster_path
+animation_url: Optional[str] = None     # computed by API: EXERCISE_MEDIA_BASE_URL + animation_path
 media_provider: Optional[str] = None
 media_match_quality: Optional[str] = None
 media_canonical_name: Optional[str] = None
@@ -222,20 +224,34 @@ catalog_source: Optional[str] = None
 catalog_visible: bool = False
 ```
 
+The API reads `EXERCISE_MEDIA_BASE_URL` from its own env and assembles full URLs before returning the response. The mobile client uses `poster_url` / `animation_url` directly — no env var or URL assembly needed on the client side.
+
+When `EXERCISE_MEDIA_BASE_URL` is not set or `poster_path` is null, `poster_url` and `animation_url` are returned as `null`.
+
 ### `list_exercises` query
 
 Adds `.eq("catalog_visible", True)` filter for the public list endpoint. The detail endpoint (`/exercises/{id}`) does **not** add this filter — legacy exercises remain reachable by id for lift log lookups.
 
-### `EXERCISE_MEDIA_BASE_URL`
+### New endpoint: `GET /exercises/resolve`
 
-Not added to the API response. The mobile app constructs full URLs from its own `EXPO_PUBLIC_EXERCISE_MEDIA_BASE_URL` env var:
-
-```ts
-const posterUrl = `${EXERCISE_MEDIA_BASE_URL}/${exercise.poster_path}`;
-const videoUrl  = `${EXERCISE_MEDIA_BASE_URL}/${exercise.animation_path}`;
+```
+GET /exercises/resolve?name={exerciseName}
 ```
 
-This means the R2 → `media.fitfo.app` migration is a single env var change with no API deploy.
+Resolves an exercise by display name. Used by the mobile form guide hook when only the exercise name is available (no DB id in workout data).
+
+- Normalises the query name (lowercase, strip punctuation).
+- Checks `exercises` table directly by `name` exact match (case-insensitive), then falls back to `exercise_aliases.alias_normalized`.
+- Returns a single `ExerciseResponse` (200) or 404 if not found.
+- Does **not** filter by `catalog_visible` — legacy exercises must still be resolvable for old workout logs.
+
+### `EXERCISE_MEDIA_BASE_URL` (API env var)
+
+```
+EXERCISE_MEDIA_BASE_URL=https://pub-3333b9a8064359b23709fe696a211e.r2.dev
+```
+
+Added to the API's environment. R2 → `media.fitfo.app` migration is a single env var change and API redeploy — no DB migration, no mobile release.
 
 ---
 
@@ -245,24 +261,21 @@ This means the R2 → `media.fitfo.app` migration is a single env var change wit
 
 Add `expo-image` to `apps/mobile/package.json`. Used for poster display in lists (better caching, blurhash placeholder support). `expo-video` is already installed.
 
-### New env var
-
-```
-EXPO_PUBLIC_EXERCISE_MEDIA_BASE_URL=https://pub-3333b9a8064359b23709fe696a211e.r2.dev
-```
+No new mobile env var needed — full media URLs come from the API response (`poster_url`, `animation_url`).
 
 ### New hook: `useExerciseFormGuide`
 
 `apps/mobile/src/hooks/useExerciseFormGuide.ts`
 
 ```ts
-useExerciseFormGuide(exerciseId: string)
-// → { data: ExerciseFormGuideData | null, isLoading: boolean }
+useExerciseFormGuide(exerciseName: string, exerciseId?: string)
+// → { data: ExerciseResponse | null, isLoading: boolean }
 ```
 
-- Fetches from `GET /exercises/{exerciseId}`.
-- In-memory session cache (plain object keyed by id) — the form guide is opened mid-workout, no spinner after first open.
-- `ExerciseFormGuideData` is just `ExerciseResponse` with the media fields; no separate type needed.
+- If `exerciseId` is provided: fetches `GET /exercises/{exerciseId}`.
+- If only `exerciseName` is available: fetches `GET /exercises/resolve?name={exerciseName}`.
+- In-memory session cache keyed by name (lowercased) — no spinner on repeated opens mid-workout.
+- Returns `poster_url` and `animation_url` ready to use — no URL assembly on the client.
 
 ### New component: `ExerciseFormGuide`
 
@@ -282,7 +295,7 @@ interface ExerciseFormGuideProps {
 }
 ```
 
-> **Note on exercise id availability:** `WorkoutExercise` and `ActiveExercisePreview` carry the exercise name, not a DB id. The hook accepts an optional `exerciseId`; when absent it looks up by name via `GET /exercises?name={exerciseName}`. Results are session-cached so the lookup only fires once per exercise per session.
+> **Note on exercise id availability:** `WorkoutExercise` and `ActiveExercisePreview` carry the exercise name, not a DB id. The hook accepts an optional `exerciseId`; when absent it uses the dedicated `GET /exercises/resolve?name=` endpoint. Results are session-cached so the lookup only fires once per exercise per session.
 
 **Layout (top to bottom, scrollable below the video):**
 
