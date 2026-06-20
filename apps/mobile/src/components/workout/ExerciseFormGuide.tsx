@@ -97,33 +97,34 @@ export function ExerciseFormGuide({
         <Pressable style={StyleSheet.absoluteFillObject} onPress={onClose} />
 
         <View style={styles.sheet}>
-          {/* Header: handle + close button */}
-          <View style={styles.header}>
-            <View style={styles.handle} />
-            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
-              <Ionicons name="close" size={20} color={C.textSecondary} />
+          <View style={styles.handle} />
+
+          {/* Media area with close button overlaid */}
+          <View style={styles.mediaWrapper}>
+            {hasMedia && (
+              <VideoView
+                player={player}
+                style={styles.mediaBox}
+                contentFit="cover"
+                nativeControls={false}
+              />
+            )}
+            {!hasMedia && hasPoster && (
+              <Image
+                source={{ uri: data!.poster_url! }}
+                style={styles.mediaBox}
+                contentFit="cover"
+              />
+            )}
+            {!hasMedia && !hasPoster && (
+              <View style={[styles.mediaBox, styles.mediaPlaceholder]} />
+            )}
+            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+              <View style={styles.closeBtnBg}>
+                <Ionicons name="close" size={18} color="#fff" />
+              </View>
             </Pressable>
           </View>
-
-          {/* Media area */}
-          {hasMedia && (
-            <VideoView
-              player={player}
-              style={styles.mediaBox}
-              contentFit="cover"
-              nativeControls={false}
-            />
-          )}
-          {!hasMedia && hasPoster && (
-            <Image
-              source={{ uri: data!.poster_url! }}
-              style={styles.mediaBox}
-              contentFit="cover"
-            />
-          )}
-          {!hasMedia && !hasPoster && (
-            <View style={[styles.mediaBox, styles.mediaPlaceholder]} />
-          )}
 
           <ScrollView
             style={styles.scroll}
@@ -249,26 +250,29 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       maxHeight: "96%",
       flex: 1,
     },
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      paddingTop: 8,
-      paddingBottom: 4,
-      paddingHorizontal: 16,
-    },
     handle: {
+      alignSelf: "center",
       width: 38,
       height: 4,
       borderRadius: 2,
       backgroundColor: C.border,
+      marginTop: 8,
+      marginBottom: 4,
       opacity: 0.7,
+    },
+    mediaWrapper: {
+      position: "relative",
     },
     closeBtn: {
       position: "absolute",
-      right: 16,
-      top: 8,
-      padding: 4,
+      top: 10,
+      right: 10,
+      zIndex: 10,
+    },
+    closeBtnBg: {
+      backgroundColor: "rgba(0,0,0,0.45)",
+      borderRadius: 16,
+      padding: 5,
     },
     mediaBox: {
       width: SCREEN_WIDTH,
