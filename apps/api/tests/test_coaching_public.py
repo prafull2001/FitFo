@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+class _FakeResult:
+    def __init__(self, data):
+        self.data = data
+
+
+class _FakeQuery:
+    """Minimal fluent stand-in for a supabase-py table query."""
+
+    def __init__(self, table: str, store: dict):
+        self.table = table
+        self.store = store
+        self.filters: dict = {}
+        self._limit = None
+        self._cols = None
+
+    def select(self, cols="*", *_a, **_k):
+        if cols and cols != "*":
+            self._cols = [c.strip() for c in cols.split(",")]
+        return self
+
+    def eq(self, col, val):
+        self.filters[col] = val
+        return self
+
+    def neq(self, *_a, **_k):
+        return self
+
+    def order(self, *_a, **_k):
+        return self
+
+    def limit(self, n):
+        self._limit = n
+        return self
+
+    def execute(self):
+        rows = self.store.get(self.table)
+        if rows is None:
+            # Simulate a missing relation (e.g. tier_* tables not migrated yet).
+            raise RuntimeError(f"relation {self.table} does not exist")
+        result = rows
+        if "slug" in self.filters:
+            result = [r for r in result if r.get("slug") == self.filters["slug"]]
+        if self._limit is not None:
+            result = result[: self._limit]
+        if self._cols is not None:
+            result = [{k: r.get(k) for k in self._cols} for r in result]
+        return _FakeResult(result)
+
+
+class _FakeSupabase:
+    def __init__(self, store: dict):
+        self.store = store
+
+    def table(self, name: str):
+        return _FakeQuery(name, self.store)
+
+
+def _patch_db(store: dict):
+    return patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(store),
+    )
+
+
+_COACH = {
+    "id": "coach-1",
+    "name": "Jacob",
+    "brand_name": "Coach Lab",
+    "handle": "jacob",
+    "stripe_group_checkout_url": "https://buy.stripe.com/group",
+    "manychat_link": "https://m.me/jacob",
+    "stripe_group_url": None,
+    "stripe_app_url": None,
+    "stripe_app_calls_url": None,
+    "stripe_solo_url": None,
+    "stripe_solo_calls_url": None,
+}
+
+_DOCS = [
+    {
+        "slug": "terms",
+        "title": "Terms",
+        "version": "1.0",
+        "effective_date": "2026-01-01",
+        "body": "Full terms body",
+        "required_at_signup": True,
+        "required_at_intake": False,
+        "sort_order": 1,
+    },
+    {
+        "slug": "parq",
+        "title": "PAR-Q",
+        "version": "2.0",
+        "effective_date": "2026-01-01",
+        "body": "Par-q body",
+        "required_at_signup": False,
+        "required_at_intake": True,
+        "sort_order": 2,
+    },
+]
+
+
+class CoachingPublicTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_me_coach_public_returns_mapped_shopfront(self):
+        with _patch_db({"coaching_coaches": [_COACH]}):
+            resp = self.client.get("/coaching/me-coach-public")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["coach_id"], "coach-1")
+        self.assertEqual(body["brand_name"], "Coach Lab")
+        self.assertEqual(body["stripe_group_checkout_url"], "https://buy.stripe.com/group")
+        # falls back to checkout url when stripe_group_url is null
+        self.assertEqual(body["stripe_group_url"], "https://buy.stripe.com/group")
+        self.assertIsNone(body["ig_handle"])
+        self.assertTrue(body["multi_tier_enabled"])
+        # tier_* tables absent -> graceful empty arrays (fresh-tenant fallback)
+        self.assertEqual(body["tier_configs"], [])
+        self.assertEqual(body["tier_feature_assignments"], [])
+
+    def test_me_coach_public_empty_when_no_coach(self):
+        with _patch_db({"coaching_coaches": []}):
+            resp = self.client.get("/coaching/me-coach-public")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertIsNone(body["coach_id"])
+        self.assertEqual(body["brand_name"], "Coach Lab")
+
+    def test_legal_docs_list(self):
+        with _patch_db({"coaching_legal_documents": _DOCS}):
+            resp = self.client.get("/coaching/legal-docs")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(len(body["docs"]), 2)
+        # list mode omits body
+        self.assertNotIn("body", body["docs"][0])
+        self.assertEqual(body["required_at_signup"], [{"slug": "terms", "version": "1.0"}])
+        self.assertEqual(body["required_at_intake"], [{"slug": "parq", "version": "2.0"}])
+
+    def test_legal_docs_single_with_body(self):
+        with _patch_db({"coaching_legal_documents": _DOCS}):
+            resp = self.client.get("/coaching/legal-docs?slug=terms")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["doc"]["slug"], "terms")
+        self.assertIn("body", body["doc"])
+
+    def test_legal_docs_not_found(self):
+        with _patch_db({"coaching_legal_documents": _DOCS}):
+            resp = self.client.get("/coaching/legal-docs?slug=missing")
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.json()["slug"], "missing")
+
+
+if __name__ == "__main__":
+    unittest.main()

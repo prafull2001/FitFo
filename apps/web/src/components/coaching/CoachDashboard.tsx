@@ -1,0 +1,614 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  CalendarDays,
+  Flag,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Search,
+  Star,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+
+import {
+  CoachingApiError,
+  clearCoachPasscode,
+  fetchClientDeepDive,
+  fetchCohort,
+  getCoachPasscode,
+  setCoachPasscode,
+  type ClientDeepDive,
+  type CohortClient,
+  type CohortOverview,
+} from "@/lib/coachingApi";
+
+type View = "overview" | "clients" | "reviews" | "leads" | "sessions";
+
+function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
+  return c.preferred_name || c.name || "Unnamed";
+}
+
+function relativeTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "—";
+  const mins = Math.floor((Date.now() - t) / 60000);
+  if (mins < 60) return `${Math.max(0, mins)}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function adherencePct(c: CohortClient): string {
+  const v = c.adherence?.workout_adherence_pct;
+  return v == null ? "—" : `${Math.round(v)}%`;
+}
+
+const str = (v: unknown): string => (v == null ? "—" : String(v));
+
+export function CoachDashboard() {
+  const [authed, setAuthed] = useState(false);
+  const [overview, setOverview] = useState<CohortOverview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [selected, setSelected] = useState<CohortClient | null>(null);
+  const [view, setView] = useState<View>("overview");
+  const [search, setSearch] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchCohort();
+      setOverview(data);
+      setAuthed(true);
+    } catch (e) {
+      if (e instanceof CoachingApiError && (e.status === 401 || e.status === 500)) {
+        clearCoachPasscode();
+        setAuthed(false);
+        setError(e.status === 401 ? "That passcode didn't work." : null);
+      } else {
+        setError(e instanceof Error ? e.message : "Failed to load dashboard.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (getCoachPasscode()) void load();
+  }, [load]);
+
+  const submitPasscode = (e: FormEvent) => {
+    e.preventDefault();
+    if (!passcodeInput.trim()) return;
+    setCoachPasscode(passcodeInput.trim());
+    setPasscodeInput("");
+    void load();
+  };
+
+  const signOut = () => {
+    clearCoachPasscode();
+    setAuthed(false);
+    setOverview(null);
+    setSelected(null);
+  };
+
+  const filteredClients = useMemo(() => {
+    const list = overview?.clients ?? [];
+    if (!search.trim()) return list;
+    const q = search.trim().toLowerCase();
+    return list.filter((c) =>
+      `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [overview?.clients, search]);
+
+  // ── Passcode gate ──────────────────────────────────────────────────────
+  if (!authed) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-bg px-6">
+        <form
+          onSubmit={submitPasscode}
+          className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            Fitfo coaching
+          </p>
+          <h1
+            className="mt-2 text-2xl font-bold text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Coach dashboard
+          </h1>
+          <p className="mt-2 text-sm text-text-secondary">
+            Enter your coach passcode to view your cohort.
+          </p>
+          <input
+            type="password"
+            autoFocus
+            value={passcodeInput}
+            onChange={(ev) => setPasscodeInput(ev.target.value)}
+            placeholder="Passcode"
+            className="mt-5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+          />
+          {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+          <button
+            type="submit"
+            disabled={loading}
+            className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+          >
+            {loading ? "Checking…" : "Enter dashboard"}
+          </button>
+        </form>
+      </main>
+    );
+  }
+
+  const coach = overview?.coach;
+  const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
+  const stats = overview?.stats;
+
+  const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
+    { key: "overview", label: "Overview", icon: LayoutDashboard },
+    { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
+    { key: "reviews", label: "Reviews", icon: Star, count: overview?.pending_reviews.length },
+    { key: "leads", label: "Leads", icon: UserPlus, count: overview?.leads.length },
+    {
+      key: "sessions",
+      label: "Sessions",
+      icon: CalendarDays,
+      count: overview?.upcoming_sessions.length,
+    },
+  ];
+
+  const Sidebar = (
+    <div className="flex h-full w-64 flex-col border-r border-border-soft bg-surface">
+      <div className="flex items-center justify-between px-5 py-5">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">
+            Fitfo coaching
+          </p>
+          <p
+            className="mt-1 truncate text-lg font-bold text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {coachName}
+          </p>
+        </div>
+        <button
+          onClick={() => setNavOpen(false)}
+          className="rounded-md p-1 text-text-muted hover:text-text-primary md:hidden"
+          aria-label="Close menu"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-1 px-3">
+        {navItems.map((item) => {
+          const active = view === item.key;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.key}
+              onClick={() => {
+                setView(item.key);
+                setNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                active
+                  ? "bg-primary-soft text-primary-soft-text"
+                  : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+              }`}
+            >
+              <Icon size={18} className={active ? "text-primary" : ""} />
+              <span className="flex-1 text-left">{item.label}</span>
+              {item.count != null && item.count > 0 ? (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${
+                    active ? "bg-primary/20 text-primary" : "bg-surface-muted text-text-muted"
+                  }`}
+                >
+                  {item.count}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-border-soft p-3">
+        <button
+          onClick={signOut}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
+        >
+          <LogOut size={18} />
+          Sign out
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-dvh bg-bg text-text-primary">
+      {/* Desktop sidebar */}
+      <aside className="hidden md:block">{Sidebar}</aside>
+
+      {/* Mobile drawer */}
+      {navOpen ? (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setNavOpen(false)} />
+          <div className="relative">{Sidebar}</div>
+        </div>
+      ) : null}
+
+      {/* Main column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-border-soft bg-bg/80 px-5 py-3.5 backdrop-blur sm:px-8">
+          <button
+            onClick={() => setNavOpen(true)}
+            className="rounded-md p-1.5 text-text-secondary hover:text-text-primary md:hidden"
+            aria-label="Open menu"
+          >
+            <Menu size={20} />
+          </button>
+          <h1
+            className="text-lg font-bold capitalize text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {view}
+          </h1>
+          {view === "clients" ? (
+            <div className="ml-auto flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
+              <Search size={15} className="text-text-muted" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search clients"
+                className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
+              />
+            </div>
+          ) : null}
+        </header>
+
+        <main className="flex-1 px-5 py-7 sm:px-8">
+          <div className="mx-auto max-w-6xl">
+            {loading && !overview ? (
+              <p className="text-text-muted">Loading cohort…</p>
+            ) : error ? (
+              <p className="text-red-400">{error}</p>
+            ) : !overview ? null : view === "overview" ? (
+              <OverviewView overview={overview} stats={stats} onPick={setSelected} />
+            ) : view === "clients" ? (
+              <ClientsTable clients={filteredClients} onPick={setSelected} />
+            ) : view === "reviews" ? (
+              <RecordList
+                items={overview.pending_reviews}
+                empty="No pending reviews."
+                render={(r) => ({
+                  title: `Review · ${str(r.status)}`,
+                  meta: `submitted ${relativeTime(r.submitted_at as string)}`,
+                })}
+              />
+            ) : view === "leads" ? (
+              <RecordList
+                items={overview.leads}
+                empty="No leads yet."
+                render={(l) => ({
+                  title: str(l.name) === "—" ? str(l.email) : str(l.name),
+                  meta: `${str(l.status)} · ${str(l.source)} · ${relativeTime(l.created_at as string)}`,
+                })}
+              />
+            ) : (
+              <RecordList
+                items={overview.upcoming_sessions}
+                empty="No upcoming sessions."
+                render={(s) => ({
+                  title: str(s.title) === "—" ? str(s.type) : str(s.title),
+                  meta: `${relativeTime(s.scheduled_for as string)} · ${str(s.duration_min)} min`,
+                })}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      {selected ? (
+        <ClientDrawer client={selected} onClose={() => setSelected(null)} />
+      ) : null}
+    </div>
+  );
+}
+
+function OverviewView({
+  overview,
+  stats,
+  onPick,
+}: {
+  overview: CohortOverview;
+  stats: CohortOverview["stats"] | undefined;
+  onPick: (c: CohortClient) => void;
+}) {
+  const needsAttention = overview.clients
+    .filter((c) => c.review_flags.length > 0 || (!c.hit_yesterday && c.workouts_this_week === 0))
+    .slice(0, 6);
+
+  return (
+    <div className="space-y-7">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatTile label="Active clients" value={stats?.active_clients ?? 0} />
+        <StatTile label="Hit yesterday" value={stats?.hit_yesterday ?? 0} />
+        <StatTile label="Leads" value={stats?.leads.total ?? 0} />
+        <StatTile label="Pending reviews" value={overview.pending_reviews.length} />
+      </section>
+
+      <section>
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-text-primary">
+          <Flag size={15} className="text-primary" /> Needs attention
+        </h2>
+        {needsAttention.length === 0 ? (
+          <div className="rounded-2xl border border-border-soft bg-surface px-5 py-8 text-center text-text-muted">
+            Everyone&apos;s on track. 🎯
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {needsAttention.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => onPick(c)}
+                className="flex items-center justify-between rounded-2xl border border-border-soft bg-surface px-4 py-3 text-left transition hover:bg-surface-muted"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-text-primary">{clientLabel(c)}</p>
+                  <p className="truncate text-xs text-text-muted">
+                    last active {relativeTime(c.last_activity_at)}
+                  </p>
+                </div>
+                {c.review_flags.length > 0 ? (
+                  <span className="ml-3 shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text">
+                    {c.review_flags.length} flag{c.review_flags.length > 1 ? "s" : ""}
+                  </span>
+                ) : (
+                  <span className="ml-3 shrink-0 text-xs text-text-muted">inactive</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ClientsTable({
+  clients,
+  onPick,
+}: {
+  clients: CohortClient[];
+  onPick: (c: CohortClient) => void;
+}) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-text-muted">
+            <tr className="border-b border-border-soft">
+              <th className="px-5 py-3 font-medium">Client</th>
+              <th className="px-5 py-3 font-medium">Tier</th>
+              <th className="px-5 py-3 font-medium">Status</th>
+              <th className="px-5 py-3 font-medium">Last active</th>
+              <th className="px-5 py-3 font-medium">Workouts/wk</th>
+              <th className="px-5 py-3 font-medium">Adherence</th>
+              <th className="px-5 py-3 font-medium">Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clients.map((c) => (
+              <tr
+                key={c.id}
+                onClick={() => onPick(c)}
+                className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
+              >
+                <td className="px-5 py-3">
+                  <span className="font-medium text-text-primary">{clientLabel(c)}</span>
+                  {c.hit_yesterday ? (
+                    <span className="ml-2 text-xs text-primary">● active</span>
+                  ) : null}
+                </td>
+                <td className="px-5 py-3 text-text-secondary">{c.tier ?? "—"}</td>
+                <td className="px-5 py-3 text-text-secondary">{c.status ?? "—"}</td>
+                <td className="px-5 py-3 text-text-secondary">
+                  {relativeTime(c.last_activity_at)}
+                </td>
+                <td className="px-5 py-3 text-text-secondary">{c.workouts_this_week}</td>
+                <td className="px-5 py-3 text-text-secondary">{adherencePct(c)}</td>
+                <td className="px-5 py-3">
+                  {c.review_flags.length ? (
+                    <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text">
+                      {c.review_flags.length}
+                    </span>
+                  ) : (
+                    <span className="text-text-muted">—</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {clients.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-5 py-12 text-center text-text-muted">
+                  No clients found.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RecordList({
+  items,
+  empty,
+  render,
+}: {
+  items: Record<string, unknown>[];
+  empty: string;
+  render: (item: Record<string, unknown>) => { title: string; meta: string };
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="rounded-2xl border border-border-soft bg-surface px-5 py-12 text-center text-text-muted">
+        {empty}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {items.map((item, i) => {
+        const { title, meta } = render(item);
+        return (
+          <div
+            key={(item.id as string) ?? i}
+            className="flex items-center justify-between rounded-xl border border-border-soft bg-surface px-4 py-3"
+          >
+            <p className="font-medium text-text-primary">{title}</p>
+            <p className="text-sm text-text-muted">{meta}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-2xl border border-border-soft bg-surface p-4">
+      <p className="text-2xl font-bold text-text-primary">{value}</p>
+      <p className="mt-0.5 text-xs font-medium text-text-muted">{label}</p>
+    </div>
+  );
+}
+
+function ClientDrawer({
+  client,
+  onClose,
+}: {
+  client: CohortClient;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<ClientDeepDive | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchClientDeepDive(client.id)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load client.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client.id]);
+
+  const latestWeight = data?.weight?.[0]?.weight_lbs;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <button aria-label="Close" onClick={onClose} className="flex-1 bg-black/60" />
+      <aside className="h-full w-full max-w-md overflow-y-auto border-l border-border-soft bg-surface p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <h2
+              className="text-2xl font-bold text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {clientLabel(client)}
+            </h2>
+            <p className="text-sm text-text-secondary">
+              {client.tier ?? "—"} · {client.status ?? "—"}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-border-soft px-2.5 py-1 text-sm text-text-secondary hover:text-text-primary"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="mt-5 grid grid-cols-3 gap-3">
+          <StatTile label="Workouts/wk" value={client.workouts_this_week} />
+          <StatTile
+            label="Weight (lb)"
+            value={latestWeight != null ? Math.round(latestWeight) : 0}
+          />
+          <StatTile label="Flags" value={client.review_flags.length} />
+        </div>
+
+        {loading ? (
+          <p className="mt-6 text-text-muted">Loading client…</p>
+        ) : error ? (
+          <p className="mt-6 text-red-400">{error}</p>
+        ) : data ? (
+          <div className="mt-6 space-y-5">
+            <DrawerSection title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
+              {data.weekly_check_ins.slice(0, 4).map((w, i) => (
+                <div
+                  key={i}
+                  className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-secondary"
+                >
+                  <span className="text-text-primary">
+                    {str((w as { week_start?: string }).week_start)}
+                  </span>{" "}
+                  · workout {str((w as { adherence_workout_pct?: number }).adherence_workout_pct)}% ·
+                  nutrition {str((w as { adherence_nutrition_pct?: number }).adherence_nutrition_pct)}%
+                </div>
+              ))}
+              {data.weekly_check_ins.length === 0 ? (
+                <p className="text-sm text-text-muted">No weekly check-ins.</p>
+              ) : null}
+            </DrawerSection>
+
+            <DrawerSection title="Snapshot">
+              <p className="text-sm text-text-secondary">
+                {data.cycles.length} cycle(s) · {data.workouts.length} sessions ·{" "}
+                {data.prs.length} PRs · {data.measurements.length} measurements
+              </p>
+            </DrawerSection>
+          </div>
+        ) : null}
+      </aside>
+    </div>
+  );
+}
+
+function DrawerSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
+      <div className="space-y-2">{children}</div>
+    </section>
+  );
+}

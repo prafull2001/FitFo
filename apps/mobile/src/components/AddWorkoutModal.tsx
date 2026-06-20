@@ -816,21 +816,6 @@ export function AddWorkoutModal({
                   </Pressable>
                 </View>
 
-                {onStartGeneratedToday ? (
-                  <>
-                    <View style={styles.orDividerRow}>
-                      <View style={styles.orDividerLine} />
-                      <Text style={styles.orDividerText}>Or try quick start</Text>
-                      <View style={styles.orDividerLine} />
-                    </View>
-                    <GenerateTodayWorkoutSection
-                      availableEquipment={availableEquipment}
-                      onStartWorkout={onStartGeneratedToday}
-                      themeMode={themeMode}
-                    />
-                  </>
-                ) : null}
-
                 {showProgramOption ? (
                   <Pressable
                     accessibilityLabel={
@@ -872,6 +857,21 @@ export function AddWorkoutModal({
                       />
                     </View>
                   </Pressable>
+                ) : null}
+
+                {onStartGeneratedToday ? (
+                  <>
+                    <View style={styles.orDividerRow}>
+                      <View style={styles.orDividerLine} />
+                      <Text style={styles.orDividerText}>Or try quick start</Text>
+                      <View style={styles.orDividerLine} />
+                    </View>
+                    <GenerateTodayWorkoutSection
+                      availableEquipment={availableEquipment}
+                      onStartWorkout={onStartGeneratedToday}
+                      themeMode={themeMode}
+                    />
+                  </>
                 ) : null}
               </>
             ) : null}
@@ -1474,7 +1474,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
           : "rgba(71, 88, 240, 0.10)",
     },
     programBanner: {
-      marginTop: 20,
+      marginTop: 12,
       flexDirection: "row",
       alignItems: "center",
       gap: 14,

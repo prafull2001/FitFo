@@ -1,0 +1,240 @@
+/**
+ * Coaching API adapter — the single seam that replaces the old SPA's
+ * `FN_BASE = ${SUPABASE_URL}/functions/v1` calls.
+ *
+ * As coaching endpoints are ported from Supabase Edge Functions into apps/api
+ * (FastAPI, mounted under `/coaching/*`), screens call these helpers instead of
+ * fetching Edge Functions directly. Response shapes mirror the Edge Functions
+ * one-for-one so screens can move over without contract changes.
+ */
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+/** Base for the migrated coaching endpoints (FastAPI). */
+export const COACHING_API_BASE = `${API_BASE}/coaching`;
+
+// Auth storage keys carried over from the standalone SPA so a logged-in client
+// session keeps working across the migration.
+const CLIENT_TOKEN_KEY = "fca.client_token";
+const COACH_PASSCODE_KEY = "fca.coach_passcode";
+
+export class CoachingApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CoachingApiError";
+  }
+}
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function getClientToken(): string | null {
+  return readStorage(CLIENT_TOKEN_KEY);
+}
+
+export function getCoachPasscode(): string | null {
+  return readStorage(COACH_PASSCODE_KEY);
+}
+
+export function setCoachPasscode(passcode: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COACH_PASSCODE_KEY, passcode);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearCoachPasscode(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(COACH_PASSCODE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+type Auth = "public" | "client" | "coach";
+
+interface RequestOptions extends Omit<RequestInit, "body"> {
+  auth?: Auth;
+  body?: unknown;
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const { auth = "public", body, headers, ...rest } = opts;
+
+  const finalHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(headers as Record<string, string> | undefined),
+  };
+
+  if (auth === "client") {
+    const token = getClientToken();
+    if (token) finalHeaders["X-Client-Token"] = token;
+  } else if (auth === "coach") {
+    const passcode = getCoachPasscode();
+    if (passcode) finalHeaders["X-Coach-Passcode"] = passcode;
+  }
+
+  const res = await fetch(`${COACHING_API_BASE}${path}`, {
+    ...rest,
+    headers: finalHeaders,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text);
+      message = parsed.detail || parsed.error || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+// ─── Ported endpoints ───────────────────────────────────────────────────
+
+export interface CoachPublic {
+  coach_id: string | null;
+  brand_name: string;
+  stripe_group_checkout_url: string | null;
+  manychat_link: string | null;
+  ig_handle: string | null;
+  stripe_group_url: string | null;
+  stripe_app_url: string | null;
+  stripe_app_calls_url: string | null;
+  stripe_solo_url: string | null;
+  stripe_solo_calls_url: string | null;
+  multi_tier_enabled: boolean;
+  tier_configs?: unknown[];
+  tier_feature_assignments?: unknown[];
+  tier_features?: unknown[];
+}
+
+/** Public shop-front for the live coach (landing / pricing / checkout button). */
+export function fetchCoachPublic(coachHandle?: string): Promise<CoachPublic> {
+  const qs = coachHandle ? `?coach=${encodeURIComponent(coachHandle)}` : "";
+  return request<CoachPublic>(`/me-coach-public${qs}`);
+}
+
+export interface LegalDocMeta {
+  slug: string;
+  title: string;
+  version: string;
+  effective_date: string | null;
+  required_at_signup: boolean;
+  required_at_intake: boolean;
+  sort_order: number;
+}
+
+export interface LegalDocsList {
+  docs: LegalDocMeta[];
+  required_at_signup: { slug: string; version: string }[];
+  required_at_intake: { slug: string; version: string }[];
+}
+
+export interface LegalDoc {
+  slug: string;
+  title: string;
+  version: string;
+  effective_date: string | null;
+  body: string;
+}
+
+/** List current legal docs (metadata) + which are required at signup/intake. */
+export function fetchLegalDocs(): Promise<LegalDocsList> {
+  return request<LegalDocsList>(`/legal-docs`);
+}
+
+/** One current legal doc WITH body, for the viewer. */
+export function fetchLegalDoc(slug: string): Promise<{ doc: LegalDoc }> {
+  return request<{ doc: LegalDoc }>(`/legal-docs?slug=${encodeURIComponent(slug)}`);
+}
+
+// ─── Coach dashboard (me-cohort, passcode-gated) ────────────────────────
+
+export interface CohortAdherence {
+  workout_adherence_pct: number | null;
+  days_checked_in: number | null;
+  cycle_number: number | null;
+  end_date: string | null;
+}
+
+export interface CohortClient {
+  id: string;
+  name: string | null;
+  preferred_name: string | null;
+  email: string | null;
+  status: string | null;
+  tier: string | null;
+  created_at: string | null;
+  last_activity_at: string | null;
+  hit_yesterday: boolean;
+  workouts_this_week: number;
+  adherence: CohortAdherence | null;
+  weight_today: { weight_lbs: number | null; rolling_7day_lbs: number | null } | null;
+  weekly_check_ins: Record<string, unknown>[];
+  review_flags: { flag_kind: string; flag_reason: string | null; severity: number }[];
+}
+
+export interface CohortStats {
+  active_clients: number;
+  hit_yesterday: number;
+  unread_messages: number;
+  leads: { total: number };
+  pending_programs: number;
+}
+
+export interface CohortOverview {
+  coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
+  clients: CohortClient[];
+  pending_reviews: Record<string, unknown>[];
+  leads: Record<string, unknown>[];
+  upcoming_sessions: Record<string, unknown>[];
+  stats: CohortStats;
+}
+
+export interface ClientDeepDive {
+  client: Record<string, unknown> & { id: string; name?: string; preferred_name?: string };
+  cycles: Record<string, unknown>[];
+  adherence: Record<string, unknown>[];
+  checkins: Record<string, unknown>[];
+  workouts: Record<string, unknown>[];
+  nutrition: Record<string, unknown>[];
+  weight: { date: string; weight_lbs: number | null }[];
+  measurements: Record<string, unknown>[];
+  prs: Record<string, unknown>[];
+  weekly_check_ins: Record<string, unknown>[];
+  consents: Record<string, unknown>[];
+}
+
+/** Coach dashboard hydrator (passcode-gated). */
+export function fetchCohort(params?: { q?: string; limit?: number }): Promise<CohortOverview> {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set("q", params.q);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs}` : "";
+  return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
+}
+
+/** Single-client deep dive (passcode-gated). */
+export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
+  return request<ClientDeepDive>(`/me-cohort?client_id=${encodeURIComponent(clientId)}`, {
+    auth: "coach",
+  });
+}

@@ -1,0 +1,301 @@
+"""me-cohort port — read-only coach dashboard hydrator.
+
+Faithful core of apps/coaching/app/supabase/functions/me-cohort/index.ts:
+  - overview: coach + enriched client roster (adherence, weight, workouts,
+    last activity, weekly check-ins, review flags) + headline stats.
+  - deep-dive (?client_id=): one client's snapshot.
+
+The original returns ~30 secondary arrays (community queue, outreach, funnel
+metrics, analytics, …). To keep a stable contract for the frontend while we port
+incrementally, those are returned as empty defaults here and filled in later
+slices. Everything is read-only.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+from app.services.coaching_db import get_coaching_supabase
+
+ROSTER_COLS = (
+    "id, name, preferred_name, email, phone, status, is_founder, source, "
+    "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
+    "tier_changed_at, intake_completed_at, instagram_handle, goal_statement"
+)
+
+# Secondary arrays the full hydrator returns — stubbed (stable shape) until ported.
+_EMPTY_OVERVIEW_EXTRAS: Dict[str, Any] = {
+    "archetype_router_failures": [],
+    "inbound_voice_notes": [],
+    "incoming_weekly_plans": [],
+    "meeting_notes": [],
+    "prs_this_week": [],
+    "community_queue": [],
+    "dm_threads": [],
+    "messages": [],
+    "bookings": [],
+    "pending_programs": [],
+    "pending_macro_adjustments": [],
+    "program_change_suggestions": [],
+    "pending_client_programs": [],
+    "coach_templates": [],
+    "notifications": [],
+    "outreach_queue": {"total": 0, "items": []},
+    "cancelled_recent": [],
+}
+
+
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def _days_ago(n: int) -> str:
+    return (date.today() - timedelta(days=n)).isoformat()
+
+
+def _safe_rows(build) -> List[Dict[str, Any]]:
+    try:
+        res = build()
+        return list(res.data or [])
+    except Exception:
+        return []
+
+
+def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
+    rows = _safe_rows(
+        lambda: get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("*")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+    )
+    return rows[0] if rows else lite
+
+
+def get_cohort_overview(
+    coach: Dict[str, Any],
+    *,
+    q: Optional[str] = None,
+    limit: int = 0,
+) -> Dict[str, Any]:
+    supa = get_coaching_supabase()
+    coach_full = _full_coach(coach["id"], coach)
+    is_demo = coach.get("handle") == "demo"
+    today = _today()
+    week_ago = _days_ago(7)
+    yesterday = _days_ago(1)
+
+    # ── Roster ────────────────────────────────────────────────────────────
+    def roster_query():
+        query = supa.table("coaching_clients").select(ROSTER_COLS)
+        if is_demo:
+            query = query.eq("coach_id", coach["id"])
+        if q:
+            safe = q.replace("%", " ").replace("_", " ").replace(",", " ")
+            query = query.or_(
+                f"name.ilike.%{safe}%,preferred_name.ilike.%{safe}%,email.ilike.%{safe}%"
+            )
+        query = query.order("created_at", desc=True)
+        query = query.limit(limit if limit and limit > 0 else 300)
+        return query.execute()
+
+    clients = _safe_rows(roster_query)
+    ids = [c["id"] for c in clients]
+
+    # ── Per-client rollups (skip when roster empty) ───────────────────────
+    adherence_by: Dict[str, Any] = {}
+    weight_by: Dict[str, Any] = {}
+    workouts_by: Dict[str, int] = {}
+    last_activity_by: Dict[str, str] = {}
+    hit_yesterday_by: Dict[str, bool] = {}
+    weekly_by: Dict[str, List[Dict[str, Any]]] = {}
+    flags_by: Dict[str, List[Dict[str, Any]]] = {}
+
+    if ids:
+        for a in _safe_rows(
+            lambda: supa.table("coaching_client_adherence")
+            .select(
+                "client_id, cycle_number, start_date, end_date, days_checked_in, "
+                "workout_adherence_pct, review_submitted, earned_free_month"
+            )
+            .gte("end_date", today)
+            .in_("client_id", ids)
+            .execute()
+        ):
+            adherence_by.setdefault(a["client_id"], a)
+
+        for w in _safe_rows(
+            lambda: supa.table("coaching_weight_trend")
+            .select("client_id, date, weight_lbs, rolling_7day_lbs")
+            .in_("client_id", ids)
+            .gte("date", week_ago)
+            .order("date", desc=True)
+            .execute()
+        ):
+            weight_by.setdefault(w["client_id"], w)
+
+        for s in _safe_rows(
+            lambda: supa.table("coaching_workout_sessions")
+            .select("client_id, completed_at")
+            .in_("client_id", ids)
+            .not_.is_("completed_at", "null")
+            .gte("completed_at", week_ago)
+            .execute()
+        ):
+            cid = s["client_id"]
+            workouts_by[cid] = workouts_by.get(cid, 0) + 1
+
+        for c in _safe_rows(
+            lambda: supa.table("coaching_daily_checkins")
+            .select("client_id, date, submitted_at")
+            .in_("client_id", ids)
+            .gte("date", _days_ago(60))
+            .order("submitted_at", desc=True)
+            .execute()
+        ):
+            cid, ts = c["client_id"], c.get("submitted_at") or c.get("date")
+            if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
+                last_activity_by[cid] = ts
+            if c.get("date") == yesterday:
+                hit_yesterday_by[cid] = True
+
+        for w in _safe_rows(
+            lambda: supa.table("coaching_weekly_check_ins")
+            .select(
+                "client_id, week_start, submitted_at, weight_lbs, "
+                "adherence_nutrition_pct, adherence_workout_pct, energy_level, "
+                "sleep_quality, stress_level, hunger_level, what_worked, "
+                "what_did_not, next_week_focus"
+            )
+            .in_("client_id", ids)
+            .order("week_start", desc=True)
+            .execute()
+        ):
+            weekly_by.setdefault(w["client_id"], []).append(w)
+
+        for f in _safe_rows(
+            lambda: supa.table("coaching_weekly_review_flags")
+            .select("client_id, flag_kind, flag_reason, severity, week_start_date")
+            .in_("client_id", ids)
+            .execute()
+        ):
+            flags_by.setdefault(f["client_id"], []).append(f)
+
+    enriched = [
+        {
+            **c,
+            "adherence": adherence_by.get(c["id"]),
+            "weight_today": weight_by.get(c["id"]),
+            "workouts_this_week": workouts_by.get(c["id"], 0),
+            "last_activity_at": last_activity_by.get(c["id"]),
+            "hit_yesterday": bool(hit_yesterday_by.get(c["id"])),
+            "weekly_check_ins": weekly_by.get(c["id"], []),
+            "review_flags": sorted(
+                flags_by.get(c["id"], []),
+                key=lambda x: x.get("severity") or 0,
+                reverse=True,
+            ),
+        }
+        for c in clients
+    ]
+
+    # ── A few high-value secondary arrays ─────────────────────────────────
+    pending_reviews = _safe_rows(
+        lambda: supa.table("coaching_reviews")
+        .select(
+            "id, client_id, cycle_id, status, submitted_at, approved_at, "
+            "published_at, consent_to_publish, video_url"
+        )
+        .order("submitted_at", desc=True)
+        .limit(50)
+        .execute()
+    )
+    leads = _safe_rows(
+        lambda: supa.table("coaching_leads")
+        .select("id, name, email, status, source, created_at")
+        .order("created_at", desc=True)
+        .limit(100)
+        .execute()
+    )
+    now_iso = datetime.now(timezone.utc).isoformat()
+    upcoming_sessions = _safe_rows(
+        lambda: supa.table("coaching_sessions")
+        .select(
+            "id, type, title, scheduled_for, duration_min, join_url, "
+            "recording_url, client_id, cancelled"
+        )
+        .gte("scheduled_for", now_iso)
+        .order("scheduled_for", desc=False)
+        .limit(50)
+        .execute()
+    )
+    community_channels = _safe_rows(
+        lambda: supa.table("coaching_community_channels")
+        .select("id, slug, name, description, can_post_min_tier")
+        .eq("archived", False)
+        .order("sort_order", desc=False)
+        .execute()
+    )
+
+    active_count = sum(1 for c in clients if c.get("status") == "active")
+    hit_yesterday_count = sum(1 for c in enriched if c["hit_yesterday"])
+
+    return {
+        "coach": coach_full,
+        "clients": enriched,
+        "pending_reviews": pending_reviews,
+        "leads": leads,
+        "upcoming_sessions": upcoming_sessions,
+        "community_channels": community_channels,
+        **_EMPTY_OVERVIEW_EXTRAS,
+        "stats": {
+            "active_clients": active_count,
+            "hit_yesterday": hit_yesterday_count,
+            "unread_messages": 0,
+            "leads": {"total": len(leads)},
+            "pending_programs": 0,
+        },
+    }
+
+
+def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict[str, Any]]:
+    """One client's coach-scoped snapshot. Returns None if not found."""
+    supa = get_coaching_supabase()
+
+    def client_query():
+        query = supa.table("coaching_clients").select("*").eq("id", client_id)
+        if coach.get("handle") == "demo":
+            query = query.eq("coach_id", coach["id"])
+        return query.limit(1).execute()
+
+    rows = _safe_rows(client_query)
+    if not rows:
+        return None
+    client = rows[0]
+
+    by_client = lambda table, cols, order, n: _safe_rows(  # noqa: E731
+        lambda: supa.table(table)
+        .select(cols)
+        .eq("client_id", client_id)
+        .order(order, desc=True)
+        .limit(n)
+        .execute()
+    )
+
+    return {
+        "client": client,
+        "cycles": by_client("coaching_client_cycles", "*", "cycle_number", 30),
+        "adherence": by_client("coaching_client_adherence", "*", "start_date", 30),
+        "checkins": by_client("coaching_daily_checkins", "*", "date", 60),
+        "workouts": by_client("coaching_workout_sessions", "*", "day", 90),
+        "nutrition": by_client("coaching_nutrition_daily", "*", "date", 60),
+        "weight": by_client("coaching_weight_trend", "*", "date", 180),
+        "measurements": by_client("coaching_body_measurements", "*", "date", 20),
+        "prs": by_client("coaching_client_prs", "*", "created_at", 100),
+        "weekly_check_ins": by_client(
+            "coaching_weekly_check_ins", "*", "week_start", 12
+        ),
+        "consents": by_client("coaching_client_consents", "*", "consented_at", 50),
+    }
