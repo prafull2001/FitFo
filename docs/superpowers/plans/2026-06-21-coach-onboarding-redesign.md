@@ -924,6 +924,8 @@ git commit -m "feat(onboarding): two-panel layout, top bar, progress segments"
 **Interfaces:**
 - Consumes: `BEST_FOR_GROUPS`, `INCLUDES_GROUPS` from `./coachOnboardingShared`; `GroupedMultiChip` from `./coachOnboardingUi`
 
+> **Note:** After Task 3's commit, steps 4–9 are temporarily absent from the return statement. The wizard will show blank content for those steps during development. Tasks 4 and 5 restore them. Do not test steps 4–9 until Task 5 is complete.
+
 - [ ] **Step 1: Add missing imports to `CoachOnboarding.tsx`**
 
 In the import from `./coachOnboardingShared`, add `BEST_FOR_GROUPS` and `INCLUDES_GROUPS`.
@@ -942,7 +944,56 @@ import {
 } from "./coachOnboardingUi";
 ```
 
-- [ ] **Step 2: Replace step 4 block**
+- [ ] **Step 2: Re-add step 5 block (unchanged from original — no UI changes in step 5)**
+
+Insert after the step 3 block (`{step === 3 ? (...) : null}`):
+
+```tsx
+{step === 5 ? (
+  <StepShell title="" subtitle="">
+    <Field label="Primary offer type" required>
+      <ChipRow
+        options={PRIMARY_OFFER_TYPES}
+        value={offer.primary_offer_type || "program_checkins"}
+        onPick={(v) => setOffer({ primary_offer_type: v })}
+      />
+    </Field>
+    <Field label="Offer name" required>
+      <input
+        value={offer.offer_name || ""}
+        onChange={(e) => setOffer({ offer_name: e.target.value })}
+        placeholder="8-Week Muscle Builder"
+        className={inputCls}
+      />
+    </Field>
+    <Field label="Offer description" hint="Optional, public">
+      <textarea
+        value={offer.offer_description || ""}
+        onChange={(e) => setOffer({ offer_description: e.target.value })}
+        rows={3}
+        placeholder="A structured training plan for building muscle with clear workouts, progression targets, and logging inside Fitfo."
+        className={`${inputCls} resize-y`}
+      />
+    </Field>
+    <Field label="Offer duration" hint="Optional, public">
+      <ChipRow
+        options={OFFER_DURATIONS.map((d) => ({ value: d, label: d }))}
+        value={offer.offer_duration || ""}
+        onPick={(v) => setOffer({ offer_duration: offer.offer_duration === v ? "" : v })}
+      />
+    </Field>
+    <Field label="Coaching level" required>
+      <ChipRow
+        options={COACHING_LEVELS}
+        value={offer.coaching_level || "weekly_checkins"}
+        onPick={(v) => setOffer({ coaching_level: v })}
+      />
+    </Field>
+  </StepShell>
+) : null}
+```
+
+- [ ] **Step 3: Replace step 4 block**
 
 Find the `{step === 4 ? (` block and replace it entirely with:
 
@@ -986,7 +1037,7 @@ Find the `{step === 4 ? (` block and replace it entirely with:
 ) : null}
 ```
 
-- [ ] **Step 3: Replace step 6 block**
+- [ ] **Step 4: Replace step 6 block**
 
 Find the `{step === 6 ? (` block and replace it entirely with:
 
@@ -1027,7 +1078,7 @@ Find the `{step === 6 ? (` block and replace it entirely with:
 ) : null}
 ```
 
-- [ ] **Step 4: Replace step 7 block — add private badge**
+- [ ] **Step 5: Replace step 7 block — add private badge**
 
 Find `{step === 7 ? (` and replace it with:
 
@@ -1105,7 +1156,7 @@ Find `{step === 7 ? (` and replace it with:
 ) : null}
 ```
 
-- [ ] **Step 5: Replace step 8 block — Fit Check as highlighted card**
+- [ ] **Step 6: Replace step 8 block — Fit Check as highlighted card**
 
 Find `{step === 8 ? (` and replace it with:
 
@@ -1179,7 +1230,7 @@ Find `{step === 8 ? (` and replace it with:
 ) : null}
 ```
 
-- [ ] **Step 6: Type-check**
+- [ ] **Step 7: Type-check**
 
 ```bash
 cd apps/web && npx tsc --noEmit
@@ -1187,7 +1238,7 @@ cd apps/web && npx tsc --noEmit
 
 Expected: no errors.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add apps/web/src/components/coaching/CoachOnboarding.tsx
