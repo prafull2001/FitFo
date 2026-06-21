@@ -1361,63 +1361,6 @@ export function SavedWorkoutsScreen({
           />
         ) : (
           <>
-            {selectionHasVisibleLogs ? (
-              <View style={styles.loggedSessionsBlock}>
-                <Text style={[styles.loggedSessionsEyebrow, { color: accent }]}>
-                  Logged
-                </Text>
-                <View style={styles.completedDayCardList}>
-                  {loggedSessionsForSelected.map((session) => {
-                    const title = getRoutineDisplayTitle({
-                      sourceUrl: session.source_url,
-                      title: session.title,
-                      workoutPlan: session.workout_plan,
-                    });
-                    return (
-                      <Pressable
-                        key={session.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`View completed workout: ${title}`}
-                        onPress={() => onOpenCompletedSession(session)}
-                        style={styles.loggedSessionCard}
-                      >
-                        <View
-                          style={[
-                            styles.loggedSessionIconWrap,
-                            {
-                              backgroundColor:
-                                theme.mode === "dark"
-                                  ? "rgba(49, 196, 141, 0.18)"
-                                  : "rgba(44, 182, 125, 0.14)",
-                            },
-                          ]}
-                        >
-                          <Ionicons
-                            color={theme.colors.success}
-                            name="checkmark"
-                            size={16}
-                          />
-                        </View>
-                        <View style={styles.loggedSessionCopy}>
-                          <Text style={styles.loggedSessionTitle} numberOfLines={2}>
-                            {title}
-                          </Text>
-                          <Text style={styles.loggedSessionMeta}>
-                            {formatCompletedWorkoutDate(session.completed_at)}
-                          </Text>
-                        </View>
-                        <Ionicons
-                          color={theme.colors.textMuted}
-                          name="chevron-forward"
-                          size={18}
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
-
             {selectionHasPlans ? (
               <>
                 {selectionHasVisibleLogs ? (
