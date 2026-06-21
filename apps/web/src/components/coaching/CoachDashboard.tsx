@@ -222,7 +222,7 @@ export function CoachDashboard() {
 
   // ── First-run onboarding ───────────────────────────────────────────────
   // A brand-new coach has no onboarded_at yet — walk them through the wizard
-  // before the dashboard, ending in their first launched program.
+  // before the dashboard, ending with a draft or published first program.
   if (
     overview &&
     !justOnboarded &&
@@ -242,6 +242,11 @@ export function CoachDashboard() {
             }
           }
           onComplete={() => {
+            setJustOnboarded(true);
+            setView("overview");
+            void load();
+          }}
+          onEditProgram={() => {
             setJustOnboarded(true);
             setView("programs");
             void load();

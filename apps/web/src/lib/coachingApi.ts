@@ -206,6 +206,14 @@ export interface CoachProfile {
   pitch?: string | null;
   photo_url?: string | null;
   timezone?: string | null;
+  instagram_url?: string | null;
+  tiktok_url?: string | null;
+  youtube_url?: string | null;
+  proof_line?: string | null;
+  years_training?: number | null;
+  years_coaching?: number | null;
+  clients_helped?: number | null;
+  ideal_client?: string | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -217,12 +225,21 @@ export interface CoachProfileUpdate {
   brand_name?: string;
   bio?: string;
   pitch?: string;
+  instagram_url?: string;
+  tiktok_url?: string;
+  youtube_url?: string;
+  proof_line?: string;
+  years_training?: number;
+  years_coaching?: number;
+  clients_helped?: number;
+  ideal_client?: string;
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
 
 export interface CoachOnboarding {
   coach_id: string;
+  // Legacy fields
   primary_platform: string | null;
   other_platforms: string[] | null;
   audience_size: string | null;
@@ -237,6 +254,36 @@ export interface CoachOnboarding {
   offer_days_per_week: number | null;
   offer_is_paid: boolean | null;
   offer_price_cents: number | null;
+  // v2 fields
+  testimonials?: string[] | null;
+  primary_result?: string | null;
+  one_line_promise?: string | null;
+  ideal_client?: string | null;
+  best_for?: string[] | null;
+  not_best_for?: string[] | null;
+  program_name?: string | null;
+  program_description?: string | null;
+  main_goal?: string | null;
+  program_experience_level?: string | null;
+  training_days_per_week?: number | null;
+  equipment?: string | null;
+  workout_length?: string | null;
+  split_type?: string | null;
+  body_focus?: string[] | null;
+  first_program_id?: string | null;
+  personalization_enabled?: boolean | null;
+  personalization_inputs?: string[] | null;
+  allowed_substitutions?: string[] | null;
+  progression_style?: string | null;
+  check_in_type?: string | null;
+  weekly_check_in_questions?: string[] | null;
+  client_questions_enabled?: boolean | null;
+  broadcasts_enabled?: boolean | null;
+  fit_check_config?: Record<string, unknown> | null;
+  offer_type?: string | null;
+  free_sample_workout_enabled?: boolean | null;
+  cta_text?: string | null;
+  publish_status?: string | null;
   raw?: Record<string, unknown> | null;
 }
 
@@ -255,6 +302,35 @@ export interface CoachOnboardingUpdate {
   offer_days_per_week?: number;
   offer_is_paid?: boolean;
   offer_price_cents?: number;
+  testimonials?: string[];
+  primary_result?: string;
+  one_line_promise?: string;
+  ideal_client?: string;
+  best_for?: string[];
+  not_best_for?: string[];
+  program_name?: string;
+  program_description?: string;
+  main_goal?: string;
+  program_experience_level?: string;
+  training_days_per_week?: number;
+  equipment?: string;
+  workout_length?: string;
+  split_type?: string;
+  body_focus?: string[];
+  first_program_id?: string;
+  personalization_enabled?: boolean;
+  personalization_inputs?: string[];
+  allowed_substitutions?: string[];
+  progression_style?: string;
+  check_in_type?: string;
+  weekly_check_in_questions?: string[];
+  client_questions_enabled?: boolean;
+  broadcasts_enabled?: boolean;
+  fit_check_config?: Record<string, unknown>;
+  offer_type?: string;
+  free_sample_workout_enabled?: boolean;
+  cta_text?: string;
+  publish_status?: string;
   raw?: Record<string, unknown>;
   /** When true, marks the coach as onboarded (sets onboarded_at). */
   complete?: boolean;
@@ -554,6 +630,7 @@ export interface CoachProgram {
   assigned_at?: string | null;
   start_date?: string | null;
   created_at?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface ProgramCreate {
@@ -563,6 +640,7 @@ export interface ProgramCreate {
   is_template?: boolean;
   status?: string;
   description?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export function fetchClientPrograms(clientId: string): Promise<{ programs: CoachProgram[] }> {
@@ -582,7 +660,7 @@ export function createProgram(body: ProgramCreate): Promise<CoachProgram> {
 
 export function updateProgram(
   programId: string,
-  patch: Partial<Pick<CoachProgram, "name" | "weeks" | "status" | "description">>,
+  patch: Partial<Pick<CoachProgram, "name" | "weeks" | "status" | "description" | "metadata">>,
 ): Promise<CoachProgram> {
   return request<CoachProgram>(`/programs/${encodeURIComponent(programId)}`, {
     auth: "coach",

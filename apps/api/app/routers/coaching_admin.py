@@ -26,6 +26,8 @@ _SELECT = "id, name, email, handle, brand_name, active, created_at, passcode_has
 
 _DETAIL_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
+    "instagram_url, tiktok_url, youtube_url, proof_line, years_training, "
+    "years_coaching, clients_helped, ideal_client, "
     "active, created_at, onboarded_at, password_set_at, "
     "founder_price_cents, steady_price_cents, cohort_cap, "
     "one_on_one_capacity, one_on_one_price_cents, is_accepting_one_on_one, "
@@ -42,7 +44,14 @@ _ONBOARDING_SELECT = (
     "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
     "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
     "offer_level, offer_length_weeks, offer_days_per_week, offer_is_paid, "
-    "offer_price_cents, raw, created_at, updated_at"
+    "offer_price_cents, testimonials, primary_result, one_line_promise, ideal_client, "
+    "best_for, not_best_for, program_name, program_description, main_goal, "
+    "program_experience_level, training_days_per_week, equipment, workout_length, "
+    "split_type, body_focus, first_program_id, personalization_enabled, "
+    "personalization_inputs, allowed_substitutions, progression_style, check_in_type, "
+    "weekly_check_in_questions, client_questions_enabled, broadcasts_enabled, "
+    "fit_check_config, offer_type, free_sample_workout_enabled, cta_text, "
+    "publish_status, raw, created_at, updated_at"
 )
 
 
