@@ -48,6 +48,7 @@ import {
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
+import { CoachShareLink } from "./CoachShareLink";
 
 type View = "overview" | "clients" | "programs" | "settings";
 
@@ -940,6 +941,9 @@ function CoachSettingsPanel({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       {/* Editor */}
       <form onSubmit={submit} className="space-y-6">
+        {/* Shareable link-in-bio storefront URL */}
+        <CoachShareLink handle={coachField(coach.handle)} />
+
         {/* Avatar + stats */}
         <section className="rounded-2xl border border-border-soft bg-surface p-6">
           <div className="flex items-center gap-5">

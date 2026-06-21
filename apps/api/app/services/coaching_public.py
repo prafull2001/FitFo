@@ -158,6 +158,92 @@ def _safe_tier_query(coach_id: str):
         return [], [], []
 
 
+def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
+    """Public sales-page payload for fitfo.app/<handle> (the link-in-bio page).
+
+    Joins the coach row + their public onboarding profile (brand, promise,
+    testimonials, photo) + the BILLABLE published offers (coaching_offers).
+    Returns None when no active coach matches the handle, so the route 404s.
+    """
+    explicit = (handle or "").strip().lower()
+    if not explicit or not _HANDLE_RE.match(explicit):
+        return None
+
+    supa = get_coaching_supabase()
+
+    coach = _first_row(
+        supa.table("coaching_coaches")
+        .select(
+            "id, name, handle, brand_name, timezone, active, "
+            "stripe_account_status, stripe_charges_enabled"
+        )
+        .eq("handle", explicit)
+        .eq("active", True)
+        .limit(1)
+        .execute()
+    )
+    if coach is None:
+        return None
+
+    coach_id = coach["id"]
+
+    # Public profile (hero copy, photo, testimonials) from the onboarding builder.
+    public_profile: Dict[str, Any] = {}
+    try:
+        ob = _first_row(
+            supa.table("coaching_coach_onboarding")
+            .select("coach_public_profile")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        if ob and isinstance(ob.get("coach_public_profile"), dict):
+            public_profile = ob["coach_public_profile"]
+    except Exception:
+        public_profile = {}
+
+    # Billable, published offers (the CTAs that go to Stripe checkout).
+    offers: list[Dict[str, Any]] = []
+    try:
+        rows = (
+            supa.table("coaching_offers")
+            .select(
+                "id, slug, name, description, offer_type, amount_cents, currency, "
+                "billing_interval, installment_count, requires_application, capacity, "
+                "stripe_price_id, sort_order"
+            )
+            .eq("coach_id", coach_id)
+            .eq("active", True)
+            .order("sort_order", desc=False)
+            .execute()
+            .data
+            or []
+        )
+        # Only surface offers that can actually be transacted (have a price), or
+        # that gate on an application (no upfront price needed to apply).
+        offers = [
+            r
+            for r in rows
+            if r.get("stripe_price_id") or r.get("offer_type") == "application"
+        ]
+    except Exception:
+        offers = []
+
+    # The page can show offers but should only enable Buy when the coach can
+    # actually accept charges (Connect onboarding complete).
+    checkout_enabled = bool(coach.get("stripe_charges_enabled"))
+
+    return {
+        "coach_id": coach_id,
+        "handle": coach.get("handle"),
+        "brand_name": coach.get("brand_name") or coach.get("name") or "Coaching",
+        "name": coach.get("name"),
+        "public_profile": public_profile,
+        "offers": offers,
+        "checkout_enabled": checkout_enabled,
+    }
+
+
 def get_legal_doc(slug: str) -> Optional[Dict[str, Any]]:
     """One current legal document WITH body (the in-app viewer)."""
     supa = get_coaching_supabase()

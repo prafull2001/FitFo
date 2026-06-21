@@ -3,7 +3,7 @@ import {
   useId,
   useRef,
   useState } from "react";
-import { ActivityIndicator,
+import {
   Image,
   StyleSheet,
   View,
@@ -214,11 +214,6 @@ export function FitfoLoadingAnimation({
             />
           </G>
         </Svg>
-        <ActivityIndicator
-          color={theme.colors.primaryBright}
-          size="small"
-          style={styles.spinner}
-        />
       </View>
       {caption ? (
         <Text style={[styles.caption, { color: theme.colors.textMuted }]}>
@@ -243,10 +238,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
-  },
-  spinner: {
-    position: "absolute",
-    bottom: 14,
   },
   caption: {
     fontFamily: F.bold,

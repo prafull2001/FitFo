@@ -160,6 +160,78 @@ export function fetchCoachPublic(coachHandle?: string): Promise<CoachPublic> {
   return request<CoachPublic>(`/me-coach-public${qs}`);
 }
 
+// ─── Storefront (fitfo.app/<handle> link-in-bio sales page) ──────────────
+
+export type OfferType = "subscription" | "one_time" | "payment_plan" | "application";
+
+export interface StorefrontOffer {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  offer_type: OfferType;
+  amount_cents: number;
+  currency: string;
+  billing_interval: "month" | "year" | null;
+  installment_count: number | null;
+  requires_application: boolean;
+  capacity: number | null;
+  stripe_price_id: string | null;
+  sort_order: number;
+}
+
+export interface StorefrontPublicProfile {
+  display_name?: string;
+  brand_name?: string;
+  profile_photo_url?: string | null;
+  one_line_promise?: string;
+  primary_result?: string;
+  proof_line?: string;
+  ideal_client?: string;
+  best_for?: string[];
+  testimonials?: string[];
+  training_specialties?: string[];
+  social_links?: {
+    instagram_url?: string;
+    tiktok_url?: string;
+    youtube_url?: string;
+    website_url?: string;
+  };
+}
+
+export interface CoachStorefront {
+  coach_id: string;
+  handle: string;
+  brand_name: string;
+  name: string | null;
+  public_profile: StorefrontPublicProfile;
+  offers: StorefrontOffer[];
+  /** True only when the coach's Connect onboarding is complete (can charge). */
+  checkout_enabled: boolean;
+}
+
+/** Server-side fetch for the public sales page. Returns null on 404. */
+export async function fetchStorefront(handle: string): Promise<CoachStorefront | null> {
+  const res = await fetch(`${COACHING_API_BASE}/storefront/${encodeURIComponent(handle)}`, {
+    // Public, cache briefly at the edge; coaches edit offers infrequently.
+    next: { revalidate: 60 },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new CoachingApiError(res.status, `HTTP ${res.status}`);
+  return res.json() as Promise<CoachStorefront>;
+}
+
+/** Start Stripe Checkout for an offer; returns the URL to redirect the buyer to. */
+export async function startCheckout(
+  offerId: string,
+  email?: string,
+): Promise<{ url: string; session_id: string }> {
+  return request<{ url: string; session_id: string }>("/checkout", {
+    method: "POST",
+    body: { offer_id: offerId, email },
+  });
+}
+
 export interface LegalDocMeta {
   slug: string;
   title: string;

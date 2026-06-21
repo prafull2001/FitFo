@@ -61,6 +61,23 @@ def me_coach_public(
         return coaching_public.empty_coach_response()
 
 
+@router.get("/storefront/{handle}")
+def coach_storefront(handle: str) -> JSONResponse:
+    """Public sales page (fitfo.app/<handle>): brand, profile, published offers.
+
+    404 on unknown/inactive handle so the Next.js route can render notFound().
+    """
+    try:
+        data = coaching_public.get_coach_storefront(handle)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "query_failed"}, status_code=500)
+    if data is None:
+        return JSONResponse({"error": "not_found", "handle": handle}, status_code=404)
+    return JSONResponse(data, status_code=200)
+
+
 @router.api_route("/legal-docs", methods=["GET", "POST"])
 async def legal_docs(
     slug: Optional[str] = Query(default=None),
