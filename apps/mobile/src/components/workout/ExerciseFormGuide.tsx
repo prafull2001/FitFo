@@ -78,10 +78,7 @@ export function ExerciseFormGuide({
 
   const styles = useMemo(() => createStyles(C), [C]);
   const bottomPad = Math.max(insets.bottom, 16);
-  const isExactOrMissing =
-    !data ||
-    data.media_match_quality === "exact" ||
-    data.media_match_quality === null;
+  const sheetTopInset = insets.top + 20;
   const hasMedia = !isLoading && !!data?.animation_url;
   const hasPoster = !isLoading && !!data?.poster_url;
   const hasNoMedia = !isLoading && !data?.animation_url && !data?.poster_url;
@@ -93,37 +90,39 @@ export function ExerciseFormGuide({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, { paddingTop: sheetTopInset }]}>
         <Pressable style={StyleSheet.absoluteFillObject} onPress={onClose} />
 
         <View style={styles.sheet}>
-          <View style={styles.handle} />
+          <View style={styles.mediaHeader}>
+            <View style={styles.handle} />
 
-          {/* Media area with close button overlaid */}
-          <View style={styles.mediaWrapper}>
-            {hasMedia && (
-              <VideoView
-                player={player}
-                style={styles.mediaBox}
-                contentFit="cover"
-                nativeControls={false}
-              />
-            )}
-            {!hasMedia && hasPoster && (
-              <Image
-                source={{ uri: data!.poster_url! }}
-                style={styles.mediaBox}
-                contentFit="cover"
-              />
-            )}
-            {!hasMedia && !hasPoster && (
-              <View style={[styles.mediaBox, styles.mediaPlaceholder]} />
-            )}
-            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
-              <View style={styles.closeBtnBg}>
-                <Ionicons name="close" size={18} color="#fff" />
-              </View>
-            </Pressable>
+            {/* Media area with close button overlaid */}
+            <View style={styles.mediaWrapper}>
+              {hasMedia && (
+                <VideoView
+                  player={player}
+                  style={styles.mediaBox}
+                  contentFit="contain"
+                  nativeControls={false}
+                />
+              )}
+              {!hasMedia && hasPoster && (
+                <Image
+                  source={{ uri: data!.poster_url! }}
+                  style={styles.mediaBox}
+                  contentFit="contain"
+                />
+              )}
+              {!hasMedia && !hasPoster && (
+                <View style={[styles.mediaBox, styles.mediaPlaceholder]} />
+              )}
+              <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+                <View style={styles.closeBtnBg}>
+                  <Ionicons name="close" size={18} color="#fff" />
+                </View>
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
@@ -136,25 +135,6 @@ export function ExerciseFormGuide({
           >
             {/* Exercise name */}
             <Text style={styles.exerciseName}>{exerciseName}</Text>
-
-            {/* Match quality badge */}
-            {!isExactOrMissing && (
-              <View style={styles.matchBadge}>
-                <View style={styles.matchBadgeRow}>
-                  <Ionicons
-                    name="swap-horizontal-outline"
-                    size={13}
-                    color={C.warning}
-                  />
-                  <Text style={styles.matchBadgeText}>
-                    Demo shown: {data!.media_canonical_name}
-                  </Text>
-                </View>
-                <Text style={styles.matchBadgeSubtext}>
-                  Closest available demo
-                </Text>
-              </View>
-            )}
 
             {/* No media coming soon */}
             {hasNoMedia && (
@@ -173,41 +153,59 @@ export function ExerciseFormGuide({
             {/* Benefits */}
             {(data?.benefits ?? []).length > 0 && (
               <FormSection title="What You'll Gain" styles={styles}>
-                {data!.benefits.map((b, i) => (
-                  <Text key={i} style={styles.bulletItem}>
-                    • {b}
-                  </Text>
-                ))}
+                <View style={styles.sectionCard}>
+                  {data!.benefits.map((b, i) => (
+                    <BulletRow
+                      key={i}
+                      isLast={i === data!.benefits.length - 1}
+                      styles={styles}
+                      text={b}
+                    />
+                  ))}
+                </View>
               </FormSection>
             )}
 
             {/* Step instructions */}
             {(data?.step_instructions ?? []).length > 0 && (
               <FormSection title="How To Do It" styles={styles}>
-                {data!.step_instructions.map(({ step, text }) => (
-                  <Text key={step} style={styles.stepItem}>
-                    <Text style={styles.stepNumber}>{step}. </Text>
-                    {text}
-                  </Text>
-                ))}
+                <View style={styles.sectionCard}>
+                  {data!.step_instructions.map(({ step, text }, i) => (
+                    <StepRow
+                      key={step}
+                      isLast={i === data!.step_instructions.length - 1}
+                      step={step}
+                      styles={styles}
+                      text={text}
+                    />
+                  ))}
+                </View>
               </FormSection>
             )}
 
             {/* Common mistakes */}
             {(data?.common_mistakes ?? []).length > 0 && (
               <FormSection title="What to Avoid" styles={styles}>
-                {data!.common_mistakes.map((m, i) => (
-                  <Text key={i} style={styles.bulletItem}>
-                    • {m}
-                  </Text>
-                ))}
+                <View style={styles.sectionCard}>
+                  {data!.common_mistakes.map((m, i) => (
+                    <BulletRow
+                      key={i}
+                      isLast={i === data!.common_mistakes.length - 1}
+                      styles={styles}
+                      text={m}
+                      tone="warning"
+                    />
+                  ))}
+                </View>
               </FormSection>
             )}
 
             {/* About */}
             {!!data?.about && (
               <FormSection title="About" styles={styles}>
-                <Text style={styles.aboutText}>{data.about}</Text>
+                <View style={styles.sectionCard}>
+                  <Text style={styles.aboutText}>{data.about}</Text>
+                </View>
               </FormSection>
             )}
           </ScrollView>
@@ -234,6 +232,51 @@ function FormSection({
   );
 }
 
+function BulletRow({
+  text,
+  styles,
+  isLast,
+  tone = "default",
+}: {
+  text: string;
+  styles: ReturnType<typeof createStyles>;
+  isLast: boolean;
+  tone?: "default" | "warning";
+}) {
+  return (
+    <View style={[styles.bulletRow, !isLast && styles.rowDivider]}>
+      <View
+        style={[
+          styles.bulletDot,
+          tone === "warning" && styles.bulletDotWarning,
+        ]}
+      />
+      <Text style={styles.bulletText}>{text}</Text>
+    </View>
+  );
+}
+
+function StepRow({
+  step,
+  text,
+  styles,
+  isLast,
+}: {
+  step: number;
+  text: string;
+  styles: ReturnType<typeof createStyles>;
+  isLast: boolean;
+}) {
+  return (
+    <View style={[styles.stepRow, !isLast && styles.rowDivider]}>
+      <View style={styles.stepBadge}>
+        <Text style={styles.stepBadgeText}>{step}</Text>
+      </View>
+      <Text style={styles.stepText}>{text}</Text>
+    </View>
+  );
+}
+
 function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
   return StyleSheet.create({
     backdrop: {
@@ -247,21 +290,25 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       borderTopRightRadius: 28,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: C.borderSoft,
-      maxHeight: "96%",
+      maxHeight: "100%",
       flex: 1,
+      overflow: "hidden",
+    },
+    mediaHeader: {
+      backgroundColor: "#FFFFFF",
     },
     handle: {
       alignSelf: "center",
       width: 38,
       height: 4,
       borderRadius: 2,
-      backgroundColor: C.border,
+      backgroundColor: "rgba(0,0,0,0.12)",
       marginTop: 8,
       marginBottom: 4,
-      opacity: 0.7,
     },
     mediaWrapper: {
       position: "relative",
+      backgroundColor: "#FFFFFF",
     },
     closeBtn: {
       position: "absolute",
@@ -277,47 +324,25 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
     mediaBox: {
       width: SCREEN_WIDTH,
       height: VIDEO_HEIGHT,
-      backgroundColor: C.surfaceMuted,
+      backgroundColor: "#FFFFFF",
     },
     mediaPlaceholder: {
-      // shown during loading — just the dark background
+      backgroundColor: "#FFFFFF",
     },
     scroll: {
       flex: 1,
     },
     scrollContent: {
       paddingHorizontal: 20,
-      paddingTop: 16,
+      paddingTop: 20,
     },
     exerciseName: {
       color: C.textPrimary,
-      fontSize: 22,
+      fontSize: 24,
+      lineHeight: 28,
       fontFamily: F.bold,
-      marginBottom: 10,
-    },
-    matchBadge: {
-      backgroundColor: C.warningSoft,
-      borderRadius: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      marginBottom: 16,
-      gap: 4,
-    },
-    matchBadgeRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-    },
-    matchBadgeText: {
-      color: C.warning,
-      fontSize: 13,
-      fontFamily: F.semiBold,
-    },
-    matchBadgeSubtext: {
-      color: C.warning,
-      fontSize: 12,
-      fontFamily: F.regular,
-      opacity: 0.75,
+      letterSpacing: -0.4,
+      marginBottom: 20,
     },
     comingSoon: {
       alignItems: "center",
@@ -330,39 +355,88 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       fontFamily: F.regular,
     },
     section: {
-      marginBottom: 24,
+      marginBottom: 22,
     },
     sectionTitle: {
-      color: C.textSecondary,
+      color: C.textMuted,
       fontSize: 11,
       fontFamily: F.semiBold,
-      letterSpacing: 0.9,
+      letterSpacing: 1.1,
       textTransform: "uppercase",
       marginBottom: 10,
     },
-    bulletItem: {
+    sectionCard: {
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: C.borderSoft,
+      backgroundColor: C.surfaceMuted,
+      overflow: "hidden",
+    },
+    rowDivider: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: C.borderSoft,
+    },
+    bulletRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+    },
+    bulletDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 999,
+      backgroundColor: C.primary,
+      marginTop: 7,
+      flexShrink: 0,
+    },
+    bulletDotWarning: {
+      backgroundColor: C.warning,
+    },
+    bulletText: {
+      flex: 1,
       color: C.textPrimary,
       fontSize: 15,
       fontFamily: F.regular,
       lineHeight: 22,
-      marginBottom: 6,
     },
-    stepItem: {
-      color: C.textPrimary,
-      fontSize: 15,
-      fontFamily: F.regular,
-      lineHeight: 22,
-      marginBottom: 8,
+    stepRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
     },
-    stepNumber: {
-      fontFamily: F.semiBold,
+    stepBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 10,
+      backgroundColor: C.surfaceStrong,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    stepBadgeText: {
+      fontFamily: F.bold,
+      fontSize: 13,
       color: C.primary,
+    },
+    stepText: {
+      flex: 1,
+      color: C.textPrimary,
+      fontSize: 15,
+      fontFamily: F.regular,
+      lineHeight: 22,
+      paddingTop: 3,
     },
     aboutText: {
       color: C.textSecondary,
-      fontSize: 14,
+      fontSize: 15,
       fontFamily: F.regular,
-      lineHeight: 21,
+      lineHeight: 22,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
     },
   });
 }

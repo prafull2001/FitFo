@@ -13,7 +13,6 @@ import { Keyboard,
   StyleSheet,
   Pressable,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 
 import CoachSheet from "../components/CoachSheet";
@@ -724,30 +723,6 @@ export function ActiveWorkoutScreen({
         </View>
       ) : null}
 
-      {/* Exercise name header with form guide icon */}
-      {cursor ? (
-        <View style={styles.exerciseHeaderRow}>
-          <Text style={styles.exerciseName}>
-            {exercises[cursor.exerciseIndex]?.name ?? ""}
-          </Text>
-          <Pressable
-            onPress={() => {
-              const name = exercises[cursor.exerciseIndex]?.name;
-              if (name) setFormGuideExercise(name);
-            }}
-            hitSlop={8}
-            style={styles.formGuideIconActive}
-            accessibilityLabel="View form guide"
-          >
-            <Ionicons
-              name="information-circle-outline"
-              size={18}
-              color={C.textMuted}
-            />
-          </Pressable>
-        </View>
-      ) : null}
-
       {/* Card stack area */}
       <View style={styles.stackArea}>
         {stack.length > 0 ? (
@@ -1113,25 +1088,10 @@ const styles = StyleSheet.create({
   },
   stackArea: {
     flex: 1,
-    padding: 12,
+    paddingHorizontal: 16,
+    paddingTop: 8,
     paddingBottom: 16,
     position: "relative",
-  },
-  exerciseHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingBottom: 6,
-  },
-  exerciseName: {
-    fontFamily: F.bold,
-    fontSize: 15,
-    color: darkColors.textPrimary,
-    flexShrink: 1,
-  },
-  formGuideIconActive: {
-    paddingTop: 2,
   },
 });
 

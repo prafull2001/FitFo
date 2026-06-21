@@ -231,62 +231,66 @@ export default function WorkoutSetCard({
 
           {/* Header */}
           <View style={styles.header}>
-            <View style={styles.headerLeft}>
+            <View style={styles.headerTopRow}>
               <Text style={styles.eyebrow}>
                 {exercise.blockName || "Exercise"} · {String(exerciseIndex + 1).padStart(2, "0")}
               </Text>
-              <Text style={styles.exerciseName}>{exercise.name}</Text>
+              <View style={styles.headerActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`View form guide for ${exercise.name}`}
+                  onPress={onOpenFormGuide}
+                  style={styles.headerIconBtn}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={18}
+                    color={C.textMuted}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${exercise.name}`}
+                  onPress={onEditExercise}
+                  style={styles.headerIconBtn}
+                  hitSlop={8}
+                >
+                  <Text style={styles.editBtnDots}>•••</Text>
+                </Pressable>
+              </View>
             </View>
-            <View style={styles.headerActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`View form guide for ${exercise.name}`}
-                onPress={onOpenFormGuide}
-                style={styles.headerIconBtn}
-                hitSlop={8}
-              >
-                <Ionicons
-                  name="information-circle-outline"
-                  size={18}
-                  color={C.textMuted}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${exercise.name}`}
-                onPress={onEditExercise}
-                style={styles.headerIconBtn}
-                hitSlop={8}
-              >
-                <Text style={styles.editBtnDots}>•••</Text>
-              </Pressable>
-            </View>
+            <Text style={styles.exerciseName} numberOfLines={2}>
+              {exercise.name}
+            </Text>
           </View>
 
           {/* Set pill + dots + +/− buttons */}
           <View style={styles.setRow}>
-            <View style={styles.setPill}>
-              <Text style={styles.setPillText}>
-                SET {setIndexInExercise + 1} OF {totalSets}
-              </Text>
-            </View>
-            <View style={styles.dots}>
-              {exercise.sets.map((s, i) => {
-                const isCurrent = i === setIndexInExercise;
-                let dotColor: string = C.surfaceStrong;
-                if (s.completed) dotColor = C.success;
-                else if (s.skipped) dotColor = C.textMuted;
-                else if (isCurrent) dotColor = C.primary;
-                return (
-                  <View
-                    key={s.id}
-                    style={[
-                      styles.dot,
-                      { width: isCurrent ? 18 : 6, backgroundColor: dotColor },
-                    ]}
-                  />
-                );
-              })}
+            <View style={styles.setRowLeft}>
+              <View style={styles.setPill}>
+                <Text style={styles.setPillText}>
+                  SET {setIndexInExercise + 1} OF {totalSets}
+                </Text>
+              </View>
+              <View style={styles.dots}>
+                {exercise.sets.map((s, i) => {
+                  const isCurrent = i === setIndexInExercise;
+                  let dotColor: string = C.surfaceStrong;
+                  if (s.completed) dotColor = C.success;
+                  else if (s.skipped) dotColor = C.textMuted;
+                  else if (isCurrent) dotColor = C.primary;
+                  return (
+                    <View
+                      key={s.id}
+                      style={[
+                        styles.dot,
+                        { width: isCurrent ? 18 : 6, backgroundColor: dotColor },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
             </View>
             <View style={styles.setCountBtns}>
               <Pressable
@@ -621,8 +625,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.55,
     shadowRadius: 30,
     elevation: 10,
-    padding: 18,
-    paddingBottom: 14,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 16,
     overflow: "hidden",
   },
   cardBackplate: {
@@ -668,30 +673,29 @@ const styles = StyleSheet.create({
     color: C.success,
   },
   header: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
     gap: 8,
-    marginTop: 4,
   },
-  headerLeft: {
-    flex: 1,
-    minWidth: 0,
+  headerTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
   },
   eyebrow: {
+    flex: 1,
     fontFamily: F.bold,
     fontSize: 10,
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
     color: C.primary,
     textTransform: "uppercase",
-    marginBottom: 4,
   },
   exerciseName: {
     fontFamily: F.bold,
-    fontSize: 26,
-    lineHeight: 30,
-    letterSpacing: -0.5,
+    fontSize: 24,
+    lineHeight: 28,
+    letterSpacing: -0.4,
     color: C.textPrimary,
+    paddingRight: 4,
   },
   headerActions: {
     flexDirection: "row",
@@ -717,14 +721,22 @@ const styles = StyleSheet.create({
   setRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginTop: 12,
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 18,
+  },
+  setRowLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
   setPill: {
     backgroundColor: C.primary,
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 6,
   },
   setPillText: {
     fontFamily: F.bold,
@@ -736,7 +748,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 5,
     alignItems: "center",
-    flex: 1,
+    flexShrink: 1,
   },
   dot: {
     height: 6,
@@ -744,15 +756,16 @@ const styles = StyleSheet.create({
   },
   setCountBtns: {
     flexDirection: "row",
-    gap: 4,
-    marginLeft: "auto",
+    gap: 6,
+    flexShrink: 0,
   },
   setCountBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: C.borderSoft,
+    backgroundColor: C.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -775,7 +788,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.025)",
     borderWidth: 1,
     borderColor: C.borderSoft,
-    marginTop: 12,
+    marginTop: 16,
   },
   lastLiftLeft: {
     flex: 1,
@@ -806,7 +819,7 @@ const styles = StyleSheet.create({
   inputsArea: {
     flex: 1,
     justifyContent: "center",
-    marginTop: 12,
+    marginTop: 16,
     gap: 12,
   },
   inputBlock: {

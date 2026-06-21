@@ -322,6 +322,85 @@ export interface CohortStats {
   pending_programs: number;
 }
 
+export interface CoachAnalyticsPerson {
+  id: string;
+  name: string;
+  workouts_this_week?: number;
+  last_activity_at?: string | null;
+  reason?: string | null;
+  adherence_pct?: number | null;
+}
+
+export interface CoachAnalyticsQuestion {
+  id: string;
+  client_id?: string | null;
+  client_name: string;
+  preview: string;
+  created_at?: string | null;
+}
+
+export interface CoachAnalyticsCheckIn {
+  id: string;
+  client_id?: string | null;
+  client_name: string;
+  week_start?: string | null;
+  has_photo?: boolean;
+  preview?: string;
+  submitted_at?: string | null;
+}
+
+export interface CoachAnalyticsPhoto {
+  id: string;
+  client_id?: string | null;
+  client_name: string;
+  taken_at?: string | null;
+  angle?: string | null;
+}
+
+export interface CoachAnalyticsRanked {
+  label?: string;
+  name?: string;
+  exercise?: string;
+  topic?: string;
+  count?: number;
+  completions?: number;
+  skips?: number;
+  active_clients?: number;
+  retention_pct?: number;
+  assigned_clients?: number;
+}
+
+export interface CoachAnalytics {
+  money: {
+    subscribers: number;
+    subscribers_by_tier: Record<string, number>;
+    mrr_cents: number;
+    churn_pct_30d: number;
+    cancelled_30d: number;
+    trial_conversions_30d: number;
+    top_programs: { name: string; active_clients: number }[];
+  };
+  people: {
+    active_users: CoachAnalyticsPerson[];
+    falling_off: CoachAnalyticsPerson[];
+    crushing_it: CoachAnalyticsPerson[];
+    questions_needing_attention: CoachAnalyticsQuestion[];
+    check_ins_needing_reply: CoachAnalyticsCheckIn[];
+    progress_photos: CoachAnalyticsPhoto[];
+  };
+  content: {
+    top_completed_workouts: { label: string; completions: number }[];
+    skipped_exercises: { exercise: string; skips: number }[];
+    program_retention: {
+      name: string;
+      retention_pct: number;
+      active_clients: number;
+      assigned_clients: number;
+    }[];
+    top_topics: { topic: string; count: number }[];
+  };
+}
+
 export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
   clients: CohortClient[];
@@ -329,6 +408,7 @@ export interface CohortOverview {
   leads: Record<string, unknown>[];
   upcoming_sessions: Record<string, unknown>[];
   stats: CohortStats;
+  analytics?: CoachAnalytics;
 }
 
 export interface ClientDeepDive {

@@ -282,12 +282,28 @@ export function WorkoutCard({
         </View>
       ) : (
         <>
-          <Text style={styles.workoutTitle}>{routine.title}</Text>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.workoutTitle,
+              isScheduled ? styles.scheduledWorkoutTitle : null,
+            ]}
+          >
+            {routine.title}
+          </Text>
           {routine.description ? (
-            <Text style={styles.workoutDescription}>{routine.description}</Text>
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.workoutDescription,
+                isScheduled ? styles.scheduledWorkoutDescription : null,
+              ]}
+            >
+              {routine.description}
+            </Text>
           ) : null}
 
-          {creatorHandle || sourceUrl ? (
+          {!isScheduled && (creatorHandle || sourceUrl) ? (
             <View style={styles.sourceRow}>
               {creatorHandle ? (
                 <View style={styles.creatorChip}>
@@ -336,6 +352,9 @@ export function WorkoutCard({
               {displayMetaLeft ? (
                 <Text style={styles.workoutMeta}>{displayMetaLeft}</Text>
               ) : null}
+              {displayMetaLeft && displayMetaRight ? (
+                <View style={styles.metaDot} />
+              ) : null}
               {displayMetaRight ? (
                 <Text style={styles.workoutMeta}>{displayMetaRight}</Text>
               ) : null}
@@ -344,12 +363,15 @@ export function WorkoutCard({
         </>
       )}
 
-      <View style={styles.actionRow}>
+      <View style={[styles.actionRow, isScheduled ? styles.scheduledActionRow : null]}>
         <Pressable
           onPress={onStart}
           style={[styles.primaryButton, { backgroundColor: accentColor }]}
         >
           <Text style={styles.primaryButtonText}>Start Session</Text>
+          {!isLastHit ? (
+            <Ionicons color="#FFFFFF" name="play" size={13} />
+          ) : null}
         </Pressable>
         {onSchedule ? (
           <Pressable
@@ -457,19 +479,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     workoutCard: {
       borderRadius: 24,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 22,
-      paddingHorizontal: 22,
-      gap: 12,
+      paddingVertical: 20,
+      paddingHorizontal: 20,
+      gap: 10,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
     scheduledWorkoutCard: {
+      backgroundColor:
+        theme.mode === "dark" ? "#171411" : theme.colors.surface,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.24)"
-          : "rgba(71, 88, 240, 0.18)",
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(71, 88, 240, 0.12)",
     },
     lastHitWorkoutCard: {
       borderColor:
@@ -512,25 +536,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     workoutBadge: {
       borderRadius: 999,
       backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
     },
     scheduledWorkoutBadge: {
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.12)",
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.10)",
     },
     workoutBadgeText: {
-      fontSize: 11,
+      fontSize: 10,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
-      letterSpacing: 1.3,
+      letterSpacing: 1.1,
       textTransform: "uppercase",
     },
     scheduledWorkoutBadgeText: {},
     workoutTitle: {
-      marginTop: 4,
+      marginTop: 2,
       color: theme.colors.textPrimary,
       fontSize: 24,
       lineHeight: 28,
@@ -538,12 +562,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.8,
     },
+    scheduledWorkoutTitle: {
+      marginTop: 0,
+      fontSize: 22,
+      lineHeight: 26,
+      letterSpacing: -0.5,
+    },
     workoutDescription: {
       color: theme.colors.textSecondary,
       fontSize: 14,
-      lineHeight: 21,
+      lineHeight: 20,
       fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontWeight: "500",
+    },
+    scheduledWorkoutDescription: {
+      fontSize: 13,
+      lineHeight: 19,
     },
     sourceRow: {
       flexDirection: "row",
@@ -588,15 +622,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutMetaRow: {
       flexDirection: "row",
-      gap: 24,
+      alignItems: "center",
+      gap: 8,
       flexWrap: "wrap",
       marginTop: 2,
     },
+    metaDot: {
+      width: 3,
+      height: 3,
+      borderRadius: 999,
+      backgroundColor: theme.colors.textMuted,
+      opacity: 0.7,
+    },
     workoutMeta: {
       color: theme.colors.textMuted,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontWeight: "500",
     },
     workoutCardPressed: {
       opacity: 0.88,
@@ -605,16 +647,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     actionRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
-      marginTop: 16,
+      gap: 8,
+      marginTop: 14,
+    },
+    scheduledActionRow: {
+      marginTop: 12,
     },
     primaryButton: {
       flex: 1,
+      flexDirection: "row",
       borderRadius: 999,
       paddingHorizontal: 18,
-      paddingVertical: 14,
+      paddingVertical: 13,
       alignItems: "center",
       justifyContent: "center",
+      gap: 8,
     },
     primaryButtonText: {
       color: "#FFFFFF",
@@ -623,13 +670,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     iconButton: {
-      width: 46,
-      height: 46,
-      borderRadius: 14,
+      width: 44,
+      height: 44,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : theme.colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.10)"
+          : theme.colors.borderSoft,
     },
     iconButtonPressed: {
       opacity: 0.85,

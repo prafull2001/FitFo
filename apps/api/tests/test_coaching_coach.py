@@ -95,6 +95,9 @@ def _patch(store):
     stack.enter_context(
         patch("app.services.coaching_cohort.get_coaching_supabase", return_value=fake)
     )
+    stack.enter_context(
+        patch("app.services.coaching_analytics.get_coaching_supabase", return_value=fake)
+    )
     return stack
 
 

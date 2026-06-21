@@ -12,7 +12,6 @@ import {
 import {
   Camera,
   Dumbbell,
-  Flag,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -21,6 +20,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+
+import { CoachingClientPreview } from "./CoachingClientPreview";
 
 import {
   CoachingApiError,
@@ -45,6 +46,7 @@ import {
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
+import { CoachOverviewPanel } from "./CoachOverviewPanel";
 
 type View = "overview" | "clients" | "programs" | "settings";
 
@@ -351,7 +353,7 @@ export function CoachDashboard() {
             <Menu size={20} />
           </button>
           <h1
-            className="text-lg font-bold text-text-primary"
+            className={`text-lg font-bold text-text-primary ${view === "overview" ? "sr-only" : ""}`}
             style={{ fontFamily: "var(--font-display)" }}
           >
             {navLabels[view]}
@@ -376,7 +378,12 @@ export function CoachDashboard() {
             ) : error ? (
               <p className="text-red-400">{error}</p>
             ) : !overview ? null : view === "overview" ? (
-              <OverviewView overview={overview} stats={stats} onPick={setSelected} />
+              <CoachOverviewPanel
+                overview={overview}
+                stats={stats}
+                onPick={setSelected}
+                onViewAllClients={() => setView("clients")}
+              />
             ) : view === "clients" ? (
               <ClientsTable clients={filteredClients} onPick={setSelected} />
             ) : view === "programs" ? (
@@ -408,65 +415,6 @@ export function CoachDashboard() {
       {selected ? (
         <ClientDrawer client={selected} onClose={() => setSelected(null)} />
       ) : null}
-    </div>
-  );
-}
-
-function OverviewView({
-  overview,
-  stats,
-  onPick,
-}: {
-  overview: CohortOverview;
-  stats: CohortOverview["stats"] | undefined;
-  onPick: (c: CohortClient) => void;
-}) {
-  const needsAttention = overview.clients
-    .filter((c) => c.review_flags.length > 0 || (!c.hit_yesterday && c.workouts_this_week === 0))
-    .slice(0, 6);
-
-  return (
-    <div className="space-y-7">
-      <section className="grid grid-cols-3 gap-3">
-        <StatTile label="Active clients" value={stats?.active_clients ?? 0} />
-        <StatTile label="Hit yesterday" value={stats?.hit_yesterday ?? 0} />
-        <StatTile label="Total clients" value={overview.clients.length} />
-      </section>
-
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-text-primary">
-          <Flag size={15} className="text-primary" /> Needs attention
-        </h2>
-        {needsAttention.length === 0 ? (
-          <div className="rounded-2xl border border-border-soft bg-surface px-5 py-8 text-center text-text-muted">
-            Everyone&apos;s on track. 🎯
-          </div>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {needsAttention.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => onPick(c)}
-                className="flex items-center justify-between rounded-2xl border border-border-soft bg-surface px-4 py-3 text-left transition hover:bg-surface-muted"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-text-primary">{clientLabel(c)}</p>
-                  <p className="truncate text-xs text-text-muted">
-                    last active {relativeTime(c.last_activity_at)}
-                  </p>
-                </div>
-                {c.review_flags.length > 0 ? (
-                  <span className="ml-3 shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text">
-                    {c.review_flags.length} flag{c.review_flags.length > 1 ? "s" : ""}
-                  </span>
-                ) : (
-                  <span className="ml-3 shrink-0 text-xs text-text-muted">inactive</span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
     </div>
   );
 }
@@ -1057,13 +1005,15 @@ function CoachSettingsPanel({
 
       {/* Live mobile preview */}
       <div className="xl:sticky xl:top-8">
-        <CoachProfilePreview
+        <CoachingClientPreview
           name={name}
           brandName={brandName}
           handle={handle}
           bio={bio}
           pitch={pitch}
           photoUrl={photoUrl}
+          specialty={onboarding?.specialties?.[0] ?? null}
+          socialRaw={onboarding?.raw ?? null}
         />
       </div>
     </div>
@@ -1267,114 +1217,3 @@ function OnboardingInfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-/**
- * Phone mock that mirrors the mobile Coaching tab's coach card so the coach
- * sees exactly how they appear to clients while editing.
- */
-function CoachProfilePreview({
-  name,
-  brandName,
-  handle,
-  bio,
-  pitch,
-  photoUrl,
-}: {
-  name: string;
-  brandName: string;
-  handle: string;
-  bio: string;
-  pitch: string;
-  photoUrl: string | null;
-}) {
-  const display = brandName.trim() || name.trim() || "Your coach";
-  return (
-    <div className="mx-auto w-full max-w-[390px]">
-      <p className="mb-3 text-center text-xs font-medium text-text-muted">Client preview</p>
-      <div className="relative flex min-h-[844px] flex-col overflow-hidden rounded-[3rem] border-[10px] border-[#1c1c1e] bg-black shadow-2xl shadow-black/60">
-        {/* Dynamic Island */}
-        <div className="flex shrink-0 justify-center pt-3">
-          <div className="h-[30px] w-[118px] rounded-full bg-black ring-1 ring-white/10" />
-        </div>
-
-        <div className="flex flex-1 flex-col px-5 pb-6 pt-5">
-          <p className="text-[10px] font-bold uppercase tracking-[1.1px] text-primary">Get Help</p>
-          <h3
-            className="mt-1 text-[34px] font-bold leading-[38px] tracking-[-1.4px] text-white"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Coaching
-          </h3>
-
-          {/* coach card — mirrors CoachingScreen */}
-          <div className="mt-4 flex items-center gap-3.5 rounded-[22px] border border-white/10 bg-[#151517] p-4 shadow-lg shadow-black/20">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-black">
-              {photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={photoUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                initialsFrom(display)
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-extrabold uppercase tracking-[1.1px] text-zinc-500">
-                Your coach
-              </p>
-              <p
-                className="truncate text-xl font-bold leading-tight tracking-[-0.4px] text-white"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                {display}
-              </p>
-              {handle.trim() ? (
-                <p className="truncate text-[13px] font-semibold text-zinc-400">@{handle.trim()}</p>
-              ) : null}
-            </div>
-          </div>
-
-          {bio.trim() ? (
-            <p className="mt-3 text-sm leading-relaxed text-zinc-300">{bio.trim()}</p>
-          ) : pitch.trim() ? (
-            <p className="mt-3 text-sm leading-relaxed text-zinc-300">{pitch.trim()}</p>
-          ) : (
-            <p className="mt-3 text-sm leading-relaxed text-zinc-600">
-              Your bio shows here for clients…
-            </p>
-          )}
-
-          <div className="mt-4 flex-1 rounded-[22px] border border-white/10 bg-[#151517] p-[18px]">
-            <p className="text-lg font-bold tracking-[-0.4px] text-white">Your program</p>
-            <p className="mt-1 text-[13px] font-extrabold text-primary">Week 1</p>
-            <div className="mt-3 space-y-3">
-              <div className="rounded-2xl bg-[#1f1f22] p-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[15px] font-bold text-white">Day 1</p>
-                  <span className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-bold text-black">
-                    Mark done
-                  </span>
-                </div>
-                <p className="mt-2 text-[13px] text-zinc-500">Assigned workouts appear here</p>
-              </div>
-              <div className="rounded-2xl bg-[#1f1f22] p-3.5 opacity-70">
-                <p className="text-[15px] font-bold text-white">Day 2</p>
-                <p className="mt-2 text-[13px] text-zinc-500">Rest / no exercises</p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled
-            className="mt-4 flex h-[54px] w-full items-center justify-center gap-2 rounded-[18px] bg-primary text-[15px] font-bold text-black"
-          >
-            Log today&apos;s check-in
-          </button>
-        </div>
-
-        {/* Home indicator */}
-        <div className="flex shrink-0 justify-center pb-2 pt-1">
-          <div className="h-1 w-28 rounded-full bg-white/25" />
-        </div>
-      </div>
-    </div>
-  );
-}

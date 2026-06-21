@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
 ROSTER_COLS = (
@@ -242,6 +243,8 @@ def get_cohort_overview(
     active_count = sum(1 for c in clients if c.get("status") == "active")
     hit_yesterday_count = sum(1 for c in enriched if c["hit_yesterday"])
 
+    analytics = build_coach_analytics(coach_full, clients, enriched)
+
     return {
         "coach": coach_full,
         "clients": enriched,
@@ -253,10 +256,11 @@ def get_cohort_overview(
         "stats": {
             "active_clients": active_count,
             "hit_yesterday": hit_yesterday_count,
-            "unread_messages": 0,
+            "unread_messages": len(analytics["people"]["questions_needing_attention"]),
             "leads": {"total": len(leads)},
             "pending_programs": 0,
         },
+        "analytics": analytics,
     }
 
 
