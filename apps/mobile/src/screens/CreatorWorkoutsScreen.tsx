@@ -356,6 +356,9 @@ function CoachListRows({
   if (creators.length === 0) {
     return (
       <View style={styles.coachEmpty}>
+        <View style={styles.coachEmptyIcon}>
+          <Ionicons color={accent} name="people-outline" size={22} />
+        </View>
         <Text style={styles.coachEmptyTitle}>{emptyTitle}</Text>
         <Text style={styles.coachEmptyBody}>{emptyBody}</Text>
       </View>
@@ -554,8 +557,8 @@ export function CreatorWorkoutsScreen({
         >
           <CoachListRows
             creators={followedCreators}
-            emptyBody="You haven't followed any coaches yet. Browse discover below and tap Follow on a coach page."
-            emptyTitle="Nothing here yet"
+            emptyBody="Follow a coach to see them here."
+            emptyTitle="No coaches yet"
             loading={loading}
             onOpenCreator={onOpenCreator}
             styles={styles}
@@ -572,7 +575,7 @@ export function CreatorWorkoutsScreen({
         >
           <CoachListRows
             creators={discoverCreators}
-            emptyBody="More creators are on the way. Check back soon for new coaches to follow."
+            emptyBody="New coaches are on the way."
             emptyTitle="Nothing here yet"
             loading={loading}
             onOpenCreator={onOpenCreator}
@@ -849,22 +852,38 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontWeight: "500",
     },
     coachEmpty: {
-      paddingVertical: 16,
-      paddingHorizontal: 2,
-      gap: 6,
+      alignItems: "center",
+      paddingVertical: 24,
+      paddingHorizontal: 16,
+      gap: 8,
+    },
+    coachEmptyIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.10)",
+      marginBottom: 4,
     },
     coachEmptyTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontWeight: "800",
+      letterSpacing: -0.2,
     },
     coachEmptyBody: {
+      maxWidth: 250,
       color: theme.colors.textMuted,
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 19,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+      textAlign: "center",
     },
     pressed: {
       opacity: 0.82,
