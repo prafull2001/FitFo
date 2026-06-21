@@ -1,7 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ChangeEvent } from "react";
-import { ArrowLeft, ArrowRight, Camera, Rocket } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
+import { ArrowLeft, ArrowRight, Camera, Globe, Rocket } from "lucide-react";
+
+import { PlatformLogo } from "./PlatformLogos";
 
 import {
   fetchCoachOnboarding,
@@ -57,6 +65,33 @@ function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
   return (name.slice(0, 2) || "?").toUpperCase();
+}
+
+/** Text input with a leading platform/brand logo. */
+function SocialInput({
+  icon,
+  value,
+  onChange,
+  placeholder,
+}: {
+  icon: ReactNode;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3.5 top-1/2 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center text-text-secondary">
+        {icon}
+      </span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={`${inputCls} pl-11`}
+      />
+    </div>
+  );
 }
 
 function toggleMulti(
@@ -266,7 +301,8 @@ export function CoachOnboarding({
     offer.pricing_model !== "free" && offer.pricing_model !== "application";
 
   return (
-    <div className="mx-auto w-full max-w-xl px-5 py-8 sm:px-8">
+    <div className="mx-auto grid w-full max-w-6xl gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:items-start lg:gap-12">
+      <div className="min-w-0">
       <div className="mb-8">
         <div className="mb-2.5 flex items-center justify-between">
           <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
@@ -358,40 +394,35 @@ export function CoachOnboarding({
       {step === 1 ? (
         <StepShell title={meta.title} subtitle={meta.subtitle}>
           <Field label="Instagram" hint="Optional, public">
-            <input
+            <SocialInput
+              icon={<PlatformLogo platform="instagram" className="h-[18px] w-[18px]" />}
               value={pub.social_links?.instagram_url || ""}
-              onChange={(e) =>
-                setPublic({ social_links: { ...pub.social_links, instagram_url: e.target.value } })
-              }
-              className={inputCls}
+              onChange={(v) => setPublic({ social_links: { ...pub.social_links, instagram_url: v } })}
               placeholder="https://instagram.com/you"
             />
           </Field>
           <Field label="TikTok" hint="Optional, public">
-            <input
+            <SocialInput
+              icon={<PlatformLogo platform="tiktok" className="h-[18px] w-[18px]" />}
               value={pub.social_links?.tiktok_url || ""}
-              onChange={(e) =>
-                setPublic({ social_links: { ...pub.social_links, tiktok_url: e.target.value } })
-              }
-              className={inputCls}
+              onChange={(v) => setPublic({ social_links: { ...pub.social_links, tiktok_url: v } })}
+              placeholder="https://tiktok.com/@you"
             />
           </Field>
           <Field label="YouTube" hint="Optional, public">
-            <input
+            <SocialInput
+              icon={<PlatformLogo platform="youtube" className="h-[18px] w-[18px]" />}
               value={pub.social_links?.youtube_url || ""}
-              onChange={(e) =>
-                setPublic({ social_links: { ...pub.social_links, youtube_url: e.target.value } })
-              }
-              className={inputCls}
+              onChange={(v) => setPublic({ social_links: { ...pub.social_links, youtube_url: v } })}
+              placeholder="https://youtube.com/@you"
             />
           </Field>
           <Field label="Website" hint="Optional, public">
-            <input
+            <SocialInput
+              icon={<Globe size={18} strokeWidth={1.8} />}
               value={pub.social_links?.website_url || ""}
-              onChange={(e) =>
-                setPublic({ social_links: { ...pub.social_links, website_url: e.target.value } })
-              }
-              className={inputCls}
+              onChange={(v) => setPublic({ social_links: { ...pub.social_links, website_url: v } })}
+              placeholder="https://yoursite.com"
             />
           </Field>
           <Field label="Total following size" hint="Optional, internal only — across all platforms">
@@ -790,7 +821,9 @@ export function CoachOnboarding({
             </Field>
           </StepShell>
 
-          <CoachOnboardingPreview state={state} />
+          <div className="lg:hidden">
+            <CoachOnboardingPreview state={state} />
+          </div>
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button
@@ -870,6 +903,14 @@ export function CoachOnboarding({
           </button>
         </div>
       )}
+      </div>
+
+      <aside className="hidden lg:sticky lg:top-8 lg:block">
+        <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+          Live preview
+        </p>
+        <CoachOnboardingPreview state={state} />
+      </aside>
     </div>
   );
 }
