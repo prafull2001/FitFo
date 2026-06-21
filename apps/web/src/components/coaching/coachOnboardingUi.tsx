@@ -17,13 +17,17 @@ export function StepShell({
 }) {
   return (
     <div>
-      <h2
-        className="text-[28px] font-bold leading-tight tracking-[-0.5px] text-text-primary sm:text-[32px]"
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        {title}
-      </h2>
-      <p className="mt-2 text-[14.5px] leading-relaxed text-text-secondary">{subtitle}</p>
+      {title ? (
+        <h2
+          className="text-[28px] font-bold leading-tight tracking-[-0.5px] text-text-primary sm:text-[32px]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {title}
+        </h2>
+      ) : null}
+      {subtitle ? (
+        <p className="mt-2 text-[14.5px] leading-relaxed text-text-secondary">{subtitle}</p>
+      ) : null}
       <div className="mt-7 flex flex-col gap-5">{children}</div>
     </div>
   );

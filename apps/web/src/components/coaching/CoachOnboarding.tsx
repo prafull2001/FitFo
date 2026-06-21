@@ -847,6 +847,59 @@ export function CoachOnboarding({
               </StepShell>
             ) : null}
 
+            {step === 9 ? (
+              <StepShell title="" subtitle="">
+                <Field label="Pricing model" required>
+                  <ChipRow
+                    options={PRICING_MODELS}
+                    value={offer.pricing_model || "monthly"}
+                    onPick={(v) =>
+                      setOffer({
+                        pricing_model: v,
+                        price_cents: v === "free" || v === "application" ? 0 : offer.price_cents,
+                      })
+                    }
+                  />
+                </Field>
+                {isPaid ? (
+                  <Field label="Price" required>
+                    <div className="flex max-w-[240px] overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                      <span className="px-4 py-3 text-[18px] font-semibold text-text-muted">$</span>
+                      <input
+                        inputMode="decimal"
+                        value={((offer.price_cents ?? 0) / 100).toString()}
+                        onChange={(e) => {
+                          const n = parseFloat(e.target.value.replace(/[^0-9.]/g, "") || "0");
+                          setOffer({ price_cents: Math.round(n * 100) });
+                        }}
+                        className="min-w-0 flex-1 bg-transparent py-3 text-[18px] font-bold outline-none"
+                      />
+                      <span className="px-4 text-[13.5px] text-text-muted">
+                        {pricingSuffix(offer.pricing_model)}
+                      </span>
+                    </div>
+                  </Field>
+                ) : null}
+                <ToggleField
+                  label="Free trial"
+                  checked={offer.free_trial_enabled ?? false}
+                  onChange={(free_trial_enabled) => setOffer({ free_trial_enabled })}
+                />
+                <ToggleField
+                  label="Sample workout on offer page"
+                  checked={offer.sample_workout_enabled ?? true}
+                  onChange={(sample_workout_enabled) => setOffer({ sample_workout_enabled })}
+                />
+                <Field label="CTA text" required>
+                  <ChipRow
+                    options={CTA_OPTIONS}
+                    value={offer.cta_text || "take_fit_check"}
+                    onPick={(v) => setOffer({ cta_text: v })}
+                  />
+                </Field>
+              </StepShell>
+            ) : null}
+
             {/* -- Navigation ----------------------------------------------- */}
             <div className="mt-9 flex items-center justify-between gap-3">
               {step > 0 ? (
@@ -916,7 +969,51 @@ export function CoachOnboarding({
         </div>
       ) : null}
 
-      {/* Publish overlay -- inserted in Task 5 */}
+      {published ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.82] backdrop-blur-[8px]">
+          <div className="max-w-[380px] px-6 text-center">
+            <div className="relative mx-auto mb-[22px] h-24 w-24">
+              <div
+                className="absolute inset-[-10px] rounded-full border-2 border-[rgba(255,90,20,.3)] border-t-primary"
+                style={{ animation: "fo-ring-spin 1.4s linear infinite" }}
+              />
+              <div
+                className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] text-[44px] text-[#1a0a02] shadow-[0_16px_50px_-10px_rgba(255,90,20,.6)]"
+                style={{ animation: "fo-check-pop 0.6s cubic-bezier(.22,1,.36,1) both" }}
+              >
+                ✓
+              </div>
+            </div>
+            <h2 className="text-[28px] font-black tracking-[-0.5px]">
+              You&apos;re live, {firstName}!
+            </h2>
+            <p className="mx-auto mt-3 max-w-[300px] text-[14.5px] leading-relaxed text-text-muted">
+              Your coach page is published. Share your link and start taking clients.
+            </p>
+            <div className="mt-6 flex justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPublished(false)}
+                className="rounded-[13px] border border-white/[0.14] bg-none px-[22px] py-3 text-sm font-semibold text-text-primary"
+              >
+                Back to edit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(
+                    `https://fitfo.app/c/${state.publicProfile.handle}`,
+                  );
+                  onComplete();
+                }}
+                className="rounded-[13px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-6 py-3 text-sm font-extrabold text-[#1a0a02]"
+              >
+                Copy my link
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
