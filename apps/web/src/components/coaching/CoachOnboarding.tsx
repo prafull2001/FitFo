@@ -858,7 +858,7 @@ export function CoachOnboarding({
       {showPreview ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border-soft bg-bg p-5">
-            <CoachOnboardingPreview state={state} large />
+            <CoachOnboardingPreview state={state} />
             <button
               type="button"
               onClick={() => setShowPreview(false)}
