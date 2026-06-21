@@ -301,7 +301,7 @@ export function CoachOnboarding({
     offer.pricing_model !== "free" && offer.pricing_model !== "application";
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:items-start lg:gap-12">
+    <div className="grid w-full gap-8 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-start lg:gap-14 xl:px-16">
       <div className="min-w-0">
       <div className="mb-8">
         <div className="mb-2.5 flex items-center justify-between">
