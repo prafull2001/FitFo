@@ -920,7 +920,7 @@ export function CoachOnboarding({
                     type="button"
                     disabled={saving}
                     onClick={() => void finish("draft")}
-                    className="rounded-[13px] border border-white/[0.12] bg-none px-[18px] py-[13px] text-sm font-semibold text-text-primary hover:border-primary/40 disabled:opacity-50"
+                    className="rounded-[12px] border border-border-soft px-5 py-3 text-sm font-medium text-text-primary transition hover:border-primary/40 disabled:opacity-50"
                   >
                     Save draft
                   </button>
@@ -928,9 +928,9 @@ export function CoachOnboarding({
                     type="button"
                     disabled={saving}
                     onClick={() => void finish("published")}
-                    className="inline-flex items-center gap-2 rounded-[13px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-6 py-[13px] text-[14.5px] font-extrabold text-[#1a0a02] shadow-[0_8px_24px_-8px_rgba(255,90,20,.6)] disabled:opacity-50"
+                    className="rounded-[12px] bg-primary px-6 py-3 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
                   >
-                    {saving ? "Publishing..." : "Publish coach page 🚀"}
+                    {saving ? "Publishing…" : "Publish coach page"}
                   </button>
                 </div>
               ) : (
