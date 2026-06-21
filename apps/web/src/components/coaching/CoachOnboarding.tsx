@@ -394,7 +394,7 @@ export function CoachOnboarding({
               className={inputCls}
             />
           </Field>
-          <Field label="Rough following size" hint="Optional, internal only">
+          <Field label="Total following size" hint="Optional, internal only — across all platforms">
             <ChipRow
               options={AUDIENCE_SIZES.map((s) => ({ value: s, label: s }))}
               value={priv.rough_following_size || ""}
