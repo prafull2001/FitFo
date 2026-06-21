@@ -1,59 +1,139 @@
+import { forwardRef, useMemo } from "react";
 import {
-  forwardRef } from "react";
-import { Image,
+  Image,
   StyleSheet,
   View,
 } from "react-native";
-import { Text } from "../LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
+import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import {
   STORY_LAYOUT_HEIGHT,
   STORY_LAYOUT_WIDTH,
 } from "../../lib/storyShareLayout";
-import type { WorkoutShareStats } from "../../lib/workoutShareStats";
+import {
+  getWorkoutShareMetricDisplay,
+  type ShareMetricKey,
+  type UnlockedShareMetricKey,
+  type WorkoutShareStats,
+} from "../../lib/workoutShareStats";
 
-/** Logical layout size — captured at 1080×1920 for Instagram Stories. */
+/** Logical layout size - captured at 1080x1920 for Instagram Stories. */
 export { STORY_LAYOUT_HEIGHT, STORY_LAYOUT_WIDTH } from "../../lib/storyShareLayout";
 
+const BLUE_TOP = "#2E4D7B";
+const BLUE_BOT = "#0E1B30";
+const ORANGE = "#FF6B2C";
+
+const METRIC_ICONS: Record<ShareMetricKey, keyof typeof Ionicons.glyphMap> = {
+  volume: "barbell-outline",
+  duration: "time-outline",
+  calories: "flame-outline",
+  prs: "trophy-outline",
+  sets: "checkbox-outline",
+  bpm: "heart-outline",
+};
+
 interface WorkoutStoryShareCanvasProps {
-  backgroundUri: string;
   stats: WorkoutShareStats;
+  selectedMetricKeys: readonly UnlockedShareMetricKey[];
+  heroMetricKey: UnlockedShareMetricKey | null;
+  highlightedSetId?: string | null;
 }
 
 const WorkoutStoryShareCanvas = forwardRef<View, WorkoutStoryShareCanvasProps>(
-  function WorkoutStoryShareCanvas({ backgroundUri, stats }, ref) {
-    const volumeValue = stats.volumeLabel ?? stats.setsLabel;
+  function WorkoutStoryShareCanvas(
+    { stats, selectedMetricKeys, heroMetricKey, highlightedSetId = null },
+    ref,
+  ) {
+    const selectedMetrics = useMemo(
+      () =>
+        selectedMetricKeys
+          .map((key) => getWorkoutShareMetricDisplay(stats, key))
+          .filter((metric) => metric.available && !metric.locked),
+      [selectedMetricKeys, stats],
+    );
+    const heroMetric =
+      selectedMetrics.find((metric) => metric.key === heroMetricKey) ??
+      selectedMetrics[0] ??
+      null;
+    const chipMetrics = selectedMetrics.filter((metric) => metric.key !== heroMetric?.key);
+    const highlightedSet =
+      highlightedSetId
+        ? stats.highlightSets.find((set) => set.id === highlightedSetId) ?? null
+        : null;
+    const hasMetrics = selectedMetrics.length > 0;
 
     return (
       <View ref={ref} collapsable={false} style={styles.canvas}>
-        <Image
-          resizeMode="cover"
-          source={{ uri: backgroundUri }}
-          style={styles.backgroundImage}
-        />
         <LinearGradient
-          colors={["rgba(0, 0, 0, 0.08)", "rgba(0, 0, 0, 0.55)"]}
-          style={styles.scrim}
+          colors={[BLUE_TOP, BLUE_BOT]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.background}
         />
+
         <View style={styles.content}>
-          <Image
-            resizeMode="contain"
-            source={require("../../../assets/vector-no-bg.png")}
-            style={styles.logo}
-          />
+          <View style={styles.brandBlock}>
+            <Image
+              resizeMode="contain"
+              source={require("../../../assets/vector-no-bg.png")}
+              style={styles.logo}
+            />
+            <Text style={styles.trackedWith}>tracked with fitfo</Text>
+          </View>
 
-          <Text style={styles.trackedWith}>tracked with fitfo</Text>
+          {hasMetrics && heroMetric ? (
+            <View style={styles.metricBlock}>
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.66}
+                numberOfLines={1}
+                style={styles.heroValue}
+              >
+                {heroMetric.value}
+              </Text>
+              <Text numberOfLines={1} style={styles.heroLabel}>
+                {heroMetric.label}
+              </Text>
 
-          <Text style={styles.statValue}>{volumeValue}</Text>
-          {stats.volumeLabel ? (
-            <Text style={styles.statLabel}>volume lifted</Text>
-          ) : null}
+              {chipMetrics.length > 0 ? (
+                <View style={styles.chipWrap}>
+                  {chipMetrics.map((metric) => (
+                    <View key={metric.key} style={styles.metricChip}>
+                      <Ionicons
+                        color="rgba(255, 248, 245, 0.9)"
+                        name={METRIC_ICONS[metric.key]}
+                        size={14}
+                      />
+                      <Text numberOfLines={1} style={styles.metricChipText}>
+                        {metric.value}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
-          <Text numberOfLines={2} style={styles.workoutName}>
-            {stats.title}
-          </Text>
+              {highlightedSet ? (
+                <View style={styles.setCard}>
+                  <Text style={styles.setEyebrow}>★ SET OF THE DAY</Text>
+                  <Text numberOfLines={1} style={styles.setName}>
+                    {highlightedSet.exerciseName}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.setDetail}>
+                    {highlightedSet.valueLabel}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.emptyBlock}>
+              <Ionicons color={ORANGE} name="sparkles-outline" size={26} />
+              <Text style={styles.emptyText}>Pick at least one metric below</Text>
+            </View>
+          )}
 
           <View style={styles.storePill}>
             <Text style={styles.storePillText}>get fitfo</Text>
@@ -64,89 +144,155 @@ const WorkoutStoryShareCanvas = forwardRef<View, WorkoutStoryShareCanvasProps>(
   },
 );
 
-const stickerTextShadow = {
-  textShadowColor: "rgba(0, 0, 0, 0.55)",
-  textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 4,
-};
-
 const styles = StyleSheet.create({
   canvas: {
     width: STORY_LAYOUT_WIDTH,
     height: STORY_LAYOUT_HEIGHT,
     overflow: "hidden",
-    backgroundColor: "#0E0E0E",
+    backgroundColor: BLUE_BOT,
   },
-  backgroundImage: {
-    ...StyleSheet.absoluteFillObject,
-    width: STORY_LAYOUT_WIDTH,
-    height: STORY_LAYOUT_HEIGHT,
-  },
-  scrim: {
+  background: {
     ...StyleSheet.absoluteFillObject,
   },
   content: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 8,
+    paddingHorizontal: 28,
+    paddingTop: 82,
+    paddingBottom: 96,
+  },
+  brandBlock: {
+    alignItems: "center",
+    gap: 12,
   },
   logo: {
-    width: 96,
-    height: 30,
+    width: 32,
+    height: 32,
   },
   trackedWith: {
     fontFamily: F.medium,
-    fontSize: 12,
-    color: "rgba(255, 248, 245, 0.92)",
-    letterSpacing: 0.4,
+    fontSize: 18,
+    lineHeight: 22,
+    color: "rgba(255, 248, 245, 0.88)",
     textAlign: "center",
-    ...stickerTextShadow,
   },
-  statValue: {
-    fontFamily: F.black,
-    fontSize: 44,
-    lineHeight: 48,
+  metricBlock: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 20,
+    paddingBottom: 8,
+  },
+  heroValue: {
+    width: "100%",
+    fontFamily: F.condensedBlack,
+    fontSize: 78,
+    lineHeight: 86,
     color: "#FFF8F5",
-    letterSpacing: -0.8,
     textAlign: "center",
-    ...stickerTextShadow,
   },
-  statLabel: {
+  heroLabel: {
+    marginTop: -18,
     fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    color: "#FF8238",
+    fontSize: 15,
+    letterSpacing: 3,
+    color: ORANGE,
     textAlign: "center",
     textTransform: "uppercase",
-    ...stickerTextShadow,
   },
-  workoutName: {
-    fontFamily: F.display,
-    fontSize: 22,
-    lineHeight: 26,
-    color: "#FFF8F5",
-    letterSpacing: -0.4,
-    maxWidth: 300,
-    textAlign: "center",
-    ...stickerTextShadow,
+  chipWrap: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 2,
   },
-  storePill: {
+  metricChip: {
+    minHeight: 34,
+    maxWidth: 132,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "rgba(255, 130, 56, 0.7)",
+    borderColor: "rgba(255, 248, 245, 0.24)",
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginTop: 4,
+  },
+  metricChipText: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: "#FFF8F5",
+    maxWidth: 96,
+  },
+  setCard: {
+    width: "78%",
+    minHeight: 110,
+    borderRadius: 18,
+    borderWidth: 1.4,
+    borderColor: ORANGE,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    gap: 6,
+  },
+  setEyebrow: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 2.4,
+    color: ORANGE,
+    textTransform: "uppercase",
+  },
+  setName: {
+    width: "100%",
+    fontFamily: F.bold,
+    fontSize: 20,
+    color: "#FFF8F5",
+    textAlign: "center",
+  },
+  setDetail: {
+    width: "100%",
+    fontFamily: F.medium,
+    fontSize: 17,
+    color: "rgba(255, 248, 245, 0.78)",
+    textAlign: "center",
+  },
+  emptyBlock: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  emptyText: {
+    maxWidth: 230,
+    fontFamily: F.bold,
+    fontSize: 20,
+    lineHeight: 26,
+    color: "#FFF8F5",
+    textAlign: "center",
+  },
+  storePill: {
+    minWidth: 158,
+    minHeight: 56,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: ORANGE,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
   },
   storePillText: {
     fontFamily: F.bold,
-    fontSize: 11,
-    color: "#FF8238",
-    letterSpacing: 0.3,
+    fontSize: 20,
+    color: ORANGE,
+    letterSpacing: 0.2,
     textAlign: "center",
-    ...stickerTextShadow,
   },
 });
 

@@ -1,8 +1,9 @@
 import {
+  type RefObject,
   useEffect,
   useMemo,
-  useRef,
-  useState } from "react";
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,11 +18,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import WorkoutShareSticker from "../components/workout/WorkoutShareSticker";
-import { pickStoryBackgroundPhoto } from "../lib/pickStoryBackgroundPhoto";
+import {
+  ShareCustomizerModal,
+  type ShareCustomizerSelection,
+} from "../components/workout/ShareCustomizerModal";
 import {
   isInstagramStoriesShareAvailable,
-  shareStickerViewToInstagramStories,
+  shareStoryCardViewToInstagramStories,
 } from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
@@ -29,10 +32,6 @@ import {
 } from "../lib/workoutProgressInsights";
 import {
   buildWorkoutShareStats,
-  getDefaultStickerStatKey,
-  getStickerStatDisplay,
-  getStickerStatOptions,
-  type StickerStatKey,
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
@@ -88,22 +87,13 @@ export function WorkoutCelebrationScreen({
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets.bottom);
-  const stickerCaptureRef = useRef<View>(null);
   const [isSharing, setIsSharing] = useState(false);
+  const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
     () => buildWorkoutShareStats(workout, durationSec, liftSnapshots),
     [durationSec, liftSnapshots, workout],
-  );
-
-  const [selectedStatKey, setSelectedStatKey] = useState<StickerStatKey>(
-    () => getDefaultStickerStatKey(stats),
-  );
-  const stickerStatOptions = useMemo(() => getStickerStatOptions(stats), [stats]);
-  const selectedStickerStat = useMemo(
-    () => getStickerStatDisplay(stats, selectedStatKey),
-    [stats, selectedStatKey],
   );
 
   const progressInsights = useMemo(
@@ -135,36 +125,37 @@ export function WorkoutCelebrationScreen({
     workout.id,
   ]);
 
-  const handleShare = async () => {
+  const handleShare = async (
+    captureRef: RefObject<View | null>,
+    selection: ShareCustomizerSelection,
+  ) => {
     if (isSharing || !instagramShareAvailable) {
       return;
     }
 
     setIsSharing(true);
 
-    const backgroundImageUri = await pickStoryBackgroundPhoto();
-    if (!backgroundImageUri) {
-      setIsSharing(false);
-      return;
-    }
-
     posthog.capture("workout_share_started", {
       workout_id: workout.id,
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
-      has_background_photo: true,
+      has_background_photo: false,
+      selected_metrics: selection.selectedMetricKeys,
+      hero_metric: selection.heroMetricKey,
+      has_highlighted_set: Boolean(selection.highlightedSetId),
     });
 
-    const result = await shareStickerViewToInstagramStories(
-      stickerCaptureRef,
-      backgroundImageUri,
-    );
+    const result = await shareStoryCardViewToInstagramStories(captureRef);
     setIsSharing(false);
 
     if (result.ok) {
+      setIsShareCustomizerVisible(false);
       posthog.capture("workout_share_completed", {
         workout_id: workout.id,
         destination: "instagram_stories",
+        selected_metrics: selection.selectedMetricKeys,
+        hero_metric: selection.heroMetricKey,
+        has_highlighted_set: Boolean(selection.highlightedSetId),
       });
       return;
     }
@@ -292,56 +283,11 @@ export function WorkoutCelebrationScreen({
           </View>
         ) : null}
 
-        {instagramShareAvailable ? (
-          <View style={styles.statPickerCard}>
-            <Text style={styles.statPickerHeading}>WHAT TO SHARE</Text>
-            <View style={styles.statPickerGrid}>
-              {stickerStatOptions.map((opt) => (
-                <Pressable
-                  key={opt.key}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: opt.key === selectedStatKey, disabled: !opt.available }}
-                  disabled={!opt.available}
-                  onPress={() => setSelectedStatKey(opt.key)}
-                  style={({ pressed }) => [
-                    styles.statPickerCell,
-                    opt.key === selectedStatKey && styles.statPickerCellSelected,
-                    !opt.available && styles.statPickerCellDisabled,
-                    pressed && opt.available && styles.statPickerCellPressed,
-                  ]}
-                >
-                  <Text style={[styles.statPickerValue, !opt.available && styles.statPickerValueMuted]}>
-                    {opt.available ? opt.value : "–"}
-                  </Text>
-                  <Text style={[styles.statPickerLabel, !opt.available && styles.statPickerLabelMuted]}>
-                    {opt.label}
-                  </Text>
-                  {opt.key === selectedStatKey ? (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={16}
-                      color={theme.colors.primary}
-                      style={styles.statPickerCheck}
-                    />
-                  ) : null}
-                </Pressable>
-              ))}
-              {/* Heart rate — coming soon */}
-              <View style={[styles.statPickerCell, styles.statPickerCellDisabled]}>
-                <Text style={styles.statPickerValueMuted}>– bpm</Text>
-                <Text style={styles.statPickerLabelMuted}>avg heart rate</Text>
-                <View style={styles.comingSoonBadge}>
-                  <Text style={styles.comingSoonText}>COMING SOON</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        ) : null}
       </ScrollView>
 
       <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
-          snap your pic, we&apos;ll add your stats on top. tag{" "}
+          choose the win you want up front. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
           {" "}if you feel like it. might repost.
         </Text>
@@ -351,7 +297,7 @@ export function WorkoutCelebrationScreen({
           accessibilityLabel="Share workout to Instagram Stories"
           disabled={isSharing || !instagramShareAvailable}
           onPress={() => {
-            void handleShare();
+            setIsShareCustomizerVisible(true);
           }}
           style={({ pressed }) => [
             styles.shareButton,
@@ -410,13 +356,17 @@ export function WorkoutCelebrationScreen({
         </Pressable>
       </View>
 
-      <View pointerEvents="none" style={styles.offscreenSticker}>
-        <WorkoutShareSticker
-          ref={stickerCaptureRef}
-          stats={stats}
-          stickerStat={selectedStickerStat}
-        />
-      </View>
+      <ShareCustomizerModal
+        isSharing={isSharing}
+        onClose={() => {
+          if (!isSharing) {
+            setIsShareCustomizerVisible(false);
+          }
+        }}
+        onShare={handleShare}
+        stats={stats}
+        visible={isShareCustomizerVisible}
+      />
     </View>
   );
 }
@@ -725,94 +675,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontSize: 15,
       color: theme.colors.primary,
       letterSpacing: 0.2,
-    },
-    statPickerCard: {
-      width: "100%",
-      maxWidth: 360,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      gap: 12,
-    },
-    statPickerHeading: {
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 1.4,
-      color: theme.colors.textMuted,
-      textAlign: "center",
-    },
-    statPickerGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-    },
-    statPickerCell: {
-      width: "47%",
-      flexGrow: 1,
-      minHeight: 64,
-      borderRadius: 12,
-      backgroundColor: theme.colors.background,
-      borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
-      paddingHorizontal: 10,
-      paddingVertical: 10,
-      gap: 2,
-      justifyContent: "center",
-    },
-    statPickerCellSelected: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.mode === "dark"
-        ? "rgba(255, 111, 34, 0.10)"
-        : "rgba(255, 111, 34, 0.07)",
-    },
-    statPickerCellDisabled: {
-      opacity: 0.45,
-    },
-    statPickerCellPressed: {
-      opacity: 0.75,
-    },
-    statPickerValue: {
-      fontFamily: F.bold,
-      fontSize: 16,
-      letterSpacing: -0.3,
-      color: theme.colors.textPrimary,
-    },
-    statPickerValueMuted: {
-      color: theme.colors.textMuted,
-    },
-    statPickerLabel: {
-      fontFamily: F.medium,
-      fontSize: 11,
-      color: theme.colors.textSecondary,
-    },
-    statPickerLabelMuted: {
-      color: theme.colors.textMuted,
-    },
-    statPickerCheck: {
-      position: "absolute",
-      top: 8,
-      right: 8,
-    },
-    comingSoonBadge: {
-      marginTop: 4,
-      alignSelf: "flex-start",
-      backgroundColor: theme.colors.surfaceStrong,
-      borderRadius: 4,
-      paddingHorizontal: 5,
-      paddingVertical: 2,
-    },
-    comingSoonText: {
-      fontFamily: F.bold,
-      fontSize: 8,
-      letterSpacing: 0.8,
-      color: theme.colors.textMuted,
-    },
-    offscreenSticker: {
-      position: "absolute",
-      left: -5000,
-      top: 0,
     },
   });

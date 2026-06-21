@@ -819,6 +819,11 @@ export function ActiveWorkoutScreen({
                         ? () => setEditingExerciseId(item.exercise.id)
                         : () => {}
                     }
+                    onOpenFormGuide={
+                      isTop
+                        ? () => setFormGuideExercise(item.exercise.name)
+                        : () => {}
+                    }
                     lastLiftLabel={
                       resolveLastLiftLabel
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)

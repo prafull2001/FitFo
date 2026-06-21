@@ -47,6 +47,7 @@ interface WorkoutSetCardProps {
   onAddSet: () => void;
   onRemoveSet: () => void;
   onEditExercise: () => void;
+  onOpenFormGuide: () => void;
   lastLiftLabel?: string | null;
   personalRecordLabel?: string | null;
   suggestedNextSet?: SuggestedNextSet | null;
@@ -78,6 +79,7 @@ export default function WorkoutSetCard({
   onAddSet,
   onRemoveSet,
   onEditExercise,
+  onOpenFormGuide,
   lastLiftLabel,
   personalRecordLabel,
   suggestedNextSet,
@@ -235,9 +237,30 @@ export default function WorkoutSetCard({
               </Text>
               <Text style={styles.exerciseName}>{exercise.name}</Text>
             </View>
-            <Pressable onPress={onEditExercise} style={styles.editBtn} hitSlop={8}>
-              <Text style={styles.editBtnDots}>•••</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`View form guide for ${exercise.name}`}
+                onPress={onOpenFormGuide}
+                style={styles.headerIconBtn}
+                hitSlop={8}
+              >
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={C.textMuted}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${exercise.name}`}
+                onPress={onEditExercise}
+                style={styles.headerIconBtn}
+                hitSlop={8}
+              >
+                <Text style={styles.editBtnDots}>•••</Text>
+              </Pressable>
+            </View>
           </View>
 
           {/* Set pill + dots + +/− buttons */}
@@ -670,7 +693,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     color: C.textPrimary,
   },
-  editBtn: {
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 0,
+  },
+  headerIconBtn: {
     width: 34,
     height: 34,
     borderRadius: 12,
@@ -679,7 +708,6 @@ const styles = StyleSheet.create({
     borderColor: C.borderSoft,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
   },
   editBtnDots: {
     fontSize: 14,
