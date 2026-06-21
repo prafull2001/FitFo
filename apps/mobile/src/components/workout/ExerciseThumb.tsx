@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { Image as RNImage, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+import { useExerciseFormGuide } from "../../hooks/useExerciseFormGuide";
 import { getExerciseImage } from "../../lib/workoutImages";
 import { getTheme, type ThemeMode } from "../../theme";
 
@@ -17,6 +18,7 @@ const SIZE_CONFIG: Record<
 
 interface ExerciseThumbProps {
   exerciseName: string;
+  exerciseId?: string;
   /** Zero-based position in the workout exercise list. */
   index: number;
   posterUrl?: string;
@@ -27,6 +29,7 @@ interface ExerciseThumbProps {
 
 export function ExerciseThumb({
   exerciseName,
+  exerciseId,
   index: _index,
   posterUrl,
   size = "compact",
@@ -36,6 +39,12 @@ export function ExerciseThumb({
   const theme = getTheme(themeMode);
   const accent = accentColor ?? theme.colors.primary;
   const { box, radius, iconSize } = SIZE_CONFIG[size];
+  const { data, isLoading } = useExerciseFormGuide(
+    exerciseName,
+    exerciseId,
+    !posterUrl,
+  );
+  const resolvedPosterUrl = posterUrl ?? data?.poster_url ?? undefined;
 
   const containerStyle = [
     styles.thumb,
@@ -48,16 +57,28 @@ export function ExerciseThumb({
     },
   ];
 
-  // Prefer R2 poster from API
-  if (posterUrl) {
+  // Prefer the API poster; it comes from the same resolved exercise as the form guide video.
+  if (resolvedPosterUrl) {
     return (
       <View style={containerStyle}>
         <Image
-          source={{ uri: posterUrl }}
+          source={{ uri: resolvedPosterUrl }}
           style={{ width: box, height: box, borderRadius: radius }}
           contentFit="cover"
         />
       </View>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <ExercisePlaceholder
+        accent={accent}
+        box={box}
+        iconSize={iconSize}
+        radius={radius}
+        themeMode={theme.mode}
+      />
     );
   }
 
@@ -77,6 +98,30 @@ export function ExerciseThumb({
 
   // Placeholder icon
   return (
+    <ExercisePlaceholder
+      accent={accent}
+      box={box}
+      iconSize={iconSize}
+      radius={radius}
+      themeMode={theme.mode}
+    />
+  );
+}
+
+function ExercisePlaceholder({
+  accent,
+  box,
+  iconSize,
+  radius,
+  themeMode,
+}: {
+  accent: string;
+  box: number;
+  iconSize: number;
+  radius: number;
+  themeMode: ThemeMode;
+}) {
+  return (
     <View
       style={[
         styles.placeholder,
@@ -85,11 +130,11 @@ export function ExerciseThumb({
           height: box,
           borderRadius: radius,
           borderColor:
-            theme.mode === "dark"
+            themeMode === "dark"
               ? "rgba(255, 111, 34, 0.28)"
               : "rgba(71, 88, 240, 0.22)",
           backgroundColor:
-            theme.mode === "dark"
+            themeMode === "dark"
               ? "rgba(255, 111, 34, 0.1)"
               : "rgba(71, 88, 240, 0.08)",
         },
