@@ -16,6 +16,7 @@ import {
   coachInitials,
   type CoachSummary,
 } from "@/components/admin/coachAdminShared";
+import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
@@ -392,33 +393,14 @@ export default function AdminCoachingPage() {
                           </span>
                         </td>
                         <td className="px-5 py-4 sm:px-6">
-                          <div
-                            className="flex flex-wrap gap-2"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => openPasswordDialog(c)}
-                              className="rounded-lg border border-border-soft px-2.5 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
-                            >
-                              Password
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void toggleActive(c)}
-                              className="rounded-lg border border-border-soft px-2.5 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
-                            >
-                              {c.active ? "Deactivate" : "Activate"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingId === c.id}
-                              onClick={() => void deleteCoach(c)}
-                              className="rounded-lg border border-red-500/30 px-2.5 py-1.5 text-xs font-medium text-red-300 transition hover:border-red-400/50 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {deletingId === c.id ? "Deleting…" : "Delete"}
-                            </button>
-                          </div>
+                          <CoachActionsMenu
+                            variant="icon"
+                            active={c.active}
+                            deleting={deletingId === c.id}
+                            onPassword={() => openPasswordDialog(c)}
+                            onToggleActive={() => void toggleActive(c)}
+                            onDelete={() => void deleteCoach(c)}
+                          />
                         </td>
                       </tr>
                     ))
