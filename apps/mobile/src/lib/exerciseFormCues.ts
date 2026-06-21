@@ -258,3 +258,79 @@ export function resolveWorkoutFormCue({
 
   return joinUniqueCues(coachingCue, mechanicalCue);
 }
+
+function getPrimarySetTarget(
+  sets: Array<{ targetReps?: number | null; targetDurationSec?: number | null }>,
+): { targetReps: number | null; targetDurationSec: number | null } {
+  const first = sets[0];
+  if (!first) {
+    return { targetReps: null, targetDurationSec: null };
+  }
+
+  return {
+    targetReps: first.targetReps ?? null,
+    targetDurationSec: first.targetDurationSec ?? null,
+  };
+}
+
+/** Split a composite cue into display lines and drop targets already shown elsewhere. */
+export function formatCoachCueLines(
+  cue: string,
+  options?: {
+    targetReps?: number | null;
+    targetDurationSec?: number | null;
+  },
+): string[] {
+  const { targetReps = null, targetDurationSec = null } = options ?? {};
+
+  return cue
+    .split(" · ")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => {
+      if (targetReps != null && new RegExp(`^Hit ${targetReps} reps$`, "i").test(line)) {
+        return false;
+      }
+
+      if (
+        targetDurationSec != null &&
+        new RegExp(`^Hold steady for ${targetDurationSec}s$`, "i").test(line)
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+}
+
+export function resolveCoachCueLines({
+  exerciseName,
+  exerciseNotes,
+  sets = [],
+  targetReps,
+  targetDurationSec,
+}: {
+  exerciseName: string;
+  exerciseNotes?: string | null;
+  sets?: Array<{ targetReps?: number | null; targetDurationSec?: number | null }>;
+  targetReps?: number | null;
+  targetDurationSec?: number | null;
+}): string[] {
+  const primaryTarget =
+    targetReps != null || targetDurationSec != null
+      ? { targetReps: targetReps ?? null, targetDurationSec: targetDurationSec ?? null }
+      : getPrimarySetTarget(sets);
+
+  const cue = resolveWorkoutFormCue({
+    exerciseName,
+    exerciseNotes,
+    targetReps: primaryTarget.targetReps,
+    targetDurationSec: primaryTarget.targetDurationSec,
+  });
+
+  if (!cue) {
+    return [];
+  }
+
+  return formatCoachCueLines(cue, primaryTarget);
+}

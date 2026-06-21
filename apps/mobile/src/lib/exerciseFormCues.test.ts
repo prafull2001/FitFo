@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   alignRepMentionsWithTarget,
   extractCoachingSegments,
+  formatCoachCueLines,
   getExerciseFormCue,
+  resolveCoachCueLines,
   resolveWorkoutFormCue,
 } from "./exerciseFormCues";
 
@@ -85,5 +87,23 @@ describe("exerciseFormCues", () => {
         exerciseNotes: null,
       }),
     ).toBeNull();
+  });
+
+  it("drops rep targets already shown in the exercise subtitle", () => {
+    expect(
+      formatCoachCueLines("Lead with elbows, no swinging · Hit 8 reps", {
+        targetReps: 8,
+      }),
+    ).toEqual(["Lead with elbows, no swinging"]);
+  });
+
+  it("turns generic imported notes into contextual cue lines", () => {
+    expect(
+      resolveCoachCueLines({
+        exerciseName: "Cable Lateral Raises",
+        exerciseNotes: "Target 6-8 reps for each working set.",
+        sets: [{ targetReps: 8 }],
+      }),
+    ).toEqual(["Lead with elbows, no swinging"]);
   });
 });

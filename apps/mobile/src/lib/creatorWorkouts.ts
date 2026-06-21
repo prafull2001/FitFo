@@ -474,13 +474,17 @@ export function getCreatorSocialLinks(
 ): CreatorSocialLinks {
   let tiktok: string | null = null;
   let instagram: string | null = null;
+
   for (const url of creator.profileUrls) {
-    if (tiktok === null && url.includes("tiktok.com")) {
+    const lower = url.toLowerCase();
+    if (tiktok === null && lower.includes("tiktok.com")) {
       tiktok = url;
-    } else if (instagram === null && url.includes("instagram.com")) {
+    }
+    if (instagram === null && lower.includes("instagram.com")) {
       instagram = url;
     }
   }
+
   return { tiktok, instagram };
 }
 
@@ -560,31 +564,53 @@ function deriveDescription(
   return parts.join(" · ") || "Creator workout";
 }
 
-function profileUrlsFor(
-  platform: string | null,
-  handle: string | null,
-): string[] {
-  if (!handle) return [];
-  const clean = handle.replace(/^@/, "");
-  if (platform === "instagram") {
-    return [`https://www.instagram.com/${clean}`];
+function defaultProfileUrlsForHandle(handle: string | null | undefined): string[] {
+  if (!handle?.trim()) {
+    return [];
   }
-  return [`https://www.tiktok.com/@${clean}`];
+
+  const clean = handle.replace(/^@/, "").trim();
+  return [
+    `https://www.tiktok.com/@${clean}`,
+    `https://www.instagram.com/${clean}`,
+  ];
+}
+
+function dedupeProfileUrls(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const deduped: string[] = [];
+
+  for (const url of urls) {
+    const trimmed = url.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    deduped.push(trimmed);
+  }
+
+  return deduped;
 }
 
 function buildProfileUrls(creator: CreatorWorkoutApiCreator): string[] {
+  const bundled = bundledCatalogMatch(creator.handle, creator.id);
   const links = creator.social_links ?? {};
   const urls: string[] = [];
+
   for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
     const url = links[key];
     if (typeof url === "string" && url.trim()) {
       urls.push(url.trim());
     }
   }
-  if (urls.length > 0) {
-    return urls;
+
+  if (bundled?.profileUrls?.length) {
+    urls.push(...bundled.profileUrls);
   }
-  return profileUrlsFor(creator.platform, creator.handle);
+
+  urls.push(...defaultProfileUrlsForHandle(creator.handle));
+
+  return dedupeProfileUrls(urls);
 }
 
 export function buildCreatorWorkoutCatalogFromApi(

@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
+import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutMeta,
@@ -194,11 +195,11 @@ export function WorkoutSummaryScreen({
 
         <View style={styles.heroStats}>
           <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Volume</Text>
+            <Text style={styles.heroStatLabel}>{meta.heroStatLeftLabel}</Text>
             <Text style={styles.heroStatValue}>{meta.metaLeft}</Text>
           </View>
           <View style={styles.heroStatCard}>
-            <Text style={styles.heroStatLabel}>Logged</Text>
+            <Text style={styles.heroStatLabel}>{meta.heroStatRightLabel}</Text>
             <Text style={styles.heroStatValue}>{meta.metaRight}</Text>
           </View>
         </View>
@@ -221,7 +222,7 @@ export function WorkoutSummaryScreen({
                 pressed && canReplaySession ? styles.startWorkoutButtonPressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.surface} name="play-circle" size={18} />
+              <Ionicons color={theme.mode === "dark" ? "#151515" : theme.colors.surface} name="play-circle" size={18} />
               <Text style={styles.startWorkoutButtonText}>Start this workout again</Text>
             </Pressable>
           ) : null}
@@ -287,12 +288,12 @@ export function WorkoutSummaryScreen({
                   </View>
                 </View>
 
-                {exercise.notes ? (
-                  <View style={styles.exerciseNoteCard}>
-                    <Text style={styles.exerciseNoteLabel}>Coach Notes</Text>
-                    <Text style={styles.exerciseNoteBody}>{exercise.notes}</Text>
-                  </View>
-                ) : null}
+                <CoachNotesCard
+                  exerciseName={exercise.name}
+                  exerciseNotes={exercise.notes}
+                  sets={exercise.sets}
+                  themeMode={themeMode}
+                />
 
                 <View style={styles.setList}>
                   {exercise.sets.map((set) => {
@@ -432,13 +433,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     heroCard: {
       borderRadius: theme.radii.xlarge,
-      backgroundColor: theme.colors.primary,
+      backgroundColor: theme.colors.surface,
       padding: 22,
       gap: 10,
-      ...theme.shadows.primary,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      ...theme.shadows.card,
     },
     eyebrow: {
-      color: theme.colors.primarySoftText,
+      color: theme.colors.primary,
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -446,20 +449,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textTransform: "uppercase",
     },
     title: {
-      color: theme.colors.surface,
+      color: theme.colors.textPrimary,
       fontSize: 34,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       letterSpacing: -1.2,
     },
     completedAt: {
-      color: theme.colors.primarySoftText,
+      color: theme.colors.textMuted,
       fontSize: 13,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
     summary: {
-      color: theme.colors.surface,
+      color: theme.colors.textSecondary,
       fontSize: 15,
       lineHeight: 22,
       fontFamily: "Satoshi-Regular",
@@ -473,12 +476,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     heroStatCard: {
       flex: 1,
       borderRadius: theme.radii.large,
-      backgroundColor: "rgba(255, 255, 255, 0.14)",
+      backgroundColor: theme.colors.surfaceMuted,
       padding: 14,
       gap: 4,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
     },
     heroStatLabel: {
-      color: theme.colors.primarySoftText,
+      color: theme.colors.textMuted,
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
@@ -486,7 +491,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.8,
     },
     heroStatValue: {
-      color: theme.colors.surface,
+      color: theme.colors.textPrimary,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -503,7 +508,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 20,
       backgroundColor: theme.colors.primary,
       paddingHorizontal: 20,
-      ...theme.shadows.primary,
     },
     startWorkoutButtonDisabled: {
       opacity: 0.5,
@@ -512,7 +516,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.88,
     },
     startWorkoutButtonText: {
-      color: theme.colors.surface,
+      color: theme.mode === "dark" ? "#151515" : theme.colors.surface,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
@@ -526,9 +530,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minHeight: 56,
       borderRadius: 20,
       paddingHorizontal: 20,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 2,
-      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
     },
     scheduleOutlineButtonDisabled: {
       opacity: 0.65,
@@ -568,10 +572,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     sectionTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 26,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -0.6,
+      fontSize: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.4,
     },
     detailCard: {
       borderRadius: theme.radii.large,
@@ -693,27 +697,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-    },
-    exerciseNoteCard: {
-      borderRadius: theme.radii.medium,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 14,
-      gap: 6,
-    },
-    exerciseNoteLabel: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1,
-      textTransform: "uppercase",
-    },
-    exerciseNoteBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Regular",
-      fontWeight: "400",
     },
     setList: {
       gap: 10,

@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { InlineEditableText, dismissActiveInlineEditor } from "../components/InlineEditableText";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
+import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
@@ -1105,29 +1106,31 @@ export function SavedWorkoutDetailScreen({
                             </Pressable>
                           ) : null}
                         </View>
-                        {canEdit || exercise.notes ? (
+                        {canEdit ? (
                           <View style={styles.exerciseNoteCard}>
                             <Text style={styles.exerciseNoteLabel}>
                               Coach Notes
                             </Text>
-                            {canEdit ? (
-                              <InlineEditableText
-                                value={exercise.notes || ""}
-                                onSave={handleSaveNotes}
-                                placeholder="Add form cues, tempo, or a reminder"
-                                multiline
-                                maxLength={1000}
-                                textStyle={styles.exerciseNoteBody}
+                            <InlineEditableText
+                              value={exercise.notes || ""}
+                              onSave={handleSaveNotes}
+                              placeholder="Add form cues, tempo, or a reminder"
+                              multiline
+                              maxLength={1000}
+                              textStyle={styles.exerciseNoteBody}
                               themeMode={themeMode}
                               commitOnUnmount
                             />
-                            ) : (
-                              <Text style={styles.exerciseNoteBody}>
-                                {exercise.notes}
-                              </Text>
-                            )}
                           </View>
-                        ) : null}
+                        ) : (
+                          <CoachNotesCard
+                            exerciseName={exercise.name}
+                            exerciseNotes={exercise.notes}
+                            targetReps={exercise.reps}
+                            targetDurationSec={exercise.duration_sec}
+                            themeMode={themeMode}
+                          />
+                        )}
                       </View>
                     );
                   })}

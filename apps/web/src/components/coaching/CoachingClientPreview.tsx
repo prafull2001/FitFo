@@ -58,18 +58,23 @@ function bioText(bio: string): string {
   );
 }
 
-function parseSocialHandles(raw?: Record<string, unknown> | null): {
+function parseSocialHandles(
+  raw?: Record<string, unknown> | null,
+  handle?: string,
+): {
   tiktok: boolean;
   instagram: boolean;
 } {
   const handles = raw?.platform_handles;
-  if (!handles || typeof handles !== "object" || Array.isArray(handles)) {
-    return { tiktok: false, instagram: false };
-  }
-  const map = handles as Record<string, string>;
+  const map =
+    handles && typeof handles === "object" && !Array.isArray(handles)
+      ? (handles as Record<string, string>)
+      : {};
+  const cleanHandle = handle?.replace(/^@/, "").trim() ?? "";
+
   return {
-    tiktok: Boolean(map.tiktok?.trim()),
-    instagram: Boolean(map.instagram?.trim()),
+    tiktok: Boolean(map.tiktok?.trim()) || Boolean(cleanHandle),
+    instagram: Boolean(map.instagram?.trim()) || Boolean(cleanHandle),
   };
 }
 
@@ -108,7 +113,7 @@ export function CoachingClientPreview({
 }: CoachingClientPreviewProps) {
   const heroName = name.trim() || brandName.trim() || "Your coach";
   const trainLabel = (name.trim() || brandName.trim() || "your coach").toUpperCase();
-  const social = parseSocialHandles(socialRaw);
+  const social = parseSocialHandles(socialRaw, handle);
 
   return (
     <div className="mx-auto w-full max-w-[390px]">

@@ -357,6 +357,7 @@ export const APP_TRANSLATION_SOURCES = [
   "coach",
   "Coach",
   "Coach Notes",
+  "Coach cue",
   "Coaches to follow",
   "Coaches you follow",
   "Discover coaches",

@@ -165,39 +165,37 @@ export function WorkoutCard({
         pressed ? styles.workoutCardPressed : null,
       ]}
     >
-      <View style={styles.workoutHeader}>
-        {badgeLabel ? (
-          isLastHit ? (
-            <Text style={[styles.workoutBadgeText, { color: accentColor }]}>
-              {badgeLabel}
-            </Text>
-          ) : (
-            <View
-              style={[
-                styles.workoutBadge,
-                isScheduled ? styles.scheduledWorkoutBadge : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.workoutBadgeText,
-                  { color: accentColor },
-                  isScheduled ? styles.scheduledWorkoutBadgeText : null,
-                ]}
-              >
-                {badgeLabel}
-              </Text>
-            </View>
-          )
-        ) : (
-          <View style={styles.workoutHeaderSpacer} />
-        )}
+      {isScheduled ? (
         <Ionicons
           color={theme.colors.textMuted}
           name="chevron-forward"
           size={18}
+          style={styles.scheduledChevron}
         />
-      </View>
+      ) : (
+        <View style={styles.workoutHeader}>
+          {badgeLabel ? (
+            isLastHit ? (
+              <Text style={[styles.workoutBadgeText, { color: accentColor }]}>
+                {badgeLabel}
+              </Text>
+            ) : (
+              <View style={styles.workoutBadge}>
+                <Text style={[styles.workoutBadgeText, { color: accentColor }]}>
+                  {badgeLabel}
+                </Text>
+              </View>
+            )
+          ) : (
+            <View style={styles.workoutHeaderSpacer} />
+          )}
+          <Ionicons
+            color={theme.colors.textMuted}
+            name="chevron-forward"
+            size={18}
+          />
+        </View>
+      )}
 
       {isLastHit ? (
         <View style={styles.lastHitBody}>
@@ -488,6 +486,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.card,
     },
     scheduledWorkoutCard: {
+      borderRadius: 20,
+      paddingVertical: 15,
+      paddingHorizontal: 18,
+      gap: 6,
       backgroundColor:
         theme.mode === "dark" ? "#171411" : theme.colors.surface,
       borderColor:
@@ -530,6 +532,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
     },
+    scheduledChevron: {
+      position: "absolute",
+      top: 16,
+      right: 18,
+      zIndex: 1,
+    },
     workoutHeaderSpacer: {
       flex: 1,
     },
@@ -564,6 +572,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     scheduledWorkoutTitle: {
       marginTop: 0,
+      paddingRight: 28,
       fontSize: 22,
       lineHeight: 26,
       letterSpacing: -0.5,
@@ -651,7 +660,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginTop: 14,
     },
     scheduledActionRow: {
-      marginTop: 12,
+      marginTop: 10,
     },
     primaryButton: {
       flex: 1,

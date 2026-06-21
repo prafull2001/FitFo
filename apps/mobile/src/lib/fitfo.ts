@@ -1609,6 +1609,62 @@ export function getCompletedWorkoutSetCount(exercises: ActiveExercisePreview[]):
   return exercises.reduce((count, exercise) => count + exercise.sets.length, 0);
 }
 
+export function getCompletedWorkoutTotalReps(exercises: ActiveExercisePreview[]): number {
+  return exercises.reduce((total, exercise) => {
+    return (
+      total +
+      exercise.sets.reduce((setTotal, set) => {
+        if (set.completed === false || set.skipped) {
+          return setTotal;
+        }
+
+        if (set.targetDurationSec != null) {
+          return setTotal;
+        }
+
+        const reps = parseNumber(set.loggedReps);
+        return reps == null ? setTotal : setTotal + reps;
+      }, 0)
+    );
+  }, 0);
+}
+
+function formatCompletedWorkoutDuration(totalSeconds: number): string {
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  if (minutes < 60) {
+    if (seconds === 0) {
+      return `${minutes} min`;
+    }
+    return `${minutes}m ${seconds}s`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+}
+
+export function getCompletedWorkoutDurationSeconds(
+  record: Pick<CompletedWorkoutRecord, "started_at" | "completed_at">,
+): number | null {
+  if (!record.started_at) {
+    return null;
+  }
+
+  const start = Date.parse(record.started_at);
+  const end = Date.parse(record.completed_at);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return null;
+  }
+
+  return Math.round((end - start) / 1000);
+}
+
 export function getCompletedWorkoutVolume(exercises: ActiveExercisePreview[]): number {
   return exercises.reduce((total, exercise) => {
     return (
@@ -1733,13 +1789,39 @@ export function buildCompletedWorkoutRequest(
 export function getCompletedWorkoutMeta(record: CompletedWorkoutRecord): {
   metaLeft: string;
   metaRight: string;
+  heroStatLeftLabel: string;
+  heroStatRightLabel: string;
 } {
   const volume = getCompletedWorkoutVolume(record.exercises);
   const setCount = getCompletedWorkoutSetCount(record.exercises);
+  const totalReps = getCompletedWorkoutTotalReps(record.exercises);
+  const durationSec = getCompletedWorkoutDurationSeconds(record);
+  const exerciseCount = record.exercises.length;
+
+  let metaLeft: string;
+  let heroStatLeftLabel = "Volume";
+
+  if (volume > 0) {
+    metaLeft = `${Math.round(volume).toLocaleString()} lb`;
+  } else if (totalReps > 0) {
+    metaLeft = totalReps.toLocaleString();
+    heroStatLeftLabel = "Reps";
+  } else if (durationSec != null && durationSec >= 30) {
+    metaLeft = formatCompletedWorkoutDuration(durationSec);
+    heroStatLeftLabel = "Time";
+  } else if (exerciseCount > 0) {
+    metaLeft = String(exerciseCount);
+    heroStatLeftLabel = exerciseCount === 1 ? "Exercise" : "Exercises";
+  } else {
+    metaLeft = "—";
+    heroStatLeftLabel = "Session";
+  }
 
   return {
-    metaLeft: volume > 0 ? `${Math.round(volume).toLocaleString()} lb volume` : "Logged session",
+    metaLeft,
     metaRight: `${setCount} ${setCount === 1 ? "set" : "sets"}`,
+    heroStatLeftLabel,
+    heroStatRightLabel: "Sets",
   };
 }
 
