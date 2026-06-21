@@ -37,7 +37,8 @@ def _mark_as_closest_demo(row: dict) -> dict:
 
 def _apply_video_fallback(row: dict) -> dict:
     """Attach media from the canonical video fallback chain when direct URLs are missing."""
-    if row.get("poster_url") or row.get("animation_url"):
+    has_media = row.get("poster_url") or row.get("animation_url")
+    if has_media and row.get("media_match_quality") not in ("equipment_variant", "similar_movement"):
         return row
 
     video = get_resolver().get_video_for_exercise(row["id"])
@@ -54,9 +55,6 @@ def _apply_video_fallback(row: dict) -> dict:
         source = exercise_catalog_db.get_exercise_by_id(video.source_exercise_id)
         if source:
             _copy_missing_form_guide_fields(row, source)
-
-        if row.get("media_match_quality"):
-            return row
 
         row["media_match_quality"] = "similar_movement"
         source_name = video.source_exercise_id

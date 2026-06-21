@@ -420,6 +420,56 @@ class VideoFallbackTests(unittest.TestCase):
         self.assertEqual(result.fallback_reason, "similar_name")
         self.assertEqual(result.source_exercise_id, "dumbbell_incline_bench_press")
 
+    def test_inexact_direct_media_can_be_upgraded_to_better_name_match(self):
+        exercises = [
+            {"id": "incline_bb_press", "name": "Incline Barbell Press",
+             "category": "chest", "movement": "compound",
+             "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
+             "status": "approved", "catalog_visible": True,
+             "poster_path": "movekit/v1/posters/barbell-bench-press.webp",
+             "animation_path": "movekit/v1/videos/barbell-bench-press.mp4",
+             "media_match_quality": "similar_movement",
+             "image_key": "barbell-bench-press"},
+            {"id": "barbell_incline_bench_press", "name": "Barbell Incline Bench Press",
+             "category": "chest", "movement": "compound",
+             "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
+             "status": "approved", "catalog_visible": True,
+             "poster_path": "movekit/v1/posters/barbell-incline-bench-press.webp",
+             "animation_path": "movekit/v1/videos/barbell-incline-bench-press.mp4",
+             "media_match_quality": "exact",
+             "image_key": "barbell-incline-bench-press"},
+        ]
+        alias_map = {
+            "incline_bb_press": ["Incline Barbell Press"],
+            "barbell_incline_bench_press": ["Barbell Incline Bench Press"],
+        }
+        media = {
+            "incline_bb_press": {
+                "exercise_id": "incline_bb_press",
+                "video_key": "barbell-bench-press",
+                "poster_path": "movekit/v1/posters/barbell-bench-press.webp",
+                "animation_path": "movekit/v1/videos/barbell-bench-press.mp4",
+                "poster_url": None,
+                "animation_url": None,
+            },
+            "barbell_incline_bench_press": {
+                "exercise_id": "barbell_incline_bench_press",
+                "video_key": "barbell-incline-bench-press",
+                "poster_path": "movekit/v1/posters/barbell-incline-bench-press.webp",
+                "animation_path": "movekit/v1/videos/barbell-incline-bench-press.mp4",
+                "poster_url": None,
+                "animation_url": None,
+            },
+        }
+        db = MockDb(exercises=exercises, alias_map=alias_map, media=media, fallbacks={})
+        r = _resolver(db)
+        result = r.get_video_for_exercise("incline_bb_press")
+        self.assertIsNotNone(result)
+        self.assertTrue(result.is_fallback)
+        self.assertEqual(result.fallback_reason, "similar_name")
+        self.assertEqual(result.source_exercise_id, "barbell_incline_bench_press")
+        self.assertEqual(result.animation_path, "movekit/v1/videos/barbell-incline-bench-press.mp4")
+
     def test_step4_pattern_and_muscle_match_used_when_no_fallbacks(self):
         # machine_shoulder_press: no media, no fallbacks, but overhead_press has same pattern+muscle
         alias_map = {k: list(v) for k, v in _ALIAS_MAP.items()}

@@ -217,7 +217,9 @@ class ExerciseResolver:
             return None
 
         media = self._db.get_media_for_exercise(exercise_id)
-        if media and (media.get("animation_path") or media.get("poster_path")):
+        has_direct_media = bool(media and (media.get("animation_path") or media.get("poster_path")))
+        media_quality = ex.get("media_match_quality")
+        if has_direct_media and media_quality not in ("equipment_variant", "similar_movement"):
             return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
 
         # Step 2: Explicit fallback_ids
@@ -239,6 +241,9 @@ class ExerciseResolver:
             if m and (m.get("animation_path") or m.get("poster_path")):
                 return self._make_video_result(exercise_id, m, is_fallback=True,
                                                reason="similar_name")
+
+        if has_direct_media:
+            return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
 
         # Step 4: Same movement_pattern + same primary_muscle_group
         mp = ex.get("movement_pattern")

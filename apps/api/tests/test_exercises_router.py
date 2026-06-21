@@ -154,6 +154,51 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
         self.assertEqual(body["about"], "A seated chest fly machine.")
 
+    def test_get_exercise_upgrades_inexact_direct_media(self):
+        row = _fake_rows(1)[0]
+        row.update({
+            "id": "incline_bb_press",
+            "name": "Incline Barbell Press",
+            "poster_path": "movekit/v1/posters/barbell-bench-press.webp",
+            "animation_path": "movekit/v1/videos/barbell-bench-press.mp4",
+            "poster_url": "https://example.r2.dev/movekit/v1/posters/barbell-bench-press.webp",
+            "animation_url": "https://example.r2.dev/movekit/v1/videos/barbell-bench-press.mp4",
+            "media_match_quality": "similar_movement",
+            "media_canonical_name": "Barbell Bench Press",
+        })
+        source_row = _fake_rows(1)[0]
+        source_row.update({
+            "id": "barbell_incline_bench_press",
+            "name": "Barbell Incline Bench Press",
+            "benefits": ["Targets the upper chest."],
+        })
+        video = SimpleNamespace(
+            poster_path="movekit/v1/posters/barbell-incline-bench-press.webp",
+            animation_path="movekit/v1/videos/barbell-incline-bench-press.mp4",
+            poster_url="https://example.r2.dev/movekit/v1/posters/barbell-incline-bench-press.webp",
+            animation_url="https://example.r2.dev/movekit/v1/videos/barbell-incline-bench-press.mp4",
+            is_fallback=True,
+            source_exercise_id="barbell_incline_bench_press",
+        )
+        resolver = MagicMock()
+        resolver.get_video_for_exercise.return_value = video
+        with (
+            self._patch_get(row),
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                return_value=source_row,
+            ),
+        ):
+            resp = self.client.get("/exercises/incline_bb_press")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["animation_url"], video.animation_url)
+        self.assertEqual(body["media_match_quality"], "similar_movement")
+        self.assertEqual(body["media_canonical_name"], "Barbell Incline Bench Press")
+        self.assertEqual(body["benefits"], ["Targets the upper chest."])
+
     def test_no_auth_required(self):
         """Public endpoint — no Authorization header needed."""
         with self._patch_list():
