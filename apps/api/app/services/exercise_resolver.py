@@ -272,22 +272,23 @@ class ExerciseResolver:
                     self._alias_index[norm] = (eid, alias_text)
 
     def _llm_resolve(self, query_norm: str) -> Optional[tuple[str, str]]:
-        """Ask Claude Haiku to semantically match query to an exercise. Cached per query."""
+        """Ask GPT-4o-mini to semantically match query to an exercise. Cached per query."""
         if query_norm in self._llm_cache:
             return self._llm_cache[query_norm]
 
         result: Optional[tuple[str, str]] = None
         try:
-            import anthropic
+            from openai import OpenAI
 
             exercise_lines = "\n".join(
                 f"{eid}: {meta.get('name', eid)}"
                 for eid, meta in (self._exercise_meta or {}).items()
             )
-            client = anthropic.Anthropic()
-            response = client.messages.create(
-                model="claude-haiku-4-5-20251001",
+            client = OpenAI()
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",
                 max_tokens=32,
+                temperature=0,
                 messages=[{
                     "role": "user",
                     "content": (
@@ -298,7 +299,7 @@ class ExerciseResolver:
                     ),
                 }],
             )
-            matched_id = response.content[0].text.strip().strip('"').lower().replace(" ", "_")
+            matched_id = response.choices[0].message.content.strip().strip('"').lower().replace(" ", "_")
             if matched_id != "none" and matched_id in (self._exercise_meta or {}):
                 meta = self._exercise_meta[matched_id]
                 result = (matched_id, meta.get("name", matched_id))
