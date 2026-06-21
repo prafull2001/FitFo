@@ -2,6 +2,7 @@
 
 import {
   CTA_OPTIONS,
+  DEFAULT_FIT_CHECK_QUESTIONS,
   PRIMARY_RESULTS,
   formatPrice,
   labelForValue,
@@ -39,7 +40,11 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
   const extraIncludes = allIncludes.length - visibleIncludes.length;
   const primaryLabel = labelForValue(PRIMARY_RESULTS, pub.primary_result);
   const ctaLabel = labelForValue(CTA_OPTIONS, offer.cta_text) || "Get started";
-  const qCount = (fitCheck.selected_questions ?? []).filter((q) => q.trim()).length;
+  const qCount = (
+    fitCheck.selected_questions?.length
+      ? fitCheck.selected_questions
+      : DEFAULT_FIT_CHECK_QUESTIONS
+  ).filter((q) => q.trim()).length;
   const handleDisplay = pub.brand_name || (pub.handle ? `@${pub.handle}` : "Your brand");
 
   return (
