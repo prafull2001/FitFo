@@ -213,3 +213,47 @@ export function TextList({
     />
   );
 }
+
+export function GroupedMultiChip({
+  groups,
+  selected,
+  onToggle,
+  max,
+}: {
+  groups: readonly { label: string; items: readonly string[] }[];
+  selected: string[];
+  onToggle: (value: string) => void;
+  max?: number;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.map((g) => (
+        <div key={g.label}>
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
+            {g.label}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {g.items.map((o) => {
+              const active = selected.includes(o);
+              return (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => onToggle(o)}
+                  className={`rounded-full border px-3.5 py-2 text-[13px] font-medium transition ${
+                    active
+                      ? "border-primary/55 bg-primary/10 text-primary-bright"
+                      : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
+                  } ${!active && max && selected.length >= max ? "opacity-40" : ""}`}
+                >
+                  {active ? "✓ " : ""}
+                  {o}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
