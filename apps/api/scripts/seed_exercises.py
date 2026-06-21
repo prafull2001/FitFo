@@ -77,9 +77,10 @@ def seed(dry_run: bool = False) -> None:
             "primary_muscles": ex.get("primary_muscles", []),
             "secondary_muscles": ex.get("secondary_muscles", []),
             "status": "approved",
-            "catalog_visible": True,
-            "image_key": video_key,
+            "catalog_visible": ex.get("catalog_visible", True),
         }
+        if video_key:
+            row["image_key"] = video_key
         if poster_path:
             row["poster_path"] = poster_path
             row["animation_path"] = animation_path

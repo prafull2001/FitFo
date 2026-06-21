@@ -529,7 +529,7 @@
       "equipment": ["cable", "machine"],
       "primary_muscles": ["lats"],
       "secondary_muscles": ["biceps", "rear delts"],
-      "aliases": ["pulldown", "lat pull down", "lat pulldowns", "wide grip pulldown", "cable pulldown"],
+      "aliases": ["pulldown", "lat pull down", "lat pulldowns", "wide grip pulldown", "wide grip lat pulldown", "widegrip lat pulldown", "wide grip lat pull down", "widegrip lat pull down", "wide lat pulldown", "narrow pulldown", "narrow lat pulldown", "close grip pulldown", "close grip lat pulldown", "neutral grip pulldown", "neutral grip lat pulldown", "machine pulldown", "cable pulldown"],
       "video_key": null,
       "fallback_ids": ["pull_up", "wide_grip_pulldown"]
     },
@@ -544,6 +544,7 @@
       "primary_muscles": ["lats", "rear delts"],
       "secondary_muscles": ["biceps"],
       "aliases": ["wide lat pulldown", "wide grip pull down", "wide bar pulldown", "wide grip lat pull"],
+      "catalog_visible": false,
       "video_key": null,
       "fallback_ids": ["lat_pulldown"]
     },
@@ -558,6 +559,7 @@
       "primary_muscles": ["lats"],
       "secondary_muscles": ["biceps"],
       "aliases": ["narrow grip pulldown", "close grip pull down", "v bar pulldown", "supinated pulldown"],
+      "catalog_visible": false,
       "video_key": null,
       "fallback_ids": ["lat_pulldown"]
     },
@@ -572,6 +574,7 @@
       "primary_muscles": ["lats"],
       "secondary_muscles": ["biceps"],
       "aliases": ["parallel grip pulldown", "hammer grip pulldown", "neutral pulldown", "dual handle pulldown"],
+      "catalog_visible": false,
       "video_key": null,
       "fallback_ids": ["lat_pulldown"]
     },
