@@ -100,6 +100,7 @@ export function useRevenueCat(profile: UserProfile | null) {
     }
 
     let isMounted = true;
+    let listener: ((updatedCustomerInfo: CustomerInfo) => void) | null = null;
 
     const setupRevenueCat = async () => {
       setIsLoading(true);
@@ -109,10 +110,17 @@ export function useRevenueCat(profile: UserProfile | null) {
         await configureRevenueCat(profile.id);
         const info = await getCustomerInfo();
 
-        if (isMounted) {
-          setCustomerInfo(info);
-          setIsConfigured(true);
+        if (!isMounted) {
+          return;
         }
+
+        setCustomerInfo(info);
+        setIsConfigured(true);
+
+        listener = (updatedCustomerInfo: CustomerInfo) => {
+          setCustomerInfo(updatedCustomerInfo);
+        };
+        Purchases.addCustomerInfoUpdateListener(listener);
       } catch (setupError) {
         if (isMounted) {
           setError(
@@ -132,14 +140,9 @@ export function useRevenueCat(profile: UserProfile | null) {
 
     void setupRevenueCat();
 
-    const listener = (updatedCustomerInfo: CustomerInfo) => {
-      setCustomerInfo(updatedCustomerInfo);
-    };
-    Purchases.addCustomerInfoUpdateListener(listener);
-
     return () => {
       isMounted = false;
-      if (isRevenueCatSdkAvailable()) {
+      if (listener && isRevenueCatSdkAvailable()) {
         Purchases.removeCustomerInfoUpdateListener(listener);
       }
     };

@@ -12,8 +12,11 @@ import {
 
 export type AppVersionGateState = "checking" | "allowed" | "blocked";
 
+const VERSION_GATE_MAX_WAIT_MS = 20_000;
+
 export function useAppVersionGate(): AppVersionGateState {
   const [gate, setGate] = useState<AppVersionGateState>("checking");
+  const [timedOut, setTimedOut] = useState(false);
 
   const evaluate = useCallback(async () => {
     const currentVersion = getNativeAppVersion();
@@ -48,6 +51,15 @@ export function useAppVersionGate(): AppVersionGateState {
   }, [evaluate]);
 
   useEffect(() => {
+    if (gate !== "checking") {
+      setTimedOut(false);
+      return;
+    }
+    const id = setTimeout(() => setTimedOut(true), VERSION_GATE_MAX_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [gate]);
+
+  useEffect(() => {
     const onChange = (next: AppStateStatus) => {
       if (next === "active") {
         void evaluate();
@@ -56,6 +68,10 @@ export function useAppVersionGate(): AppVersionGateState {
     const subscription = AppState.addEventListener("change", onChange);
     return () => subscription.remove();
   }, [evaluate]);
+
+  if (timedOut && gate === "checking") {
+    return "allowed";
+  }
 
   return gate;
 }

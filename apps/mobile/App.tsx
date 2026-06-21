@@ -72,6 +72,7 @@ import {
   type CoachmarkRect,
 } from "./src/components/SavedWorkoutsCoachmark";
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
+import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 import { BottomNav } from "./src/components/BottomNav";
 import {
   ScheduleWorkoutModal,
@@ -597,7 +598,7 @@ export default function App() {
   // so the set-card weight input shows kg vs lb correctly for the user.
   const [unitSystem, setUnitSystem] =
     useState<MeasurementUnitSystem>("imperial");
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     // Body family — Satoshi (Fontshare). Replaces Barlow.
     "Satoshi-Regular": require("./assets/fonts/Satoshi-Regular.ttf"),
     "Satoshi-Medium": require("./assets/fonts/Satoshi-Medium.ttf"),
@@ -608,6 +609,7 @@ export default function App() {
     "ClashDisplay-Semibold": require("./assets/fonts/ClashDisplay-Semibold.ttf"),
     "ClashDisplay-Bold": require("./assets/fonts/ClashDisplay-Bold.ttf"),
   });
+  const fontsReady = fontsLoaded || Boolean(fontError);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
@@ -643,6 +645,7 @@ export default function App() {
   const [v2MigrationState, setV2MigrationState] = useState<
     "unknown" | "needed" | "done"
   >("unknown");
+  const [v2MigrationTimedOut, setV2MigrationTimedOut] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isMinSplashDone, setIsMinSplashDone] = useState(false);
   const appVersionGate = useAppVersionGate();
@@ -731,6 +734,15 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id, Boolean(currentUser?.onboarding)]);
+
+  useEffect(() => {
+    if (!currentUser?.onboarding || v2MigrationState !== "unknown") {
+      setV2MigrationTimedOut(false);
+      return;
+    }
+    const id = setTimeout(() => setV2MigrationTimedOut(true), 5000);
+    return () => clearTimeout(id);
+  }, [currentUser?.onboarding, v2MigrationState]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1152,6 +1164,14 @@ export default function App() {
       return;
     }
     const id = setTimeout(() => setBillingCheckShowBuyNow(true), 10_000);
+    return () => clearTimeout(id);
+  }, [isBillingCheckPending]);
+
+  useEffect(() => {
+    if (!isBillingCheckPending) {
+      return;
+    }
+    const id = setTimeout(() => setBillingCheckGiveUp(true), 20_000);
     return () => clearTimeout(id);
   }, [isBillingCheckPending]);
 
@@ -5967,6 +5987,7 @@ export default function App() {
       : undefined;
 
   return (
+    <RootErrorBoundary>
     <LocalizationProvider>
     <PostHogProvider
       autocapture={{ captureTouches: true, captureScreens: false }}
@@ -5982,9 +6003,11 @@ export default function App() {
           <UpdateRequiredScreen themeMode={themeMode} />
         ) : appVersionGate === "checking" ||
         !isAuthReady ||
-        !fontsLoaded ||
+        !fontsReady ||
         !isMinSplashDone ||
-        (userPastOnboarding && v2MigrationState === "unknown") ? (
+        (userPastOnboarding &&
+          v2MigrationState === "unknown" &&
+          !v2MigrationTimedOut) ? (
           <View style={styles.loadingScreen}>
             <FitfoLoadingAnimation
               caption="loading"
@@ -6513,6 +6536,7 @@ export default function App() {
     </SafeAreaProvider>
     </PostHogProvider>
     </LocalizationProvider>
+    </RootErrorBoundary>
   );
 }
 

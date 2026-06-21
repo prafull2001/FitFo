@@ -3,7 +3,9 @@ import {
   useId,
   useRef,
   useState } from "react";
-import { StyleSheet,
+import { ActivityIndicator,
+  Image,
+  StyleSheet,
   View,
   type ViewStyle,
 } from "react-native";
@@ -45,6 +47,7 @@ const { segs, total } = polyLengths(PTS);
 const fullPath = `M ${PTS.map((p) => `${p.x} ${p.y}`).join(" L ")}`;
 const SQUIRCLE_PATH = squircle(1024);
 const APEX = PTS[PTS.length - 1];
+const APP_ICON = require("../../assets/vector-no-bg.png");
 
 interface Frame {
   d: string;
@@ -136,7 +139,8 @@ export function FitfoLoadingAnimation({
   }, []);
 
   const radius = size * 0.2237;
-  const markBackground = theme.mode === "dark" ? "#000000" : theme.colors.surface;
+  const markBackground =
+    theme.mode === "dark" ? theme.colors.surface : theme.colors.surface;
 
   return (
     <View
@@ -150,8 +154,22 @@ export function FitfoLoadingAnimation({
           height: size,
           borderRadius: radius,
           overflow: "hidden",
+          backgroundColor: markBackground,
+          alignItems: "center",
+          justifyContent: "center",
         }}
       >
+        <Image
+          accessibilityIgnoresInvertColors
+          resizeMode="contain"
+          source={APP_ICON}
+          style={{
+            position: "absolute",
+            width: size * 0.58,
+            height: size * 0.58,
+            opacity: 0.92,
+          }}
+        />
         <Svg viewBox="0 0 1024 1024" width={size} height={size}>
           <Defs>
             <ClipPath id={clipId}>
@@ -196,6 +214,11 @@ export function FitfoLoadingAnimation({
             />
           </G>
         </Svg>
+        <ActivityIndicator
+          color={theme.colors.primaryBright}
+          size="small"
+          style={styles.spinner}
+        />
       </View>
       {caption ? (
         <Text style={[styles.caption, { color: theme.colors.textMuted }]}>
@@ -220,6 +243,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
+  },
+  spinner: {
+    position: "absolute",
+    bottom: 14,
   },
   caption: {
     fontFamily: F.bold,
