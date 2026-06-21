@@ -421,6 +421,9 @@ def _fuzzy_score(query_norm: str, entry: ExerciseEntry) -> float:
 
 
 def match_exercise(query: object, *, threshold: float = 0.5) -> Optional[ExerciseMatch]:
+    # DEPRECATED: use ExerciseResolver.resolve_exercise() from app.services.exercise_resolver.
+    # This function uses the static hardcoded catalog, not the DB-backed 200-exercise catalog.
+    # Kept for backwards compatibility with voice_workout and ingest pipelines.
     """Resolve a free-text exercise name to a catalog entry.
 
     Resolution order: exact id → exact normalized name/alias → fuzzy best match
