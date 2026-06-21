@@ -577,6 +577,31 @@ export interface CohortOverview {
   analytics?: CoachAnalytics;
 }
 
+export interface ClientMobileProfile {
+  profile: Record<string, unknown> & {
+    id?: string;
+    full_name?: string | null;
+    username?: string | null;
+    avatar_url?: string | null;
+    instagram_handle?: string | null;
+  };
+  onboarding:
+    | (Record<string, unknown> & {
+        goals?: string[] | string | null;
+        sex?: string | null;
+        age?: number | null;
+        experience_level?: string | null;
+        training_split?: string | null;
+        days_per_week?: number | null;
+        weight_lbs?: number | null;
+        height_inches?: number | null;
+      })
+    | null;
+  body_weight: { weight_lbs?: number | null; recorded_at?: string | null }[];
+  completed_workouts: Record<string, unknown>[];
+  lifts: Record<string, unknown>[];
+}
+
 export interface ClientDeepDive {
   client: Record<string, unknown> & { id: string; name?: string; preferred_name?: string };
   cycles: Record<string, unknown>[];
@@ -589,6 +614,8 @@ export interface ClientDeepDive {
   prs: Record<string, unknown>[];
   weekly_check_ins: Record<string, unknown>[];
   consents: Record<string, unknown>[];
+  /** Linked FitFo app account data (goals, training history, weight, lifts). */
+  mobile?: ClientMobileProfile | null;
 }
 
 export function fetchCoachProfile(): Promise<CoachProfile> {

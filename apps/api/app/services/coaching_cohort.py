@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services import supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
@@ -302,4 +303,41 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
             "coaching_weekly_check_ins", "*", "week_start", 12
         ),
         "consents": by_client("coaching_client_consents", "*", "consented_at", 50),
+        # The client's linked FitFo app account (goals, training history, weight,
+        # lifts) so the coach hub shows one unified profile. Null if not linked.
+        "mobile": _linked_mobile_profile(client.get("profile_id")),
+    }
+
+
+def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Pull the linked FitFo app account's real data — goals/intake, training
+    history, body weight, and lifts — so the coach sees the client as one
+    profile. Returns None when the client isn't linked to a FitFo account.
+
+    Best-effort: a failing sub-fetch degrades to an empty value instead of
+    breaking the whole deep-dive.
+    """
+    if not profile_id:
+        return None
+
+    def _safe(fn, default):
+        try:
+            return fn()
+        except Exception:
+            return default
+
+    profile = _safe(lambda: supabase_db.get_profile_by_id(profile_id), None)
+    if not profile:
+        return None
+
+    return {
+        "profile": profile,
+        "onboarding": _safe(lambda: supabase_db.get_profile_onboarding(profile_id), None),
+        "body_weight": _safe(lambda: supabase_db.list_body_weight_entries(profile_id), []),
+        "completed_workouts": _safe(
+            lambda: supabase_db.list_completed_workouts(profile_id), []
+        ),
+        "lifts": _safe(
+            lambda: supabase_db.fetch_lift_set_logs_latest_snapshot(profile_id), []
+        ),
     }

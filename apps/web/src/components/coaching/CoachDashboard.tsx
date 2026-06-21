@@ -38,6 +38,7 @@ import {
   updateCoachProfile,
   uploadCoachAvatar,
   type ClientDeepDive,
+  type ClientMobileProfile,
   type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
   type CohortClient,
@@ -574,6 +575,8 @@ function ClientDrawer({
               />
             </DrawerSection>
 
+            {data.mobile ? <MobileProfilePanel mobile={data.mobile} /> : null}
+
             <DrawerSection title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
               {data.weekly_check_ins.slice(0, 4).map((w, i) => (
                 <div
@@ -611,6 +614,86 @@ function DrawerSection({ title, children }: { title: string; children: ReactNode
       <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
       <div className="space-y-2">{children}</div>
     </section>
+  );
+}
+
+function prettify(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Live data pulled from the client's linked FitFo app account (FITFO-290). */
+function MobileProfilePanel({ mobile }: { mobile: ClientMobileProfile }) {
+  const ob = mobile.onboarding;
+  const goals = Array.isArray(ob?.goals)
+    ? ob.goals
+    : ob?.goals
+      ? [String(ob.goals)]
+      : [];
+  const latestWeight = mobile.body_weight?.[0]?.weight_lbs ?? ob?.weight_lbs ?? null;
+  const sessions = mobile.completed_workouts?.length ?? 0;
+  const lastWorkoutAt = (
+    mobile.completed_workouts?.[0] as { completed_at?: string } | undefined
+  )?.completed_at;
+
+  const meta = [
+    ob?.experience_level ? prettify(ob.experience_level) : null,
+    ob?.days_per_week ? `${ob.days_per_week} days/wk` : null,
+    ob?.training_split ? prettify(ob.training_split) : null,
+    ob?.age ? `${ob.age} yrs` : null,
+    ob?.sex ? prettify(ob.sex) : null,
+  ].filter(Boolean);
+
+  return (
+    <DrawerSection title="From their FitFo app">
+      <div className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+          Goals &amp; profile
+        </p>
+        {goals.length ? (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {goals.map((g, i) => (
+              <span
+                key={i}
+                className="rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text"
+              >
+                {prettify(g)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <p className="text-sm text-text-secondary">
+          {meta.length ? meta.join(" · ") : "No onboarding answers yet."}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <MiniStat label="App sessions" value={String(sessions)} />
+        <MiniStat
+          label="Weight (lb)"
+          value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
+        />
+        <MiniStat label="Lifts tracked" value={String(mobile.lifts?.length ?? 0)} />
+      </div>
+
+      {lastWorkoutAt ? (
+        <p className="text-xs text-text-muted">
+          Last app workout {relativeTime(lastWorkoutAt)}
+        </p>
+      ) : null}
+    </DrawerSection>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border-soft bg-surface-muted px-2.5 py-2 text-center">
+      <div className="text-lg font-bold text-text-primary">{value}</div>
+      <div className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-text-muted">
+        {label}
+      </div>
+    </div>
   );
 }
 
