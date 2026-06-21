@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -61,12 +62,6 @@ class ExercisesRouterTests(unittest.TestCase):
             return_value=row,
         )
 
-    def _patch_resolve(self, row=None):
-        return patch(
-            "app.routers.exercises.exercise_catalog_db.resolve_exercise_by_name",
-            return_value=row,
-        )
-
     def test_list_exercises_returns_200_with_rows(self):
         with self._patch_list():
             resp = self.client.get("/exercises")
@@ -106,6 +101,45 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["id"], "bb_bench_press")
 
+    def test_get_exercise_applies_video_fallback_when_direct_media_missing(self):
+        row = _fake_rows(1)[0]
+        row.update({
+            "id": "pec_deck",
+            "poster_path": None,
+            "animation_path": None,
+            "poster_url": None,
+            "animation_url": None,
+            "media_match_quality": None,
+            "media_canonical_name": None,
+        })
+        source_row = _fake_rows(1)[0]
+        source_row.update({"id": "machine_pec_fly", "name": "Machine Pec Fly"})
+        video = SimpleNamespace(
+            poster_path="movekit/v1/posters/machine-pec-fly.webp",
+            animation_path="movekit/v1/videos/machine-pec-fly.mp4",
+            poster_url="https://example.r2.dev/movekit/v1/posters/machine-pec-fly.webp",
+            animation_url="https://example.r2.dev/movekit/v1/videos/machine-pec-fly.mp4",
+            is_fallback=True,
+            source_exercise_id="machine_pec_fly",
+        )
+        resolver = MagicMock()
+        resolver.get_video_for_exercise.return_value = video
+        with (
+            self._patch_get(row),
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                return_value=source_row,
+            ),
+        ):
+            resp = self.client.get("/exercises/pec_deck")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["animation_url"], video.animation_url)
+        self.assertEqual(body["media_match_quality"], "similar_movement")
+        self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
+
     def test_no_auth_required(self):
         """Public endpoint — no Authorization header needed."""
         with self._patch_list():
@@ -126,13 +160,67 @@ class ExercisesRouterTests(unittest.TestCase):
     def test_resolve_returns_exercise_by_name(self):
         row = _fake_rows(1)[0]
         row["name"] = "Barbell Bench Press"
-        with self._patch_resolve(row):
+        resolver = MagicMock()
+        resolver.resolve_exercise.return_value = SimpleNamespace(exercise_id=row["id"])
+        with (
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                return_value=row,
+            ),
+        ):
             resp = self.client.get("/exercises/resolve?name=Barbell+Bench+Press")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["name"], "Barbell Bench Press")
+        resolver.resolve_exercise.assert_called_once_with(
+            "Barbell Bench Press",
+            source="exercise_router",
+        )
+
+    def test_resolve_applies_video_fallback_for_name_only_workouts(self):
+        row = _fake_rows(1)[0]
+        row.update({
+            "id": "pec_deck",
+            "name": "Pec Deck",
+            "poster_path": None,
+            "animation_path": None,
+            "poster_url": None,
+            "animation_url": None,
+            "media_match_quality": None,
+            "media_canonical_name": None,
+        })
+        source_row = _fake_rows(1)[0]
+        source_row.update({"id": "machine_pec_fly", "name": "Machine Pec Fly"})
+        video = SimpleNamespace(
+            poster_path="movekit/v1/posters/machine-pec-fly.webp",
+            animation_path="movekit/v1/videos/machine-pec-fly.mp4",
+            poster_url="https://example.r2.dev/movekit/v1/posters/machine-pec-fly.webp",
+            animation_url="https://example.r2.dev/movekit/v1/videos/machine-pec-fly.mp4",
+            is_fallback=True,
+            source_exercise_id="machine_pec_fly",
+        )
+        resolver = MagicMock()
+        resolver.resolve_exercise.return_value = SimpleNamespace(exercise_id="pec_deck")
+        resolver.get_video_for_exercise.return_value = video
+        with (
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                side_effect=[row, source_row],
+            ),
+        ):
+            resp = self.client.get("/exercises/resolve?name=Pec+dec")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["id"], "pec_deck")
+        self.assertEqual(body["animation_url"], video.animation_url)
+        self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
 
     def test_resolve_returns_404_when_not_found(self):
-        with self._patch_resolve(None):
+        resolver = MagicMock()
+        resolver.resolve_exercise.return_value = None
+        with patch("app.routers.exercises.get_resolver", return_value=resolver):
             resp = self.client.get("/exercises/resolve?name=Nonexistent+Exercise")
         self.assertEqual(resp.status_code, 404)
 

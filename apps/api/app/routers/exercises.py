@@ -6,17 +6,47 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.schemas.exercises import ExerciseResponse
 from app.services import exercise_catalog_db
+from app.services.exercise_resolver import get_resolver
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
+
+
+def _apply_video_fallback(row: dict) -> dict:
+    """Attach media from the canonical video fallback chain when direct URLs are missing."""
+    if row.get("poster_url") or row.get("animation_url"):
+        return row
+
+    video = get_resolver().get_video_for_exercise(row["id"])
+    if not video:
+        return row
+
+    row = dict(row)
+    row["poster_url"] = video.poster_url
+    row["animation_url"] = video.animation_url
+    row["poster_path"] = video.poster_path
+    row["animation_path"] = video.animation_path
+
+    if video.is_fallback and not row.get("media_match_quality"):
+        row["media_match_quality"] = "similar_movement"
+        source_name = video.source_exercise_id
+        source = exercise_catalog_db.get_exercise_by_id(video.source_exercise_id)
+        if source and source.get("name"):
+            source_name = source["name"]
+        row["media_canonical_name"] = source_name
+
+    return row
 
 
 @router.get("/resolve", response_model=ExerciseResponse)
 def resolve_exercise(name: str = Query(..., description="Exercise display name")) -> ExerciseResponse:
     """Resolve an exercise by display name or alias. Used by mobile when only name is available."""
-    row = exercise_catalog_db.resolve_exercise_by_name(name)
+    resolved = get_resolver().resolve_exercise(name, source="exercise_router")
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="Exercise not found.")
+    row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Exercise not found.")
-    return ExerciseResponse(**row)
+    return ExerciseResponse(**_apply_video_fallback(row))
 
 
 @router.get("", response_model=list[ExerciseResponse])
@@ -39,13 +69,4 @@ def get_exercise(exercise_id: str) -> ExerciseResponse:
     row = exercise_catalog_db.get_exercise(exercise_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Exercise not found.")
-    if not row.get("poster_url") and not row.get("animation_url"):
-        from app.services.exercise_resolver import get_resolver
-        video = get_resolver().get_video_for_exercise(exercise_id)
-        if video:
-            row = dict(row)
-            row["poster_url"] = video.poster_url
-            row["animation_url"] = video.animation_url
-            row["poster_path"] = video.poster_path
-            row["animation_path"] = video.animation_path
-    return ExerciseResponse(**row)
+    return ExerciseResponse(**_apply_video_fallback(row))

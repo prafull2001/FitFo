@@ -265,7 +265,7 @@
       "secondary_muscles": [],
       "aliases": ["pec dec", "machine pec fly", "chest fly machine", "butterfly machine", "pec deck machine"],
       "video_key": null,
-      "fallback_ids": ["cable_fly"]
+      "fallback_ids": ["machine_pec_fly", "cable_fly"]
     },
     {
       "id": "dumbbell_pullover",

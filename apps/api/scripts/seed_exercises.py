@@ -42,15 +42,21 @@ def seed(dry_run: bool = False) -> None:
     alias_rows = []
     fallback_rows = []
 
+    seed_ids = {e["id"] for e in exercises}
+
     if not dry_run:
         supa = get_supabase()
-        # Fetch existing poster_path to avoid overwriting real media
-        existing_ids = [e["id"] for e in exercises]
-        existing = supa.table("exercises").select("id, poster_path").in_("id", existing_ids).execute()
-        has_poster = {r["id"] for r in (existing.data or []) if r.get("poster_path")}
+        # Fetch all existing ids so fallback references to imported MoveKit rows
+        # can be added when present and skipped safely on a fresh database.
+        existing = supa.table("exercises").select("id, poster_path").execute()
+        existing_rows = existing.data or []
+        existing_ids = {r["id"] for r in existing_rows}
+        has_poster = {r["id"] for r in existing_rows if r["id"] in seed_ids and r.get("poster_path")}
+        valid_fallback_ids = seed_ids | existing_ids
     else:
         supa = None
         has_poster = set()
+        valid_fallback_ids = seed_ids
 
     for ex in exercises:
         eid = ex["id"]
@@ -95,12 +101,17 @@ def seed(dry_run: bool = False) -> None:
             })
 
         # Fallbacks
-        for priority, fallback_id in enumerate(ex.get("fallback_ids", [])):
+        priority = 0
+        for fallback_id in ex.get("fallback_ids", []):
+            if fallback_id not in valid_fallback_ids:
+                print(f"Skipping fallback {eid} -> {fallback_id}: target exercise not found.")
+                continue
             fallback_rows.append({
                 "exercise_id": eid,
                 "fallback_id": fallback_id,
                 "priority": priority,
             })
+            priority += 1
 
     print(f"Exercises: {len(exercise_rows)}, Aliases: {len(alias_rows)}, Fallbacks: {len(fallback_rows)}")
     if dry_run:
