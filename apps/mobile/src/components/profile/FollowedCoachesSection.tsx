@@ -58,12 +58,10 @@ export function FollowedCoachesSection({
       ) : followedCreators.length === 0 ? (
         <View style={styles.emptyState}>
           <View style={styles.emptyIconWrap}>
-            <Ionicons color={theme.colors.primary} name="people-outline" size={20} />
+            <Ionicons color={theme.colors.primary} name="people-outline" size={22} />
           </View>
           <Text style={styles.emptyTitle}>Find coaches to follow</Text>
-          <Text style={styles.emptyBody}>
-            Follow coaches from the library to keep their workouts close at hand.
-          </Text>
+          <Text style={styles.emptyBody}>Keep their workouts close at hand.</Text>
           <Pressable
             accessibilityRole="button"
             onPress={onBrowseCreators}
@@ -116,38 +114,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     emptyState: {
       alignItems: "center",
-      gap: 6,
-      paddingBottom: 4,
+      gap: 8,
+      paddingVertical: 12,
     },
     emptyIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+      width: 48,
+      height: 48,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 2,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.10)",
+      marginBottom: 4,
     },
     emptyTitle: {
       color: theme.colors.textPrimary,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      letterSpacing: -0.2,
     },
     emptyBody: {
+      maxWidth: 250,
       color: theme.colors.textSecondary,
       fontFamily: "satoshi",
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 19,
       textAlign: "center",
     },
     emptyCta: {
-      marginTop: 8,
+      marginTop: 12,
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      paddingVertical: 10,
-      paddingHorizontal: 16,
+      gap: 6,
+      paddingVertical: 11,
+      paddingHorizontal: 18,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
       ...theme.shadows.primary,

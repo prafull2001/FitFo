@@ -665,15 +665,10 @@ function HubFillSection({
                 <View
                   style={[
                     styles.loggedSessionIconWrap,
-                    {
-                      backgroundColor:
-                        theme.mode === "dark"
-                          ? "rgba(49, 196, 141, 0.18)"
-                          : "rgba(44, 182, 125, 0.14)",
-                    },
+                    { backgroundColor: theme.colors.success },
                   ]}
                 >
-                  <Ionicons color={theme.colors.success} name="checkmark" size={16} />
+                  <Ionicons color="#FFFFFF" name="checkmark" size={16} />
                 </View>
                 <View style={styles.loggedSessionCopy}>
                   <Text numberOfLines={2} style={styles.loggedSessionTitle}>
@@ -2397,18 +2392,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       minWidth: 0,
       paddingRight: 4,
-    },
-    loggedSessionsBlock: {
-      marginTop: 8,
-      gap: 12,
-    },
-    loggedSessionsEyebrow: {
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-      marginBottom: 2,
     },
     calendarScheduledEyebrow: {
       marginTop: 16,
