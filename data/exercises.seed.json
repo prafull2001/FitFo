@@ -1033,7 +1033,7 @@
       "equipment": ["machine"],
       "primary_muscles": ["biceps"],
       "secondary_muscles": [],
-      "aliases": ["machine curl", "preacher curl machine", "bicep curl machine", "arm curl machine"],
+      "aliases": ["machine curl", "preacher curl machine", "arm curl machine"],
       "video_key": null,
       "fallback_ids": ["preacher_curl"]
     },
@@ -2055,7 +2055,7 @@
       "equipment": ["cable"],
       "primary_muscles": ["glutes"],
       "secondary_muscles": ["hamstrings"],
-      "aliases": ["cable glute kickback", "low cable kickback", "standing cable kickback", "cable butt kickback"],
+      "aliases": ["low cable kickback", "standing cable kickback", "cable butt kickback"],
       "video_key": null,
       "fallback_ids": ["cable_glute_kickback"]
     },

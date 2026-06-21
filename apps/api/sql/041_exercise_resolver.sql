@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS public.exercise_fallbacks (
   created_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT exercise_fallbacks_no_self_ref   CHECK (exercise_id <> fallback_id),
   CONSTRAINT exercise_fallbacks_unique_pair   UNIQUE (exercise_id, fallback_id),
-  CONSTRAINT exercise_fallbacks_unique_priority UNIQUE (exercise_id, priority)
+  CONSTRAINT exercise_fallbacks_unique_priority UNIQUE (exercise_id, priority) DEFERRABLE INITIALLY DEFERRED
 );
 
 CREATE INDEX IF NOT EXISTS idx_exercise_fallbacks_exercise_priority
@@ -80,6 +80,7 @@ CREATE OR REPLACE FUNCTION public.upsert_unmatched_query(
   p_source               text DEFAULT NULL
 ) RETURNS void
 LANGUAGE plpgsql
+SET search_path = public
 SECURITY DEFINER
 AS $$
 BEGIN
@@ -100,3 +101,5 @@ BEGIN
                                      unmatched_exercise_queries.source);
 END;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.upsert_unmatched_query(text, text, numeric, text, text) FROM anon, authenticated;
