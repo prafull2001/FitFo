@@ -42,6 +42,14 @@ export const BEST_FOR = [
   "People who want accountability", "People who want structure",
 ] as const;
 
+export const BEST_FOR_GROUPS = [
+  { label: "Experience level", items: ["Beginners", "Intermediate lifters", "Advanced lifters"] },
+  { label: "Main goal",        items: ["Muscle growth", "Fat loss", "Strength", "Consistency"] },
+  { label: "Training setup",   items: ["Full gym access", "Home workouts", "Dumbbells only"] },
+  { label: "Weekly commitment",items: ["3 days/week", "4–5 days/week", "6 days/week"] },
+  { label: "Coaching style",   items: ["People who want accountability", "People who want structure"] },
+] as const satisfies readonly { label: string; items: readonly string[] }[];
+
 export const NOT_BEST_FOR = [
   "Complete beginners", "Powerlifting-only goals", "No equipment", "Injury rehab",
   "People who cannot train consistently", "At-home-only workouts", "Contest prep",
@@ -76,6 +84,19 @@ export const INCLUDES_OPTIONS = [
   "Coach broadcasts", "Nutrition guidance", "Grocery list", "Supplement guidance",
   "Community access", "Form checks", "Program updates", "Sample workout",
 ] as const;
+
+export const INCLUDES_GROUPS = [
+  {
+    label: "The program",
+    items: ["Workout plan", "Exercise videos", "Sets and reps", "Rest times", "Progression targets", "Form notes", "Sample workout"],
+  },
+  {
+    label: "Tracking & coaching",
+    items: ["Workout logging", "Weekly check-ins", "Coach messages", "Coach broadcasts", "Form checks", "Program updates"],
+  },
+  { label: "Nutrition",  items: ["Nutrition guidance", "Grocery list", "Supplement guidance"] },
+  { label: "Community",  items: ["Community access"] },
+] as const satisfies readonly { label: string; items: readonly string[] }[];
 
 export const COACH_CAPACITY = ["10 clients", "25 clients", "50 clients", "100 clients", "Unlimited"] as const;
 export const RESPONSE_TIMES = ["Same day", "24 hours", "48 hours", "Weekly only", "No direct replies"] as const;

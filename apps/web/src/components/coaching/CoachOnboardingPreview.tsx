@@ -1,13 +1,12 @@
 "use client";
 
-import { Dumbbell } from "lucide-react";
-
 import {
-  labelForValue,
-  formatPrice,
-  pricingSuffix,
   CTA_OPTIONS,
+  DEFAULT_FIT_CHECK_QUESTIONS,
   PRIMARY_RESULTS,
+  formatPrice,
+  labelForValue,
+  pricingSuffix,
   type CoachOnboardingWizardState,
 } from "./coachOnboardingShared";
 
@@ -17,107 +16,219 @@ function initials(name: string): string {
   return (name.slice(0, 2) || "?").toUpperCase();
 }
 
-export function CoachOnboardingPreview({
-  state,
-  large = false,
-}: {
-  state: CoachOnboardingWizardState;
-  large?: boolean;
-}) {
+export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizardState }) {
   const pub = state.publicProfile;
   const offer = state.offer;
   const fitCheck = state.fitCheck;
-  const isFree =
-    offer.pricing_model === "free" || offer.pricing_model === "application";
+
+  const priceLabel =
+    offer.pricing_model === "free"
+      ? "Free"
+      : offer.pricing_model === "application"
+        ? "Apply"
+        : `${formatPrice(offer.price_cents)}${pricingSuffix(offer.pricing_model)}`;
+
+  const stats: { num: string; label: string }[] = [];
+  if (pub.years_coaching) stats.push({ num: `${pub.years_coaching}+`, label: "Years coaching" });
+  if (pub.clients_helped) stats.push({ num: `${pub.clients_helped}+`, label: "Clients helped" });
+  if (pub.years_training && stats.length < 3)
+    stats.push({ num: `${pub.years_training}+`, label: "Years training" });
+
+  const certs = (pub.certifications ?? []).filter((c) => c.trim());
+  const allIncludes = offer.includes ?? [];
+  const visibleIncludes = allIncludes.slice(0, 5);
+  const extraIncludes = allIncludes.length - visibleIncludes.length;
+  const primaryLabel = labelForValue(PRIMARY_RESULTS, pub.primary_result);
+  const ctaLabel = labelForValue(CTA_OPTIONS, offer.cta_text) || "Get started";
+  const qCount = (
+    fitCheck.selected_questions?.length
+      ? fitCheck.selected_questions
+      : DEFAULT_FIT_CHECK_QUESTIONS
+  ).filter((q) => q.trim()).length;
+  const handleDisplay = pub.brand_name || (pub.handle ? `@${pub.handle}` : "Your brand");
 
   return (
-    <div
-      className={`mt-6 rounded-3xl border border-border-soft bg-surface ${large ? "p-6" : "p-5"}`}
-    >
-      <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">
-        Public page preview
-      </p>
-
-      <div className="mt-4 flex items-start gap-3 border-b border-border-soft pb-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-sm font-bold">
-          {pub.profile_photo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={pub.profile_photo_url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initials(pub.display_name)
-          )}
-        </div>
-        <div>
-          <h3 className="text-lg font-bold text-text-primary">{pub.display_name}</h3>
-          {pub.brand_name ? (
-            <p className="text-[13px] text-text-muted">{pub.brand_name}</p>
-          ) : null}
-          <p className="mt-1 text-[14px] text-text-secondary">{pub.one_line_promise}</p>
-          {pub.proof_line ? (
-            <p className="mt-1 text-[13px] text-text-muted">{pub.proof_line}</p>
-          ) : null}
-        </div>
+    <div className="w-full max-w-[380px]">
+      <div className="mb-4 flex items-center justify-between">
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
+          Live preview
+        </span>
+        <span className="text-[11.5px] text-[#52525b]">
+          fitfo.app/c/{pub.handle || "…"}
+        </span>
       </div>
 
-      {pub.best_for?.length ? (
-        <div className="mt-4">
-          <p className="text-[13px] font-semibold text-text-primary">Best for</p>
-          <p className="mt-1 text-[13px] text-text-muted">{pub.best_for.join(" · ")}</p>
-        </div>
-      ) : null}
+      <div className="overflow-hidden rounded-[22px] border border-white/[0.09] bg-gradient-to-b from-[#161619] to-[#0e0e10] shadow-[0_30px_70px_-30px_rgba(0,0,0,.9),inset_0_1px_0_rgba(255,255,255,.05)]">
+        {/* Hero */}
+        <div className="h-[74px] bg-gradient-to-br from-[rgba(255,122,60,.4)] to-[rgba(255,90,20,.15)]" />
 
-      <div className="mt-4 flex gap-3 rounded-2xl border border-border-soft bg-surface-muted/50 p-4">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <Dumbbell size={18} />
-        </span>
-        <div>
-          <p className="font-semibold text-text-primary">{offer.offer_name}</p>
-          <p className="text-[12px] text-text-muted">
-            {labelForValue(
-              PRIMARY_RESULTS,
-              pub.primary_result,
+        {/* Body */}
+        <div className="-mt-[34px] px-[22px] pb-[22px]">
+          {/* Avatar */}
+          <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[18px] border-[3px] border-[#0e0e10] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] text-[22px] font-black text-[#1a0a02] shadow-[0_8px_20px_-6px_rgba(255,90,20,.5)]">
+            {pub.profile_photo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={pub.profile_photo_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              initials(pub.display_name || "RO")
             )}
-            {offer.offer_duration ? ` · ${offer.offer_duration}` : ""}
+          </div>
+
+          <p className="mt-3 text-[20px] font-extrabold leading-tight tracking-[-0.3px] text-white">
+            {pub.display_name || "Your name"}
           </p>
-          {offer.offer_description ? (
-            <p className="mt-1 text-[13px] text-text-secondary">{offer.offer_description}</p>
-          ) : null}
+          <p className="mt-0.5 text-[13px] text-[#71717a]">{handleDisplay}</p>
+          <p
+            className={`mt-3 text-[15px] font-medium leading-relaxed ${
+              pub.one_line_promise ? "text-[#e4e4e7]" : "text-[#52525b]"
+            }`}
+          >
+            {pub.one_line_promise || "Your one-line promise will appear here as you type it."}
+          </p>
+
+          {/* Stats */}
+          {stats.length > 0 && (
+            <div className="mt-4 flex gap-2.5">
+              {stats.map((st) => (
+                <div
+                  key={st.label}
+                  className="flex flex-1 flex-col items-center rounded-[12px] border border-white/[0.07] bg-white/[0.04] px-2 py-3 text-center"
+                >
+                  <span className="text-[19px] font-black text-[#ff8a4d]">{st.num}</span>
+                  <span className="mt-0.5 text-[10.5px] leading-tight text-[#71717a]">
+                    {st.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Specialties */}
+          {(pub.training_specialties?.length ?? 0) > 0 && (
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {pub.training_specialties!.map((sp) => (
+                <span
+                  key={sp}
+                  className="rounded-full border border-white/[0.09] bg-white/[0.06] px-3 py-1 text-[12px] font-semibold text-[#d4d4d8]"
+                >
+                  {sp}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Certs */}
+          {certs.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {certs.map((ct) => (
+                <span
+                  key={ct}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(255,90,20,.28)] bg-[rgba(255,90,20,.1)] px-3 py-1 text-[12px] font-bold text-[#ff8a4d]"
+                >
+                  <span className="text-[11px]">🏅</span>
+                  {ct}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Best for */}
+          {(pub.best_for?.length ?? 0) > 0 && (
+            <div className="mt-4 border-t border-white/[0.07] pt-4">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-[#52525b]">
+                Best for
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {pub.best_for!.slice(0, 4).map((b) => (
+                  <div key={b} className="flex items-center gap-2 text-[13.5px] text-[#d4d4d8]">
+                    <span className="font-bold text-primary">✓</span>
+                    {b}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Requirements */}
+          {pub.client_requirements?.trim() && (
+            <div className="mt-3.5 flex gap-2.5 rounded-[13px] border border-white/[0.08] bg-white/[0.03] p-3">
+              <span className="shrink-0 text-sm">📋</span>
+              <div>
+                <p className="mb-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#52525b]">
+                  Requirements
+                </p>
+                <p className="text-[13px] leading-snug text-[#d4d4d8]">
+                  {pub.client_requirements}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Offer card */}
+          <div className="mt-4 rounded-[16px] border border-white/[0.08] bg-white/[0.03] p-[15px]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-[rgba(255,122,60,.3)] to-[rgba(255,90,20,.12)] text-[18px]">
+                🏋️
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-[14.5px] font-bold text-white">
+                  {offer.offer_name || "Your offer"}
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#71717a]">
+                  {[primaryLabel, offer.offer_duration].filter(Boolean).join("  ·  ")}
+                </p>
+              </div>
+            </div>
+            {visibleIncludes.length > 0 && (
+              <div className="mt-3 flex flex-col gap-1.5">
+                {visibleIncludes.map((inc) => (
+                  <div key={inc} className="flex items-center gap-2 text-[12.5px] text-[#a1a1aa]">
+                    <span className="text-primary">•</span>
+                    {inc}
+                  </div>
+                ))}
+                {extraIncludes > 0 && (
+                  <p className="pl-4 text-[11.5px] text-[#52525b]">+ {extraIncludes} more</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Fit Check badge */}
+          {fitCheck.enable_fit_check && (
+            <div className="mt-3 rounded-[14px] border border-[rgba(255,90,20,.2)] bg-[rgba(255,90,20,.06)] px-[15px] py-[13px]">
+              <p className="text-[13px] font-bold text-[#ff8a4d]">Fit Check</p>
+              <p className="mt-0.5 text-[12px] text-[#a1a1aa]">
+                {qCount} intake questions before joining
+              </p>
+            </div>
+          )}
+
+          {/* Price + CTA */}
+          <div className="mt-4 flex items-center gap-3">
+            <div className="flex-1">
+              <p className="text-[22px] font-black leading-none tracking-[-0.5px] text-white">
+                {priceLabel}
+              </p>
+              {offer.free_trial_enabled && (
+                <p className="mt-1 text-[11.5px] font-semibold text-[#34d399]">
+                  Free trial available
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="rounded-[12px] border-none bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-5 py-3 text-[14px] font-extrabold text-[#1a0a02] shadow-[0_8px_20px_-8px_rgba(255,90,20,.6)]"
+            >
+              {ctaLabel}
+            </button>
+          </div>
         </div>
       </div>
 
-      {offer.includes?.length ? (
-        <div className="mt-4">
-          <p className="text-[13px] font-semibold text-text-primary">What&apos;s included</p>
-          <ul className="mt-1 list-inside list-disc text-[13px] text-text-muted">
-            {offer.includes.slice(0, 6).map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-            {offer.includes.length > 6 ? (
-              <li>+{offer.includes.length - 6} more</li>
-            ) : null}
-          </ul>
-        </div>
-      ) : null}
-
-      {fitCheck.enable_fit_check && fitCheck.selected_questions?.length ? (
-        <div className="mt-4 rounded-xl border border-border-soft bg-surface-muted/40 p-3">
-          <p className="text-[13px] font-semibold text-text-primary">Fit Check</p>
-          <p className="mt-1 text-[12px] text-text-muted">
-            {fitCheck.selected_questions.length} intake questions before joining
-          </p>
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-center justify-between rounded-xl border border-primary/30 bg-primary/10 px-4 py-3">
-        <div>
-          <p className="text-[12px] text-text-muted">
-            {isFree ? "Free" : formatPrice(offer.price_cents) + pricingSuffix(offer.pricing_model)}
-          </p>
-        </div>
-        <span className="rounded-full bg-primary px-3 py-1.5 text-[12px] font-bold text-black">
-          {labelForValue(CTA_OPTIONS, offer.cta_text)}
-        </span>
-      </div>
+      <p className="mt-3.5 text-center text-[11.5px] text-[#3f3f46]">
+        This is exactly what clients will see.
+      </p>
     </div>
   );
 }
