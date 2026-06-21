@@ -22,6 +22,18 @@ _EXERCISES = [
      "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
      "status": "approved", "catalog_visible": True,
      "poster_path": None, "animation_path": None, "image_key": None},
+    {"id": "incline_db_press", "name": "Incline Dumbbell Press",
+     "category": "chest", "movement": "compound",
+     "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
+     "status": "approved", "catalog_visible": True,
+     "poster_path": None, "animation_path": None, "image_key": None},
+    {"id": "dumbbell_incline_bench_press", "name": "Dumbbell Incline Bench Press",
+     "category": "chest", "movement": "compound",
+     "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
+     "status": "approved", "catalog_visible": True,
+     "poster_path": "movekit/v1/posters/dumbbell-incline-bench-press.webp",
+     "animation_path": "movekit/v1/videos/dumbbell-incline-bench-press.mp4",
+     "image_key": "dumbbell-incline-bench-press"},
     {"id": "lat_pulldown", "name": "Lat Pulldown",
      "category": "back", "movement": "compound",
      "movement_pattern": "vertical_pull", "primary_muscle_group": "lats",
@@ -67,6 +79,16 @@ _ALIAS_MAP = {
         "db bench",          # explicit alias — fuzzy score alone is insufficient
         "db chest press",
     ],
+    "incline_db_press": [
+        "Incline Dumbbell Press",
+        "incline db press",
+        "incline dumbbell chest press",
+    ],
+    "dumbbell_incline_bench_press": [
+        "Dumbbell Incline Bench Press",
+        "dumbbell incline press",
+        "incline dumbbell bench press",
+    ],
     "lat_pulldown": [
         "Lat Pulldown",
         "pulldown",
@@ -99,6 +121,14 @@ _MEDIA = {
         "video_key": "overhead-press",
         "poster_path": "movekit/v1/overhead-press/poster.webp",
         "animation_path": "movekit/v1/overhead-press/animation.mp4",
+        "poster_url": None,
+        "animation_url": None,
+    },
+    "dumbbell_incline_bench_press": {
+        "exercise_id": "dumbbell_incline_bench_press",
+        "video_key": "dumbbell-incline-bench-press",
+        "poster_path": "movekit/v1/posters/dumbbell-incline-bench-press.webp",
+        "animation_path": "movekit/v1/videos/dumbbell-incline-bench-press.mp4",
         "poster_url": None,
         "animation_url": None,
     }
@@ -296,7 +326,7 @@ class UnmatchedTests(unittest.TestCase):
         db._alias_map = {
             "lat_pulldown": ["Lat Pulldown", "pulldown", "lat pulldowns"],
         }
-        db._exercises = [_EXERCISES[3]]  # lat_pulldown only
+        db._exercises = [ex for ex in _EXERCISES if ex["id"] == "lat_pulldown"]
         r.reload()
         # "lat pulldown wide grip machine" — tokens overlap significantly but not exact
         result = r.resolve_exercise("lat pulldowns")
@@ -313,12 +343,30 @@ class UnmatchedTests(unittest.TestCase):
             self.assertGreaterEqual(result.confidence, 0.88)
 
 
+# ── resolve_closest_media_exercise ───────────────────────────────────────────
+
+class ClosestMediaResolutionTests(unittest.TestCase):
+    def test_unresolved_short_name_uses_closest_media_backed_exercise(self):
+        r = _resolver()
+        result = r.resolve_closest_media_exercise("incline press")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.exercise_id, "dumbbell_incline_bench_press")
+        self.assertEqual(result.method, "closest_media")
+        self.assertTrue(result.is_fallback)
+        self.assertTrue(result.needs_review)
+
+    def test_low_signal_name_returns_none(self):
+        r = _resolver()
+        result = r.resolve_closest_media_exercise("day workout")
+        self.assertIsNone(result)
+
+
 # ── reload ────────────────────────────────────────────────────────────────────
 
 class ReloadTests(unittest.TestCase):
     def test_reload_rebuilds_index_with_new_aliases(self):
         db = MockDb(alias_map={"lat_pulldown": ["Lat Pulldown"]})
-        db._exercises = [_EXERCISES[3]]
+        db._exercises = [ex for ex in _EXERCISES if ex["id"] == "lat_pulldown"]
         r = _resolver(db)
         # First: "pulldown" not in alias map → no match
         first = r.resolve_exercise("pulldown")
@@ -360,9 +408,27 @@ class VideoFallbackTests(unittest.TestCase):
         self.assertEqual(result.fallback_reason, "explicit_fallback")
         self.assertEqual(result.source_exercise_id, "overhead_press")
 
-    def test_step3_pattern_and_muscle_match_used_when_no_fallbacks(self):
+    def test_step3_similar_name_used_when_no_direct_media_or_fallbacks(self):
+        db = MockDb(
+            media={"dumbbell_incline_bench_press": _MEDIA["dumbbell_incline_bench_press"]},
+            fallbacks={},
+        )
+        r = _resolver(db)
+        result = r.get_video_for_exercise("incline_db_press")
+        self.assertIsNotNone(result)
+        self.assertTrue(result.is_fallback)
+        self.assertEqual(result.fallback_reason, "similar_name")
+        self.assertEqual(result.source_exercise_id, "dumbbell_incline_bench_press")
+
+    def test_step4_pattern_and_muscle_match_used_when_no_fallbacks(self):
         # machine_shoulder_press: no media, no fallbacks, but overhead_press has same pattern+muscle
-        db = MockDb(media={"overhead_press": _MEDIA["overhead_press"]}, fallbacks={})
+        alias_map = {k: list(v) for k, v in _ALIAS_MAP.items()}
+        alias_map["overhead_press"] = ["Overhead Press"]
+        db = MockDb(
+            media={"overhead_press": _MEDIA["overhead_press"]},
+            fallbacks={},
+            alias_map=alias_map,
+        )
         # overhead_press has animation_path set in _EXERCISES fixture
         r = _resolver(db)
         result = r.get_video_for_exercise("machine_shoulder_press")
@@ -370,7 +436,7 @@ class VideoFallbackTests(unittest.TestCase):
         self.assertTrue(result.is_fallback)
         self.assertEqual(result.fallback_reason, "same_movement_pattern_and_primary_muscle")
 
-    def test_step5_generic_category_fallback_when_nothing_else(self):
+    def test_step6_generic_category_fallback_when_nothing_else(self):
         # All exercises have no media and no fallbacks
         no_media_db = MockDb(media={}, fallbacks={})
         # Remove animation/poster paths from exercises fixture
@@ -379,7 +445,7 @@ class VideoFallbackTests(unittest.TestCase):
             ex["animation_path"] = None
         r = _resolver(no_media_db)
         result = r.get_video_for_exercise("machine_shoulder_press")
-        # step 5: generic category ("shoulders" → some fallback exercise id)
+        # step 6: generic category ("shoulders" → some fallback exercise id)
         # result may be None if generic exercise also has no media
         if result is not None:
             self.assertEqual(result.fallback_reason, "generic_category")

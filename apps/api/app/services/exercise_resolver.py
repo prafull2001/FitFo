@@ -7,12 +7,17 @@ Resolution order for resolve_exercise():
   4. Fuzzy score in [SUGGESTION_THRESHOLD, AUTO_MATCH_THRESHOLD) → save suggestion, return None
   5. Unmatched → save query; generic fallback only if allow_generic_fallback=True
 
+resolve_closest_media_exercise() is a display-only fallback for form guides:
+when a workout name does not resolve to a catalog exercise, it returns the
+closest approved exercise that already has media.
+
 Video fallback order for get_video_for_exercise():
   1. Exact exercise media (animation_path or poster_path)
   2. Explicit fallback_ids in priority order
-  3. Same movement_pattern + same primary_muscle_group
-  4. Same primary_muscle_group
-  5. Hardcoded generic category exercise
+  3. Similar exercise name with direct media
+  4. Same movement_pattern + same primary_muscle_group
+  5. Same primary_muscle_group
+  6. Hardcoded generic category exercise
 """
 from __future__ import annotations
 
@@ -26,8 +31,20 @@ _log = logging.getLogger(__name__)
 
 AUTO_MATCH_THRESHOLD = 0.88
 SUGGESTION_THRESHOLD = 0.75
+MEDIA_NAME_MATCH_THRESHOLD = 0.55
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_LOW_SIGNAL_TOKENS = frozenset({
+    "day",
+    "workout",
+    "exercise",
+    "movement",
+    "lift",
+    "set",
+    "sets",
+    "rep",
+    "reps",
+})
 
 # Generic fallback: category → exercise_id (must exist in DB)
 _CATEGORY_FALLBACKS: dict[str, str] = {
@@ -61,6 +78,7 @@ class VideoResult:
     source_exercise_id: str            # whose media is used
     is_fallback: bool
     fallback_reason: Optional[str]     # None|"explicit_fallback"|
+                                       # "similar_name"|
                                        # "same_movement_pattern_and_primary_muscle"|
                                        # "same_primary_muscle"|"generic_category"
     video_key: Optional[str]
@@ -209,7 +227,20 @@ class ExerciseResolver:
                 return self._make_video_result(exercise_id, m, is_fallback=True,
                                                reason="explicit_fallback")
 
-        # Step 3: Same movement_pattern + same primary_muscle_group
+        # Step 3: Similar exercise name with direct media
+        name_match = self._find_closest_media_exercise(
+            ex.get("name") or exercise_id,
+            exclude_id=exercise_id,
+            min_score=MEDIA_NAME_MATCH_THRESHOLD,
+        )
+        if name_match:
+            matched_id, _score, _alias = name_match
+            m = self._db.get_media_for_exercise(matched_id)
+            if m and (m.get("animation_path") or m.get("poster_path")):
+                return self._make_video_result(exercise_id, m, is_fallback=True,
+                                               reason="similar_name")
+
+        # Step 4: Same movement_pattern + same primary_muscle_group
         mp = ex.get("movement_pattern")
         pmg = ex.get("primary_muscle_group")
         if mp and pmg:
@@ -220,7 +251,7 @@ class ExerciseResolver:
                 return self._make_video_result(exercise_id, m, is_fallback=True,
                                                reason="same_movement_pattern_and_primary_muscle")
 
-        # Step 4: Same primary_muscle_group only
+        # Step 5: Same primary_muscle_group only
         if pmg:
             m = self._db.find_exercise_with_media_by_pattern_and_muscle(
                 mp or "", pmg, exclude_id=exercise_id, require_pattern_match=False
@@ -229,7 +260,7 @@ class ExerciseResolver:
                 return self._make_video_result(exercise_id, m, is_fallback=True,
                                                reason="same_primary_muscle")
 
-        # Step 5: Generic category
+        # Step 6: Generic category
         category = ex.get("category") or ex.get("coarse_group", "")
         fallback_id = _CATEGORY_FALLBACKS.get(category)
         if fallback_id and fallback_id != exercise_id:
@@ -239,6 +270,29 @@ class ExerciseResolver:
                                                reason="generic_category")
 
         return None
+
+    def resolve_closest_media_exercise(
+        self,
+        name: str,
+        min_score: float = MEDIA_NAME_MATCH_THRESHOLD,
+    ) -> Optional[ResolvedExercise]:
+        """Return the closest direct-media exercise for display-only form guide fallback."""
+        match = self._find_closest_media_exercise(name, min_score=min_score)
+        if not match:
+            return None
+
+        exercise_id, score, matched_alias = match
+        meta = (self._exercise_meta or {}).get(exercise_id, {})
+        return ResolvedExercise(
+            exercise_id=exercise_id,
+            display_name=meta.get("name", exercise_id),
+            confidence=round(score, 4),
+            method="closest_media",
+            is_fallback=True,
+            normalized_query=self.normalize_exercise_name(name),
+            matched_alias=matched_alias,
+            needs_review=True,
+        )
 
     def reload(self) -> None:
         """Clear in-memory alias index and LLM cache. Rebuilt on next resolve_exercise() call."""
@@ -329,6 +383,72 @@ class ExerciseResolver:
             if score > best_score:
                 best_score, best_alias = score, alias_text
         return best_score, best_alias
+
+    def _find_closest_media_exercise(
+        self,
+        query: str,
+        exclude_id: Optional[str] = None,
+        min_score: float = MEDIA_NAME_MATCH_THRESHOLD,
+    ) -> Optional[tuple[str, float, str]]:
+        query_norm = self.normalize_exercise_name(query)
+        if not query_norm:
+            return None
+
+        self._ensure_index()
+
+        best_id: Optional[str] = None
+        best_score = 0.0
+        best_alias = ""
+
+        for eid, meta in (self._exercise_meta or {}).items():
+            if eid == exclude_id:
+                continue
+            if not (meta.get("animation_path") or meta.get("poster_path")):
+                continue
+            score, alias = self._media_name_score(query_norm, (self._alias_lists or {}).get(eid, []))
+            if score > best_score:
+                best_id, best_score, best_alias = eid, score, alias
+
+        if best_id and best_score >= min_score:
+            return best_id, best_score, best_alias
+        return None
+
+    def _media_name_score(self, query_norm: str, aliases: list[str]) -> tuple[float, str]:
+        """Name score that favors short user names contained in longer catalog names."""
+        q_tokens = self._signal_tokens(query_norm)
+        if not q_tokens:
+            return 0.0, ""
+
+        best_score = 0.0
+        best_alias = ""
+        q_set = set(q_tokens)
+
+        for alias_text in aliases:
+            norm = self.normalize_exercise_name(alias_text)
+            c_tokens = self._signal_tokens(norm)
+            if not c_tokens:
+                continue
+
+            c_set = set(c_tokens)
+            overlap = q_set & c_set
+            if not overlap:
+                continue
+
+            coverage = len(overlap) / len(q_set)
+            jaccard = len(overlap) / len(q_set | c_set)
+            ratio = SequenceMatcher(None, query_norm, norm).ratio()
+            score = (0.5 * coverage) + (0.25 * jaccard) + (0.25 * ratio)
+            if coverage == 1.0 and len(q_set) >= 2:
+                score += 0.05
+
+            if score > best_score:
+                best_score, best_alias = score, alias_text
+
+        return best_score, best_alias
+
+    @staticmethod
+    def _signal_tokens(norm: str) -> list[str]:
+        return [token for token in norm.split() if token not in _LOW_SIGNAL_TOKENS]
 
     @staticmethod
     def _make_video_result(

@@ -28,6 +28,13 @@ def _copy_missing_form_guide_fields(row: dict, source: dict) -> None:
             row[field] = source[field]
 
 
+def _mark_as_closest_demo(row: dict) -> dict:
+    row = dict(row)
+    row["media_match_quality"] = "similar_movement"
+    row["media_canonical_name"] = row.get("name") or row.get("id")
+    return row
+
+
 def _apply_video_fallback(row: dict) -> dict:
     """Attach media from the canonical video fallback chain when direct URLs are missing."""
     if row.get("poster_url") or row.get("animation_url"):
@@ -63,9 +70,17 @@ def _apply_video_fallback(row: dict) -> dict:
 @router.get("/resolve", response_model=ExerciseResponse)
 def resolve_exercise(name: str = Query(..., description="Exercise display name")) -> ExerciseResponse:
     """Resolve an exercise by display name or alias. Used by mobile when only name is available."""
-    resolved = get_resolver().resolve_exercise(name, source="exercise_router")
+    resolver = get_resolver()
+    resolved = resolver.resolve_exercise(name, source="exercise_router")
     if resolved is None:
-        raise HTTPException(status_code=404, detail="Exercise not found.")
+        resolved = resolver.resolve_closest_media_exercise(name)
+        if resolved is None:
+            raise HTTPException(status_code=404, detail="Exercise not found.")
+        row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Exercise not found.")
+        return ExerciseResponse(**_mark_as_closest_demo(_apply_video_fallback(row)))
+
     row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Exercise not found.")

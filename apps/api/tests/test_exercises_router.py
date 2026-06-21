@@ -245,9 +245,43 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
         self.assertEqual(body["about"], "A seated chest fly machine.")
 
+    def test_resolve_uses_closest_media_exercise_when_name_is_unmatched(self):
+        row = _fake_rows(1)[0]
+        row.update({
+            "id": "dumbbell_incline_bench_press",
+            "name": "Dumbbell Incline Bench Press",
+            "media_match_quality": "exact",
+            "media_canonical_name": None,
+            "benefits": ["Builds the upper chest."],
+            "step_instructions": [{"step": 1, "text": "Set the bench to an incline."}],
+        })
+        resolver = MagicMock()
+        resolver.resolve_exercise.return_value = None
+        resolver.resolve_closest_media_exercise.return_value = SimpleNamespace(
+            exercise_id="dumbbell_incline_bench_press",
+        )
+
+        with (
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                return_value=row,
+            ),
+        ):
+            resp = self.client.get("/exercises/resolve?name=Incline+press")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["id"], "dumbbell_incline_bench_press")
+        self.assertEqual(body["animation_url"], row["animation_url"])
+        self.assertEqual(body["media_match_quality"], "similar_movement")
+        self.assertEqual(body["media_canonical_name"], "Dumbbell Incline Bench Press")
+        self.assertEqual(body["benefits"], ["Builds the upper chest."])
+
     def test_resolve_returns_404_when_not_found(self):
         resolver = MagicMock()
         resolver.resolve_exercise.return_value = None
+        resolver.resolve_closest_media_exercise.return_value = None
         with patch("app.routers.exercises.get_resolver", return_value=resolver):
             resp = self.client.get("/exercises/resolve?name=Nonexistent+Exercise")
         self.assertEqual(resp.status_code, 404)
