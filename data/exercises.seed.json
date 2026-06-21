@@ -41,7 +41,7 @@
       "secondary_muscles": ["triceps"],
       "aliases": ["incline bench press", "incline barbell bench", "incline press barbell", "incline chest press"],
       "video_key": null,
-      "fallback_ids": ["incline_db_press", "bb_bench_press"]
+      "fallback_ids": ["barbell_incline_bench_press", "dumbbell_incline_bench_press", "incline_db_press", "bb_bench_press"]
     },
     {
       "id": "incline_db_press",
@@ -55,7 +55,7 @@
       "secondary_muscles": ["triceps"],
       "aliases": ["incline dumbbell bench", "incline db press", "incline db bench press", "incline dumbbell chest press"],
       "video_key": null,
-      "fallback_ids": ["incline_bb_press"]
+      "fallback_ids": ["dumbbell_incline_bench_press", "barbell_incline_bench_press", "incline_bb_press"]
     },
     {
       "id": "decline_bb_press",

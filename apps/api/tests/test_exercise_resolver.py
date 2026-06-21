@@ -397,9 +397,12 @@ class VideoFallbackTests(unittest.TestCase):
 
     def test_step2_explicit_fallback_used_when_no_direct_media(self):
         # machine_shoulder_press has no media; fallback to overhead_press which has media
+        alias_map = {k: list(v) for k, v in _ALIAS_MAP.items()}
+        alias_map["overhead_press"] = ["Overhead Press"]
         db = MockDb(
             media={"overhead_press": _MEDIA["overhead_press"]},
             fallbacks={"machine_shoulder_press": ["overhead_press"]},
+            alias_map=alias_map,
         )
         r = _resolver(db)
         result = r.get_video_for_exercise("machine_shoulder_press")

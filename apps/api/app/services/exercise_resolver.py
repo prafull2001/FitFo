@@ -13,8 +13,8 @@ closest approved exercise that already has media.
 
 Video fallback order for get_video_for_exercise():
   1. Exact exercise media (animation_path or poster_path)
-  2. Explicit fallback_ids in priority order
-  3. Similar exercise name with direct media
+  2. Similar exercise name with direct media
+  3. Explicit fallback_ids in priority order
   4. Same movement_pattern + same primary_muscle_group
   5. Same primary_muscle_group
   6. Hardcoded generic category exercise
@@ -222,14 +222,7 @@ class ExerciseResolver:
         if has_direct_media and media_quality not in ("equipment_variant", "similar_movement"):
             return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
 
-        # Step 2: Explicit fallback_ids
-        for fallback_id in self._db.get_fallbacks_for_exercise(exercise_id):
-            m = self._db.get_media_for_exercise(fallback_id)
-            if m and (m.get("animation_path") or m.get("poster_path")):
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="explicit_fallback")
-
-        # Step 3: Similar exercise name with direct media
+        # Step 2: Similar exercise name with direct media
         name_match = self._find_closest_media_exercise(
             ex.get("name") or exercise_id,
             exclude_id=exercise_id,
@@ -241,6 +234,13 @@ class ExerciseResolver:
             if m and (m.get("animation_path") or m.get("poster_path")):
                 return self._make_video_result(exercise_id, m, is_fallback=True,
                                                reason="similar_name")
+
+        # Step 3: Explicit fallback_ids
+        for fallback_id in self._db.get_fallbacks_for_exercise(exercise_id):
+            m = self._db.get_media_for_exercise(fallback_id)
+            if m and (m.get("animation_path") or m.get("poster_path")):
+                return self._make_video_result(exercise_id, m, is_fallback=True,
+                                               reason="explicit_fallback")
 
         if has_direct_media:
             return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
