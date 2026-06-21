@@ -142,6 +142,21 @@ function getSourceLabel(
 }
 
 /**
+ * Collapse the legacy multi-paragraph custom-program notes into the concise
+ * one-liner. New programs already generate the short version; this keeps older
+ * saved/scheduled workouts from showing a wall of text.
+ */
+function condenseProgramNotes(notes: string): string {
+  if (!/warm-up sets at the start|muscle group that needs the most/i.test(notes)) {
+    return notes;
+  }
+  const concise =
+    "Warm up 1–2 sets per exercise. Ask the AI Coach for swaps or form cues anytime.";
+  const goal = notes.match(/Program goal:.*$/m)?.[0];
+  return goal ? `${concise}\n${goal}` : concise;
+}
+
+/**
  * Immutably replaces one exercise inside a plan. We build a new plan with
  * fresh block / exercise references so React sees the props as changed and
  * re-renders the relevant rows.
@@ -283,7 +298,7 @@ export function SavedWorkoutDetailScreen({
     () => getAddableMuscleGroups(muscleGroups),
     [muscleGroups],
   );
-  const planNotes = plan?.notes?.trim() || "";
+  const planNotes = condenseProgramNotes(plan?.notes?.trim() || "");
   const totalExercises = (plan?.blocks || []).reduce(
     (sum, block) => sum + (block.exercises?.length || 0),
     0,
