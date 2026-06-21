@@ -214,6 +214,8 @@ export interface CoachProfile {
   years_coaching?: number | null;
   clients_helped?: number | null;
   ideal_client?: string | null;
+  website_url?: string | null;
+  legal_name?: string | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -233,6 +235,8 @@ export interface CoachProfileUpdate {
   years_coaching?: number;
   clients_helped?: number;
   ideal_client?: string;
+  website_url?: string;
+  legal_name?: string;
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
@@ -284,7 +288,79 @@ export interface CoachOnboarding {
   free_sample_workout_enabled?: boolean | null;
   cta_text?: string | null;
   publish_status?: string | null;
+  coach_public_profile?: CoachPublicProfileData | null;
+  coach_private_profile?: CoachPrivateProfileData | null;
+  coach_offer?: CoachOfferData | null;
+  onboarding_step?: number | null;
   raw?: Record<string, unknown> | null;
+}
+
+export interface CoachPublicProfileData {
+  display_name?: string;
+  handle?: string;
+  profile_photo_url?: string | null;
+  brand_name?: string;
+  social_links?: {
+    instagram_url?: string;
+    tiktok_url?: string;
+    youtube_url?: string;
+    website_url?: string;
+  };
+  proof_line?: string;
+  years_training?: number | null;
+  years_coaching?: number | null;
+  clients_helped?: number | null;
+  certifications?: string[];
+  testimonials?: string[];
+  one_line_promise?: string;
+  ideal_client?: string;
+  primary_result?: string;
+  training_specialties?: string[];
+  best_for?: string[];
+  client_requirements?: string;
+  show_not_best_for_publicly?: boolean;
+}
+
+export interface CoachPrivateProfileData {
+  contact_email?: string;
+  legal_name?: string;
+  rough_following_size?: string;
+  not_best_for?: string[];
+  coach_capacity?: string;
+  response_time?: string;
+  check_in_cadence?: string;
+  check_in_day?: string;
+  accepts_questions?: boolean;
+  allows_form_checks?: boolean;
+  nutrition_support_level?: string;
+  client_red_flags?: string[];
+  internal_notes?: string;
+  communication_rules_private?: string;
+}
+
+export interface CoachOfferData {
+  offer_name?: string;
+  offer_description?: string;
+  primary_offer_type?: string;
+  offer_duration?: string;
+  coaching_level?: string;
+  includes?: string[];
+  communication_expectation_public?: string;
+  pricing_model?: string;
+  price_cents?: number;
+  free_trial_enabled?: boolean;
+  sample_workout_enabled?: boolean;
+  cta_text?: string;
+  publish_status?: string;
+}
+
+export interface FitCheckConfigData {
+  enable_fit_check?: boolean;
+  selected_questions?: string[];
+  require_photos?: boolean;
+  require_weight?: boolean;
+  require_training_history?: boolean;
+  require_dieting_history?: boolean;
 }
 
 export interface CoachOnboardingUpdate {
@@ -326,11 +402,15 @@ export interface CoachOnboardingUpdate {
   weekly_check_in_questions?: string[];
   client_questions_enabled?: boolean;
   broadcasts_enabled?: boolean;
-  fit_check_config?: Record<string, unknown>;
   offer_type?: string;
   free_sample_workout_enabled?: boolean;
   cta_text?: string;
   publish_status?: string;
+  coach_public_profile?: CoachPublicProfileData;
+  coach_private_profile?: CoachPrivateProfileData;
+  coach_offer?: CoachOfferData;
+  fit_check_config?: FitCheckConfigData;
+  onboarding_step?: number;
   raw?: Record<string, unknown>;
   /** When true, marks the coach as onboarded (sets onboarded_at). */
   complete?: boolean;

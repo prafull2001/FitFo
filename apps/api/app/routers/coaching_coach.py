@@ -57,6 +57,8 @@ class CoachSelfUpdateRequest(BaseModel):
     years_coaching: Optional[int] = Field(default=None, ge=0, le=80)
     clients_helped: Optional[int] = Field(default=None, ge=0, le=1_000_000)
     ideal_client: Optional[str] = Field(default=None, max_length=2000)
+    website_url: Optional[str] = Field(default=None, max_length=500)
+    legal_name: Optional[str] = Field(default=None, max_length=200)
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -115,6 +117,11 @@ class CoachOnboardingRequest(BaseModel):
     free_sample_workout_enabled: Optional[bool] = None
     cta_text: Optional[str] = Field(default=None, max_length=60)
     publish_status: Optional[str] = Field(default=None, max_length=20)
+    # v3 structured onboarding blobs
+    coach_public_profile: Optional[Dict[str, Any]] = None
+    coach_private_profile: Optional[Dict[str, Any]] = None
+    coach_offer: Optional[Dict[str, Any]] = None
+    onboarding_step: Optional[int] = Field(default=None, ge=0, le=9)
     raw: Optional[Dict[str, Any]] = None
     complete: bool = False
 
@@ -125,8 +132,8 @@ class CoachPasswordRequest(BaseModel):
 
 _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
-    "instagram_url, tiktok_url, youtube_url, proof_line, years_training, "
-    "years_coaching, clients_helped, ideal_client, onboarded_at, created_at"
+    "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
+    "years_training, years_coaching, clients_helped, ideal_client, onboarded_at, created_at"
 )
 
 _ONBOARDING_SELECT = (
@@ -140,8 +147,60 @@ _ONBOARDING_SELECT = (
     "personalization_inputs, allowed_substitutions, progression_style, check_in_type, "
     "weekly_check_in_questions, client_questions_enabled, broadcasts_enabled, "
     "fit_check_config, offer_type, free_sample_workout_enabled, cta_text, "
-    "publish_status, raw, created_at, updated_at"
+    "publish_status, coach_public_profile, coach_private_profile, coach_offer, "
+    "onboarding_step, raw, created_at, updated_at"
 )
+
+
+def _sync_coach_from_onboarding(
+    body: "CoachOnboardingRequest",
+) -> Dict[str, Any]:
+    """Map structured onboarding blobs onto coaching_coaches columns."""
+    patch: Dict[str, Any] = {}
+    pub = body.coach_public_profile or {}
+    priv = body.coach_private_profile or {}
+
+    if pub.get("display_name"):
+        patch["name"] = str(pub["display_name"]).strip()
+    if pub.get("brand_name"):
+        patch["brand_name"] = str(pub["brand_name"]).strip()
+    elif pub.get("display_name"):
+        patch["brand_name"] = str(pub["display_name"]).strip()
+    if pub.get("handle"):
+        patch["handle"] = str(pub["handle"]).strip().lower().lstrip("@")
+    if pub.get("one_line_promise"):
+        patch["pitch"] = str(pub["one_line_promise"]).strip()
+    if pub.get("ideal_client"):
+        patch["ideal_client"] = str(pub["ideal_client"]).strip()
+    if pub.get("proof_line"):
+        patch["proof_line"] = str(pub["proof_line"]).strip()
+    for key in ("years_training", "years_coaching", "clients_helped"):
+        if pub.get(key) is not None:
+            patch[key] = pub[key]
+
+    links = pub.get("social_links") or {}
+    for col, link_key in (
+        ("instagram_url", "instagram_url"),
+        ("tiktok_url", "tiktok_url"),
+        ("youtube_url", "youtube_url"),
+        ("website_url", "website_url"),
+    ):
+        val = links.get(link_key)
+        if val:
+            patch[col] = str(val).strip()
+
+    if priv.get("contact_email"):
+        patch["email"] = str(priv["contact_email"]).strip().lower()
+    if priv.get("legal_name"):
+        patch["legal_name"] = str(priv["legal_name"]).strip()
+
+    # Legacy flat-field fallback
+    if body.one_line_promise and "pitch" not in patch:
+        patch["pitch"] = str(body.one_line_promise).strip()
+    if body.ideal_client and "ideal_client" not in patch:
+        patch["ideal_client"] = str(body.ideal_client).strip()
+
+    return patch
 
 
 def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -196,6 +255,10 @@ def update_me(
         patch["proof_line"] = str(patch["proof_line"]).strip() or None
     if "ideal_client" in patch:
         patch["ideal_client"] = str(patch["ideal_client"]).strip() or None
+    if "website_url" in patch:
+        patch["website_url"] = str(patch["website_url"]).strip() or None
+    if "legal_name" in patch:
+        patch["legal_name"] = str(patch["legal_name"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -256,11 +319,7 @@ def upsert_my_onboarding(
         )
         onboarded_at: Optional[str] = None
         if body.complete:
-            coach_patch: Dict[str, Any] = {}
-            if body.one_line_promise:
-                coach_patch["pitch"] = str(body.one_line_promise).strip()
-            if body.ideal_client:
-                coach_patch["ideal_client"] = str(body.ideal_client).strip()
+            coach_patch = _sync_coach_from_onboarding(body)
             if coach_patch:
                 supa.table("coaching_coaches").update(coach_patch).eq("id", coach["id"]).execute()
             coach_res = (

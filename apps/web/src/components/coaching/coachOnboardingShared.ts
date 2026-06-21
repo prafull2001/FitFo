@@ -1,210 +1,420 @@
-import type { PlatformLogoId } from "@/components/coaching/PlatformLogos";
 import type {
   CoachOnboarding,
   CoachOnboardingUpdate,
+  CoachProfile,
 } from "@/lib/coachingApi";
 
-export const PLATFORMS: {
-  value: "instagram" | "tiktok" | "youtube" | "other";
-  label: string;
-  logo: PlatformLogoId | "other";
-}[] = [
-  { value: "instagram", label: "Instagram", logo: "instagram" },
-  { value: "tiktok", label: "TikTok", logo: "tiktok" },
-  { value: "youtube", label: "YouTube", logo: "youtube" },
-  { value: "other", label: "Somewhere else", logo: "other" },
-];
+export const ONBOARDING_STEP_COUNT = 10;
 
-export const PLATFORM_HANDLE_FIELDS: Record<
-  (typeof PLATFORMS)[number]["value"],
-  { label: string; placeholder: string; prefix?: string }
-> = {
-  instagram: { label: "Instagram handle", placeholder: "yourname", prefix: "@" },
-  tiktok: { label: "TikTok handle", placeholder: "yourname", prefix: "@" },
-  youtube: { label: "YouTube channel", placeholder: "yourchannel", prefix: "@" },
-  other: { label: "Other platform", placeholder: "Substack, newsletter, link…" },
-};
+export const STEP_META = [
+  { title: "Let's set up your coaching profile", subtitle: "This is how clients will recognize you on Fitfo." },
+  { title: "Where do people follow you?", subtitle: "Add the places clients already know you from." },
+  { title: "Why should clients trust you?", subtitle: "Add the proof that makes someone confident training with you." },
+  { title: "What transformation do you sell?", subtitle: "This becomes the main promise on your public coach page." },
+  { title: "Who is this best for?", subtitle: "Help clients know if your coaching is right for them." },
+  { title: "What are you selling first?", subtitle: "Set up the offer clients can buy. You can build the workouts later." },
+  { title: "What do clients get?", subtitle: "This is the section that helps people understand what they are paying for." },
+  { title: "How do you want coaching to work?", subtitle: "This is private. Fitfo uses it to manage clients and expectations." },
+  { title: "What should clients answer before joining?", subtitle: "This helps Fitfo match them to your offer and personalize their experience." },
+  { title: "Price + publish", subtitle: "Review your public page and finish setup." },
+] as const;
 
-export type PlatformValue = (typeof PLATFORMS)[number]["value"];
+export const PRIMARY_RESULTS = [
+  { value: "build_muscle", label: "Build muscle" },
+  { value: "lose_fat", label: "Lose fat" },
+  { value: "get_stronger", label: "Get stronger" },
+  { value: "stay_consistent", label: "Stay consistent" },
+  { value: "general_fitness", label: "General fitness" },
+  { value: "athletic_performance", label: "Athletic performance" },
+  { value: "bodybuilding_prep", label: "Bodybuilding prep" },
+] as const;
 
-const PLATFORM_VALUES: PlatformValue[] = ["instagram", "tiktok", "youtube", "other"];
+export const TRAINING_SPECIALTIES = [
+  "Hypertrophy", "Fat loss", "Strength", "Women's training", "Powerlifting",
+  "Calisthenics", "Athletic performance", "Bodybuilding", "Mobility",
+  "General fitness", "Lifestyle coaching", "Nutrition",
+] as const;
 
-function isPlatformValue(value: string): value is PlatformValue {
-  return PLATFORM_VALUES.includes(value as PlatformValue);
-}
+export const BEST_FOR = [
+  "Beginners", "Intermediate lifters", "Advanced lifters", "Full gym access",
+  "Home workouts", "Dumbbells only", "Muscle growth", "Fat loss", "Strength",
+  "Consistency", "3 days/week", "4–5 days/week", "6 days/week",
+  "People who want accountability", "People who want structure",
+] as const;
 
-export function buildAudiencePayload(
-  selectedPlatforms: PlatformValue[],
-  platformHandles: Partial<Record<PlatformValue, string>>,
-  audienceSize: string,
-  audienceAsks: string,
-) {
-  const handles = Object.fromEntries(
-    selectedPlatforms
-      .map((platform) => [
-        platform,
-        (platformHandles[platform] || "").trim().replace(/^@/, ""),
-      ])
-      .filter((entry): entry is [string, string] => Boolean(entry[1])),
-  );
+export const NOT_BEST_FOR = [
+  "Complete beginners", "Powerlifting-only goals", "No equipment", "Injury rehab",
+  "People who cannot train consistently", "At-home-only workouts", "Contest prep",
+  "Extreme weight loss",
+] as const;
 
-  return {
-    primary_platform: selectedPlatforms[0] || undefined,
-    other_platforms: selectedPlatforms.length ? selectedPlatforms : undefined,
-    audience_size: audienceSize || undefined,
-    audience_asks: audienceAsks.trim() || undefined,
-    raw: Object.keys(handles).length ? { platform_handles: handles } : undefined,
-  };
-}
+export const PRIMARY_OFFER_TYPES = [
+  { value: "self_guided", label: "Self-guided program" },
+  { value: "program_checkins", label: "Program with check-ins" },
+  { value: "monthly_coaching", label: "Monthly coaching" },
+  { value: "one_on_one", label: "1-on-1 coaching" },
+  { value: "team_membership", label: "Team/community membership" },
+  { value: "consultation", label: "Consultation call" },
+  { value: "challenge", label: "Challenge" },
+] as const;
+
+export const OFFER_DURATIONS = [
+  "4 weeks", "6 weeks", "8 weeks", "10 weeks", "12 weeks", "Ongoing",
+] as const;
+
+export const COACHING_LEVELS = [
+  { value: "program_only", label: "Program only" },
+  { value: "light_support", label: "Light support" },
+  { value: "weekly_checkins", label: "Weekly check-ins" },
+  { value: "high_touch", label: "High-touch coaching" },
+  { value: "full_access", label: "Full access" },
+] as const;
+
+export const INCLUDES_OPTIONS = [
+  "Workout plan", "Exercise videos", "Sets and reps", "Rest times", "Workout logging",
+  "Progression targets", "Form notes", "Weekly check-ins", "Coach messages",
+  "Coach broadcasts", "Nutrition guidance", "Grocery list", "Supplement guidance",
+  "Community access", "Form checks", "Program updates", "Sample workout",
+] as const;
+
+export const COACH_CAPACITY = ["10 clients", "25 clients", "50 clients", "100 clients", "Unlimited"] as const;
+export const RESPONSE_TIMES = ["Same day", "24 hours", "48 hours", "Weekly only", "No direct replies"] as const;
+export const CHECK_IN_CADENCE = ["None", "Weekly", "Every 2 weeks", "Monthly"] as const;
+export const CHECK_IN_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+export const NUTRITION_LEVELS = ["None", "General guidance", "Macros", "Meal plans", "Full nutrition coaching"] as const;
+export const CLIENT_RED_FLAGS = [
+  "Injury rehab", "Eating disorder history", "Medical condition", "Pregnancy/postpartum",
+  "Under 18", "Contest prep", "Extreme weight loss request",
+] as const;
 
 export const AUDIENCE_SIZES = ["Under 1k", "1k–10k", "10k–50k", "50k–250k", "250k+"] as const;
 
-export const SPECIALTIES = [
-  "Hypertrophy",
-  "Fat loss",
-  "Strength",
-  "Women's training",
-  "Powerlifting",
-  "Calisthenics",
-  "Athletic performance",
-  "Bodybuilding",
-  "Mobility",
-  "General fitness",
+export const PRICING_MODELS = [
+  { value: "free", label: "Free" },
+  { value: "monthly", label: "Monthly" },
+  { value: "annual", label: "Annual" },
+  { value: "one_time", label: "One-time" },
+  { value: "application", label: "Application required" },
 ] as const;
 
-export const EXPERIENCE = [
-  { value: "new", label: "Just starting out" },
-  { value: "building", label: "Building it up" },
-  { value: "established", label: "Established" },
-  { value: "expert", label: "Full-time coach" },
+export const CTA_OPTIONS = [
+  { value: "start_program", label: "Start Program" },
+  { value: "take_fit_check", label: "Take Fit Check" },
+  { value: "join_coaching", label: "Join Coaching" },
+  { value: "apply_coaching", label: "Apply for Coaching" },
+  { value: "train_with_me", label: "Train With Me" },
 ] as const;
 
-export const GOALS = [
-  { value: "muscle", label: "Build muscle", short: "Muscle Builder" },
-  { value: "fat_loss", label: "Lose fat", short: "Fat Loss Plan" },
-  { value: "strength", label: "Get stronger", short: "Strength Program" },
-  { value: "general", label: "General fitness", short: "Training Plan" },
+export const DEFAULT_FIT_CHECK_QUESTIONS = [
+  "What is your main goal?",
+  "What is your training experience?",
+  "How many days can you train per week?",
+  "What equipment do you have access to?",
+  "How long can you train per session?",
+  "Any injuries or limitations?",
+  "What body parts do you care about most?",
+  "Do you want a fixed program or coaching/check-ins?",
+  "What have you tried before?",
+  "Anything you want your coach to know?",
 ] as const;
 
-export const LEVELS = [
-  { value: "beginner", label: "Beginner" },
-  { value: "intermediate", label: "Intermediate" },
-  { value: "advanced", label: "Advanced" },
-] as const;
-
-export const STEP_LABELS = ["Brand", "Audience", "Niche", "Offer", "Launch"] as const;
-export const TOTAL_STEPS = STEP_LABELS.length;
-
-export type CoachOnboardingFormState = {
-  selectedPlatforms: PlatformValue[];
-  platformHandles: Partial<Record<PlatformValue, string>>;
-  audienceSize: string;
-  audienceAsks: string;
-  specialties: string[];
-  experience: string;
-  whoYouHelp: string;
-  coachingStyle: string;
-  goal: string;
-  level: string;
-  lengthWeeks: number;
-  daysPerWeek: number;
-  isPaid: boolean;
-  priceDollars: string;
-};
-
-export const DEFAULT_ONBOARDING_FORM: CoachOnboardingFormState = {
-  selectedPlatforms: [],
-  platformHandles: {},
-  audienceSize: "",
-  audienceAsks: "",
-  specialties: [],
-  experience: "",
-  whoYouHelp: "",
-  coachingStyle: "",
-  goal: "muscle",
-  level: "beginner",
-  lengthWeeks: 8,
-  daysPerWeek: 3,
-  isPaid: true,
-  priceDollars: "29",
-};
-
-function formatPriceDollars(cents: number | null | undefined): string {
-  if (cents == null) return "29";
-  const dollars = cents / 100;
-  return Number.isInteger(dollars) ? String(dollars) : dollars.toFixed(2);
+export interface CoachPublicProfile {
+  display_name: string;
+  handle: string;
+  profile_photo_url?: string | null;
+  brand_name?: string;
+  social_links?: {
+    instagram_url?: string;
+    tiktok_url?: string;
+    youtube_url?: string;
+    website_url?: string;
+  };
+  proof_line?: string;
+  years_training?: number | null;
+  years_coaching?: number | null;
+  clients_helped?: number | null;
+  certifications?: string[];
+  testimonials?: string[];
+  transformation_images?: string[];
+  one_line_promise?: string;
+  ideal_client?: string;
+  primary_result?: string;
+  training_specialties?: string[];
+  best_for?: string[];
+  client_requirements?: string;
+  show_not_best_for_publicly?: boolean;
 }
 
-export function hydrateOnboardingForm(
-  onboarding: CoachOnboarding | null,
-): CoachOnboardingFormState {
-  if (!onboarding) return { ...DEFAULT_ONBOARDING_FORM };
+export interface CoachPrivateProfile {
+  contact_email?: string;
+  legal_name?: string;
+  rough_following_size?: string;
+  not_best_for?: string[];
+  coach_capacity?: string;
+  response_time?: string;
+  check_in_cadence?: string;
+  check_in_day?: string;
+  accepts_questions?: boolean;
+  allows_form_checks?: boolean;
+  nutrition_support_level?: string;
+  client_red_flags?: string[];
+  internal_notes?: string;
+  communication_rules_private?: string;
+}
 
-  const rawPlatforms = onboarding.other_platforms?.length
-    ? onboarding.other_platforms
-    : onboarding.primary_platform
-      ? [onboarding.primary_platform]
-      : [];
-  const selectedPlatforms = rawPlatforms.filter(isPlatformValue);
+export interface CoachOffer {
+  offer_name?: string;
+  offer_description?: string;
+  primary_offer_type?: string;
+  offer_duration?: string;
+  coaching_level?: string;
+  includes?: string[];
+  communication_expectation_public?: string;
+  pricing_model?: string;
+  price_cents?: number;
+  free_trial_enabled?: boolean;
+  sample_workout_enabled?: boolean;
+  cta_text?: string;
+  publish_status?: "draft" | "published";
+}
 
-  const platformHandles: Partial<Record<PlatformValue, string>> = {};
-  const rawHandles = onboarding.raw?.platform_handles;
-  if (rawHandles && typeof rawHandles === "object" && !Array.isArray(rawHandles)) {
-    for (const [platform, handle] of Object.entries(rawHandles as Record<string, string>)) {
-      if (isPlatformValue(platform) && handle?.trim()) {
-        platformHandles[platform] = handle.trim().replace(/^@/, "");
-      }
-    }
-  }
+export interface FitCheckConfig {
+  enable_fit_check?: boolean;
+  selected_questions?: string[];
+  require_photos?: boolean;
+  require_weight?: boolean;
+  require_training_history?: boolean;
+  require_dieting_history?: boolean;
+}
 
-  const isPaid = onboarding.offer_is_paid !== false;
+export interface CoachOnboardingWizardState {
+  step: number;
+  publicProfile: CoachPublicProfile;
+  privateProfile: CoachPrivateProfile;
+  offer: CoachOffer;
+  fitCheck: FitCheckConfig;
+}
 
+export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardingWizardState {
   return {
-    selectedPlatforms,
-    platformHandles,
-    audienceSize: onboarding.audience_size || "",
-    audienceAsks: onboarding.audience_asks || "",
-    specialties: onboarding.specialties ?? [],
-    experience: onboarding.experience_level || "",
-    whoYouHelp: onboarding.who_you_help || "",
-    coachingStyle: onboarding.coaching_style || "",
-    goal: onboarding.offer_goal || "muscle",
-    level: onboarding.offer_level || "beginner",
-    lengthWeeks: onboarding.offer_length_weeks ?? 8,
-    daysPerWeek: onboarding.offer_days_per_week ?? 3,
-    isPaid,
-    priceDollars: isPaid ? formatPriceDollars(onboarding.offer_price_cents) : "29",
+    step: 0,
+    publicProfile: {
+      display_name: coach?.name || coach?.brand_name || "",
+      handle: (coach?.handle || "").replace(/^@/, ""),
+      profile_photo_url: coach?.photo_url ?? null,
+      brand_name: coach?.brand_name || "",
+      social_links: {
+        instagram_url: coach?.instagram_url || "",
+        tiktok_url: coach?.tiktok_url || "",
+        youtube_url: coach?.youtube_url || "",
+        website_url: "",
+      },
+      proof_line: coach?.proof_line || "",
+      years_training: coach?.years_training ?? null,
+      years_coaching: coach?.years_coaching ?? null,
+      clients_helped: coach?.clients_helped ?? null,
+      certifications: [],
+      testimonials: [],
+      transformation_images: [],
+      one_line_promise: coach?.pitch || "",
+      ideal_client: coach?.ideal_client || "",
+      primary_result: "build_muscle",
+      training_specialties: [],
+      best_for: [],
+      client_requirements: "",
+      show_not_best_for_publicly: false,
+    },
+    privateProfile: {
+      contact_email: coach?.email || "",
+      legal_name: "",
+      rough_following_size: "",
+      not_best_for: [],
+      coach_capacity: "",
+      response_time: "",
+      check_in_cadence: "Weekly",
+      check_in_day: "",
+      accepts_questions: true,
+      allows_form_checks: false,
+      nutrition_support_level: "None",
+      client_red_flags: [],
+      internal_notes: "",
+      communication_rules_private: "",
+    },
+    offer: {
+      offer_name: "8-Week Muscle Builder",
+      offer_description: "",
+      primary_offer_type: "program_checkins",
+      offer_duration: "8 weeks",
+      coaching_level: "weekly_checkins",
+      includes: ["Workout plan", "Workout logging", "Weekly check-ins"],
+      communication_expectation_public: "",
+      pricing_model: "monthly",
+      price_cents: 2900,
+      free_trial_enabled: false,
+      sample_workout_enabled: true,
+      cta_text: "take_fit_check",
+      publish_status: "draft",
+    },
+    fitCheck: {
+      enable_fit_check: true,
+      selected_questions: [...DEFAULT_FIT_CHECK_QUESTIONS],
+      require_photos: false,
+      require_weight: false,
+      require_training_history: false,
+      require_dieting_history: false,
+    },
   };
 }
 
-export function previewProgramName(form: CoachOnboardingFormState): string {
-  const goal = GOALS.find((item) => item.value === form.goal) ?? GOALS[0];
-  return `${form.lengthWeeks}-Week ${goal.short}`;
+function parseOptionalInt(value: string | number | null | undefined): number | null {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : parseInt(String(value), 10);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export function hydrateWizardState(
+  onboarding: CoachOnboarding | null,
+  coach?: Partial<CoachProfile>,
+): CoachOnboardingWizardState {
+  const base = defaultWizardState(coach);
+  if (!onboarding) return base;
+
+  const pub = (onboarding.coach_public_profile ?? {}) as Partial<CoachPublicProfile>;
+  const priv = (onboarding.coach_private_profile ?? {}) as Partial<CoachPrivateProfile>;
+  const offer = (onboarding.coach_offer ?? {}) as Partial<CoachOffer>;
+  const fitCheck = (onboarding.fit_check_config ?? {}) as Partial<FitCheckConfig>;
+
+  // Legacy flat-field fallback for coaches mid-migration
+  const legacySocial = {
+    instagram_url: coach?.instagram_url || "",
+    tiktok_url: coach?.tiktok_url || "",
+    youtube_url: coach?.youtube_url || "",
+    website_url: "",
+  };
+
+  return {
+    step: onboarding.onboarding_step ?? 0,
+    publicProfile: {
+      ...base.publicProfile,
+      ...pub,
+      social_links: { ...legacySocial, ...pub.social_links },
+      display_name: pub.display_name || coach?.name || base.publicProfile.display_name,
+      handle: pub.handle || base.publicProfile.handle,
+      one_line_promise: pub.one_line_promise || onboarding.one_line_promise || base.publicProfile.one_line_promise,
+      ideal_client: pub.ideal_client || onboarding.ideal_client || base.publicProfile.ideal_client,
+      primary_result: pub.primary_result || onboarding.primary_result || base.publicProfile.primary_result,
+      training_specialties: pub.training_specialties?.length
+        ? pub.training_specialties
+        : onboarding.specialties ?? [],
+      best_for: pub.best_for?.length ? pub.best_for : onboarding.best_for ?? [],
+      testimonials: pub.testimonials?.length
+        ? pub.testimonials
+        : (onboarding.testimonials as string[] | undefined) ?? [],
+      proof_line: pub.proof_line || coach?.proof_line || "",
+      years_training: pub.years_training ?? coach?.years_training ?? null,
+      years_coaching: pub.years_coaching ?? coach?.years_coaching ?? null,
+      clients_helped: pub.clients_helped ?? coach?.clients_helped ?? null,
+    },
+    privateProfile: {
+      ...base.privateProfile,
+      ...priv,
+      contact_email: priv.contact_email || coach?.email || base.privateProfile.contact_email,
+      rough_following_size: priv.rough_following_size || onboarding.audience_size || "",
+      not_best_for: priv.not_best_for?.length ? priv.not_best_for : onboarding.not_best_for ?? [],
+    },
+    offer: {
+      ...base.offer,
+      ...offer,
+      offer_name: offer.offer_name || onboarding.program_name || base.offer.offer_name,
+      offer_description: offer.offer_description || onboarding.program_description || "",
+      price_cents: offer.price_cents ?? onboarding.offer_price_cents ?? base.offer.price_cents,
+      publish_status: (offer.publish_status || onboarding.publish_status || "draft") as "draft" | "published",
+      cta_text: offer.cta_text || onboarding.cta_text || base.offer.cta_text,
+      sample_workout_enabled:
+        offer.sample_workout_enabled ?? onboarding.free_sample_workout_enabled ?? true,
+      pricing_model:
+        offer.pricing_model ||
+        (onboarding.offer_is_paid === false ? "free" : onboarding.offer_type || "monthly"),
+    },
+    fitCheck: {
+      ...base.fitCheck,
+      ...fitCheck,
+      selected_questions:
+        fitCheck.selected_questions?.length
+          ? fitCheck.selected_questions
+          : (onboarding.weekly_check_in_questions as string[] | undefined)?.length
+            ? (onboarding.weekly_check_in_questions as string[])
+            : [...DEFAULT_FIT_CHECK_QUESTIONS],
+      enable_fit_check: fitCheck.enable_fit_check ?? onboarding.personalization_enabled ?? true,
+    },
+  };
 }
 
 export function buildOnboardingSavePayload(
-  form: CoachOnboardingFormState,
+  state: CoachOnboardingWizardState,
+  opts?: { complete?: boolean },
 ): CoachOnboardingUpdate {
-  const audience = buildAudiencePayload(
-    form.selectedPlatforms,
-    form.platformHandles,
-    form.audienceSize,
-    form.audienceAsks,
-  );
-
+  const { publicProfile: pub, privateProfile: priv, offer, fitCheck, step } = state;
   return {
-    ...audience,
-    specialties: form.specialties.length ? form.specialties : undefined,
-    experience_level: form.experience || undefined,
-    who_you_help: form.whoYouHelp.trim() || undefined,
-    coaching_style: form.coachingStyle.trim() || undefined,
-    offer_goal: form.goal,
-    offer_level: form.level,
-    offer_length_weeks: form.lengthWeeks,
-    offer_days_per_week: form.daysPerWeek,
-    offer_is_paid: form.isPaid,
-    offer_price_cents: form.isPaid
-      ? Math.round(parseFloat(form.priceDollars || "0") * 100)
-      : 0,
+    onboarding_step: step,
+    coach_public_profile: pub,
+    coach_private_profile: priv,
+    coach_offer: offer,
+    fit_check_config: fitCheck,
+    // Legacy mirrors for admin/reporting
+    audience_size: priv.rough_following_size || undefined,
+    specialties: pub.training_specialties?.length ? pub.training_specialties : undefined,
+    primary_result: pub.primary_result,
+    one_line_promise: pub.one_line_promise,
+    ideal_client: pub.ideal_client,
+    best_for: pub.best_for?.length ? pub.best_for : undefined,
+    not_best_for: priv.not_best_for?.length ? priv.not_best_for : undefined,
+    offer_price_cents: offer.price_cents,
+    offer_is_paid: offer.pricing_model !== "free" && offer.pricing_model !== "application",
+    publish_status: offer.publish_status,
+    cta_text: offer.cta_text,
+    complete: opts?.complete,
   };
+}
+
+export function syncCoachProfilePayload(state: CoachOnboardingWizardState) {
+  const pub = state.publicProfile;
+  const priv = state.privateProfile;
+  return {
+    name: pub.display_name.trim() || undefined,
+    brand_name: pub.brand_name?.trim() || pub.display_name.trim() || undefined,
+    handle: pub.handle.trim() || undefined,
+    email: priv.contact_email?.trim() || undefined,
+    pitch: pub.one_line_promise?.trim() || undefined,
+    instagram_url: pub.social_links?.instagram_url?.trim() || undefined,
+    tiktok_url: pub.social_links?.tiktok_url?.trim() || undefined,
+    youtube_url: pub.social_links?.youtube_url?.trim() || undefined,
+    website_url: pub.social_links?.website_url?.trim() || undefined,
+    proof_line: pub.proof_line?.trim() || undefined,
+    years_training: pub.years_training ?? undefined,
+    years_coaching: pub.years_coaching ?? undefined,
+    clients_helped: pub.clients_helped ?? undefined,
+    ideal_client: pub.ideal_client?.trim() || undefined,
+    legal_name: priv.legal_name?.trim() || undefined,
+  };
+}
+
+export function labelForValue(
+  options: readonly { value: string; label: string }[],
+  value: string | undefined,
+): string {
+  return options.find((o) => o.value === value)?.label ?? value ?? "";
+}
+
+export function formatPrice(cents: number | undefined): string {
+  if (cents == null) return "Free";
+  const dollars = cents / 100;
+  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+}
+
+export function pricingSuffix(model: string | undefined): string {
+  if (model === "annual") return "/ year";
+  if (model === "one_time") return " once";
+  if (model === "monthly") return "/ month";
+  return "";
 }

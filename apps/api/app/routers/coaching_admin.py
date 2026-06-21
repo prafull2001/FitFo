@@ -51,7 +51,8 @@ _ONBOARDING_SELECT = (
     "personalization_inputs, allowed_substitutions, progression_style, check_in_type, "
     "weekly_check_in_questions, client_questions_enabled, broadcasts_enabled, "
     "fit_check_config, offer_type, free_sample_workout_enabled, cta_text, "
-    "publish_status, raw, created_at, updated_at"
+    "publish_status, coach_public_profile, coach_private_profile, coach_offer, "
+    "onboarding_step, raw, created_at, updated_at"
 )
 
 
