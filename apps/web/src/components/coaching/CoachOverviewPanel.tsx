@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Flag, Plus, Search } from "lucide-react";
 
 import type { CohortClient, CohortOverview } from "@/lib/coachingApi";
+import { CoachSetupTasks } from "./CoachSetupTasks";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
 type ClientFilter = "all" | ClientPulse;
@@ -210,11 +211,17 @@ export function CoachOverviewPanel({
   stats,
   onPick,
   onViewAllClients,
+  showSetupTasks = false,
+  onBuildProgram,
+  coachHandle,
 }: {
   overview: CohortOverview;
   stats: CohortOverview["stats"] | undefined;
   onPick: (c: CohortClient) => void;
   onViewAllClients: () => void;
+  showSetupTasks?: boolean;
+  onBuildProgram?: () => void;
+  coachHandle?: string | null;
 }) {
   const [filter, setFilter] = useState<ClientFilter>("all");
   const [search, setSearch] = useState("");
@@ -294,6 +301,13 @@ export function CoachOverviewPanel({
 
   return (
     <div className="space-y-6">
+      {showSetupTasks && onBuildProgram ? (
+        <CoachSetupTasks
+          handle={coachHandle}
+          onBuildProgram={onBuildProgram}
+        />
+      ) : null}
+
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">

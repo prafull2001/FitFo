@@ -37,7 +37,6 @@ import {
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
-  saveCoachOnboarding,
   type ClientDeepDive,
   type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
@@ -47,13 +46,6 @@ import {
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
-import { CoachOnboardingFormSections } from "./CoachOnboardingFormSections";
-import {
-  buildOnboardingSavePayload,
-  DEFAULT_ONBOARDING_FORM,
-  hydrateOnboardingForm,
-  type CoachOnboardingFormState,
-} from "./coachOnboardingShared";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 
 type View = "overview" | "clients" | "programs" | "settings";
@@ -231,24 +223,18 @@ export function CoachDashboard() {
     return (
       <main className="flex flex-1 flex-col bg-bg text-text-primary">
         <CoachOnboarding
-          coach={
-            overview.coach as {
-              id: string;
-              name?: string | null;
-              brand_name?: string | null;
-              handle?: string | null;
-              photo_url?: string | null;
-              pitch?: string | null;
-            }
-          }
+          coach={{
+            id: overview.coach.id,
+            name: (overview.coach.name as string) ?? null,
+            brand_name: (overview.coach.brand_name as string) ?? null,
+            handle: (overview.coach.handle as string) ?? null,
+            email: (overview.coach.email as string) ?? null,
+            photo_url: (overview.coach.photo_url as string) ?? null,
+            pitch: (overview.coach.pitch as string) ?? null,
+          }}
           onComplete={() => {
             setJustOnboarded(true);
             setView("overview");
-            void load();
-          }}
-          onEditProgram={() => {
-            setJustOnboarded(true);
-            setView("programs");
             void load();
           }}
         />
@@ -396,6 +382,9 @@ export function CoachDashboard() {
                 stats={stats}
                 onPick={setSelected}
                 onViewAllClients={() => setView("clients")}
+                showSetupTasks={justOnboarded}
+                onBuildProgram={() => setView("programs")}
+                coachHandle={(overview.coach.handle as string) ?? null}
               />
             ) : view === "clients" ? (
               <ClientsTable clients={filteredClients} onPick={setSelected} />
@@ -788,10 +777,6 @@ function CoachSettingsPanel({
     coachField(coach.photo_url) || null,
   );
   const [onboarding, setOnboarding] = useState<CoachOnboardingData | null>(null);
-  const [onboardingForm, setOnboardingForm] = useState<CoachOnboardingFormState>(
-    DEFAULT_ONBOARDING_FORM,
-  );
-  const [onboardingLoading, setOnboardingLoading] = useState(true);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -801,39 +786,22 @@ function CoachSettingsPanel({
 
   useEffect(() => {
     let cancelled = false;
-    setOnboardingLoading(true);
     void fetchCoachOnboarding()
       .then((res) => {
         if (!cancelled) setOnboarding(res.onboarding);
       })
       .catch(() => {
         if (!cancelled) setOnboarding(null);
-      })
-      .finally(() => {
-        if (!cancelled) setOnboardingLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [coach.id]);
 
-  useEffect(() => {
-    if (!onboardingLoading) {
-      setOnboardingForm(hydrateOnboardingForm(onboarding));
-    }
-  }, [onboarding, onboardingLoading]);
-
-  const previewSocialRaw = useMemo(() => {
-    const handles = Object.fromEntries(
-      onboardingForm.selectedPlatforms
-        .map((platform) => [
-          platform,
-          (onboardingForm.platformHandles[platform] || "").trim().replace(/^@/, ""),
-        ])
-        .filter((entry): entry is [string, string] => Boolean(entry[1])),
-    );
-    return Object.keys(handles).length ? { platform_handles: handles } : null;
-  }, [onboardingForm.platformHandles, onboardingForm.selectedPlatforms]);
+  const previewSpecialty =
+    onboarding?.coach_public_profile?.training_specialties?.[0] ??
+    onboarding?.specialties?.[0] ??
+    null;
 
   const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -876,9 +844,6 @@ function CoachSettingsPanel({
         setPassword("");
         setConfirmPassword("");
       }
-
-      const onboardingRes = await saveCoachOnboarding(buildOnboardingSavePayload(onboardingForm));
-      setOnboarding(onboardingRes.onboarding);
 
       setSaved(true);
     } catch (err) {
@@ -999,11 +964,20 @@ function CoachSettingsPanel({
           </label>
         </section>
 
-        <CoachOnboardingFormSections
-          loading={onboardingLoading}
-          form={onboardingForm}
-          setForm={setOnboardingForm}
-        />
+        {onboarding?.coach_offer?.offer_name ? (
+          <section className="rounded-2xl border border-border-soft bg-surface p-6">
+            <h2 className="text-sm font-semibold text-text-primary">Your offer</h2>
+            <p className="mt-1 text-sm text-text-muted">
+              Workouts are built separately in Programs. This is your sales card from onboarding.
+            </p>
+            <p className="mt-3 font-medium text-text-primary">{onboarding.coach_offer.offer_name}</p>
+            {onboarding.coach_offer.offer_description ? (
+              <p className="mt-1 text-sm text-text-secondary">
+                {onboarding.coach_offer.offer_description}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <section className="rounded-2xl border border-border-soft bg-surface p-6">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
@@ -1053,8 +1027,8 @@ function CoachSettingsPanel({
           bio={bio}
           pitch={pitch}
           photoUrl={photoUrl}
-          specialty={onboardingForm.specialties[0] ?? onboarding?.specialties?.[0] ?? null}
-          socialRaw={previewSocialRaw ?? onboarding?.raw ?? null}
+          specialty={previewSpecialty}
+          socialRaw={null}
         />
       </div>
     </div>
