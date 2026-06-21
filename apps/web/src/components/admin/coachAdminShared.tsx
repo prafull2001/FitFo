@@ -41,6 +41,35 @@ export interface CoachOnboarding {
   offer_days_per_week: number | null;
   offer_is_paid: boolean | null;
   offer_price_cents: number | null;
+  testimonials?: string[] | null;
+  primary_result?: string | null;
+  one_line_promise?: string | null;
+  ideal_client?: string | null;
+  best_for?: string[] | null;
+  not_best_for?: string[] | null;
+  program_name?: string | null;
+  program_description?: string | null;
+  main_goal?: string | null;
+  program_experience_level?: string | null;
+  training_days_per_week?: number | null;
+  equipment?: string | null;
+  workout_length?: string | null;
+  split_type?: string | null;
+  body_focus?: string[] | null;
+  first_program_id?: string | null;
+  personalization_enabled?: boolean | null;
+  personalization_inputs?: string[] | null;
+  allowed_substitutions?: string[] | null;
+  progression_style?: string | null;
+  check_in_type?: string | null;
+  weekly_check_in_questions?: string[] | null;
+  client_questions_enabled?: boolean | null;
+  broadcasts_enabled?: boolean | null;
+  fit_check_config?: Record<string, unknown> | null;
+  offer_type?: string | null;
+  free_sample_workout_enabled?: boolean | null;
+  cta_text?: string | null;
+  publish_status?: string | null;
   raw: Record<string, unknown>;
   created_at: string | null;
   updated_at: string | null;
@@ -163,19 +192,17 @@ export function CoachDetailPanel({ detail }: { detail: CoachDetail }) {
         <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">Onboarding</h3>
         {ob ? (
           <dl className="mt-4 space-y-3 text-sm">
-            <DetailField label="Platforms" value={listJoin(ob.other_platforms)} />
-            <DetailField label="Platform handles" value={formatPlatformHandles(ob.raw)} />
-            <DetailField label="Primary platform" value={ob.primary_platform} />
-            <DetailField label="Audience size" value={ob.audience_size} />
-            <DetailField label="Audience asks" value={ob.audience_asks} />
+            <DetailField label="One-line promise" value={ob.one_line_promise ?? ob.who_you_help} />
+            <DetailField label="Ideal client" value={ob.ideal_client} />
+            <DetailField label="Primary result" value={ob.primary_result} />
+            <DetailField label="Best for" value={listJoin(ob.best_for ?? [])} />
+            <DetailField label="Not best for" value={listJoin(ob.not_best_for ?? [])} />
             <DetailField label="Specialties" value={listJoin(ob.specialties)} />
-            <DetailField label="Experience" value={ob.experience_level} />
-            <DetailField label="Who you help" value={ob.who_you_help} />
-            <DetailField label="Coaching style" value={ob.coaching_style} />
-            <DetailField label="Offer goal" value={ob.offer_goal} />
-            <DetailField label="Offer level" value={ob.offer_level} />
+            <DetailField label="Program name" value={ob.program_name} />
+            <DetailField label="Main goal" value={ob.main_goal ?? ob.offer_goal} />
+            <DetailField label="Experience" value={ob.program_experience_level ?? ob.offer_level} />
             <DetailField
-              label="Offer length"
+              label="Program length"
               value={
                 ob.offer_length_weeks != null ? `${ob.offer_length_weeks} weeks` : null
               }
@@ -183,9 +210,17 @@ export function CoachDetailPanel({ detail }: { detail: CoachDetail }) {
             <DetailField
               label="Days per week"
               value={
-                ob.offer_days_per_week != null ? String(ob.offer_days_per_week) : null
+                (ob.training_days_per_week ?? ob.offer_days_per_week) != null
+                  ? String(ob.training_days_per_week ?? ob.offer_days_per_week)
+                  : null
               }
             />
+            <DetailField label="Equipment" value={ob.equipment} />
+            <DetailField label="Split" value={ob.split_type} />
+            <DetailField label="Check-ins" value={ob.check_in_type} />
+            <DetailField label="Offer type" value={ob.offer_type} />
+            <DetailField label="Publish status" value={ob.publish_status} />
+            <DetailField label="Audience size" value={ob.audience_size} />
             <DetailField
               label="Paid offer"
               value={ob.offer_is_paid == null ? null : ob.offer_is_paid ? "Yes" : "No"}

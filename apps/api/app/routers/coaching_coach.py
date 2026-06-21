@@ -26,6 +26,7 @@ class ProgramCreateRequest(BaseModel):
     status: str = Field(default="active")
     description: Optional[str] = Field(default=None, max_length=2000)
     start_date: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 class ProgramUpdateRequest(BaseModel):
@@ -33,6 +34,7 @@ class ProgramUpdateRequest(BaseModel):
     weeks: Optional[List[Dict[str, Any]]] = None
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
+    metadata: Optional[Dict[str, Any]] = None
 
 
 class LinkClientRequest(BaseModel):
@@ -47,6 +49,14 @@ class CoachSelfUpdateRequest(BaseModel):
     brand_name: Optional[str] = Field(default=None, max_length=200)
     bio: Optional[str] = Field(default=None, max_length=4000)
     pitch: Optional[str] = Field(default=None, max_length=280)
+    instagram_url: Optional[str] = Field(default=None, max_length=500)
+    tiktok_url: Optional[str] = Field(default=None, max_length=500)
+    youtube_url: Optional[str] = Field(default=None, max_length=500)
+    proof_line: Optional[str] = Field(default=None, max_length=500)
+    years_training: Optional[int] = Field(default=None, ge=0, le=80)
+    years_coaching: Optional[int] = Field(default=None, ge=0, le=80)
+    clients_helped: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    ideal_client: Optional[str] = Field(default=None, max_length=2000)
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -54,23 +64,57 @@ class CoachOnboardingRequest(BaseModel):
     so the wizard can save progress step-by-step; `complete` flips
     coaching_coaches.onboarded_at when the coach finishes."""
 
-    # Audience & platform
+    # Legacy audience & platform (optional; v2 uses direct social URLs on coach)
     primary_platform: Optional[str] = Field(default=None, max_length=40)
     other_platforms: Optional[List[str]] = None
     audience_size: Optional[str] = Field(default=None, max_length=40)
     audience_asks: Optional[str] = Field(default=None, max_length=2000)
-    # Niche & coaching style
+    # Legacy niche fields
     specialties: Optional[List[str]] = None
     experience_level: Optional[str] = Field(default=None, max_length=40)
     who_you_help: Optional[str] = Field(default=None, max_length=2000)
     coaching_style: Optional[str] = Field(default=None, max_length=2000)
-    # First offer & pricing
+    # Legacy offer fields (kept for backward compatibility)
     offer_goal: Optional[str] = Field(default=None, max_length=60)
     offer_level: Optional[str] = Field(default=None, max_length=40)
     offer_length_weeks: Optional[int] = Field(default=None, ge=1, le=52)
     offer_days_per_week: Optional[int] = Field(default=None, ge=1, le=7)
     offer_is_paid: Optional[bool] = None
     offer_price_cents: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+    # Step 1: Brand + proof
+    testimonials: Optional[List[str]] = None
+    # Step 2: Client + promise
+    primary_result: Optional[str] = Field(default=None, max_length=60)
+    one_line_promise: Optional[str] = Field(default=None, max_length=500)
+    ideal_client: Optional[str] = Field(default=None, max_length=2000)
+    best_for: Optional[List[str]] = None
+    not_best_for: Optional[List[str]] = None
+    # Step 3: First program
+    program_name: Optional[str] = Field(default=None, max_length=200)
+    program_description: Optional[str] = Field(default=None, max_length=2000)
+    main_goal: Optional[str] = Field(default=None, max_length=60)
+    program_experience_level: Optional[str] = Field(default=None, max_length=40)
+    training_days_per_week: Optional[int] = Field(default=None, ge=1, le=7)
+    equipment: Optional[str] = Field(default=None, max_length=60)
+    workout_length: Optional[str] = Field(default=None, max_length=40)
+    split_type: Optional[str] = Field(default=None, max_length=60)
+    body_focus: Optional[List[str]] = None
+    first_program_id: Optional[str] = None
+    # Step 4: Personalization + coaching
+    personalization_enabled: Optional[bool] = None
+    personalization_inputs: Optional[List[str]] = None
+    allowed_substitutions: Optional[List[str]] = None
+    progression_style: Optional[str] = Field(default=None, max_length=60)
+    check_in_type: Optional[str] = Field(default=None, max_length=60)
+    weekly_check_in_questions: Optional[List[str]] = None
+    client_questions_enabled: Optional[bool] = None
+    broadcasts_enabled: Optional[bool] = None
+    fit_check_config: Optional[Dict[str, Any]] = None
+    # Step 5: Offer + publish
+    offer_type: Optional[str] = Field(default=None, max_length=40)
+    free_sample_workout_enabled: Optional[bool] = None
+    cta_text: Optional[str] = Field(default=None, max_length=60)
+    publish_status: Optional[str] = Field(default=None, max_length=20)
     raw: Optional[Dict[str, Any]] = None
     complete: bool = False
 
@@ -81,14 +125,22 @@ class CoachPasswordRequest(BaseModel):
 
 _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
-    "onboarded_at, created_at"
+    "instagram_url, tiktok_url, youtube_url, proof_line, years_training, "
+    "years_coaching, clients_helped, ideal_client, onboarded_at, created_at"
 )
 
 _ONBOARDING_SELECT = (
     "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
     "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
     "offer_level, offer_length_weeks, offer_days_per_week, offer_is_paid, "
-    "offer_price_cents, raw, created_at, updated_at"
+    "offer_price_cents, testimonials, primary_result, one_line_promise, ideal_client, "
+    "best_for, not_best_for, program_name, program_description, main_goal, "
+    "program_experience_level, training_days_per_week, equipment, workout_length, "
+    "split_type, body_focus, first_program_id, personalization_enabled, "
+    "personalization_inputs, allowed_substitutions, progression_style, check_in_type, "
+    "weekly_check_in_questions, client_questions_enabled, broadcasts_enabled, "
+    "fit_check_config, offer_type, free_sample_workout_enabled, cta_text, "
+    "publish_status, raw, created_at, updated_at"
 )
 
 
@@ -137,6 +189,13 @@ def update_me(
         patch["bio"] = str(patch["bio"]).strip() or None
     if "pitch" in patch:
         patch["pitch"] = str(patch["pitch"]).strip() or None
+    for url_key in ("instagram_url", "tiktok_url", "youtube_url"):
+        if url_key in patch:
+            patch[url_key] = str(patch[url_key]).strip() or None
+    if "proof_line" in patch:
+        patch["proof_line"] = str(patch["proof_line"]).strip() or None
+    if "ideal_client" in patch:
+        patch["ideal_client"] = str(patch["ideal_client"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -197,6 +256,13 @@ def upsert_my_onboarding(
         )
         onboarded_at: Optional[str] = None
         if body.complete:
+            coach_patch: Dict[str, Any] = {}
+            if body.one_line_promise:
+                coach_patch["pitch"] = str(body.one_line_promise).strip()
+            if body.ideal_client:
+                coach_patch["ideal_client"] = str(body.ideal_client).strip()
+            if coach_patch:
+                supa.table("coaching_coaches").update(coach_patch).eq("id", coach["id"]).execute()
             coach_res = (
                 supa.table("coaching_coaches")
                 .update({"onboarded_at": now})
@@ -338,6 +404,7 @@ def create_program(
             status=body.status,
             description=body.description,
             start_date=body.start_date,
+            metadata=body.metadata,
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

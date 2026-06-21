@@ -24,7 +24,7 @@ from app.services.coaching_db import get_coaching_supabase
 
 PROGRAM_COLS = (
     "id, coach_id, client_id, name, description, status, is_template, weeks, "
-    "assigned_at, start_date, created_at, version"
+    "assigned_at, start_date, created_at, version, metadata"
 )
 
 
@@ -87,6 +87,7 @@ def create_program(
     status: str = "active",
     description: Optional[str] = None,
     start_date: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     is_assigned = bool(client_id) and not is_template
     if is_assigned and status == "active":
@@ -106,6 +107,8 @@ def create_program(
         payload["description"] = description
     if start_date:
         payload["start_date"] = start_date
+    if metadata is not None:
+        payload["metadata"] = metadata
 
     res = get_coaching_supabase().table("coaching_programs").insert(payload).execute()
     if not res.data:
