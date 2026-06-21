@@ -3,8 +3,9 @@
 Resolution order for resolve_exercise():
   1. Exact normalized alias match (confidence 1.0)
   2. Fuzzy alias match >= AUTO_MATCH_THRESHOLD (0.88)
-  3. Fuzzy score in [SUGGESTION_THRESHOLD, AUTO_MATCH_THRESHOLD) → save suggestion, return None
-  4. Unmatched → save query; generic fallback only if allow_generic_fallback=True
+  3. LLM semantic match (claude-haiku) — fires when fuzzy score < AUTO_MATCH_THRESHOLD
+  4. Fuzzy score in [SUGGESTION_THRESHOLD, AUTO_MATCH_THRESHOLD) → save suggestion, return None
+  5. Unmatched → save query; generic fallback only if allow_generic_fallback=True
 
 Video fallback order for get_video_for_exercise():
   1. Exact exercise media (animation_path or poster_path)
@@ -85,6 +86,8 @@ class ExerciseResolver:
         self._alias_index: Optional[dict[str, tuple[str, str]]] = None
         self._alias_lists: Optional[dict[str, list[str]]] = None
         self._exercise_meta: Optional[dict[str, dict]] = None
+        # LLM result cache: normalized_query → (exercise_id, display_name) | None
+        self._llm_cache: dict[str, Optional[tuple[str, str]]] = {}
 
     # ── Public interface ──────────────────────────────────────────────────────
 
@@ -145,19 +148,30 @@ class ExerciseResolver:
                 needs_review=False,
             )
 
+        # Step 3: LLM semantic match
+        llm_match = self._llm_resolve(norm)
+        if llm_match:
+            llm_id, llm_name = llm_match
+            return ResolvedExercise(
+                exercise_id=llm_id,
+                display_name=llm_name,
+                confidence=0.85,
+                method="llm",
+                is_fallback=False,
+                normalized_query=norm,
+                matched_alias=None,
+                needs_review=False,
+            )
+
+        # Step 4: Unmatched — save with or without a fuzzy suggestion
         if best_id and best_score >= SUGGESTION_THRESHOLD:
             self._db.save_unmatched_query(
                 name, norm, round(best_score, 4),
                 suggested_exercise_id=best_id,
                 source=source,
             )
-            return None
-
-        # Step 3: Semantic placeholder (not implemented)
-        _log.debug("exercise_resolver: no semantic fallback for %r", name)
-
-        # Step 4: Unmatched
-        self._db.save_unmatched_query(name, norm, round(best_score, 4), source=source)
+        else:
+            self._db.save_unmatched_query(name, norm, round(best_score, 4), source=source)
 
         if allow_generic_fallback:
             category = (context or {}).get("category")
@@ -227,10 +241,11 @@ class ExerciseResolver:
         return None
 
     def reload(self) -> None:
-        """Clear in-memory alias index. Rebuilt on next resolve_exercise() call."""
+        """Clear in-memory alias index and LLM cache. Rebuilt on next resolve_exercise() call."""
         self._alias_index = None
         self._alias_lists = None
         self._exercise_meta = None
+        self._llm_cache = {}
         _log.info("exercise_resolver: alias index cleared")
 
     # ── Private helpers ───────────────────────────────────────────────────────
@@ -255,6 +270,44 @@ class ExerciseResolver:
                 norm = self.normalize_exercise_name(alias_text)
                 if norm and norm not in self._alias_index:
                     self._alias_index[norm] = (eid, alias_text)
+
+    def _llm_resolve(self, query_norm: str) -> Optional[tuple[str, str]]:
+        """Ask Claude Haiku to semantically match query to an exercise. Cached per query."""
+        if query_norm in self._llm_cache:
+            return self._llm_cache[query_norm]
+
+        result: Optional[tuple[str, str]] = None
+        try:
+            import anthropic
+
+            exercise_lines = "\n".join(
+                f"{eid}: {meta.get('name', eid)}"
+                for eid, meta in (self._exercise_meta or {}).items()
+            )
+            client = anthropic.Anthropic()
+            response = client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=32,
+                messages=[{
+                    "role": "user",
+                    "content": (
+                        "Match this exercise name to the closest exercise in the list below.\n"
+                        "Reply with ONLY the ID (the part before the colon), or \"none\" if there is no reasonable match.\n\n"
+                        f'Query: "{query_norm}"\n\n'
+                        f"Exercises:\n{exercise_lines}"
+                    ),
+                }],
+            )
+            matched_id = response.content[0].text.strip().strip('"').lower().replace(" ", "_")
+            if matched_id != "none" and matched_id in (self._exercise_meta or {}):
+                meta = self._exercise_meta[matched_id]
+                result = (matched_id, meta.get("name", matched_id))
+                _log.info("exercise_resolver: LLM matched %r → %s", query_norm, matched_id)
+        except Exception as exc:
+            _log.warning("exercise_resolver: LLM fallback failed: %s", exc)
+
+        self._llm_cache[query_norm] = result
+        return result
 
     def _fuzzy_score(self, query_norm: str, aliases: list[str]) -> tuple[float, str]:
         """Return (best_score, matched_alias) across all aliases."""
