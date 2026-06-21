@@ -805,3 +805,26 @@ body {
       0 0 14px rgba(52, 211, 153, 0.4) !important;
   }
 }
+
+/* ── Coach onboarding panel scrollbars ───────────────────────────────────── */
+.fo-scroll::-webkit-scrollbar { width: 9px; }
+.fo-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.fo-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: padding-box;
+}
+
+/* ── Coach onboarding publish overlay animations ─────────────────────────── */
+@keyframes fo-check-pop {
+  0%   { transform: scale(0) rotate(-20deg); opacity: 0; }
+  60%  { transform: scale(1.15) rotate(0); }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes fo-ring-spin {
+  to { transform: rotate(360deg); }
+}
