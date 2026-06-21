@@ -6,6 +6,9 @@ Usage (from apps/api/):
 Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in environment (not
 the anon key — writes bypass RLS so service role is required).
 """
+# DEPRECATED: use scripts/seed_exercises.py instead.
+# This script seeds from the hardcoded exercise_catalog.py catalog.
+# scripts/seed_exercises.py seeds from data/exercises.seed.json (200 exercises).
 from __future__ import annotations
 
 import sys
