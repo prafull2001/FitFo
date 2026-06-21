@@ -113,7 +113,14 @@ class ExercisesRouterTests(unittest.TestCase):
             "media_canonical_name": None,
         })
         source_row = _fake_rows(1)[0]
-        source_row.update({"id": "machine_pec_fly", "name": "Machine Pec Fly"})
+        source_row.update({
+            "id": "machine_pec_fly",
+            "name": "Machine Pec Fly",
+            "benefits": ["Isolates the chest."],
+            "step_instructions": [{"step": 1, "text": "Set the handles at chest height."}],
+            "common_mistakes": ["Rushing the stretch."],
+            "about": "A seated chest fly machine.",
+        })
         video = SimpleNamespace(
             poster_path="movekit/v1/posters/machine-pec-fly.webp",
             animation_path="movekit/v1/videos/machine-pec-fly.mp4",
@@ -139,6 +146,13 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(body["animation_url"], video.animation_url)
         self.assertEqual(body["media_match_quality"], "similar_movement")
         self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
+        self.assertEqual(body["benefits"], ["Isolates the chest."])
+        self.assertEqual(
+            body["step_instructions"],
+            [{"step": 1, "text": "Set the handles at chest height."}],
+        )
+        self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
+        self.assertEqual(body["about"], "A seated chest fly machine.")
 
     def test_no_auth_required(self):
         """Public endpoint — no Authorization header needed."""
@@ -190,7 +204,14 @@ class ExercisesRouterTests(unittest.TestCase):
             "media_canonical_name": None,
         })
         source_row = _fake_rows(1)[0]
-        source_row.update({"id": "machine_pec_fly", "name": "Machine Pec Fly"})
+        source_row.update({
+            "id": "machine_pec_fly",
+            "name": "Machine Pec Fly",
+            "benefits": ["Isolates the chest."],
+            "step_instructions": [{"step": 1, "text": "Set the handles at chest height."}],
+            "common_mistakes": ["Rushing the stretch."],
+            "about": "A seated chest fly machine.",
+        })
         video = SimpleNamespace(
             poster_path="movekit/v1/posters/machine-pec-fly.webp",
             animation_path="movekit/v1/videos/machine-pec-fly.mp4",
@@ -216,6 +237,13 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(body["id"], "pec_deck")
         self.assertEqual(body["animation_url"], video.animation_url)
         self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
+        self.assertEqual(body["benefits"], ["Isolates the chest."])
+        self.assertEqual(
+            body["step_instructions"],
+            [{"step": 1, "text": "Set the handles at chest height."}],
+        )
+        self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
+        self.assertEqual(body["about"], "A seated chest fly machine.")
 
     def test_resolve_returns_404_when_not_found(self):
         resolver = MagicMock()

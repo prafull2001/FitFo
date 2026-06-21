@@ -10,6 +10,23 @@ from app.services.exercise_resolver import get_resolver
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
+_FORM_GUIDE_FIELDS = (
+    "benefits",
+    "step_instructions",
+    "common_mistakes",
+    "about",
+)
+
+
+def _missing(value: object) -> bool:
+    return value is None or value == "" or value == []
+
+
+def _copy_missing_form_guide_fields(row: dict, source: dict) -> None:
+    for field in _FORM_GUIDE_FIELDS:
+        if _missing(row.get(field)) and not _missing(source.get(field)):
+            row[field] = source[field]
+
 
 def _apply_video_fallback(row: dict) -> dict:
     """Attach media from the canonical video fallback chain when direct URLs are missing."""
@@ -26,10 +43,16 @@ def _apply_video_fallback(row: dict) -> dict:
     row["poster_path"] = video.poster_path
     row["animation_path"] = video.animation_path
 
-    if video.is_fallback and not row.get("media_match_quality"):
+    if video.is_fallback:
+        source = exercise_catalog_db.get_exercise_by_id(video.source_exercise_id)
+        if source:
+            _copy_missing_form_guide_fields(row, source)
+
+        if row.get("media_match_quality"):
+            return row
+
         row["media_match_quality"] = "similar_movement"
         source_name = video.source_exercise_id
-        source = exercise_catalog_db.get_exercise_by_id(video.source_exercise_id)
         if source and source.get("name"):
             source_name = source["name"]
         row["media_canonical_name"] = source_name
