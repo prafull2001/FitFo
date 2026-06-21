@@ -39,4 +39,13 @@ def get_exercise(exercise_id: str) -> ExerciseResponse:
     row = exercise_catalog_db.get_exercise(exercise_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Exercise not found.")
+    if not row.get("poster_url") and not row.get("animation_url"):
+        from app.services.exercise_resolver import get_resolver
+        video = get_resolver().get_video_for_exercise(exercise_id)
+        if video:
+            row = dict(row)
+            row["poster_url"] = video.poster_url
+            row["animation_url"] = video.animation_url
+            row["poster_path"] = video.poster_path
+            row["animation_path"] = video.animation_path
     return ExerciseResponse(**row)
