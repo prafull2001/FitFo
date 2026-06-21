@@ -744,7 +744,6 @@ export function ActiveWorkoutScreen({
                     setIndexInExercise={item.setIndex}
                     exerciseIndex={item.exerciseIndex}
                     isTopCard={isTop}
-                    isFirstOfWorkout={isTop && progress.done === 0}
                     zIndex={10 - stackIdx}
                     offsetY={stackIdx * 8}
                     scale={1 - stackIdx * 0.035}

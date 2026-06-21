@@ -191,8 +191,12 @@ export interface CoachOnboardingWizardState {
   step: number;
   publicProfile: CoachPublicProfile;
   privateProfile: CoachPrivateProfile;
+  /** @deprecated v3 single offer. Kept for back-compat; v4 uses `offers`. */
   offer: CoachOffer;
   fitCheck: FitCheckConfig;
+  // v4 multi-offer
+  offerTypes: OfferType[];
+  offers: OffersByType;
 }
 
 export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardingWizardState {
@@ -263,6 +267,8 @@ export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardi
       require_training_history: false,
       require_dieting_history: false,
     },
+    offerTypes: [],
+    offers: {},
   };
 }
 
@@ -283,6 +289,15 @@ export function hydrateWizardState(
   const priv = (onboarding.coach_private_profile ?? {}) as Partial<CoachPrivateProfile>;
   const offer = (onboarding.coach_offer ?? {}) as Partial<CoachOffer>;
   const fitCheck = (onboarding.fit_check_config ?? {}) as Partial<FitCheckConfig>;
+
+  // v4 multi-offer
+  const offerTypes = (onboarding.offer_types ?? []) as OfferType[];
+  const offers: OffersByType = {};
+  for (const raw of (onboarding.offers ?? []) as unknown as AnyOffer[]) {
+    if (raw && (raw.type === "one_on_one" || raw.type === "mass" || raw.type === "program")) {
+      offers[raw.type] = raw;
+    }
+  }
 
   // Legacy flat-field fallback for coaches mid-migration
   const legacySocial = {
@@ -347,6 +362,8 @@ export function hydrateWizardState(
             : [...DEFAULT_FIT_CHECK_QUESTIONS],
       enable_fit_check: fitCheck.enable_fit_check ?? onboarding.personalization_enabled ?? true,
     },
+    offerTypes,
+    offers,
   };
 }
 
@@ -355,12 +372,16 @@ export function buildOnboardingSavePayload(
   opts?: { complete?: boolean },
 ): CoachOnboardingUpdate {
   const { publicProfile: pub, privateProfile: priv, offer, fitCheck, step } = state;
+  const offers = Object.values(state.offers).filter(Boolean);
   return {
     onboarding_step: step,
     coach_public_profile: pub,
     coach_private_profile: priv,
     coach_offer: offer,
     fit_check_config: fitCheck,
+    // v4 multi-offer
+    offer_types: state.offerTypes,
+    offers: offers as unknown as CoachOnboardingUpdate["offers"],
     // Legacy mirrors for admin/reporting
     audience_size: priv.rough_following_size || undefined,
     specialties: pub.training_specialties?.length ? pub.training_specialties : undefined,
@@ -417,4 +438,169 @@ export function pricingSuffix(model: string | undefined): string {
   if (model === "one_time") return " once";
   if (model === "monthly") return "/ month";
   return "";
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// v4 — multi-offer model + branching engine
+//
+// The unlock: a coach no longer has ONE offer. On the "Offer types" page they
+// pick any mix (1:1, group, programs, hybrid), and the wizard branches to show
+// only the setup pages that apply. Each concrete offer is self-contained
+// (own price, capacity, CTA, application settings).
+// ───────────────────────────────────────────────────────────────────────────
+
+export type OfferType = "one_on_one" | "mass" | "program" | "hybrid";
+/** Offer types that produce a real sellable offer (hybrid is just a flag). */
+export type ConcreteOfferType = "one_on_one" | "mass" | "program";
+
+export const OFFER_TYPE_OPTIONS: {
+  value: OfferType;
+  label: string;
+  description: string;
+}[] = [
+  { value: "one_on_one", label: "1:1 coaching", description: "Personal, high-touch coaching for individual clients." },
+  { value: "mass", label: "Group coaching", description: "Coach many clients at once with programs, check-ins, and community." },
+  { value: "program", label: "Programs", description: "Sell self-guided training programs clients follow on their own." },
+  { value: "hybrid", label: "Hybrid / custom", description: "Mix offers — e.g. sell a program that upsells into 1:1." },
+];
+
+interface CoachOfferBaseV4 {
+  id: ConcreteOfferType;
+  type: ConcreteOfferType;
+  name?: string;
+  description?: string;
+  pricing_model?: string;
+  price_cents?: number;
+  cta_text?: string;
+  application_required?: boolean;
+  publish_status?: "draft" | "published";
+}
+
+export interface OneOnOneOffer extends CoachOfferBaseV4 {
+  type: "one_on_one";
+  services?: string[];
+  min_commitment?: string;
+  capacity?: string;
+  workout_update_frequency?: string;
+  check_in_frequency?: string;
+  communication_channels?: string[];
+  hands_on_level?: string;
+}
+
+export interface MassCoachingOffer extends CoachOfferBaseV4 {
+  type: "mass";
+  mass_type?: string;
+  who_for?: string;
+  expected_result?: string;
+  duration?: string;
+  fixed_start_date?: boolean;
+  start_date?: string;
+  group_size?: string;
+  approval_mode?: string;
+  includes?: string[];
+  post_cadence?: string;
+  member_check_in_cadence?: string;
+  check_in_submissions?: string[];
+  one_on_one_upgrade?: string;
+}
+
+export interface ProgramOffer extends CoachOfferBaseV4 {
+  type: "program";
+  goal?: string;
+  length?: string;
+  experience_level?: string;
+  equipment?: string;
+  purchase_type?: string;
+  support_level?: string;
+  upgrade_path?: string;
+}
+
+export type AnyOffer = OneOnOneOffer | MassCoachingOffer | ProgramOffer;
+export type OffersByType = Partial<Record<ConcreteOfferType, AnyOffer>>;
+
+/** Sensible starting offer for a given type, so a setup page opens pre-filled. */
+export function defaultOffer(type: ConcreteOfferType): AnyOffer {
+  if (type === "one_on_one") {
+    return {
+      id: "one_on_one", type, publish_status: "draft", name: "1:1 Coaching",
+      pricing_model: "monthly", price_cents: 30000,
+      cta_text: "apply_coaching", application_required: true,
+      services: ["Custom workout program", "Weekly check-ins", "Accountability"],
+      check_in_frequency: "Weekly", hands_on_level: "weekly_checkins",
+      communication_channels: ["fitfo_chat"],
+    };
+  }
+  if (type === "mass") {
+    return {
+      id: "mass", type, publish_status: "draft", name: "Group Coaching",
+      pricing_model: "monthly", price_cents: 4900,
+      cta_text: "join_coaching", application_required: false,
+      mass_type: "monthly_membership", duration: "Ongoing monthly", approval_mode: "open",
+      includes: ["Weekly workouts", "Community chat", "Weekly group check-ins"],
+      post_cadence: "weekly", member_check_in_cadence: "weekly",
+      check_in_submissions: ["Weight", "Workout completion"], one_on_one_upgrade: "maybe",
+    };
+  }
+  return {
+    id: "program", type, publish_status: "draft", name: "Training Program",
+    pricing_model: "one_time", price_cents: 4900,
+    cta_text: "start_program", application_required: false,
+    purchase_type: "one_time", support_level: "program_only", upgrade_path: "maybe",
+  };
+}
+
+// ── Branching engine ───────────────────────────────────────────────────────
+
+export type PageKey =
+  | "basics" | "who_you_help" | "offer_types"
+  | "one_on_one_setup" | "mass_setup" | "program_setup"
+  | "intake" | "policies" | "preview";
+
+export const PAGE_DEFS: Record<PageKey, { title: string; subtitle: string }> = {
+  basics: { title: "Coach basics", subtitle: "How clients recognize you on Fitfo." },
+  who_you_help: { title: "Who you help", subtitle: "Your ideal client and the transformation you sell." },
+  offer_types: { title: "What do you want to sell?", subtitle: "Pick everything you offer. You can change this later." },
+  one_on_one_setup: { title: "1:1 coaching setup", subtitle: "Set up your personal coaching offer." },
+  mass_setup: { title: "Group coaching setup", subtitle: "Set up your group / mass coaching offer." },
+  program_setup: { title: "Program setup", subtitle: "Set up your program offer. Build the workouts later." },
+  intake: { title: "Client application", subtitle: "Choose what clients answer before joining." },
+  policies: { title: "Policies & safety", subtitle: "Refunds, disclaimers, and how you work." },
+  preview: { title: "Preview & publish", subtitle: "Review your page and go live." },
+};
+
+/** Concrete sellable offers implied by the coach's selection (hybrid = all). */
+export function concreteOfferTypes(offerTypes: OfferType[]): ConcreteOfferType[] {
+  const set = new Set(offerTypes);
+  const hybrid = set.has("hybrid");
+  const out: ConcreteOfferType[] = [];
+  if (set.has("one_on_one") || hybrid) out.push("one_on_one");
+  if (set.has("mass") || hybrid) out.push("mass");
+  if (set.has("program") || hybrid) out.push("program");
+  return out;
+}
+
+/** Ordered wizard pages, branched on the coach's selected offer types. */
+export function visibleSteps(offerTypes: OfferType[]): PageKey[] {
+  const concrete = new Set(concreteOfferTypes(offerTypes));
+  const pages: PageKey[] = ["basics", "who_you_help", "offer_types"];
+  if (concrete.has("one_on_one")) pages.push("one_on_one_setup");
+  if (concrete.has("mass")) pages.push("mass_setup");
+  if (concrete.has("program")) pages.push("program_setup");
+  pages.push("intake", "policies", "preview");
+  return pages;
+}
+
+const OFFER_CTA: Record<ConcreteOfferType, { label: string; action: string }> = {
+  one_on_one: { label: "Apply for 1:1 coaching", action: "apply_coaching" },
+  mass: { label: "Join group coaching", action: "join_coaching" },
+  program: { label: "Buy program", action: "buy_program" },
+};
+
+/** Public-profile CTAs derived from the coach's set-up offers. */
+export function ctasForOffers(
+  offers: OffersByType,
+): { offerType: ConcreteOfferType; label: string; action: string }[] {
+  return (Object.keys(offers) as ConcreteOfferType[])
+    .filter((t) => offers[t])
+    .map((t) => ({ offerType: t, ...OFFER_CTA[t] }));
 }

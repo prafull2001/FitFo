@@ -114,20 +114,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     emptyState: {
       alignItems: "center",
-      gap: 8,
-      paddingVertical: 12,
+      gap: 4,
+      paddingVertical: 8,
     },
     emptyIconWrap: {
-      width: 48,
-      height: 48,
-      borderRadius: 16,
+      width: 44,
+      height: 44,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.12)"
           : "rgba(71, 88, 240, 0.10)",
-      marginBottom: 4,
+      marginBottom: 6,
     },
     emptyTitle: {
       color: theme.colors.textPrimary,
@@ -145,7 +145,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     emptyCta: {
-      marginTop: 12,
+      marginTop: 10,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,

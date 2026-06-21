@@ -28,6 +28,21 @@ export function getBrandAccent(theme: ReturnType<typeof getTheme>): string {
 
 export type WorkoutCardAccent = "saved" | "scheduled" | "lastHit";
 
+const MONTH_ABBR = [
+  "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+  "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+];
+
+/** Pull {month, day} from a YYYY-MM-DD string for the calendar badge. */
+function isoDateParts(iso: string): { month: string; day: string } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return null;
+  return {
+    month: MONTH_ABBR[Number.parseInt(m[2], 10) - 1] ?? "",
+    day: String(Number.parseInt(m[3], 10)),
+  };
+}
+
 function getSourcePlatform(
   sourceUrl: string | null | undefined,
 ): "tiktok" | "instagram" | "other" | null {
@@ -148,6 +163,8 @@ export function WorkoutCard({
     : getRoutineBadgeLabelForDisplay(routine.badgeLabel, { isScheduled });
   const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
   const displayMetaRight = getRoutineMetaLabelForDisplay(routine.metaRight);
+  const scheduleParts =
+    isScheduled && routine.scheduledFor ? isoDateParts(routine.scheduledFor) : null;
 
   useEffect(() => {
     onViewed?.();
@@ -278,30 +295,47 @@ export function WorkoutCard({
             </View>
           ) : null}
         </View>
+      ) : isScheduled ? (
+        <View style={styles.scheduledBody}>
+          {scheduleParts ? (
+            <View style={styles.calBadge}>
+              <View style={[styles.calBadgeTop, { backgroundColor: accentColor }]}>
+                <Text style={styles.calBadgeMonth}>{scheduleParts.month}</Text>
+              </View>
+              <View style={styles.calBadgeDayWrap}>
+                <Text style={styles.calBadgeDay}>{scheduleParts.day}</Text>
+              </View>
+            </View>
+          ) : null}
+          <View style={styles.scheduledTextCol}>
+            <Text numberOfLines={2} style={[styles.workoutTitle, styles.scheduledWorkoutTitle]}>
+              {routine.title}
+            </Text>
+            {displayMetaLeft || displayMetaRight ? (
+              <View style={styles.workoutMetaRow}>
+                {displayMetaLeft ? (
+                  <Text style={styles.workoutMeta}>{displayMetaLeft}</Text>
+                ) : null}
+                {displayMetaLeft && displayMetaRight ? <View style={styles.metaDot} /> : null}
+                {displayMetaRight ? (
+                  <Text style={styles.workoutMeta}>{displayMetaRight}</Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        </View>
       ) : (
         <>
-          <Text
-            numberOfLines={2}
-            style={[
-              styles.workoutTitle,
-              isScheduled ? styles.scheduledWorkoutTitle : null,
-            ]}
-          >
+          <Text numberOfLines={2} style={styles.workoutTitle}>
             {routine.title}
           </Text>
           {routine.description ? (
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.workoutDescription,
-                isScheduled ? styles.scheduledWorkoutDescription : null,
-              ]}
-            >
+            <Text numberOfLines={2} style={styles.workoutDescription}>
               {routine.description}
             </Text>
           ) : null}
 
-          {!isScheduled && (creatorHandle || sourceUrl) ? (
+          {creatorHandle || sourceUrl ? (
             <View style={styles.sourceRow}>
               {creatorHandle ? (
                 <View style={styles.creatorChip}>
@@ -487,9 +521,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     scheduledWorkoutCard: {
       borderRadius: 20,
-      paddingVertical: 15,
+      paddingVertical: 16,
       paddingHorizontal: 18,
-      gap: 6,
+      gap: 7,
       backgroundColor:
         theme.mode === "dark" ? "#171411" : theme.colors.surface,
       borderColor:
@@ -573,9 +607,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     scheduledWorkoutTitle: {
       marginTop: 0,
       paddingRight: 28,
-      fontSize: 22,
-      lineHeight: 26,
-      letterSpacing: -0.5,
+      fontSize: 19,
+      lineHeight: 24,
+      letterSpacing: -0.4,
     },
     workoutDescription: {
       color: theme.colors.textSecondary,
@@ -648,6 +682,51 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    scheduledBody: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 15,
+    },
+    scheduledTextCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 5,
+    },
+    calBadge: {
+      width: 46,
+      height: 50,
+      borderRadius: 12,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    calBadgeTop: {
+      width: "100%",
+      paddingVertical: 2.5,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    calBadgeMonth: {
+      color: "#FFFFFF",
+      fontSize: 9,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.6,
+    },
+    calBadgeDayWrap: {
+      flex: 1,
+      width: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    calBadgeDay: {
+      color: theme.colors.textPrimary,
+      fontSize: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.5,
     },
     workoutCardPressed: {
       opacity: 0.88,

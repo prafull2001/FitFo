@@ -123,11 +123,8 @@ export const CUSTOM_PROGRAM_GOAL_OPTIONS: ReadonlyArray<{
 
 const CUSTOM_PROGRAM_STORAGE_PREFIX = "@fitfo:custom-program:v1:";
 
-const UNIVERSAL_PLAN_NOTES = [
-  "Include 1-2 warm-up sets at the start of each exercise.",
-  "Start your session with the muscle group that needs the most work or feels weakest. You can drag exercises to reorder them.",
-  "Need alternatives, form cues, or equipment substitutions? Ask the AI Coach during the workout.",
-].join("\n");
+const UNIVERSAL_PLAN_NOTES =
+  "Warm up 1–2 sets per exercise. Ask the AI Coach for swaps or form cues anytime.";
 
 const LOWER_1: WorkoutTemplate = {
   label: "Lower 1",

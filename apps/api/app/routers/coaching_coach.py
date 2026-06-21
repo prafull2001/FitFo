@@ -120,8 +120,13 @@ class CoachOnboardingRequest(BaseModel):
     # v3 structured onboarding blobs
     coach_public_profile: Optional[Dict[str, Any]] = None
     coach_private_profile: Optional[Dict[str, Any]] = None
-    coach_offer: Optional[Dict[str, Any]] = None
+    coach_offer: Optional[Dict[str, Any]] = None  # legacy single offer (v3)
     onboarding_step: Optional[int] = Field(default=None, ge=0, le=9)
+    # v4 multi-offer: a coach sells a stack (1:1 / group / programs / hybrid).
+    offer_types: Optional[List[str]] = None
+    offers: Optional[List[Dict[str, Any]]] = None
+    client_intake: Optional[Dict[str, Any]] = None
+    policies: Optional[Dict[str, Any]] = None
     raw: Optional[Dict[str, Any]] = None
     complete: bool = False
 
@@ -148,7 +153,8 @@ _ONBOARDING_SELECT = (
     "weekly_check_in_questions, client_questions_enabled, broadcasts_enabled, "
     "fit_check_config, offer_type, free_sample_workout_enabled, cta_text, "
     "publish_status, coach_public_profile, coach_private_profile, coach_offer, "
-    "onboarding_step, raw, created_at, updated_at"
+    "onboarding_step, offer_types, offers, client_intake, policies, "
+    "raw, created_at, updated_at"
 )
 
 

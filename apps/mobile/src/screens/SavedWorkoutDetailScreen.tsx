@@ -141,41 +141,6 @@ function getSourceLabel(
   return "Open source";
 }
 
-function formatScheduledDate(
-  isoDate: string | undefined,
-  scheduledTimeMinutes?: number,
-): string | null {
-  if (!isoDate) {
-    return null;
-  }
-  try {
-    const [year, month, day] = isoDate.split("-").map(Number);
-    const date = new Date(year, (month || 1) - 1, day || 1);
-    const dateLabel = date.toLocaleDateString(undefined, {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-    });
-    if (
-      typeof scheduledTimeMinutes === "number" &&
-      scheduledTimeMinutes >= 0 &&
-      scheduledTimeMinutes <= 1439
-    ) {
-      const hours = Math.floor(scheduledTimeMinutes / 60);
-      const minutes = scheduledTimeMinutes % 60;
-      const timeDate = new Date(year, (month || 1) - 1, day || 1, hours, minutes);
-      const timeLabel = timeDate.toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      });
-      return `${dateLabel} at ${timeLabel}`;
-    }
-    return dateLabel;
-  } catch {
-    return isoDate;
-  }
-}
-
 /**
  * Immutably replaces one exercise inside a plan. We build a new plan with
  * fresh block / exercise references so React sees the props as changed and
@@ -306,10 +271,6 @@ export function SavedWorkoutDetailScreen({
   const sourceUrl = routine.sourceUrl || null;
   const isManualWorkout = !sourceUrl && !routine.jobId;
   const platform = getSourcePlatform(sourceUrl);
-  const scheduledLabel = formatScheduledDate(
-    routine.scheduledFor,
-    routine.scheduledTimeMinutes,
-  );
   const equipment = (plan?.equipment || []).filter(
     (item): item is string => Boolean(item && item.trim()),
   );
@@ -574,28 +535,6 @@ export function SavedWorkoutDetailScreen({
         ) : (
           <Text style={styles.title}>{routine.title}</Text>
         )}
-        {scheduledLabel ? (
-          onReschedule ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Scheduled for ${scheduledLabel}. Change schedule.`}
-              onPress={onReschedule}
-              style={({ pressed }) => [
-                styles.scheduledRow,
-                pressed ? styles.scheduledRowPressed : null,
-              ]}
-            >
-              <Text style={styles.completedAt}>Scheduled for {scheduledLabel}</Text>
-              <Ionicons
-                color={theme.colors.primarySoftText}
-                name="calendar-outline"
-                size={16}
-              />
-            </Pressable>
-          ) : (
-            <Text style={styles.completedAt}>Scheduled for {scheduledLabel}</Text>
-          )
-        ) : null}
         {canEdit ? (
           <InlineEditableText
             value={routine.description || ""}
@@ -741,11 +680,6 @@ export function SavedWorkoutDetailScreen({
         sourceUrl ||
         canEdit) && (
         <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionAccent} />
-            <Text style={styles.sectionTitle}>Overview</Text>
-          </View>
-
           {canEdit || muscleGroups.length > 0 ? (
             <View style={styles.detailCard}>
               <Text style={styles.detailLabel}>Muscle Groups</Text>

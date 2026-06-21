@@ -199,6 +199,11 @@ export function LogsScreen({
   const elapsedNowMs =
     activeWorkout?.hubTimerFrozenWallMs ?? nowTick;
   const isHubWorkoutPaused = activeWorkout?.hubTimerFrozenWallMs != null;
+  // Live vs paused get distinct accent colors so the state pops at a glance:
+  // green = in progress, amber/orange = paused.
+  const workoutStateColor = isHubWorkoutPaused
+    ? theme.colors.primary
+    : theme.colors.success;
   const usingPreviewCharts =
     LOGS_PREVIEW_ENABLED && !isLoading && !error && workouts.length === 0;
   const chartWorkouts = usingPreviewCharts ? LOGS_PREVIEW_WORKOUTS : workouts;
@@ -269,10 +274,15 @@ export function LogsScreen({
       ) : null}
 
       {activeWorkout ? (
-        <View style={styles.activeWorkoutCard}>
+        <View
+          style={[
+            styles.activeWorkoutCard,
+            { borderColor: workoutStateColor, borderWidth: StyleSheet.hairlineWidth },
+          ]}
+        >
           <View style={styles.activeWorkoutHeader}>
             <View>
-              <Text style={styles.activeWorkoutEyebrow}>
+              <Text style={[styles.activeWorkoutEyebrow, { color: workoutStateColor }]}>
               {isHubWorkoutPaused ? "Paused workout" : "Active Workout"}
             </Text>
               <Text style={styles.activeWorkoutTitle}>{activeWorkout.title}</Text>
@@ -300,9 +310,17 @@ export function LogsScreen({
             </View>
           </View>
 
-          <Pressable onPress={onResumeWorkout} style={styles.resumeButton}>
-            <Ionicons color={theme.colors.primary} name="play" size={16} />
-            <Text style={styles.resumeButtonText}>Resume Workout</Text>
+          <Pressable
+            onPress={onResumeWorkout}
+            style={[
+              styles.resumeButton,
+              { backgroundColor: workoutStateColor, borderWidth: 0 },
+            ]}
+          >
+            <Ionicons color="#FFFFFF" name="play" size={16} />
+            <Text style={[styles.resumeButtonText, { color: "#FFFFFF" }]}>
+              Resume Workout
+            </Text>
           </Pressable>
         </View>
       ) : null}

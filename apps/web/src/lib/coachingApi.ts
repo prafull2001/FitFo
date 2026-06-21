@@ -292,6 +292,11 @@ export interface CoachOnboarding {
   coach_private_profile?: CoachPrivateProfileData | null;
   coach_offer?: CoachOfferData | null;
   onboarding_step?: number | null;
+  // v4 multi-offer
+  offer_types?: string[] | null;
+  offers?: CoachOfferData[] | null;
+  client_intake?: Record<string, unknown> | null;
+  policies?: Record<string, unknown> | null;
   raw?: Record<string, unknown> | null;
 }
 
@@ -411,6 +416,11 @@ export interface CoachOnboardingUpdate {
   coach_offer?: CoachOfferData;
   fit_check_config?: FitCheckConfigData;
   onboarding_step?: number;
+  // v4 multi-offer
+  offer_types?: string[];
+  offers?: CoachOfferData[];
+  client_intake?: Record<string, unknown>;
+  policies?: Record<string, unknown>;
   raw?: Record<string, unknown>;
   /** When true, marks the coach as onboarded (sets onboarded_at). */
   complete?: boolean;

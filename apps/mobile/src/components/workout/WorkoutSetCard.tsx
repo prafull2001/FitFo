@@ -36,7 +36,6 @@ interface WorkoutSetCardProps {
   offsetY: number;
   scale: number;
   zIndex: number;
-  isFirstOfWorkout: boolean;
   onLog: () => void;
   onSkip: () => void;
   onBack: () => void;
@@ -68,7 +67,6 @@ export default function WorkoutSetCard({
   offsetY,
   scale,
   zIndex,
-  isFirstOfWorkout,
   onLog,
   onSkip,
   onBack,
@@ -94,7 +92,6 @@ export default function WorkoutSetCard({
     ? Boolean(String(set.loggedReps).trim())
     : Boolean(String(set.loggedWeight).trim()) && Boolean(String(set.loggedReps).trim());
 
-  const [hasDragged, setHasDragged] = useState(false);
   const holdTimeInputRef = useRef<TextInput | null>(null);
   const weightInputRef = useRef<TextInput | null>(null);
   const repsInputRef = useRef<TextInput | null>(null);
@@ -122,7 +119,6 @@ export default function WorkoutSetCard({
     .activeOffsetX([-8, 8])
     .onStart(() => {
       runOnJS(dismissKeyboard)();
-      runOnJS(setHasDragged)(true);
     })
     .onUpdate((e) => {
       translateX.value = e.translationX;
@@ -182,6 +178,7 @@ export default function WorkoutSetCard({
   });
 
   const totalSets = exercise.sets.length;
+  const hasNextSet = setIndexInExercise < totalSets - 1;
   const prText = getPersonalRecordText(lastLiftLabel, personalRecordLabel);
 
   const handleBackPress = () => {
@@ -340,7 +337,7 @@ export default function WorkoutSetCard({
               />
             ) : (
               <View style={styles.inputBlock}>
-                {suggestedNextSet ? (
+                {suggestedNextSet && hasNextSet ? (
                   <Text style={styles.recommendedLabel}>
                     Recommended next set
                   </Text>
@@ -374,7 +371,6 @@ export default function WorkoutSetCard({
               onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
             />
             {formCue ? <FormCueRow cue={formCue} /> : null}
-            {isFirstOfWorkout && isTopCard && !hasDragged ? <SwipeHint /> : null}
           </View>
 
           {/* Bottom buttons */}
@@ -603,16 +599,6 @@ function FormCueRow({ cue }: { cue: string }) {
   );
 }
 
-function SwipeHint() {
-  return (
-    <View style={styles.swipeHint}>
-      <Text style={[styles.swipeHintPart, { color: C.textMuted }]}>← SKIP</Text>
-      <Text style={[styles.swipeHintPart, { color: C.primaryBright }]}>SWIPE</Text>
-      <Text style={[styles.swipeHintPart, { color: C.success }]}>LOG →</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   card: {
     flex: 1,
@@ -730,7 +716,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
   setPill: {
     backgroundColor: C.primary,
@@ -959,19 +945,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: C.textMuted,
   },
-  swipeHint: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,111,34,0.06)",
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: "rgba(255,111,34,0.35)",
-    marginTop: 4,
-  },
   formCueCard: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1009,11 +982,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: C.textPrimary,
-  },
-  swipeHintPart: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    letterSpacing: 1,
   },
   bottomRow: {
     flexDirection: "row",
