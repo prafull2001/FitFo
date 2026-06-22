@@ -62,6 +62,7 @@ class CoachSelfUpdateRequest(BaseModel):
     ideal_client: Optional[str] = Field(default=None, max_length=2000)
     website_url: Optional[str] = Field(default=None, max_length=500)
     legal_name: Optional[str] = Field(default=None, max_length=200)
+    presale_enabled: Optional[bool] = None
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -141,7 +142,8 @@ class CoachPasswordRequest(BaseModel):
 _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
-    "years_training, years_coaching, clients_helped, ideal_client, onboarded_at, created_at"
+    "years_training, years_coaching, clients_helped, ideal_client, presale_enabled, "
+    "onboarded_at, created_at"
 )
 
 _ONBOARDING_SELECT = (
@@ -435,6 +437,45 @@ def set_me_password(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not set password: {exc}") from exc
+
+
+@router.get("/me/presale")
+def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Pre-launch interest signups for the signed-in coach (newest first) + counts.
+
+    Lets a coach self-serve the presale view from their own dashboard without the
+    admin tooling. The on/off toggle itself goes through PATCH /coaching/me.
+    """
+    try:
+        supa = get_coaching_supabase()
+        leads = (
+            supa.table("coaching_presale_leads")
+            .select("id, name, phone, email, source, notified_at, created_at")
+            .eq("coach_id", coach["id"])
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        row = (
+            supa.table("coaching_coaches")
+            .select("presale_enabled")
+            .eq("id", coach["id"])
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load presale: {exc}") from exc
+    return {
+        "presale_enabled": bool(row and row[0].get("presale_enabled")),
+        "total": len(leads),
+        "notified": sum(1 for r in leads if r.get("notified_at")),
+        "leads": leads,
+    }
 
 
 @router.api_route("/me-cohort", methods=["GET", "POST"])

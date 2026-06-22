@@ -48,6 +48,7 @@ import {
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
+import { CoachPresaleCard } from "./CoachPresaleCard";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { CoachShareLink } from "./CoachShareLink";
@@ -407,24 +408,27 @@ export function CoachDashboard() {
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
             ) : (
-              <CoachSettingsPanel
-                coach={overview.coach}
-                clientCount={overview.clients.length}
-                activeCount={stats?.active_clients ?? 0}
-                onSaved={(updated) =>
-                  setOverview((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          coach: {
-                            ...prev.coach,
-                            ...updated,
-                          } as CohortOverview["coach"],
-                        }
-                      : prev,
-                  )
-                }
-              />
+              <div className="space-y-6">
+                <CoachSettingsPanel
+                  coach={overview.coach}
+                  clientCount={overview.clients.length}
+                  activeCount={stats?.active_clients ?? 0}
+                  onSaved={(updated) =>
+                    setOverview((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            coach: {
+                              ...prev.coach,
+                              ...updated,
+                            } as CohortOverview["coach"],
+                          }
+                        : prev,
+                    )
+                  }
+                />
+                <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
+              </div>
             )}
           </div>
         </main>

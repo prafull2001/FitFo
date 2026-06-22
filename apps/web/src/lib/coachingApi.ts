@@ -398,6 +398,7 @@ export interface CoachProfile {
   ideal_client?: string | null;
   website_url?: string | null;
   legal_name?: string | null;
+  presale_enabled?: boolean | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -419,6 +420,31 @@ export interface CoachProfileUpdate {
   ideal_client?: string;
   website_url?: string;
   legal_name?: string;
+  presale_enabled?: boolean;
+}
+
+// ─── Coach presale (self-serve, from the coach dashboard) ────────────────
+
+export interface PresaleLead {
+  id: string;
+  name: string | null;
+  phone: string;
+  email: string | null;
+  source: string | null;
+  notified_at: string | null;
+  created_at: string;
+}
+
+export interface MyPresale {
+  presale_enabled: boolean;
+  total: number;
+  notified: number;
+  leads: PresaleLead[];
+}
+
+/** Presale signups + on/off state for the signed-in coach. */
+export function fetchMyPresale(): Promise<MyPresale> {
+  return request<MyPresale>(`/me/presale`, { auth: "coach" });
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
