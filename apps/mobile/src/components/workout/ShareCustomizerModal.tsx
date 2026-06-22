@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
+import { pickStoryBackgroundPhoto } from "../../lib/pickStoryBackgroundPhoto";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
   STORY_LAYOUT_HEIGHT,
@@ -41,27 +42,30 @@ export interface ShareCustomizerSelection {
 interface ShareCustomizerModalProps {
   visible: boolean;
   stats: WorkoutShareStats;
-  backgroundImageUri: string;
   isSharing: boolean;
   onClose: () => void;
   onShare: (
     captureRef: RefObject<View | null>,
     selection: ShareCustomizerSelection,
+    backgroundImageUri: string,
   ) => Promise<void>;
+  onPostToProfile?: (backgroundImageUri: string) => void;
 }
 
 export function ShareCustomizerModal({
   visible,
   stats,
-  backgroundImageUri,
   isSharing,
   onClose,
   onShare,
+  onPostToProfile,
 }: ShareCustomizerModalProps) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const storyCaptureRef = useRef<View>(null);
   const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
+  const [backgroundImageUri, setBackgroundImageUri] = useState<string | null>(null);
+  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
 
   useEffect(() => {
     if (!visible) {
@@ -73,6 +77,8 @@ export function ShareCustomizerModal({
       stats.highlightSets[0]?.id ??
       null;
     setHighlightedSetId(defaultHighlightSetId);
+    setBackgroundImageUri(null);
+    setIsPickingPhoto(false);
   }, [stats, visible]);
 
   const previewScale = Math.min(
@@ -86,19 +92,35 @@ export function ShareCustomizerModal({
   const previewInsetY = (STORY_LAYOUT_HEIGHT - previewHeight) / 2;
   const sheetMaxHeight = Math.min(height * 0.54, 500);
 
-  const handleShare = () => {
-    if (isSharing) {
+  const handlePickPhoto = async () => {
+    if (isSharing || isPickingPhoto) {
       return;
     }
 
-    void onShare(storyCaptureRef, { highlightedSetId });
+    setIsPickingPhoto(true);
+    try {
+      const uri = await pickStoryBackgroundPhoto();
+      if (uri) {
+        setBackgroundImageUri(uri);
+      }
+    } finally {
+      setIsPickingPhoto(false);
+    }
+  };
+
+  const handleInstagramShare = () => {
+    if (isSharing || isPickingPhoto || !backgroundImageUri) {
+      return;
+    }
+
+    void onShare(storyCaptureRef, { highlightedSetId }, backgroundImageUri);
   };
 
   return (
     <Modal
       animationType="slide"
       onRequestClose={() => {
-        if (!isSharing) {
+        if (!isSharing && !isPickingPhoto) {
           onClose();
         }
       }}
@@ -113,11 +135,18 @@ export function ShareCustomizerModal({
           ]}
         >
           <View style={{ width: previewWidth, height: previewHeight, overflow: "hidden" }}>
-            <Image
-              resizeMode="cover"
-              source={{ uri: backgroundImageUri }}
-              style={StyleSheet.absoluteFillObject}
-            />
+            {backgroundImageUri ? (
+              <Image
+                resizeMode="cover"
+                source={{ uri: backgroundImageUri }}
+                style={StyleSheet.absoluteFillObject}
+              />
+            ) : (
+              <View style={styles.photoPlaceholder}>
+                <Ionicons color={MUTED} name="image-outline" size={28} />
+                <Text style={styles.photoPlaceholderText}>Choose a gym photo to preview</Text>
+              </View>
+            )}
             <View
               pointerEvents="none"
               style={[
@@ -152,7 +181,7 @@ export function ShareCustomizerModal({
             <Pressable
               accessibilityLabel="Close story customizer"
               accessibilityRole="button"
-              disabled={isSharing}
+              disabled={isSharing || isPickingPhoto}
               hitSlop={8}
               onPress={onClose}
               style={styles.closeButton}
@@ -189,26 +218,85 @@ export function ShareCustomizerModal({
             )}
           </ScrollView>
 
-          <Pressable
-            accessibilityLabel="Share story"
-            accessibilityRole="button"
-            disabled={isSharing}
-            onPress={handleShare}
-            style={({ pressed }) => [
-              styles.shareButton,
-              pressed && !isSharing ? styles.shareButtonPressed : null,
-              isSharing ? styles.shareButtonDisabled : null,
-            ]}
-          >
-            {isSharing ? (
-              <ActivityIndicator color="#fff" size="small" />
-            ) : (
-              <>
-                <Ionicons color="#fff" name="logo-instagram" size={20} />
-                <Text style={styles.shareButtonText}>Share to story</Text>
-              </>
-            )}
-          </Pressable>
+          {backgroundImageUri ? (
+            <View style={styles.destinationActions}>
+              <Pressable
+                accessibilityLabel="Send story to Instagram"
+                accessibilityRole="button"
+                disabled={isSharing || isPickingPhoto}
+                onPress={handleInstagramShare}
+                style={({ pressed }) => [
+                  styles.shareButton,
+                  pressed && !isSharing ? styles.shareButtonPressed : null,
+                  isSharing ? styles.shareButtonDisabled : null,
+                ]}
+              >
+                {isSharing ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons color="#fff" name="logo-instagram" size={20} />
+                    <Text style={styles.shareButtonText}>Send to Instagram</Text>
+                  </>
+                )}
+              </Pressable>
+
+              {onPostToProfile ? (
+                <Pressable
+                  accessibilityLabel="Post photo to your profile"
+                  accessibilityRole="button"
+                  disabled={isSharing || isPickingPhoto}
+                  onPress={() => onPostToProfile(backgroundImageUri)}
+                  style={({ pressed }) => [
+                    styles.profileButton,
+                    pressed ? styles.profileButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons color={ORANGE} name="create-outline" size={19} />
+                  <Text style={styles.profileButtonText}>Post to your profile</Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                accessibilityLabel="Choose a different story photo"
+                accessibilityRole="button"
+                disabled={isSharing || isPickingPhoto}
+                onPress={() => {
+                  void handlePickPhoto();
+                }}
+                style={({ pressed }) => [
+                  styles.changePhotoButton,
+                  pressed ? styles.changePhotoButtonPressed : null,
+                ]}
+              >
+                <Ionicons color={MUTED} name="camera-outline" size={17} />
+                <Text style={styles.changePhotoText}>Change photo</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityLabel="Take or choose a story photo"
+              accessibilityRole="button"
+              disabled={isPickingPhoto}
+              onPress={() => {
+                void handlePickPhoto();
+              }}
+              style={({ pressed }) => [
+                styles.shareButton,
+                pressed && !isPickingPhoto ? styles.shareButtonPressed : null,
+                isPickingPhoto ? styles.shareButtonDisabled : null,
+              ]}
+            >
+              {isPickingPhoto ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <>
+                  <Ionicons color="#fff" name="camera-outline" size={20} />
+                  <Text style={styles.shareButtonText}>Take or choose photo</Text>
+                </>
+              )}
+            </Pressable>
+          )}
         </View>
 
         <View pointerEvents="none" style={styles.offscreenSticker}>
@@ -275,6 +363,18 @@ const styles = StyleSheet.create({
     height: STORY_LAYOUT_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
+  },
+  photoPlaceholder: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    backgroundColor: "#15191F",
+  },
+  photoPlaceholderText: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    color: MUTED,
   },
   sheet: {
     width: "100%",
@@ -409,6 +509,42 @@ const styles = StyleSheet.create({
     fontFamily: F.bold,
     fontSize: 16,
     color: "#fff",
+  },
+  destinationActions: {
+    gap: 10,
+  },
+  profileButton: {
+    minHeight: 50,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderColor: ORANGE,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  profileButtonPressed: {
+    opacity: 0.78,
+  },
+  profileButtonText: {
+    fontFamily: F.bold,
+    fontSize: 16,
+    color: ORANGE,
+  },
+  changePhotoButton: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+  },
+  changePhotoButtonPressed: {
+    opacity: 0.72,
+  },
+  changePhotoText: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    color: MUTED,
   },
   offscreenSticker: {
     position: "absolute",

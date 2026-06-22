@@ -918,6 +918,7 @@ export default function App() {
   const [isSavingPost, setIsSavingPost] = useState(false);
   const [composerVisible, setComposerVisible] = useState(false);
   const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
+  const [composerInitialPhotoUri, setComposerInitialPhotoUri] = useState<string | null>(null);
   const [composerCompletedWorkoutId, setComposerCompletedWorkoutId] = useState<
     string | null
   >(null);
@@ -1996,9 +1997,14 @@ export default function App() {
   }, [accessToken, loadCoachingMe]);
 
   const handleOpenComposer = useCallback(
-    (stats?: WorkoutPostStats | null, completedWorkoutId?: string | null) => {
+    (
+      stats?: WorkoutPostStats | null,
+      completedWorkoutId?: string | null,
+      initialPhotoUri?: string | null,
+    ) => {
       setComposerStats(stats ?? null);
       setComposerCompletedWorkoutId(completedWorkoutId ?? null);
+      setComposerInitialPhotoUri(initialPhotoUri ?? null);
       setComposerVisible(true);
     },
     [],
@@ -2025,6 +2031,7 @@ export default function App() {
         setComposerVisible(false);
         setComposerStats(null);
         setComposerCompletedWorkoutId(null);
+        setComposerInitialPhotoUri(null);
       } catch (error) {
         Alert.alert(
           "Could not post",
@@ -6428,7 +6435,7 @@ export default function App() {
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
                     onDone={() => setWorkoutCelebration(null)}
-                    onShareToProfile={() => {
+                    onShareToProfile={(photoUri) => {
                       const w = workoutCelebration.workout;
                       handleOpenComposer(
                         {
@@ -6441,6 +6448,7 @@ export default function App() {
                           streakDays: workoutCelebration.streakDays,
                         },
                         w.id,
+                        photoUri,
                       );
                     }}
                     onScheduleAgain={
@@ -6538,12 +6546,16 @@ export default function App() {
               <PostComposerModal
                 isSaving={isSavingPost}
                 onClose={() => {
-                  if (!isSavingPost) setComposerVisible(false);
+                  if (!isSavingPost) {
+                    setComposerVisible(false);
+                    setComposerInitialPhotoUri(null);
+                  }
                 }}
                 onSubmit={(input) => {
                   void handleSubmitPost(input);
                 }}
                 stats={composerStats}
+                initialPhotoUri={composerInitialPhotoUri}
                 themeMode={themeMode}
                 visible={composerVisible}
               />

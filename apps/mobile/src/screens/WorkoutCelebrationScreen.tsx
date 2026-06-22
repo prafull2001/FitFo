@@ -22,7 +22,6 @@ import {
   ShareCustomizerModal,
   type ShareCustomizerSelection,
 } from "../components/workout/ShareCustomizerModal";
-import { StoryPhotoSourceModal } from "../components/workout/StoryPhotoSourceModal";
 import {
   isInstagramStoriesShareAvailable,
   shareStickerViewToInstagramStories,
@@ -65,7 +64,7 @@ interface WorkoutCelebrationScreenProps {
   nextSession?: NextSessionSummary | null;
   onDone: () => void;
   /** Opens the post composer to share this workout to the personal profile feed. */
-  onShareToProfile?: () => void;
+  onShareToProfile?: (photoUri?: string) => void;
   onScheduleAgain?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
@@ -90,8 +89,6 @@ export function WorkoutCelebrationScreen({
   const styles = createStyles(theme, insets.bottom);
   const [isSharing, setIsSharing] = useState(false);
   const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
-  const [isStoryPhotoSourceVisible, setIsStoryPhotoSourceVisible] = useState(false);
-  const [storyBackgroundImageUri, setStoryBackgroundImageUri] = useState<string | null>(null);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
@@ -131,8 +128,9 @@ export function WorkoutCelebrationScreen({
   const handleShare = async (
     captureRef: RefObject<View | null>,
     selection: ShareCustomizerSelection,
+    backgroundImageUri: string,
   ) => {
-    if (isSharing || !instagramShareAvailable || !storyBackgroundImageUri) {
+    if (isSharing || !instagramShareAvailable) {
       return;
     }
 
@@ -150,13 +148,12 @@ export function WorkoutCelebrationScreen({
 
     const result = await shareStickerViewToInstagramStories(
       captureRef,
-      storyBackgroundImageUri,
+      backgroundImageUri,
     );
     setIsSharing(false);
 
     if (result.ok) {
       setIsShareCustomizerVisible(false);
-      setStoryBackgroundImageUri(null);
       posthog.capture("workout_share_completed", {
         workout_id: workout.id,
         destination: "instagram_stories",
@@ -173,12 +170,6 @@ export function WorkoutCelebrationScreen({
     });
 
     Alert.alert("Could not share", result.message);
-  };
-
-  const handleStoryPhotoPicked = (uri: string) => {
-    setStoryBackgroundImageUri(uri);
-    setIsStoryPhotoSourceVisible(false);
-    setIsShareCustomizerVisible(true);
   };
 
   const handleScheduleAgain = () => {
@@ -310,7 +301,7 @@ export function WorkoutCelebrationScreen({
           accessibilityLabel="Share workout to Instagram Stories"
           disabled={isSharing || !instagramShareAvailable}
           onPress={() => {
-            setIsStoryPhotoSourceVisible(true);
+            setIsShareCustomizerVisible(true);
           }}
           style={({ pressed }) => [
             styles.shareButton,
@@ -369,27 +360,25 @@ export function WorkoutCelebrationScreen({
         </Pressable>
       </View>
 
-      <StoryPhotoSourceModal
-        onClose={() => setIsStoryPhotoSourceVisible(false)}
-        onPhotoPicked={handleStoryPhotoPicked}
-        visible={isStoryPhotoSourceVisible}
+      <ShareCustomizerModal
+        isSharing={isSharing}
+        onClose={() => {
+          if (!isSharing) {
+            setIsShareCustomizerVisible(false);
+          }
+        }}
+        onPostToProfile={
+          onShareToProfile
+            ? (photoUri) => {
+                setIsShareCustomizerVisible(false);
+                setTimeout(() => onShareToProfile(photoUri), 300);
+              }
+            : undefined
+        }
+        onShare={handleShare}
+        stats={stats}
+        visible={isShareCustomizerVisible}
       />
-
-      {storyBackgroundImageUri ? (
-        <ShareCustomizerModal
-          backgroundImageUri={storyBackgroundImageUri}
-          isSharing={isSharing}
-          onClose={() => {
-            if (!isSharing) {
-              setIsShareCustomizerVisible(false);
-              setStoryBackgroundImageUri(null);
-            }
-          }}
-          onShare={handleShare}
-          stats={stats}
-          visible={isShareCustomizerVisible}
-        />
-      ) : null}
     </View>
   );
 }
