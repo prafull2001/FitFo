@@ -38,6 +38,8 @@ import {
   hydrateWizardState,
   labelForValue,
   pricingSuffix,
+  socialHandleFromUrl,
+  socialUrlFromHandle,
   syncCoachProfilePayload,
   type CoachOnboardingWizardState,
 } from "./coachOnboardingShared";
@@ -291,17 +293,16 @@ export function CoachOnboarding({
       {/* -- Top bar ---------------------------------------------------------- */}
       <div className="flex h-[58px] shrink-0 items-center justify-between border-b border-white/[0.07] bg-[rgba(8,8,10,.6)] px-[22px] backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] text-base font-black text-[#1a0a02] shadow-[0_4px_14px_-4px_rgba(255,90,20,.6)]">
-            F
-          </div>
-          <span className="text-[14.5px] font-bold tracking-[-0.2px]">Fitfo</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/vector-no-bg.png" alt="FitFo" className="h-[30px] w-[30px]" />
+          <span className="text-[14.5px] font-bold tracking-[-0.2px]">FitFo</span>
           <span className="text-[#3f3f46]">/</span>
           <span className="text-[13.5px] font-medium text-text-muted">Coach setup</span>
         </div>
         <div className="flex items-center gap-3.5">
           <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#71717a]">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34d399] shadow-[0_0_8px_#34d399]" />
-            {saving ? "Saving..." : "Saved as you go"}
+            <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+            {saving ? "Saving…" : "Saved"}
           </span>
           <button
             type="button"
@@ -436,32 +437,43 @@ export function CoachOnboarding({
             {step === 1 ? (
               <StepShell title="" subtitle="">
                 <Field label="Instagram" hint="Optional, public">
-                  <input
-                    value={pub.social_links?.instagram_url || ""}
-                    onChange={(e) =>
-                      setPublic({ social_links: { ...pub.social_links, instagram_url: e.target.value } })
-                    }
-                    className={inputCls}
-                    placeholder="https://instagram.com/you"
-                  />
+                  <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                    <span className="flex items-center px-3 text-text-muted">@</span>
+                    <input
+                      value={socialHandleFromUrl("instagram", pub.social_links?.instagram_url)}
+                      onChange={(e) =>
+                        setPublic({ social_links: { ...pub.social_links, instagram_url: socialUrlFromHandle("instagram", e.target.value) } })
+                      }
+                      className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none placeholder:text-text-muted/70"
+                      placeholder="yourhandle"
+                    />
+                  </div>
                 </Field>
                 <Field label="TikTok" hint="Optional, public">
-                  <input
-                    value={pub.social_links?.tiktok_url || ""}
-                    onChange={(e) =>
-                      setPublic({ social_links: { ...pub.social_links, tiktok_url: e.target.value } })
-                    }
-                    className={inputCls}
-                  />
+                  <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                    <span className="flex items-center px-3 text-text-muted">@</span>
+                    <input
+                      value={socialHandleFromUrl("tiktok", pub.social_links?.tiktok_url)}
+                      onChange={(e) =>
+                        setPublic({ social_links: { ...pub.social_links, tiktok_url: socialUrlFromHandle("tiktok", e.target.value) } })
+                      }
+                      className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none placeholder:text-text-muted/70"
+                      placeholder="yourhandle"
+                    />
+                  </div>
                 </Field>
                 <Field label="YouTube" hint="Optional, public">
-                  <input
-                    value={pub.social_links?.youtube_url || ""}
-                    onChange={(e) =>
-                      setPublic({ social_links: { ...pub.social_links, youtube_url: e.target.value } })
-                    }
-                    className={inputCls}
-                  />
+                  <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                    <span className="flex items-center px-3 text-text-muted">@</span>
+                    <input
+                      value={socialHandleFromUrl("youtube", pub.social_links?.youtube_url)}
+                      onChange={(e) =>
+                        setPublic({ social_links: { ...pub.social_links, youtube_url: socialUrlFromHandle("youtube", e.target.value) } })
+                      }
+                      className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none placeholder:text-text-muted/70"
+                      placeholder="yourchannel"
+                    />
+                  </div>
                 </Field>
                 <Field label="Website" hint="Optional, public">
                   <input
@@ -470,6 +482,7 @@ export function CoachOnboarding({
                       setPublic({ social_links: { ...pub.social_links, website_url: e.target.value } })
                     }
                     className={inputCls}
+                    placeholder="https://yoursite.com"
                   />
                 </Field>
                 <Field label="Total following size" hint="Optional, internal only -- across all platforms">
@@ -488,43 +501,43 @@ export function CoachOnboarding({
 
             {step === 2 ? (
               <StepShell title="" subtitle="">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <Field label="Years training" hint="Public">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-text-secondary">Yrs training</label>
                     <input
                       inputMode="numeric"
                       value={pub.years_training ?? ""}
                       onChange={(e) =>
-                        setPublic({
-                          years_training: e.target.value ? parseInt(e.target.value, 10) : null,
-                        })
+                        setPublic({ years_training: e.target.value ? parseInt(e.target.value, 10) : null })
                       }
+                      placeholder="e.g. 10"
                       className={inputCls}
                     />
-                  </Field>
-                  <Field label="Years coaching" hint="Public">
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-text-secondary">Yrs coaching</label>
                     <input
                       inputMode="numeric"
                       value={pub.years_coaching ?? ""}
                       onChange={(e) =>
-                        setPublic({
-                          years_coaching: e.target.value ? parseInt(e.target.value, 10) : null,
-                        })
+                        setPublic({ years_coaching: e.target.value ? parseInt(e.target.value, 10) : null })
                       }
+                      placeholder="e.g. 5"
                       className={inputCls}
                     />
-                  </Field>
-                  <Field label="Clients helped" hint="Public">
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-text-secondary">Clients helped</label>
                     <input
                       inputMode="numeric"
                       value={pub.clients_helped ?? ""}
                       onChange={(e) =>
-                        setPublic({
-                          clients_helped: e.target.value ? parseInt(e.target.value, 10) : null,
-                        })
+                        setPublic({ clients_helped: e.target.value ? parseInt(e.target.value, 10) : null })
                       }
+                      placeholder="e.g. 100"
                       className={inputCls}
                     />
-                  </Field>
+                  </div>
                 </div>
                 <Field label="Proof line" hint="Optional, public">
                   <input
@@ -631,83 +644,30 @@ export function CoachOnboarding({
 
             {step === 5 ? (
               <StepShell title="" subtitle="">
-                <Field label="Primary offer type" required>
-                  <ChipRow
-                    options={PRIMARY_OFFER_TYPES}
-                    value={offer.primary_offer_type || "program_checkins"}
-                    onPick={(v) => setOffer({ primary_offer_type: v })}
-                  />
+                <Field label="Price" required>
+                  <div className="flex max-w-[280px] items-center overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                    <span className="flex items-center pl-4 pr-2 text-[20px] font-semibold text-text-muted">$</span>
+                    <input
+                      inputMode="decimal"
+                      value={((offer.price_cents ?? 0) / 100) || ""}
+                      onChange={(e) => {
+                        const n = parseFloat(e.target.value.replace(/[^0-9.]/g, "") || "0");
+                        setOffer({ price_cents: Math.round(n * 100), pricing_model: "monthly" });
+                      }}
+                      placeholder="49"
+                      className="min-w-0 flex-1 bg-transparent py-3.5 text-[20px] font-bold text-text-primary outline-none placeholder:text-text-muted/50"
+                    />
+                    <span className="flex items-center px-4 text-[14px] text-text-muted">/ month</span>
+                  </div>
                 </Field>
-                <Field label="Offer name" required>
-                  <input
-                    value={offer.offer_name || ""}
-                    onChange={(e) => setOffer({ offer_name: e.target.value })}
-                    placeholder="8-Week Muscle Builder"
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Offer description" hint="Optional, public">
-                  <textarea
-                    value={offer.offer_description || ""}
-                    onChange={(e) => setOffer({ offer_description: e.target.value })}
-                    rows={3}
-                    placeholder="A structured training plan for building muscle with clear workouts, progression targets, and logging inside Fitfo."
-                    className={`${inputCls} resize-y`}
-                  />
-                </Field>
-                <Field label="Offer duration" hint="Optional, public">
-                  <ChipRow
-                    options={OFFER_DURATIONS.map((d) => ({ value: d, label: d }))}
-                    value={offer.offer_duration || ""}
-                    onPick={(v) => setOffer({ offer_duration: offer.offer_duration === v ? "" : v })}
-                  />
-                </Field>
-                <Field label="Coaching level" required>
-                  <ChipRow
-                    options={COACHING_LEVELS}
-                    value={offer.coaching_level || "weekly_checkins"}
-                    onPick={(v) => setOffer({ coaching_level: v })}
-                  />
-                </Field>
+                <p className="text-[13px] leading-relaxed text-text-muted">
+                  Clients pay this to get coaching from you inside the FitFo app.
+                  You&apos;ll build the workouts separately in Programs.
+                </p>
               </StepShell>
             ) : null}
 
             {step === 6 ? (
-              <StepShell title="" subtitle="">
-                <Field
-                  label="What's included"
-                  required
-                  hint={`${offer.includes?.length ?? 0} selected`}
-                >
-                  <GroupedMultiChip
-                    groups={INCLUDES_GROUPS}
-                    selected={offer.includes || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, offer.includes || [], (includes) => setOffer({ includes }))
-                    }
-                  />
-                </Field>
-                <Field label="Communication expectation" hint="Optional, public">
-                  <input
-                    value={offer.communication_expectation_public || ""}
-                    onChange={(e) => setOffer({ communication_expectation_public: e.target.value })}
-                    placeholder="Weekly check-ins and program updates inside Fitfo."
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Communication rules" hint="Optional, private">
-                  <textarea
-                    value={priv.communication_rules_private || ""}
-                    onChange={(e) => setPrivate({ communication_rules_private: e.target.value })}
-                    rows={2}
-                    placeholder="I reply to check-ins every Sunday…"
-                    className={`${inputCls} resize-y`}
-                  />
-                </Field>
-              </StepShell>
-            ) : null}
-
-            {step === 7 ? (
               <StepShell title="" subtitle="">
                 <div className="inline-flex items-center gap-1.5 self-start rounded-full border border-white/[0.08] bg-white/[0.05] px-3 py-1.5 text-[11.5px] font-medium text-text-muted">
                   🔒 Private — only you and Fitfo see this
@@ -779,7 +739,7 @@ export function CoachOnboarding({
               </StepShell>
             ) : null}
 
-            {step === 8 ? (
+            {step === 7 ? (
               <StepShell title="" subtitle="">
                 {/* Enable toggle as highlighted card */}
                 <div className="flex items-center justify-between gap-3 rounded-[14px] border border-[rgba(255,90,20,.25)] bg-[rgba(255,90,20,.07)] px-[18px] py-[15px]">
@@ -844,59 +804,6 @@ export function CoachOnboarding({
                     />
                   </>
                 ) : null}
-              </StepShell>
-            ) : null}
-
-            {step === 9 ? (
-              <StepShell title="" subtitle="">
-                <Field label="Pricing model" required>
-                  <ChipRow
-                    options={PRICING_MODELS}
-                    value={offer.pricing_model || "monthly"}
-                    onPick={(v) =>
-                      setOffer({
-                        pricing_model: v,
-                        price_cents: v === "free" || v === "application" ? 0 : offer.price_cents,
-                      })
-                    }
-                  />
-                </Field>
-                {isPaid ? (
-                  <Field label="Price" required>
-                    <div className="flex max-w-[240px] overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
-                      <span className="px-4 py-3 text-[18px] font-semibold text-text-muted">$</span>
-                      <input
-                        inputMode="decimal"
-                        value={((offer.price_cents ?? 0) / 100).toString()}
-                        onChange={(e) => {
-                          const n = parseFloat(e.target.value.replace(/[^0-9.]/g, "") || "0");
-                          setOffer({ price_cents: Math.round(n * 100) });
-                        }}
-                        className="min-w-0 flex-1 bg-transparent py-3 text-[18px] font-bold outline-none"
-                      />
-                      <span className="px-4 text-[13.5px] text-text-muted">
-                        {pricingSuffix(offer.pricing_model)}
-                      </span>
-                    </div>
-                  </Field>
-                ) : null}
-                <ToggleField
-                  label="Free trial"
-                  checked={offer.free_trial_enabled ?? false}
-                  onChange={(free_trial_enabled) => setOffer({ free_trial_enabled })}
-                />
-                <ToggleField
-                  label="Sample workout on offer page"
-                  checked={offer.sample_workout_enabled ?? true}
-                  onChange={(sample_workout_enabled) => setOffer({ sample_workout_enabled })}
-                />
-                <Field label="CTA text" required>
-                  <ChipRow
-                    options={CTA_OPTIONS}
-                    value={offer.cta_text || "take_fit_check"}
-                    onPick={(v) => setOffer({ cta_text: v })}
-                  />
-                </Field>
               </StepShell>
             ) : null}
 

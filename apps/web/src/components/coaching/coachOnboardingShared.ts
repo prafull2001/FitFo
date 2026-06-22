@@ -4,7 +4,40 @@ import type {
   CoachProfile,
 } from "@/lib/coachingApi";
 
-export const ONBOARDING_STEP_COUNT = 10;
+export const ONBOARDING_STEP_COUNT = 9;
+
+// ─── Social handle ↔ URL helpers ─────────────────────────────────────────
+// Inputs accept a plain handle (@arjunnkulkarni) or a full URL. We store as
+// URL; we display as handle. The "Website" field is always a raw URL.
+
+const SOCIAL_PATTERNS: Record<string, { base: string; regex: RegExp }> = {
+  instagram: { base: "https://instagram.com/", regex: /(?:instagram\.com|instagr\.am)\/([^/?#]+)/i },
+  tiktok: { base: "https://tiktok.com/@", regex: /tiktok\.com\/@?([^/?#]+)/i },
+  youtube: { base: "https://youtube.com/@", regex: /youtube\.com\/@?([^/?#]+)/i },
+};
+
+/** Extract the display handle from a stored URL (or return raw if it's already a handle). */
+export function socialHandleFromUrl(platform: keyof typeof SOCIAL_PATTERNS, raw?: string): string {
+  const v = (raw || "").trim();
+  if (!v) return "";
+  const pat = SOCIAL_PATTERNS[platform];
+  if (!pat) return v;
+  const m = v.match(pat.regex);
+  if (m) return m[1];
+  return v.replace(/^@/, "");
+}
+
+/** Convert a handle (or URL) into a canonical URL for storage. */
+export function socialUrlFromHandle(platform: keyof typeof SOCIAL_PATTERNS, raw?: string): string {
+  const v = (raw || "").trim();
+  if (!v) return "";
+  // Already a URL — normalize and return.
+  if (/^https?:\/\//i.test(v)) return v;
+  const pat = SOCIAL_PATTERNS[platform];
+  if (!pat) return v;
+  const handle = v.replace(/^@/, "");
+  return `${pat.base}${handle}`;
+}
 
 export const STEP_META = [
   { title: "Let's set up your coaching profile", subtitle: "This is how clients will recognize you on Fitfo." },
@@ -12,11 +45,10 @@ export const STEP_META = [
   { title: "Why should clients trust you?", subtitle: "Add the proof that makes someone confident training with you." },
   { title: "What transformation do you sell?", subtitle: "This becomes the main promise on your public coach page." },
   { title: "Who is this best for?", subtitle: "Help clients know if your coaching is right for them." },
-  { title: "What are you selling first?", subtitle: "Set up the offer clients can buy. You can build the workouts later." },
-  { title: "What do clients get?", subtitle: "This is the section that helps people understand what they are paying for." },
+  { title: "Set your coaching price", subtitle: "Clients pay this to train with you on FitFo. You can change it anytime." },
   { title: "How do you want coaching to work?", subtitle: "This is private. Fitfo uses it to manage clients and expectations." },
   { title: "What should clients answer before joining?", subtitle: "This helps Fitfo match them to your offer and personalize their experience." },
-  { title: "Price + publish", subtitle: "Review your public page and finish setup." },
+  { title: "Review + publish", subtitle: "Review your public page and finish setup." },
 ] as const;
 
 export const PRIMARY_RESULTS = [

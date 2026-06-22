@@ -163,9 +163,13 @@ export function CoachDashboard() {
           onSubmit={submitLogin}
           className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
         >
-          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-            Fitfo coaching
-          </p>
+          <div className="flex items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/vector-no-bg.png" alt="FitFo" className="h-7 w-7" />
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
+              FitFo coaching
+            </p>
+          </div>
           <h1
             className="mt-2 text-[26px] font-bold tracking-[-0.5px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
@@ -266,9 +270,13 @@ export function CoachDashboard() {
     <div className="flex h-full w-64 flex-col border-r border-border-soft bg-surface">
       <div className="flex items-center justify-between px-5 py-5">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-            Fitfo coaching
-          </p>
+          <div className="flex items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/vector-no-bg.png" alt="FitFo" className="h-7 w-7" />
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
+              FitFo coaching
+            </p>
+          </div>
           <p
             className="mt-2 truncate text-[26px] font-bold leading-tight tracking-[-0.5px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
@@ -1226,46 +1234,19 @@ function OnboardingSummary({
       </p>
 
       <div className="mt-5 space-y-5">
-        {offers.length > 0 ? (
-          <SummaryRow label="Offers">
-            <div className="space-y-2.5">
-              {offers.map((o, i) => {
-                const price = fmtPriceCents(o.price_cents);
-                return (
-                  <div
-                    key={i}
-                    className="rounded-xl border border-border-soft bg-surface-muted/40 px-4 py-3"
-                  >
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium text-text-primary">
-                        {o.offer_name || "Coaching"}
-                      </span>
-                      {price ? (
-                        <span className="shrink-0 text-sm font-semibold text-text-primary">
-                          {price}
-                        </span>
-                      ) : (
-                        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-amber-500">
-                          No price set
-                        </span>
-                      )}
-                    </div>
-                    {o.offer_description ? (
-                      <p className="mt-1 text-sm text-text-secondary">{o.offer_description}</p>
-                    ) : null}
-                    {o.includes?.length ? (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {o.includes.filter(Boolean).map((inc) => (
-                          <Pill key={inc}>{inc}</Pill>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </SummaryRow>
-        ) : null}
+        {(() => {
+          const topOffer = offers[0];
+          const price = topOffer ? fmtPriceCents(topOffer.price_cents) : null;
+          return (
+            <SummaryRow label="Coaching price">
+              {price ? (
+                <span className="text-lg font-bold text-text-primary">{price}<span className="text-sm font-normal text-text-muted"> / month</span></span>
+              ) : (
+                <span className="text-sm text-amber-500">No price set — update in onboarding</span>
+              )}
+            </SummaryRow>
+          );
+        })()}
 
         {promise ? <SummaryRow label="One-line promise">{promise}</SummaryRow> : null}
         {proofLine ? <SummaryRow label="Proof">{proofLine}</SummaryRow> : null}

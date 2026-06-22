@@ -46,6 +46,24 @@ def _first(result) -> Optional[Dict[str, Any]]:
     return data
 
 
+def _checkout_failure_detail(exc: Exception) -> str:
+    """Turn a checkout exception into a debuggable client-facing detail.
+
+    Stripe SDK errors carry an actionable `user_message`/message ("No such
+    price", "Invalid API Key", account/capability issues). A missing `stripe`
+    package surfaces as ImportError/ModuleNotFoundError. Relaying the reason
+    (truncated) makes a 502 diagnosable from the network tab instead of an
+    opaque "checkout_failed".
+    """
+    reason = (
+        getattr(exc, "user_message", None)
+        or getattr(exc, "_message", None)
+        or str(exc)
+        or exc.__class__.__name__
+    )
+    return f"checkout_failed: {reason[:240]}"
+
+
 def _resolve_coaching_amount(supa, coach_id: str) -> tuple[int, str]:
     """Price (cents) + currency for a flat coaching purchase. Prefers the coach's
     cheapest priced offer, then their onboarding offer price, then the platform
@@ -175,9 +193,11 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except Exception as exc:  # surface Stripe errors as 502 without leaking internals
+    except Exception as exc:
         _LOG.exception("checkout session creation failed: %s", exc)
-        raise HTTPException(status_code=502, detail="checkout_failed") from exc
+        raise HTTPException(
+            status_code=502, detail=_checkout_failure_detail(exc)
+        ) from exc
 
     return {
         "session_id": session["id"],
@@ -250,7 +270,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         _LOG.exception("coaching checkout session creation failed: %s", exc)
-        raise HTTPException(status_code=502, detail="checkout_failed") from exc
+        raise HTTPException(
+            status_code=502, detail=_checkout_failure_detail(exc)
+        ) from exc
 
     return {
         "session_id": session["id"],

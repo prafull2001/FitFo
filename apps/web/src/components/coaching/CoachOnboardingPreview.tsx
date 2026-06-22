@@ -1,12 +1,10 @@
 "use client";
 
 import {
-  CTA_OPTIONS,
   DEFAULT_FIT_CHECK_QUESTIONS,
   PRIMARY_RESULTS,
   formatPrice,
   labelForValue,
-  pricingSuffix,
   type CoachOnboardingWizardState,
 } from "./coachOnboardingShared";
 
@@ -21,12 +19,8 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
   const offer = state.offer;
   const fitCheck = state.fitCheck;
 
-  const priceLabel =
-    offer.pricing_model === "free"
-      ? "Free"
-      : offer.pricing_model === "application"
-        ? "Apply"
-        : `${formatPrice(offer.price_cents)}${pricingSuffix(offer.pricing_model)}`;
+  const priceCents = offer.price_cents ?? 0;
+  const priceLabel = priceCents > 0 ? `${formatPrice(priceCents)}/mo` : "Set your price";
 
   const stats: { num: string; label: string }[] = [];
   if (pub.years_coaching) stats.push({ num: `${pub.years_coaching}+`, label: "Years coaching" });
@@ -35,17 +29,22 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
     stats.push({ num: `${pub.years_training}+`, label: "Years training" });
 
   const certs = (pub.certifications ?? []).filter((c) => c.trim());
-  const allIncludes = offer.includes ?? [];
-  const visibleIncludes = allIncludes.slice(0, 5);
-  const extraIncludes = allIncludes.length - visibleIncludes.length;
+  const testimonials = (pub.testimonials ?? []).filter((t) => t.trim());
   const primaryLabel = labelForValue(PRIMARY_RESULTS, pub.primary_result);
-  const ctaLabel = labelForValue(CTA_OPTIONS, offer.cta_text) || "Get started";
   const qCount = (
     fitCheck.selected_questions?.length
       ? fitCheck.selected_questions
       : DEFAULT_FIT_CHECK_QUESTIONS
   ).filter((q) => q.trim()).length;
   const handleDisplay = pub.brand_name || (pub.handle ? `@${pub.handle}` : "Your brand");
+
+  const social = pub.social_links ?? {};
+  const socialEntries = [
+    social.instagram_url && "Instagram",
+    social.tiktok_url && "TikTok",
+    social.youtube_url && "YouTube",
+    social.website_url && "Website",
+  ].filter(Boolean) as string[];
 
   return (
     <div className="w-full max-w-[380px]">
@@ -149,6 +148,39 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
             </div>
           )}
 
+          {/* Proof line */}
+          {pub.proof_line?.trim() && (
+            <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-[0.1em] text-[#ff8a4d]">
+              {pub.proof_line}
+            </p>
+          )}
+
+          {/* Social links */}
+          {socialEntries.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {socialEntries.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#a1a1aa]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Ideal client */}
+          {pub.ideal_client?.trim() && (
+            <div className="mt-4 border-t border-white/[0.07] pt-4">
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.1em] text-[#52525b]">
+                Who this is for
+              </p>
+              <p className="text-[13px] leading-snug text-[#d4d4d8]">
+                {pub.ideal_client}
+              </p>
+            </div>
+          )}
+
           {/* Requirements */}
           {pub.client_requirements?.trim() && (
             <div className="mt-3.5 flex gap-2.5 rounded-[13px] border border-white/[0.08] bg-white/[0.03] p-3">
@@ -164,33 +196,37 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
             </div>
           )}
 
-          {/* Offer card */}
-          <div className="mt-4 rounded-[16px] border border-white/[0.08] bg-white/[0.03] p-[15px]">
-            <div className="flex items-center gap-3">
-              <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-[rgba(255,122,60,.3)] to-[rgba(255,90,20,.12)] text-[18px]">
-                🏋️
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-[14.5px] font-bold text-white">
-                  {offer.offer_name || "Your offer"}
-                </p>
-                <p className="mt-0.5 text-[12px] text-[#71717a]">
-                  {[primaryLabel, offer.offer_duration].filter(Boolean).join("  ·  ")}
-                </p>
+          {/* Testimonials */}
+          {testimonials.length > 0 && (
+            <div className="mt-4 border-t border-white/[0.07] pt-4">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-[#52525b]">
+                What clients say
+              </p>
+              <div className="flex flex-col gap-2">
+                {testimonials.slice(0, 3).map((t, i) => (
+                  <p
+                    key={i}
+                    className="rounded-[10px] border border-white/[0.06] bg-white/[0.03] px-3 py-2.5 text-[12.5px] italic leading-snug text-[#a1a1aa]"
+                  >
+                    &ldquo;{t}&rdquo;
+                  </p>
+                ))}
               </div>
             </div>
-            {visibleIncludes.length > 0 && (
-              <div className="mt-3 flex flex-col gap-1.5">
-                {visibleIncludes.map((inc) => (
-                  <div key={inc} className="flex items-center gap-2 text-[12.5px] text-[#a1a1aa]">
-                    <span className="text-primary">•</span>
-                    {inc}
-                  </div>
-                ))}
-                {extraIncludes > 0 && (
-                  <p className="pl-4 text-[11.5px] text-[#52525b]">+ {extraIncludes} more</p>
-                )}
-              </div>
+          )}
+
+          {/* Coaching card */}
+          <div className="mt-4 rounded-[16px] border border-white/[0.08] bg-white/[0.03] p-[15px]">
+            <p className="text-[14.5px] font-bold text-white">
+              FitFo Coaching
+            </p>
+            <p className="mt-1 text-[12.5px] leading-snug text-[#a1a1aa]">
+              Personalized programming, check-ins, and direct access — delivered in the FitFo app.
+            </p>
+            {primaryLabel && (
+              <p className="mt-1.5 text-[11.5px] font-semibold text-[#ff8a4d]">
+                Focus: {primaryLabel}
+              </p>
             )}
           </div>
 
@@ -205,22 +241,12 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
           )}
 
           {/* Price + CTA */}
-          <div className="mt-4 flex items-center gap-3">
-            <div className="flex-1">
-              <p className="text-[22px] font-black leading-none tracking-[-0.5px] text-white">
-                {priceLabel}
-              </p>
-              {offer.free_trial_enabled && (
-                <p className="mt-1 text-[11.5px] font-semibold text-[#34d399]">
-                  Free trial available
-                </p>
-              )}
-            </div>
+          <div className="mt-4">
             <button
               type="button"
-              className="rounded-[12px] border-none bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-5 py-3 text-[14px] font-extrabold text-[#1a0a02] shadow-[0_8px_20px_-8px_rgba(255,90,20,.6)]"
+              className="flex w-full items-center justify-center gap-2.5 rounded-[12px] border-none bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-5 py-3.5 text-[14px] font-extrabold text-[#1a0a02] shadow-[0_8px_20px_-8px_rgba(255,90,20,.6)]"
             >
-              {ctaLabel}
+              Get coaching · {priceLabel}
             </button>
           </div>
         </div>
