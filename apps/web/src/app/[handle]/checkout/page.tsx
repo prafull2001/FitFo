@@ -1,0 +1,136 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
+import { EmbeddedCoachingCheckout } from "./EmbeddedCoachingCheckout";
+
+async function load(handle: string): Promise<CoachStorefront | null> {
+  try {
+    return await fetchStorefront(handle);
+  } catch {
+    return null;
+  }
+}
+
+export const metadata: Metadata = {
+  title: "Checkout — FitFo Coaching",
+  robots: { index: false },
+};
+
+function formatPrice(cents: number, currency: string): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
+}
+
+const INCLUDED = [
+  "Personalized programming built for your goals",
+  "Regular check-ins and progress tracking",
+  "Direct messaging with your coach",
+  "Everything delivered inside the FitFo app",
+];
+
+export default async function CheckoutPage({
+  params,
+}: {
+  params: Promise<{ handle: string }>;
+}) {
+  const { handle } = await params;
+  const store = await load(handle);
+  if (!store) notFound();
+
+  const profile = store.public_profile;
+  const priceCents = store.coaching_price_cents ?? 0;
+  const currency = store.coaching_currency || "usd";
+  if (priceCents <= 0 || !store.checkout_enabled) notFound();
+
+  const price = formatPrice(priceCents, currency);
+
+  return (
+    <main className="min-h-screen w-full bg-bg">
+      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col lg:flex-row">
+        {/* Left — FitFo-branded order summary */}
+        <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1a1208] via-[#15100c] to-[#0e0e10] px-6 py-10 sm:px-10 lg:w-[44%] lg:py-14">
+          {/* Glow accents */}
+          <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -right-10 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
+
+          <div className="relative">
+            <Link href={`/${handle}`} className="inline-flex items-center gap-2.5">
+              <Image
+                src="/Fitfo-VectorTrace-512.png"
+                alt="FitFo"
+                width={32}
+                height={32}
+                className="h-8 w-8"
+                priority
+              />
+              <span className="text-[18px] font-bold tracking-tight text-white">FitFo</span>
+            </Link>
+
+            <Link
+              href={`/${handle}`}
+              className="mt-10 inline-flex items-center gap-1.5 text-[13px] font-medium text-text-muted transition-colors hover:text-text-primary"
+            >
+              ← Back to {store.brand_name}
+            </Link>
+
+            <p className="mt-6 text-[13px] font-medium uppercase tracking-[0.16em] text-primary">
+              Coaching with {store.brand_name}
+            </p>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span
+                className="text-[44px] font-bold leading-none tracking-[-0.03em] text-white"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {price}
+              </span>
+              <span className="text-[15px] font-medium text-text-muted">/ month</span>
+            </div>
+            {profile.one_line_promise ? (
+              <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-text-secondary">
+                {profile.one_line_promise}
+              </p>
+            ) : null}
+
+            <ul className="mt-8 grid gap-3">
+              {INCLUDED.map((item) => (
+                <li key={item} className="flex items-start gap-3 text-[14px] text-text-secondary">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
+                    ✓
+                  </span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="relative mt-10 flex items-center gap-2 text-[12px] text-text-muted">
+            <span>🔒</span>
+            <span>Secure payment · Cancel anytime · Powered by Stripe</span>
+          </div>
+        </section>
+
+        {/* Right — payment */}
+        <section className="flex flex-1 flex-col px-5 py-10 sm:px-10 lg:py-14">
+          <div className="mx-auto w-full max-w-md">
+            <h1 className="text-[22px] font-bold tracking-[-0.02em] text-text-primary">
+              Complete your purchase
+            </h1>
+            <p className="mt-1.5 text-[14px] text-text-secondary">
+              After paying you&apos;ll get a one-time access code to unlock coaching in the FitFo app.
+            </p>
+
+            <div className="mt-7">
+              <EmbeddedCoachingCheckout handle={store.handle} />
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

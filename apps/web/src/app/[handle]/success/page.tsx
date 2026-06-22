@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { ClaimCode } from "./ClaimCode";
@@ -14,6 +15,17 @@ export default async function CheckoutSuccessPage({
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 py-16">
+      <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
+        <Image
+          src="/Fitfo-VectorTrace-512.png"
+          alt="FitFo"
+          width={32}
+          height={32}
+          className="h-8 w-8"
+          priority
+        />
+        <span className="text-[18px] font-bold tracking-tight text-text-primary">FitFo</span>
+      </Link>
       <div className="w-full max-w-md rounded-3xl border border-border-soft bg-surface p-8 text-center">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-2xl">
           ✓

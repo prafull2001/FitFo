@@ -65,6 +65,78 @@ def _mark_event(event_id: str, event_type: str) -> None:
     ).execute()
 
 
+def _coach_fee_bps(coach_id: str) -> int:
+    """Platform fee rate (basis points) for a coach; default 15% if unset."""
+    try:
+        row = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("platform_fee_bps")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+        )
+        if row and row[0].get("platform_fee_bps") is not None:
+            return int(row[0]["platform_fee_bps"])
+    except Exception:
+        pass
+    return 1500
+
+
+def _record_transaction(
+    *,
+    coach_id: str,
+    gross_cents: int,
+    currency: str,
+    kind: str,
+    entitlement_id: Optional[str] = None,
+    offer_id: Optional[str] = None,
+    buyer_email: Optional[str] = None,
+    stripe_event_id: Optional[str] = None,
+    stripe_checkout_session_id: Optional[str] = None,
+    stripe_payment_intent_id: Optional[str] = None,
+    stripe_subscription_id: Optional[str] = None,
+    stripe_invoice_id: Optional[str] = None,
+) -> None:
+    """Append a payout-ledger row with a frozen snapshot of the fee math.
+
+    Idempotent: the unique (session_id)/(invoice_id) indexes turn a webhook
+    retry into a no-op insert that we swallow.
+    """
+    if gross_cents <= 0:
+        return
+    fee_bps = _coach_fee_bps(coach_id)
+    fee_cents = round(gross_cents * fee_bps / 10000)
+    net_cents = gross_cents - fee_cents
+    try:
+        get_coaching_supabase().table("coaching_transactions").insert(
+            {
+                "coach_id": coach_id,
+                "entitlement_id": entitlement_id,
+                "offer_id": offer_id,
+                "kind": kind,
+                "gross_cents": gross_cents,
+                "currency": (currency or "usd").lower(),
+                "platform_fee_bps": fee_bps,
+                "platform_fee_cents": fee_cents,
+                "net_cents": net_cents,
+                "status": "paid",
+                "buyer_email": buyer_email,
+                "stripe_event_id": stripe_event_id,
+                "stripe_checkout_session_id": stripe_checkout_session_id,
+                "stripe_payment_intent_id": stripe_payment_intent_id,
+                "stripe_subscription_id": stripe_subscription_id,
+                "stripe_invoice_id": stripe_invoice_id,
+                "created_at": _now_iso(),
+            }
+        ).execute()
+    except Exception as exc:
+        # Unique-violation on retry is expected; anything else we log but never
+        # let it fail the webhook (access grant already succeeded).
+        _LOG.info("transaction insert skipped (%s): %s", coach_id, exc)
+
+
 def _grant_from_session(session: Mapping[str, Any]) -> None:
     metadata = session.get("metadata") or {}
     coach_id = metadata.get("coach_id")
@@ -113,10 +185,28 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         if not existing[0].get("claim_code"):
             payload["claim_code"] = _unique_claim_code()
         supa.table("coaching_entitlements").update(payload).eq("id", existing[0]["id"]).execute()
+        entitlement_id = existing[0]["id"]
     else:
         payload["claim_code"] = _unique_claim_code()
         payload["created_at"] = now
-        supa.table("coaching_entitlements").insert(payload).execute()
+        inserted = supa.table("coaching_entitlements").insert(payload).execute().data
+        entitlement_id = inserted[0]["id"] if inserted else None
+
+    # Record the payout-ledger transaction. A subscription's first payment also
+    # arrives here (the initial invoice fires separately but is skipped below to
+    # avoid double counting).
+    _record_transaction(
+        coach_id=coach_id,
+        gross_cents=int(session.get("amount_total") or 0),
+        currency=str(session.get("currency") or "usd"),
+        kind="subscription_initial" if session.get("subscription") else "one_time",
+        entitlement_id=entitlement_id,
+        offer_id=offer_id,
+        buyer_email=payload["email"] or None,
+        stripe_checkout_session_id=session_id,
+        stripe_payment_intent_id=session.get("payment_intent"),
+        stripe_subscription_id=session.get("subscription"),
+    )
 
 
 def _update_by_subscription(
@@ -144,6 +234,39 @@ def _update_by_subscription(
     ).execute()
 
 
+def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:
+    """Append a transaction for a subscription renewal payment."""
+    sub_id = invoice.get("subscription")
+    if not sub_id:
+        return
+    ent = (
+        get_coaching_supabase()
+        .table("coaching_entitlements")
+        .select("id, coach_id, offer_id, email")
+        .eq("stripe_subscription_id", sub_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not ent:
+        _LOG.warning("renewal for unknown subscription %s", sub_id)
+        return
+    row = ent[0]
+    _record_transaction(
+        coach_id=row["coach_id"],
+        gross_cents=int(invoice.get("amount_paid") or 0),
+        currency=str(invoice.get("currency") or "usd"),
+        kind="subscription_renewal",
+        entitlement_id=row["id"],
+        offer_id=row.get("offer_id"),
+        buyer_email=row.get("email"),
+        stripe_event_id=event_id,
+        stripe_subscription_id=sub_id,
+        stripe_invoice_id=invoice.get("id"),
+        stripe_payment_intent_id=invoice.get("payment_intent"),
+    )
+
+
 def handle_stripe_event(event: Mapping[str, Any]) -> None:
     event_id = str(event.get("id") or "")
     event_type = str(event.get("type") or "")
@@ -164,6 +287,11 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             "active" if active else "cancelled" if stripe_status == "canceled" else stripe_status
         )
         _update_by_subscription(obj, status=mapped, access_active=active)
+    elif event_type == "invoice.payment_succeeded":
+        # Record recurring renewals only. The first invoice ('subscription_create')
+        # is already counted via checkout.session.completed, so skip it here.
+        if obj.get("billing_reason") in ("subscription_cycle", "subscription_update"):
+            _record_renewal(obj, event_id=event_id)
     elif event_type == "invoice.payment_failed":
         sub_id = obj.get("subscription")
         if sub_id:

@@ -81,6 +81,42 @@ def default_coaching_currency() -> str:
     return (_env("COACHING_DEFAULT_CURRENCY") or "usd").lower()
 
 
+def checkout_branding() -> Optional[Dict[str, Any]]:
+    """FitFo branding for the embedded Stripe Checkout form.
+
+    Themes the Stripe-hosted form to match FitFo: dark background (which makes
+    Stripe render the form in dark mode), orange action button, "FitFo" display
+    name, rounded inputs, and an optional logo/icon (Stripe File IDs).
+
+    All values are overridable via env so we can tune without a deploy:
+        COACHING_CHECKOUT_BG            page/form background (default #0E0E10)
+        COACHING_CHECKOUT_BUTTON       button color         (default #FF5A14)
+        COACHING_CHECKOUT_DISPLAY_NAME brand name           (default FitFo)
+        COACHING_CHECKOUT_BORDER       rounded | rectangular| pill (default rounded)
+        COACHING_CHECKOUT_FONT         a Stripe-supported font family (optional)
+        COACHING_STRIPE_LOGO_FILE_ID   file_... uploaded to Stripe (optional)
+        COACHING_STRIPE_ICON_FILE_ID   file_... uploaded to Stripe (optional)
+    """
+    branding: Dict[str, Any] = {
+        "display_name": _env("COACHING_CHECKOUT_DISPLAY_NAME") or "FitFo",
+        "background_color": _env("COACHING_CHECKOUT_BG") or "#0E0E10",
+        "button_color": _env("COACHING_CHECKOUT_BUTTON") or "#FF5A14",
+        "border_style": _env("COACHING_CHECKOUT_BORDER") or "rounded",
+    }
+    font = _env("COACHING_CHECKOUT_FONT")
+    if font:
+        branding["font_family"] = font
+
+    logo_id = _env("COACHING_STRIPE_LOGO_FILE_ID")
+    if logo_id:
+        branding["logo"] = {"type": "file", "file": logo_id}
+    icon_id = _env("COACHING_STRIPE_ICON_FILE_ID")
+    if icon_id:
+        branding["icon"] = {"type": "file", "file": icon_id}
+
+    return branding
+
+
 # ─── Connect onboarding ──────────────────────────────────────────────────
 
 
@@ -186,6 +222,18 @@ def ensure_offer_price(
     return {"stripe_product_id": product_id, "stripe_price_id": price.id}
 
 
+def _is_param_error(exc: Exception, param: str) -> bool:
+    """True when a Stripe error is about an unknown/invalid request parameter,
+    so callers can gracefully drop that parameter and retry."""
+    param_attr = getattr(exc, "param", None)
+    if param_attr and param.split("[")[0] in str(param_attr):
+        return True
+    msg = (getattr(exc, "user_message", None) or str(exc) or "").lower()
+    return param.lower() in msg and (
+        "unknown" in msg or "no such" in msg or "invalid" in msg or "not a valid" in msg
+    )
+
+
 # ─── Checkout ────────────────────────────────────────────────────────────
 
 
@@ -257,9 +305,22 @@ def create_checkout_session(
     if customer_email:
         common["customer_email"] = customer_email
 
-    session = stripe.checkout.Session.create(
-        **{k: v for k, v in common.items() if v is not None},
-    )
+    branding = checkout_branding()
+    if branding:
+        common["branding_settings"] = branding
+
+    params = {k: v for k, v in common.items() if v is not None}
+    try:
+        session = stripe.checkout.Session.create(**params)
+    except Exception as exc:
+        # branding_settings is a newer parameter; if the pinned API version or a
+        # specific value rejects it, never block the sale — retry unbranded.
+        if "branding_settings" in params and _is_param_error(exc, "branding_settings"):
+            _LOG.warning("checkout branding rejected, retrying without it: %s", exc)
+            params.pop("branding_settings", None)
+            session = stripe.checkout.Session.create(**params)
+        else:
+            raise
     out: Dict[str, str] = {"id": session.id}
     if embedded:
         out["client_secret"] = session.client_secret or ""

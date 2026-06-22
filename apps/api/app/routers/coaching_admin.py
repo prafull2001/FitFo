@@ -332,3 +332,162 @@ def set_password(coach_id: str, body: PasswordRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not set password: {exc}") from exc
+
+
+# ─── Payouts / transactions ──────────────────────────────────────────────
+
+
+class MarkPaidRequest(BaseModel):
+    reference: Optional[str] = Field(default=None, max_length=200)
+    # Only settle rows up to this ISO timestamp (defaults to now). Lets admin
+    # close a payout period without capturing payments that land mid-export.
+    through: Optional[str] = Field(default=None, max_length=40)
+
+
+def _coach_name_map(supa: Any, coach_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    if not coach_ids:
+        return {}
+    rows = (
+        supa.table("coaching_coaches")
+        .select("id, name, brand_name, handle, email")
+        .in_("id", list(set(coach_ids)))
+        .execute()
+        .data
+        or []
+    )
+    return {r["id"]: r for r in rows}
+
+
+@router.get("/payouts")
+def list_payouts() -> Dict[str, Any]:
+    """Per-creator payout summary: gross collected, platform fee, net owed.
+
+    Aggregates the transactions ledger. `net_unpaid_cents` is what FitFo still
+    owes each coach (paid, non-refunded rows not yet marked paid_out).
+    """
+    try:
+        supa = get_coaching_supabase()
+        txns = (
+            supa.table("coaching_transactions")
+            .select(
+                "coach_id, gross_cents, platform_fee_cents, net_cents, currency, "
+                "status, paid_out_at, refunded_cents"
+            )
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    agg: Dict[str, Dict[str, Any]] = {}
+    totals = {
+        "gross_cents": 0,
+        "platform_fee_cents": 0,
+        "net_cents": 0,
+        "net_unpaid_cents": 0,
+        "transactions": 0,
+    }
+    for t in txns:
+        cid = t["coach_id"]
+        a = agg.setdefault(
+            cid,
+            {
+                "coach_id": cid,
+                "currency": (t.get("currency") or "usd").upper(),
+                "gross_cents": 0,
+                "platform_fee_cents": 0,
+                "net_cents": 0,
+                "net_unpaid_cents": 0,
+                "transactions": 0,
+            },
+        )
+        gross = int(t.get("gross_cents") or 0)
+        fee = int(t.get("platform_fee_cents") or 0)
+        net = int(t.get("net_cents") or 0)
+        refunded = int(t.get("refunded_cents") or 0)
+        a["gross_cents"] += gross
+        a["platform_fee_cents"] += fee
+        a["net_cents"] += net
+        a["transactions"] += 1
+        totals["gross_cents"] += gross
+        totals["platform_fee_cents"] += fee
+        totals["net_cents"] += net
+        totals["transactions"] += 1
+        if t.get("status") != "refunded" and not t.get("paid_out_at"):
+            owed = net - refunded
+            a["net_unpaid_cents"] += owed
+            totals["net_unpaid_cents"] += owed
+
+    names = _coach_name_map(supa, list(agg.keys()))
+    rows = []
+    for cid, a in agg.items():
+        coach = names.get(cid, {})
+        rows.append(
+            {
+                **a,
+                "coach_name": coach.get("brand_name") or coach.get("name") or "Unknown",
+                "handle": coach.get("handle"),
+                "email": coach.get("email"),
+            }
+        )
+    rows.sort(key=lambda r: r["net_unpaid_cents"], reverse=True)
+    return {"coaches": rows, "totals": totals}
+
+
+@router.get("/transactions")
+def list_transactions(
+    coach_id: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """Every coaching transaction, newest first (optionally filtered by coach)."""
+    limit = max(1, min(limit, 500))
+    try:
+        supa = get_coaching_supabase()
+        q = supa.table("coaching_transactions").select(
+            "id, coach_id, offer_id, kind, gross_cents, platform_fee_cents, net_cents, "
+            "currency, status, refunded_cents, buyer_email, stripe_checkout_session_id, "
+            "stripe_subscription_id, stripe_invoice_id, paid_out_at, payout_reference, created_at"
+        )
+        if coach_id:
+            q = q.eq("coach_id", coach_id)
+        rows = (
+            q.order("created_at", desc=True).range(offset, offset + limit - 1).execute().data
+            or []
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    names = _coach_name_map(supa, [r["coach_id"] for r in rows])
+    for r in rows:
+        coach = names.get(r["coach_id"], {})
+        r["coach_name"] = coach.get("brand_name") or coach.get("name") or "Unknown"
+        r["handle"] = coach.get("handle")
+    return {"transactions": rows, "limit": limit, "offset": offset}
+
+
+@router.post("/payouts/{coach_id}/mark-paid")
+def mark_payout_paid(coach_id: str, body: MarkPaidRequest) -> Dict[str, Any]:
+    """Mark a coach's outstanding transactions as settled (FitFo paid them)."""
+    try:
+        supa = get_coaching_supabase()
+        through = body.through or "now()"
+        patch = {"paid_out_at": through if body.through else "now()"}
+        if body.reference:
+            patch["payout_reference"] = body.reference
+        q = (
+            supa.table("coaching_transactions")
+            .update(patch)
+            .eq("coach_id", coach_id)
+            .is_("paid_out_at", "null")
+            .neq("status", "refunded")
+        )
+        if body.through:
+            q = q.lte("created_at", body.through)
+        res = q.execute()
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    settled = len(res.data or [])
+    return {"ok": True, "coach_id": coach_id, "settled": settled}
