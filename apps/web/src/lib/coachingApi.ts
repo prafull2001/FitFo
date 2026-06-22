@@ -214,6 +214,9 @@ export interface CoachStorefront {
   offers: StorefrontOffer[];
   /** True only when the coach's Connect onboarding is complete (can charge). */
   checkout_enabled: boolean;
+  /** Flat price for the simple one-button "Buy coaching" path. */
+  coaching_price_cents?: number;
+  coaching_currency?: string;
 }
 
 /** Server-side fetch for the public sales page. Returns null on 404. */
@@ -240,6 +243,24 @@ export async function startCheckout(
     {
       method: "POST",
       body: { offer_id: offerId, email },
+    },
+  );
+}
+
+/**
+ * Start the simple one-button "Buy coaching" checkout for a coach (no offer
+ * catalog required). Money lands in FitFo's platform balance; the webhook mints
+ * a claim code the buyer redeems in the app.
+ */
+export async function startCoachingCheckout(
+  handle: string,
+  email?: string,
+): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
+  return request<{ session_id: string; client_secret: string; publishable_key: string }>(
+    "/checkout/coaching",
+    {
+      method: "POST",
+      body: { handle, email },
     },
   );
 }

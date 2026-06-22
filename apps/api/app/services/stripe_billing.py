@@ -67,6 +67,20 @@ def publishable_key() -> Optional[str]:
     return _env("COACHING_STRIPE_PUBLISHABLE_KEY", "STRIPE_PUBLISHABLE_KEY")
 
 
+def default_coaching_price_cents() -> int:
+    """Flat price (in cents) for the simple "Buy coaching" button when a coach
+    hasn't configured priced offers. Overridable via COACHING_DEFAULT_PRICE_CENTS."""
+    raw = _env("COACHING_DEFAULT_PRICE_CENTS")
+    try:
+        return max(0, int(raw)) if raw else 5000
+    except ValueError:
+        return 5000
+
+
+def default_coaching_currency() -> str:
+    return (_env("COACHING_DEFAULT_CURRENCY") or "usd").lower()
+
+
 # ─── Connect onboarding ──────────────────────────────────────────────────
 
 

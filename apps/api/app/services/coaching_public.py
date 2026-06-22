@@ -225,6 +225,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     # platform billing is configured — coaches don't need to connect Stripe.
     checkout_enabled = stripe_billing.is_configured()
 
+    # Flat "Buy coaching" price for the one-button path (independent of offers).
+    coaching_price_cents, coaching_currency = _resolve_coaching_price(offers, onboarding)
+
     return {
         "coach_id": coach_id,
         "handle": coach.get("handle"),
@@ -233,7 +236,35 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "public_profile": public_profile,
         "offers": offers,
         "checkout_enabled": checkout_enabled,
+        "coaching_price_cents": coaching_price_cents,
+        "coaching_currency": coaching_currency,
     }
+
+
+def _resolve_coaching_price(
+    offers: list[Dict[str, Any]], onboarding: Mapping[str, Any]
+) -> tuple[int, str]:
+    """Flat coaching price: cheapest published offer, else onboarding draft price,
+    else the platform default. Lets a coach sell coaching with no offer catalog."""
+    priced = [o for o in offers if (o.get("amount_cents") or 0) > 0]
+    if priced:
+        cheapest = min(priced, key=lambda o: o["amount_cents"])
+        return int(cheapest["amount_cents"]), str(cheapest.get("currency") or "usd").lower()
+
+    drafts: list[Dict[str, Any]] = []
+    if isinstance(onboarding.get("offers"), list):
+        drafts.extend([d for d in onboarding["offers"] if isinstance(d, dict)])
+    if isinstance(onboarding.get("coach_offer"), dict):
+        drafts.append(onboarding["coach_offer"])
+    for d in drafts:
+        cents = d.get("price_cents") or d.get("offer_price_cents")
+        if cents and int(cents) > 0:
+            return int(cents), str(d.get("currency") or "usd").lower()
+
+    return (
+        stripe_billing.default_coaching_price_cents(),
+        stripe_billing.default_coaching_currency(),
+    )
 
 
 def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { OfferCard } from "./OfferCard";
+import { CoachingBuyCard } from "./CoachingBuyCard";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -157,13 +158,10 @@ export default async function CoachStorefrontPage({
         ) : null}
       </section>
 
-      {/* Offers — the one-click buy */}
+      {/* Offers — the one-click buy. Falls back to a flat "Buy coaching" card
+          so people can always pay and unlock access, even without offers. */}
       <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
-        {store.offers.length === 0 ? (
-          <div className="rounded-2xl border border-border-soft bg-surface p-6 text-[14px] text-text-secondary">
-            This coach hasn&apos;t published any offers yet. Check back soon.
-          </div>
-        ) : (
+        {store.offers.length > 0 ? (
           <div className="grid gap-4">
             {store.offers.map((offer) => (
               <OfferCard
@@ -174,6 +172,18 @@ export default async function CoachStorefrontPage({
                 checkoutEnabled={store.checkout_enabled}
               />
             ))}
+          </div>
+        ) : store.coaching_price_cents && store.coaching_price_cents > 0 ? (
+          <CoachingBuyCard
+            handle={store.handle}
+            brandName={store.brand_name}
+            priceCents={store.coaching_price_cents}
+            currency={store.coaching_currency || "usd"}
+            checkoutEnabled={store.checkout_enabled}
+          />
+        ) : (
+          <div className="rounded-2xl border border-border-soft bg-surface p-6 text-[14px] text-text-secondary">
+            This coach isn&apos;t accepting clients yet. Check back soon.
           </div>
         )}
       </section>

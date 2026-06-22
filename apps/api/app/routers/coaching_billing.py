@@ -30,11 +30,69 @@ class CheckoutRequest(BaseModel):
     email: Optional[str] = Field(default=None, max_length=320)
 
 
+class CoachingCheckoutRequest(BaseModel):
+    """Simple "Buy coaching" checkout — no offer catalog required. Identify the
+    coach by handle (preferred) or coach_id."""
+
+    handle: Optional[str] = Field(default=None, max_length=64)
+    coach_id: Optional[str] = Field(default=None, max_length=64)
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
 def _first(result) -> Optional[Dict[str, Any]]:
     data = getattr(result, "data", None)
     if isinstance(data, list):
         return data[0] if data else None
     return data
+
+
+def _resolve_coaching_amount(supa, coach_id: str) -> tuple[int, str]:
+    """Price (cents) + currency for a flat coaching purchase. Prefers the coach's
+    cheapest priced offer, then their onboarding offer price, then the platform
+    default. Lets a coach sell coaching even with no published offer catalog."""
+    try:
+        rows = (
+            supa.table("coaching_offers")
+            .select("amount_cents, currency")
+            .eq("coach_id", coach_id)
+            .eq("active", True)
+            .gt("amount_cents", 0)
+            .order("amount_cents", desc=False)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            return int(rows[0]["amount_cents"]), str(rows[0].get("currency") or "usd").lower()
+    except Exception:
+        pass
+
+    try:
+        ob = _first(
+            supa.table("coaching_coach_onboarding")
+            .select("offers, coach_offer")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        drafts = []
+        if ob:
+            if isinstance(ob.get("offers"), list):
+                drafts.extend([d for d in ob["offers"] if isinstance(d, dict)])
+            if isinstance(ob.get("coach_offer"), dict):
+                drafts.append(ob["coach_offer"])
+        for d in drafts:
+            cents = d.get("price_cents") or d.get("offer_price_cents")
+            if cents and int(cents) > 0:
+                return int(cents), str(d.get("currency") or "usd").lower()
+    except Exception:
+        pass
+
+    return (
+        stripe_billing.default_coaching_price_cents(),
+        stripe_billing.default_coaching_currency(),
+    )
 
 
 @router.get("/billing/config")
@@ -119,6 +177,79 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # surface Stripe errors as 502 without leaking internals
         _LOG.exception("checkout session creation failed: %s", exc)
+        raise HTTPException(status_code=502, detail="checkout_failed") from exc
+
+    return {
+        "session_id": session["id"],
+        "client_secret": session["client_secret"],
+        "publishable_key": pk,
+    }
+
+
+@router.post("/checkout/coaching")
+def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
+    """Start embedded Stripe Checkout for a flat "Buy coaching" purchase.
+
+    No offer catalog needed: the buyer pays once, money lands in FitFo's platform
+    balance, and the webhook mints a claim code they redeem in the app. Keeps the
+    offers-based checkout intact; this is the simple one-button path.
+    """
+    if not stripe_billing.is_configured():
+        raise HTTPException(status_code=503, detail="billing_unavailable")
+    pk = stripe_billing.publishable_key()
+    if not pk:
+        raise HTTPException(status_code=503, detail="billing_unavailable")
+    if not body.handle and not body.coach_id:
+        raise HTTPException(status_code=422, detail="coach_required")
+
+    try:
+        supa = get_coaching_supabase()
+        q = supa.table("coaching_coaches").select("id, handle, brand_name, name, active")
+        if body.coach_id:
+            q = q.eq("id", body.coach_id)
+        else:
+            q = q.eq("handle", (body.handle or "").strip().lower())
+        coach = _first(q.eq("active", True).limit(1).execute())
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if coach is None:
+        raise HTTPException(status_code=404, detail="coach_not_found")
+
+    amount_cents, currency = _resolve_coaching_amount(supa, str(coach["id"]))
+    if amount_cents <= 0:
+        raise HTTPException(status_code=409, detail="coaching_price_unavailable")
+
+    brand = coach.get("brand_name") or coach.get("name") or "Coaching"
+    handle = coach.get("handle") or ""
+    base = stripe_billing.public_web_url()
+    return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{base}/{handle}?checkout=cancelled"
+
+    try:
+        session = stripe_billing.create_checkout_session(
+            offer={
+                "offer_type": "one_time",
+                "amount_cents": amount_cents,
+                "currency": currency,
+                "name": f"Coaching with {brand}",
+            },
+            customer_email=body.email,
+            success_url=return_url,
+            cancel_url=cancel_url,
+            return_url=return_url,
+            metadata={
+                "coach_id": str(coach["id"]),
+                "offer_type": "coaching",
+            },
+            embedded=True,
+        )
+    except stripe_billing.StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("coaching checkout session creation failed: %s", exc)
         raise HTTPException(status_code=502, detail="checkout_failed") from exc
 
     return {

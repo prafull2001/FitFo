@@ -4,21 +4,30 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 
-import { startCheckout, type StorefrontOffer } from "@/lib/coachingApi";
+import {
+  startCheckout,
+  startCoachingCheckout,
+  type StorefrontOffer,
+} from "@/lib/coachingApi";
 
 type CheckoutModalProps = {
-  offer: StorefrontOffer;
+  /** Offer-based checkout. Omit when doing the flat coaching purchase. */
+  offer?: StorefrontOffer;
+  /** Flat "Buy coaching" checkout: pass the coach handle + a display title. */
+  coaching?: { handle: string; title: string };
   brandName: string;
   onClose: () => void;
 };
 
-export function CheckoutModal({ offer, brandName, onClose }: CheckoutModalProps) {
+export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const title = offer?.name ?? coaching?.title ?? "Coaching";
 
   // Charges run on the FitFo platform account, so a single platform publishable
   // key is all the embedded checkout needs (no connected-account routing).
@@ -31,7 +40,9 @@ export function CheckoutModal({ offer, brandName, onClose }: CheckoutModalProps)
     setLoading(true);
     setError(null);
     try {
-      const res = await startCheckout(offer.id);
+      const res = coaching
+        ? await startCoachingCheckout(coaching.handle)
+        : await startCheckout(offer!.id);
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
@@ -41,7 +52,7 @@ export function CheckoutModal({ offer, brandName, onClose }: CheckoutModalProps)
     } finally {
       setLoading(false);
     }
-  }, [offer.id]);
+  }, [offer, coaching]);
 
   useEffect(() => {
     void beginCheckout();
@@ -61,7 +72,7 @@ export function CheckoutModal({ offer, brandName, onClose }: CheckoutModalProps)
               Secure checkout
             </p>
             <h2 id="checkout-title" className="mt-1 text-[18px] font-semibold text-text-primary">
-              {offer.name}
+              {title}
             </h2>
             <p className="mt-0.5 text-[13px] text-text-secondary">with {brandName}</p>
           </div>
