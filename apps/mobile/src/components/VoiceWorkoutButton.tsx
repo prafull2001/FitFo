@@ -537,17 +537,32 @@ export function VoiceWorkoutButton({
     if (phase === "uploading") {
       return (
         <View style={styles.sheetBody}>
-          <RecordingStatusPill label="Building workout" tone="processing" />
-          <View style={styles.waveCard}>
-            <ActivityIndicator size="large" color={accent} />
+          <View style={styles.processingHero}>
+            <View
+              style={[
+                styles.processingOrb,
+                {
+                  backgroundColor:
+                    theme.mode === "dark"
+                      ? "rgba(255, 111, 34, 0.12)"
+                      : "rgba(71, 88, 240, 0.08)",
+                  borderColor:
+                    theme.mode === "dark"
+                      ? "rgba(255, 111, 34, 0.28)"
+                      : "rgba(71, 88, 240, 0.22)",
+                  shadowColor: accent,
+                },
+              ]}
+            >
+              <ActivityIndicator size="large" color={accent} />
+            </View>
+            <Text style={styles.sheetTitle} translate={false}>
+              Building your workout
+            </Text>
+            <Text style={styles.processingSubtitle} translate={false}>
+              Transcribing into a draft you can review.
+            </Text>
           </View>
-          <Text style={styles.sheetTitle} translate={false}>
-            Creating your workout
-          </Text>
-          <Text style={styles.sheetSubtitle} translate={false}>
-            Transcribing what you said and turning it into a draft you can
-            review.
-          </Text>
         </View>
       );
     }
@@ -555,37 +570,65 @@ export function VoiceWorkoutButton({
     if (phase === "followup") {
       return (
         <View style={styles.sheetBody}>
-          <View style={styles.iconCircle}>
-            <Ionicons color={accent} name="help-circle-outline" size={32} />
-          </View>
-          <Text style={styles.sheetTitle} translate={false}>
-            Need a bit more detail
-          </Text>
-          <Text style={styles.sheetSubtitle}>{followUpMessage}</Text>
-          <View style={styles.examplesBox}>
-            <Text style={styles.examplesTitle} translate={false}>
-              Try saying something like
-            </Text>
-            {EXAMPLE_PHRASES.map((phrase) => (
-              <Text key={phrase} style={styles.exampleLine} translate={false}>
-                “{phrase}”
-              </Text>
-            ))}
-          </View>
-          <View style={styles.actionRow}>
-            <Pressable
-              style={[styles.actionBtn, styles.secondaryBtn]}
-              onPress={cancelEverything}
+          <View style={styles.feedbackHero}>
+            <View
+              style={[
+                styles.feedbackOrb,
+                {
+                  backgroundColor:
+                    theme.mode === "dark"
+                      ? "rgba(255, 111, 34, 0.12)"
+                      : "rgba(71, 88, 240, 0.08)",
+                  borderColor:
+                    theme.mode === "dark"
+                      ? "rgba(255, 111, 34, 0.28)"
+                      : "rgba(71, 88, 240, 0.22)",
+                  shadowColor: accent,
+                },
+              ]}
             >
-              <Text style={styles.secondaryBtnText} translate={false}>
+              <Ionicons color={accent} name="mic-outline" size={40} />
+            </View>
+            <Text style={styles.sheetTitle} translate={false}>
+              Didn't catch that
+            </Text>
+            <Text style={styles.processingSubtitle}>{followUpMessage}</Text>
+            <View style={styles.exampleList}>
+              <Text style={styles.exampleEyebrow} translate={false}>
+                For example
+              </Text>
+              {EXAMPLE_PHRASES.slice(0, 2).map((phrase) => (
+                <Text key={phrase} style={styles.exampleLineCompact} translate={false}>
+                  “{phrase}”
+                </Text>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.controlRow}>
+            <Pressable
+              accessibilityLabel="Close"
+              onPress={cancelEverything}
+              style={({ pressed }) => [
+                styles.controlCancelSlot,
+                pressed ? styles.controlPressed : null,
+              ]}
+            >
+              <Text style={styles.textControlLabel} translate={false}>
                 Close
               </Text>
             </Pressable>
             <Pressable
-              style={[styles.actionBtn, styles.primaryBtn]}
+              accessibilityLabel="Try recording again"
               onPress={() => void beginRecording()}
+              style={({ pressed }) => [
+                styles.doneBtn,
+                { backgroundColor: accent },
+                pressed ? styles.controlPressed : null,
+              ]}
             >
-              <Text style={styles.primaryBtnText} translate={false}>
+              <Ionicons color="#FFFFFF" name="mic" size={20} />
+              <Text style={styles.doneBtnText} translate={false}>
                 Try again
               </Text>
             </Pressable>
@@ -597,27 +640,49 @@ export function VoiceWorkoutButton({
     if (phase === "error") {
       return (
         <View style={styles.sheetBody}>
-          <View style={[styles.iconCircle, styles.iconCircleError]}>
-            <Ionicons color={theme.colors.error} name="alert-circle-outline" size={32} />
-          </View>
-          <Text style={styles.sheetTitle} translate={false}>
-            Couldn't create workout
-          </Text>
-          <Text style={styles.sheetSubtitle}>{errorMessage}</Text>
-          <View style={styles.actionRow}>
-            <Pressable
-              style={[styles.actionBtn, styles.secondaryBtn]}
-              onPress={cancelEverything}
+          <View style={styles.feedbackHero}>
+            <View
+              style={[
+                styles.feedbackOrb,
+                {
+                  backgroundColor: "rgba(255, 90, 76, 0.1)",
+                  borderColor: "rgba(255, 90, 76, 0.24)",
+                  shadowColor: theme.colors.error,
+                },
+              ]}
             >
-              <Text style={styles.secondaryBtnText} translate={false}>
+              <Ionicons color={theme.colors.error} name="alert-circle-outline" size={40} />
+            </View>
+            <Text style={styles.sheetTitle} translate={false}>
+              Couldn't create workout
+            </Text>
+            <Text style={styles.processingSubtitle}>{errorMessage}</Text>
+          </View>
+
+          <View style={styles.controlRow}>
+            <Pressable
+              accessibilityLabel="Close"
+              onPress={cancelEverything}
+              style={({ pressed }) => [
+                styles.controlCancelSlot,
+                pressed ? styles.controlPressed : null,
+              ]}
+            >
+              <Text style={styles.textControlLabel} translate={false}>
                 Close
               </Text>
             </Pressable>
             <Pressable
-              style={[styles.actionBtn, styles.primaryBtn]}
+              accessibilityLabel="Try recording again"
               onPress={() => void beginRecording()}
+              style={({ pressed }) => [
+                styles.doneBtn,
+                { backgroundColor: accent },
+                pressed ? styles.controlPressed : null,
+              ]}
             >
-              <Text style={styles.primaryBtnText} translate={false}>
+              <Ionicons color="#FFFFFF" name="mic" size={20} />
+              <Text style={styles.doneBtnText} translate={false}>
                 Try again
               </Text>
             </Pressable>
@@ -910,6 +975,78 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       justifyContent: "center",
       gap: 12,
     },
+    processingHero: {
+      flex: 1,
+      width: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 14,
+      paddingBottom: 48,
+    },
+    processingOrb: {
+      width: 112,
+      height: 112,
+      borderRadius: 56,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      shadowOpacity: 0.28,
+      shadowRadius: 20,
+      shadowOffset: { width: 0, height: 10 },
+      elevation: 6,
+      marginBottom: 4,
+    },
+    processingSubtitle: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 15,
+      lineHeight: 21,
+      textAlign: "center",
+      maxWidth: 280,
+    },
+    feedbackHero: {
+      flex: 1,
+      width: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      paddingBottom: 16,
+    },
+    feedbackOrb: {
+      width: 112,
+      height: 112,
+      borderRadius: 56,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      shadowOpacity: 0.24,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 5,
+      marginBottom: 4,
+    },
+    exampleList: {
+      width: "100%",
+      gap: 6,
+      marginTop: 6,
+      paddingHorizontal: 12,
+    },
+    exampleEyebrow: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      textAlign: "center",
+    },
+    exampleLineCompact: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: "center",
+      fontStyle: "italic",
+    },
     waveStrip: {
       width: "100%",
       height: 48,
@@ -984,18 +1121,6 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       lineHeight: 22,
       maxWidth: 320,
     },
-    waveCard: {
-      width: "100%",
-      borderRadius: 20,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-      paddingHorizontal: 16,
-      paddingVertical: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      ...theme.shadows.softCard,
-    },
     timerRow: {
       flexDirection: "row",
       alignItems: "baseline",
@@ -1013,34 +1138,6 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 16,
       fontVariant: ["tabular-nums"],
-    },
-    examplesBox: {
-      width: "100%",
-      borderRadius: 16,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      gap: 8,
-    },
-    examplesHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
-    examplesTitle: {
-      color: colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-    },
-    exampleLine: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 14,
-      lineHeight: 20,
     },
     controlRow: {
       marginTop: "auto",
@@ -1082,49 +1179,6 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     controlPressed: {
       opacity: 0.82,
       transform: [{ scale: 0.97 }],
-    },
-    iconCircle: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-    },
-    iconCircleError: {
-      backgroundColor: "rgba(255, 90, 76, 0.08)",
-      borderColor: "rgba(255, 90, 76, 0.22)",
-    },
-    actionRow: {
-      flexDirection: "row",
-      gap: 12,
-      marginTop: 8,
-      width: "100%",
-    },
-    actionBtn: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 14,
-      borderRadius: 14,
-    },
-    primaryBtn: { backgroundColor: colors.primary },
-    secondaryBtn: {
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-    },
-    primaryBtnText: {
-      color: "#FFFFFF",
-      fontFamily: F.bold,
-      fontSize: 16,
-    },
-    secondaryBtnText: {
-      color: colors.textPrimary,
-      fontFamily: F.medium,
-      fontSize: 16,
     },
   });
 }
