@@ -1,6 +1,5 @@
 import { forwardRef } from "react";
 import { Image, StyleSheet, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -47,7 +46,6 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
               </View>
             ) : null}
 
-            <Ionicons color={ORANGE} name="barbell" size={34} />
           </View>
 
           <View style={styles.brandLockup}>
@@ -159,18 +157,18 @@ const styles = StyleSheet.create({
     marginTop: "auto",
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: 9,
   },
   logo: {
-    width: 27,
-    height: 24,
+    width: 38,
+    height: 33,
   },
   brandName: {
-    fontFamily: F.displayMedium,
-    fontSize: 24,
-    lineHeight: 28,
+    fontFamily: F.display,
+    fontSize: 31,
+    lineHeight: 35,
     color: "#FFF8F5",
-    letterSpacing: -0.3,
+    letterSpacing: -0.5,
     ...textShadow,
   },
 });

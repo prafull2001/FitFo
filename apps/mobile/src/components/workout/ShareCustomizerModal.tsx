@@ -142,10 +142,7 @@ export function ShareCustomizerModal({
                 style={StyleSheet.absoluteFillObject}
               />
             ) : (
-              <View style={styles.photoPlaceholder}>
-                <Ionicons color={MUTED} name="image-outline" size={28} />
-                <Text style={styles.photoPlaceholderText}>CHOOSE A GYM PHOTO TO PREVIEW</Text>
-              </View>
+              <View style={styles.photoPlaceholder} />
             )}
             <View
               pointerEvents="none"
@@ -366,17 +363,7 @@ const styles = StyleSheet.create({
   },
   photoPlaceholder: {
     ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: 8,
-    paddingTop: 24,
     backgroundColor: "#15191F",
-  },
-  photoPlaceholderText: {
-    fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: "rgba(147, 154, 166, 0.88)",
   },
   sheet: {
     width: "100%",
