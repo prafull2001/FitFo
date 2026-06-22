@@ -1068,6 +1068,12 @@ export default function App() {
   }, [currentUser?.id]);
 
   useEffect(() => {
+    if (isCustomProgramVisible && !storedCustomProgram) {
+      setIsCustomProgramVisible(false);
+    }
+  }, [isCustomProgramVisible, storedCustomProgram]);
+
+  useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
       if (next === "active" && isAuthReady && accessToken?.trim() && currentUser?.id) {
         void syncExpoPushTokenWithBackend(accessToken);
@@ -5768,7 +5774,14 @@ export default function App() {
       );
     }
 
-    if (isReferralsVisible && accessToken) {
+    if (isReferralsVisible) {
+      if (!accessToken) {
+        return (
+          <View style={styles.loadingScreen}>
+            <ActivityIndicator color={theme.colors.primary} size="large" />
+          </View>
+        );
+      }
       return (
         <ReferralScreen
           accessToken={accessToken}
@@ -6079,7 +6092,34 @@ export default function App() {
       ) : null;
     }
 
-    return null;
+    return (
+      <View style={styles.loadingScreen}>
+        <Text style={styles.loadingBody}>
+          This screen did not load. Go back to Workouts to continue.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to workouts"
+          onPress={() => {
+            setIsReferralsVisible(false);
+            setIsCustomProgramVisible(false);
+            setIsCustomProgramBuilderVisible(false);
+            setIsNotificationsVisible(false);
+            setIsSettingsVisible(false);
+            setIsFitnessProfileVisible(false);
+            setWorkoutPreviewRoutine(null);
+            setWorkoutPreviewReplayRecord(null);
+            setActiveTab("saved");
+          }}
+          style={({ pressed }) => [
+            styles.billingCheckBuyNowButton,
+            pressed ? styles.billingCheckBuyNowButtonPressed : null,
+          ]}
+        >
+          <Text style={styles.billingCheckBuyNowText}>Back to workouts</Text>
+        </Pressable>
+      </View>
+    );
   };
 
   const importError = submitError || pollError;

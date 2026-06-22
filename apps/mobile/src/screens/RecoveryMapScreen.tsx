@@ -1240,7 +1240,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
-      gap: 16,
+      gap: 8,
     },
     headerRow: {
       flexDirection: "row",
