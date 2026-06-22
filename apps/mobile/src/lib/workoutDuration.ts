@@ -46,6 +46,13 @@ export function estimateWorkoutMinutes(
   if (!plan?.blocks?.length) {
     return null;
   }
+  if (
+    plan.estimated_minutes != null &&
+    Number.isFinite(plan.estimated_minutes) &&
+    plan.estimated_minutes > 0
+  ) {
+    return Math.round(plan.estimated_minutes);
+  }
 
   let totalSeconds = 0;
   let exerciseCount = 0;

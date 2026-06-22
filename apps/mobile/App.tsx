@@ -186,6 +186,10 @@ import {
 } from "./src/lib/customProgram";
 import { createTodayWorkoutRoutinePreview } from "./src/lib/generateTodayWorkout";
 import {
+  recordGeneratedWorkoutSignature,
+} from "./src/lib/quickStart/generatedWorkoutHistory";
+import type { GeneratedQuickStartWorkout } from "./src/lib/quickStart/workoutGenerator";
+import {
   buildCompletedWorkoutRequest,
   createOptimisticCompletedWorkoutRecord,
   dedupeCompletedWorkouts,
@@ -3988,10 +3992,10 @@ export default function App() {
   );
 
   const handleStartGeneratedTodayWorkout = useCallback(
-    (plan: WorkoutPlan, title: string) => {
+    (workout: GeneratedQuickStartWorkout) => {
       setIsAddWorkoutVisible(false);
       scheduleAddWorkoutCleanup();
-      const preview = createTodayWorkoutRoutinePreview(plan, title);
+      const preview = createTodayWorkoutRoutinePreview(workout);
       handleStartSessionWithPreview(preview, "quick_start");
     },
     [handleStartSessionWithPreview, scheduleAddWorkoutCleanup],
@@ -5615,6 +5619,12 @@ export default function App() {
               handleStartSession(nextRoutine, "replay");
               return;
             }
+            if (nextRoutine.generatedQuickStart) {
+              void recordGeneratedWorkoutSignature(
+                currentUser?.id,
+                nextRoutine.generatedQuickStart.signature,
+              );
+            }
             handleStartSession(nextRoutine);
           }}
           onBeginMeasured={(rect) => {
@@ -6569,8 +6579,8 @@ export default function App() {
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
-        availableEquipment={currentUser?.onboarding?.available_equipment ?? []}
         completedWorkouts={completedWorkouts}
+        userId={currentUser?.id ?? null}
         onOpenCreatorWorkouts={() => {
           handleCloseAddWorkout();
           setIsActiveWorkoutVisible(false);

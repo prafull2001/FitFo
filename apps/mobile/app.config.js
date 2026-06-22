@@ -68,7 +68,7 @@ export default {
         "expo-build-properties",
         {
           ios: {
-            buildReactNativeFromSource: true,
+            deploymentTarget: "16.4",
           },
         },
       ],

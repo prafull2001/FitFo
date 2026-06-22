@@ -1,4 +1,5 @@
 import { normalizeExerciseForAnalytics } from "./strengthAnalytics";
+import { GENERATED_EXERCISE_CATALOG } from "./exerciseCatalog.generated";
 import type { MuscleGroup, WorkoutExercise } from "../types";
 
 export type CoarseMuscleGroup =
@@ -10,12 +11,27 @@ export type CoarseMuscleGroup =
   | "core"
   | "cardio";
 
+export type PickerMuscleGroup =
+  | "chest"
+  | "back"
+  | "triceps"
+  | "biceps"
+  | "shoulders"
+  | "core"
+  | "quads"
+  | "hamstrings"
+  | "calves"
+  | "glutes";
+
 export interface CatalogExercise {
   id: string;
   name: string;
+  pickerGroup: PickerMuscleGroup | "cardio";
   coarseGroup: CoarseMuscleGroup;
   equipment: string[];
   movement: "compound" | "isolation";
+  movementPattern?: string | null;
+  primaryMuscleGroup?: string | null;
   aliases?: string[];
   defaultSets?: number;
   defaultReps?: number;
@@ -48,75 +64,13 @@ const STR_GROUP_TO_COARSE: Record<string, CoarseMuscleGroup> = {
 };
 
 /** Mirrors the server exercise catalog — name/alias matching only on mobile. */
-const CATALOG: CatalogExercise[] = [
-  { id: "bb_bench_press", name: "Barbell Bench Press", coarseGroup: "chest", equipment: ["barbell", "bench"], movement: "compound", aliases: ["bench press", "flat bench press"] },
-  { id: "db_bench_press", name: "Dumbbell Bench Press", coarseGroup: "chest", equipment: ["dumbbell", "bench"], movement: "compound", aliases: ["db bench press", "dumbbell press"] },
-  { id: "incline_bb_press", name: "Incline Barbell Press", coarseGroup: "chest", equipment: ["barbell", "bench"], movement: "compound", aliases: ["incline bench press"] },
-  { id: "incline_db_press", name: "Incline Dumbbell Press", coarseGroup: "chest", equipment: ["dumbbell", "bench"], movement: "compound", aliases: ["incline dumbbell press"] },
-  { id: "db_fly", name: "Dumbbell Fly", coarseGroup: "chest", equipment: ["dumbbell", "bench"], movement: "isolation", aliases: ["dumbbell flye", "chest fly"] },
-  { id: "cable_fly", name: "Cable Fly", coarseGroup: "chest", equipment: ["cable"], movement: "isolation", aliases: ["cable crossover", "cable chest fly"] },
-  { id: "pec_deck", name: "Pec Deck", coarseGroup: "chest", equipment: ["machine"], movement: "isolation", aliases: ["machine fly", "chest fly machine"] },
-  { id: "machine_chest_press", name: "Machine Chest Press", coarseGroup: "chest", equipment: ["machine"], movement: "compound", aliases: ["chest press machine"] },
-  { id: "push_up", name: "Push-Up", coarseGroup: "chest", equipment: ["bodyweight"], movement: "compound", aliases: ["push up", "pushup"] },
-  { id: "chest_dip", name: "Chest Dip", coarseGroup: "chest", equipment: ["dip station", "bodyweight"], movement: "compound", aliases: ["chest dips", "dips"] },
+const CATALOG: CatalogExercise[] = GENERATED_EXERCISE_CATALOG.map((entry) => ({
+  ...entry,
+  equipment: [...entry.equipment],
+  aliases: entry.aliases ? [...entry.aliases] : undefined,
+}));
 
-  { id: "deadlift", name: "Barbell Deadlift", coarseGroup: "back", equipment: ["barbell"], movement: "compound", aliases: ["deadlift", "conventional deadlift"] },
-  { id: "romanian_deadlift", name: "Romanian Deadlift", coarseGroup: "back", equipment: ["barbell"], movement: "compound", aliases: ["rdl", "romanian deadlifts"] },
-  { id: "bent_over_row", name: "Bent-Over Barbell Row", coarseGroup: "back", equipment: ["barbell"], movement: "compound", aliases: ["barbell row", "bent over row"] },
-  { id: "db_row", name: "Dumbbell Row", coarseGroup: "back", equipment: ["dumbbell", "bench"], movement: "compound", aliases: ["single arm row", "one arm dumbbell row"] },
-  { id: "seated_cable_row", name: "Seated Cable Row", coarseGroup: "back", equipment: ["cable", "machine"], movement: "compound", aliases: ["cable row", "seated row"] },
-  { id: "lat_pulldown", name: "Lat Pulldown", coarseGroup: "back", equipment: ["cable", "machine"], movement: "compound", aliases: ["pulldown", "lat pull down"] },
-  { id: "pull_up", name: "Pull-Up", coarseGroup: "back", equipment: ["pull-up bar", "bodyweight"], movement: "compound", aliases: ["pull up", "pullup"] },
-  { id: "chin_up", name: "Chin-Up", coarseGroup: "back", equipment: ["pull-up bar", "bodyweight"], movement: "compound", aliases: ["chin up", "chinup"] },
-  { id: "t_bar_row", name: "T-Bar Row", coarseGroup: "back", equipment: ["barbell", "machine"], movement: "compound", aliases: ["t bar row", "landmine row"] },
-  { id: "face_pull", name: "Face Pull", coarseGroup: "back", equipment: ["cable"], movement: "isolation", aliases: ["face pulls"] },
-
-  { id: "overhead_press", name: "Overhead Press", coarseGroup: "shoulders", equipment: ["barbell"], movement: "compound", aliases: ["ohp", "military press", "strict press"] },
-  { id: "db_shoulder_press", name: "Dumbbell Shoulder Press", coarseGroup: "shoulders", equipment: ["dumbbell"], movement: "compound", aliases: ["dumbbell press", "seated dumbbell press"] },
-  { id: "arnold_press", name: "Arnold Press", coarseGroup: "shoulders", equipment: ["dumbbell"], movement: "compound" },
-  { id: "lateral_raise", name: "Lateral Raise", coarseGroup: "shoulders", equipment: ["dumbbell"], movement: "isolation", aliases: ["lateral raises", "side raise"] },
-  { id: "front_raise", name: "Front Raise", coarseGroup: "shoulders", equipment: ["dumbbell"], movement: "isolation", aliases: ["front raises"] },
-  { id: "rear_delt_fly", name: "Rear Delt Fly", coarseGroup: "shoulders", equipment: ["dumbbell"], movement: "isolation", aliases: ["reverse fly", "rear delt raise"] },
-  { id: "cable_lateral_raise", name: "Cable Lateral Raise", coarseGroup: "shoulders", equipment: ["cable"], movement: "isolation", aliases: ["cable side raise"] },
-  { id: "machine_shoulder_press", name: "Machine Shoulder Press", coarseGroup: "shoulders", equipment: ["machine"], movement: "compound", aliases: ["shoulder press machine"] },
-
-  { id: "barbell_curl", name: "Barbell Curl", coarseGroup: "arms", equipment: ["barbell"], movement: "isolation", aliases: ["bicep curl", "biceps curl"] },
-  { id: "db_curl", name: "Dumbbell Curl", coarseGroup: "arms", equipment: ["dumbbell"], movement: "isolation", aliases: ["dumbbell bicep curl"] },
-  { id: "hammer_curl", name: "Hammer Curl", coarseGroup: "arms", equipment: ["dumbbell"], movement: "isolation", aliases: ["hammer curls"] },
-  { id: "preacher_curl", name: "Preacher Curl", coarseGroup: "arms", equipment: ["barbell", "machine"], movement: "isolation" },
-  { id: "cable_curl", name: "Cable Curl", coarseGroup: "arms", equipment: ["cable"], movement: "isolation", aliases: ["cable bicep curl"] },
-  { id: "tricep_pushdown", name: "Tricep Pushdown", coarseGroup: "arms", equipment: ["cable"], movement: "isolation", aliases: ["triceps pushdown", "cable pushdown", "rope pushdown"] },
-  { id: "overhead_tricep_extension", name: "Overhead Tricep Extension", coarseGroup: "arms", equipment: ["dumbbell", "cable"], movement: "isolation", aliases: ["overhead triceps extension", "tricep extension"] },
-  { id: "skull_crusher", name: "Skull Crusher", coarseGroup: "arms", equipment: ["ez bar", "barbell"], movement: "isolation", aliases: ["skull crushers", "lying tricep extension"] },
-  { id: "tricep_dip", name: "Tricep Dip", coarseGroup: "arms", equipment: ["dip station", "bodyweight"], movement: "compound", aliases: ["tricep dips", "bench dip"] },
-  { id: "close_grip_bench", name: "Close-Grip Bench Press", coarseGroup: "arms", equipment: ["barbell", "bench"], movement: "compound", aliases: ["close grip bench press"] },
-
-  { id: "back_squat", name: "Barbell Back Squat", coarseGroup: "legs", equipment: ["barbell"], movement: "compound", aliases: ["squat", "barbell squat", "back squat"] },
-  { id: "front_squat", name: "Front Squat", coarseGroup: "legs", equipment: ["barbell"], movement: "compound", aliases: ["front squats"] },
-  { id: "leg_press", name: "Leg Press", coarseGroup: "legs", equipment: ["machine"], movement: "compound", aliases: ["leg press machine"] },
-  { id: "hack_squat", name: "Hack Squat", coarseGroup: "legs", equipment: ["machine"], movement: "compound", aliases: ["hack squats"] },
-  { id: "goblet_squat", name: "Goblet Squat", coarseGroup: "legs", equipment: ["dumbbell", "kettlebell"], movement: "compound", aliases: ["goblet squats"] },
-  { id: "bulgarian_split_squat", name: "Bulgarian Split Squat", coarseGroup: "legs", equipment: ["dumbbell", "bodyweight"], movement: "compound", aliases: ["split squat", "bulgarian split squats"] },
-  { id: "walking_lunge", name: "Walking Lunge", coarseGroup: "legs", equipment: ["dumbbell", "bodyweight"], movement: "compound", aliases: ["lunge", "lunges"] },
-  { id: "leg_extension", name: "Leg Extension", coarseGroup: "legs", equipment: ["machine"], movement: "isolation", aliases: ["leg extensions", "quad extension"] },
-  { id: "leg_curl", name: "Leg Curl", coarseGroup: "legs", equipment: ["machine"], movement: "isolation", aliases: ["hamstring curl", "lying leg curl"] },
-  { id: "hip_thrust", name: "Hip Thrust", coarseGroup: "legs", equipment: ["barbell", "bench"], movement: "compound", aliases: ["hip thrusts", "glute bridge"] },
-  { id: "calf_raise", name: "Calf Raise", coarseGroup: "legs", equipment: ["machine", "bodyweight"], movement: "isolation", aliases: ["calf raises", "standing calf raise"] },
-
-  { id: "plank", name: "Plank", coarseGroup: "core", equipment: ["bodyweight"], movement: "isolation", aliases: ["planks"] },
-  { id: "hanging_leg_raise", name: "Hanging Leg Raise", coarseGroup: "core", equipment: ["pull-up bar", "bodyweight"], movement: "isolation", aliases: ["hanging leg raises", "leg raise"] },
-  { id: "cable_crunch", name: "Cable Crunch", coarseGroup: "core", equipment: ["cable"], movement: "isolation", aliases: ["kneeling cable crunch"] },
-  { id: "crunch", name: "Crunch", coarseGroup: "core", equipment: ["bodyweight"], movement: "isolation", aliases: ["crunches", "sit up"] },
-  { id: "russian_twist", name: "Russian Twist", coarseGroup: "core", equipment: ["bodyweight", "dumbbell"], movement: "isolation", aliases: ["russian twists"] },
-
-  { id: "treadmill_run", name: "Treadmill Run", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["treadmill", "running", "jogging"] },
-  { id: "stationary_bike", name: "Stationary Bike", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["cycling", "bike", "spin bike"] },
-  { id: "rowing_machine", name: "Rowing Machine", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["rower", "rowing", "erg"] },
-  { id: "elliptical", name: "Elliptical", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["cross trainer"] },
-  { id: "stair_climber", name: "Stair Climber", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["stairmaster", "stairs"] },
-  { id: "jump_rope", name: "Jump Rope", coarseGroup: "cardio", equipment: ["bodyweight"], movement: "compound", aliases: ["skipping", "rope"] },
-  { id: "incline_walk", name: "Incline Treadmill Walk", coarseGroup: "cardio", equipment: ["machine"], movement: "compound", aliases: ["incline walk", "12 incline walk"] },
-];
+const CATALOG_BY_ID = new Map(CATALOG.map((entry) => [entry.id, entry]));
 
 const CARDIO_KEYWORDS = [
   "cardio",
@@ -220,6 +174,15 @@ export function matchCatalogExercise(name: string): CatalogExercise | null {
     }
   }
   return best && best.score >= 0.45 ? best.entry : null;
+}
+
+/** Read-only canonical catalog access for rule-based workout generation. */
+export function getCatalogExercises(): readonly CatalogExercise[] {
+  return CATALOG;
+}
+
+export function getCatalogExerciseById(id: string): CatalogExercise | null {
+  return CATALOG_BY_ID.get(id.trim()) ?? null;
 }
 
 function tokenOverlap(a: string, b: string): number {
@@ -387,27 +350,34 @@ export function searchCatalogExercises(
     }));
 }
 
-export type PickerMuscleFilter = CoarseMuscleGroup | "all";
+export type PickerMuscleFilter = PickerMuscleGroup | "all";
 
 export const PICKER_MUSCLE_FILTERS: readonly PickerMuscleFilter[] = [
   "all",
   "chest",
   "back",
   "shoulders",
-  "arms",
-  "legs",
+  "biceps",
+  "triceps",
   "core",
-  "cardio",
+  "quads",
+  "hamstrings",
+  "glutes",
+  "calves",
 ] as const;
 
-export const PICKER_MUSCLE_LABELS: Record<PickerMuscleFilter, string> = {
+export const PICKER_MUSCLE_LABELS: Record<PickerMuscleFilter | "cardio", string> = {
   all: "All",
   chest: "Chest",
   back: "Back",
   shoulders: "Shoulders",
-  arms: "Arms",
-  legs: "Legs",
+  biceps: "Biceps",
+  triceps: "Triceps",
   core: "Core",
+  quads: "Quads",
+  hamstrings: "Hamstrings",
+  glutes: "Glutes",
+  calves: "Calves",
   cardio: "Cardio",
 };
 
@@ -461,7 +431,7 @@ export function browseCatalogExercises(options: {
   excludeNames?: string[];
   limit?: number;
 }): CatalogExercise[] {
-  const limit = options.limit ?? 80;
+  const limit = options.limit ?? CATALOG.length;
   const norm = normalizeName(options.query ?? "");
   const muscleGroup = options.muscleGroup ?? "all";
 
@@ -470,7 +440,7 @@ export function browseCatalogExercises(options: {
   );
 
   if (muscleGroup !== "all") {
-    results = results.filter((entry) => entry.coarseGroup === muscleGroup);
+    results = results.filter((entry) => entry.pickerGroup === muscleGroup);
   }
 
   if (norm) {

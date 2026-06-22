@@ -34,8 +34,9 @@ import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
 import { getStatusInfo } from "../lib/status";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
+import type { GeneratedQuickStartWorkout } from "../lib/quickStart/workoutGenerator";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord, JobResponse, SavedRoutinePreview, WorkoutPlan } from "../types";
+import type { CompletedWorkoutRecord, JobResponse, SavedRoutinePreview } from "../types";
 
 interface AddWorkoutModalProps {
   visible: boolean;
@@ -63,9 +64,9 @@ interface AddWorkoutModalProps {
   onClose: () => void;
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
-  onStartGeneratedToday?: (plan: WorkoutPlan, title: string) => void;
-  availableEquipment?: readonly string[];
+  onStartGeneratedToday?: (workout: GeneratedQuickStartWorkout) => void;
   completedWorkouts?: readonly CompletedWorkoutRecord[];
+  userId?: string | null;
   onBuildCustomProgram?: () => void;
   /** Opens the creator-workouts catalog. Surfaced as a "Creators" option. */
   onOpenCreatorWorkouts?: () => void;
@@ -180,8 +181,8 @@ export function AddWorkoutModal({
   onSubmit,
   onCreateManual,
   onStartGeneratedToday,
-  availableEquipment = [],
   completedWorkouts = [],
+  userId = null,
   onBuildCustomProgram,
   onOpenCreatorWorkouts,
   onSaveImported,
@@ -870,11 +871,11 @@ export function AddWorkoutModal({
                       <View style={styles.orDividerLine} />
                     </View>
                     <GenerateTodayWorkoutSection
-                      availableEquipment={availableEquipment}
                       completedWorkouts={completedWorkouts}
                       onStartWorkout={onStartGeneratedToday}
                       resetKey={visible}
                       themeMode={themeMode}
+                      userId={userId}
                     />
                   </>
                 ) : null}

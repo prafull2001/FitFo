@@ -330,7 +330,7 @@ export function ExercisePickerSheet({
                           <View style={styles.optionCopy}>
                             <Text style={styles.optionName}>{entry.name}</Text>
                             <Text style={styles.optionReason} numberOfLines={1}>
-                              {PICKER_MUSCLE_LABELS[entry.coarseGroup]} ·{" "}
+                              {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
                               {defaults.sets} sets · {entry.movement}
                             </Text>
                           </View>

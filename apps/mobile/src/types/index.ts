@@ -61,6 +61,8 @@ export type MuscleGroup = "chest" | "back" | "shoulders" | "arms" | "legs";
 export interface WorkoutPlan {
   title: string | null;
   workout_type: string;
+  /** Optional explicit estimate for generated plans with non-standard pacing. */
+  estimated_minutes?: number | null;
   muscle_groups?: MuscleGroup[];
   equipment: string[];
   blocks: WorkoutBlock[];
@@ -406,6 +408,11 @@ export interface SavedRoutinePreview {
   metaRight: string;
   badgeLabel?: string;
   workoutPlan?: WorkoutPlan;
+  /** Metadata carried from Quick Start until the user confirms Begin. */
+  generatedQuickStart?: {
+    signature: string;
+    workoutType: string;
+  };
   // Best-effort cover image from the import job or persisted library rows.
   thumbnailUrl?: string | null;
 }

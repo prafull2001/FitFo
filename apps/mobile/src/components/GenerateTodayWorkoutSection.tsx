@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,31 +10,37 @@ import {
 import { Text } from "./LocalizedText";
 
 import {
-  buildTodayWorkoutPlan,
   formatTodayWorkoutSetLabel,
   recommendTodayWorkoutFocus,
   recommendTodayWorkoutFocusHint,
-  summarizeTodayWorkoutPlan,
   TODAY_WORKOUT_FOCUSES,
   type TodayWorkoutFocusId,
 } from "../lib/generateTodayWorkout";
+import {
+  readGeneratedWorkoutHistory,
+} from "../lib/quickStart/generatedWorkoutHistory";
+import {
+  generateQuickStartWorkout,
+  summarizeQuickStartWorkout,
+  type GeneratedQuickStartWorkout,
+} from "../lib/quickStart/workoutGenerator";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord, WorkoutPlan } from "../types";
+import type { CompletedWorkoutRecord } from "../types";
 
 interface GenerateTodayWorkoutSectionProps {
-  availableEquipment?: readonly string[];
   completedWorkouts?: readonly CompletedWorkoutRecord[];
-  onStartWorkout: (plan: WorkoutPlan, title: string) => void;
+  onStartWorkout: (workout: GeneratedQuickStartWorkout) => void;
   resetKey?: string | number | boolean;
   themeMode?: ThemeMode;
+  userId?: string | null;
 }
 
 export function GenerateTodayWorkoutSection({
-  availableEquipment = [],
   completedWorkouts = [],
   onStartWorkout,
   resetKey,
   themeMode = "dark",
+  userId = null,
 }: GenerateTodayWorkoutSectionProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -41,12 +49,35 @@ export function GenerateTodayWorkoutSection({
     [completedWorkouts],
   );
   const [focus, setFocus] = useState<TodayWorkoutFocusId>(recommendedFocus);
-  const [shuffleSeed, setShuffleSeed] = useState(1);
   const [manualFocus, setManualFocus] = useState(false);
+  const [history, setHistory] = useState<
+    Awaited<ReturnType<typeof readGeneratedWorkoutHistory>>
+  >([]);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [workout, setWorkout] = useState<GeneratedQuickStartWorkout | null>(null);
+  const seenSignaturesRef = useRef(new Set<string>());
+  const previewTransition = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    let alive = true;
+    setHistoryReady(false);
+    void readGeneratedWorkoutHistory(userId).then((nextHistory) => {
+      if (!alive) {
+        return;
+      }
+      setHistory(nextHistory);
+      setHistoryReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [resetKey, userId]);
 
   useEffect(() => {
     if (!resetKey) {
       setManualFocus(false);
+      seenSignaturesRef.current.clear();
+      setWorkout(null);
     }
   }, [resetKey]);
 
@@ -61,26 +92,63 @@ export function GenerateTodayWorkoutSection({
     [completedWorkouts, focus],
   );
 
-  const plan = useMemo(() => {
-    return buildTodayWorkoutPlan(focus, {
-      availableEquipment,
-      seed: shuffleSeed,
-    });
-  }, [availableEquipment, focus, shuffleSeed]);
+  const replaceWorkout = useCallback(
+    (nextFocus: TodayWorkoutFocusId, animate: boolean) => {
+      const next = generateQuickStartWorkout({
+        workoutType: nextFocus,
+        acceptedHistory: history,
+        excludedSignatures: seenSignaturesRef.current,
+      });
+      seenSignaturesRef.current.add(next.signature);
+      if (animate) {
+        previewTransition.setValue(0);
+      }
+      setWorkout(next);
+      if (animate) {
+        Animated.timing(previewTransition, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }).start();
+      }
+    },
+    [history, previewTransition],
+  );
 
-  const summary = useMemo(() => summarizeTodayWorkoutPlan(plan), [plan]);
-  const exercises = plan.blocks.flatMap((block) => block.exercises);
+  useEffect(() => {
+    if (!historyReady) {
+      return;
+    }
+    replaceWorkout(focus, false);
+  }, [focus, historyReady, replaceWorkout]);
 
   const handleFocusSelect = (nextFocus: TodayWorkoutFocusId) => {
     setManualFocus(true);
-    setFocus(nextFocus);
-    if (nextFocus !== focus) {
-      setShuffleSeed(1);
+    if (nextFocus === focus) {
+      return;
     }
+    setFocus(nextFocus);
   };
 
-  const handleShuffle = () => {
-    setShuffleSeed((current) => current + 1);
+  const handleRoll = () => {
+    if (!historyReady) {
+      return;
+    }
+    replaceWorkout(focus, true);
+  };
+
+  const summary = workout ? summarizeQuickStartWorkout(workout) : null;
+  const exercises = workout?.plan.blocks.flatMap((block) => block.exercises) ?? [];
+  const previewStyle = {
+    opacity: previewTransition,
+    transform: [
+      {
+        translateY: previewTransition.interpolate({
+          inputRange: [0, 1],
+          outputRange: [6, 0],
+        }),
+      },
+    ],
   };
 
   return (
@@ -89,7 +157,7 @@ export function GenerateTodayWorkoutSection({
         <Text style={styles.eyebrow}>Quick start</Text>
         <Text style={styles.subtitle}>
           {recommendationHint ??
-            "Tap a focus and get a ready-to-go session in seconds."}
+            "Pick a focus and roll a balanced session in seconds."}
         </Text>
       </View>
 
@@ -124,64 +192,65 @@ export function GenerateTodayWorkoutSection({
         })}
       </ScrollView>
 
-      <View style={styles.previewCard}>
-        <View style={styles.previewHeader}>
-          <View style={styles.previewHeaderCopy}>
-            <Text style={styles.previewTitle}>{plan.title}</Text>
-            <Text style={styles.previewMeta}>
-              {summary.exerciseCount} exercises · {summary.setCount} sets · ~
-              {summary.estimatedMinutes} min
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Shuffle exercises"
-            onPress={handleShuffle}
-            style={({ pressed }) => [
-              styles.shuffleButton,
-              pressed ? styles.shuffleButtonPressed : null,
-            ]}
-          >
-            <Text style={styles.shuffleButtonText}>Shuffle</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.exerciseList}>
-          {exercises.map((exercise, index) => (
-            <View key={`${exercise.name}-${index}`} style={styles.exerciseRow}>
-              <View style={styles.exerciseIndex}>
-                <Text style={styles.exerciseIndexText}>{index + 1}</Text>
+      <Animated.View style={[styles.previewCard, previewStyle]}>
+        {workout && summary ? (
+          <>
+            <View style={styles.previewHeader}>
+              <View style={styles.previewHeaderCopy}>
+                <Text style={styles.previewTitle}>{workout.label}</Text>
+                <Text style={styles.previewMeta}>
+                  {summary.exerciseCount} exercises · {summary.setCount} sets · ~
+                  {summary.estimatedMinutes} min
+                </Text>
               </View>
-              <Text numberOfLines={1} style={styles.exerciseName}>
-                {exercise.name}
-              </Text>
-              <Text style={styles.exerciseSets}>
-                {formatTodayWorkoutSetLabel(exercise)}
-              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Roll a new workout"
+                onPress={handleRoll}
+                style={({ pressed }) => [
+                  styles.rollButton,
+                  pressed ? styles.rollButtonPressed : null,
+                ]}
+              >
+                <Text style={styles.rollButtonText}>Roll</Text>
+              </Pressable>
             </View>
-          ))}
-        </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Start today's workout"
-          onPress={() =>
-            onStartWorkout(
-              plan,
-              plan.title ||
-                TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)
-                  ?.label ||
-                "Workout",
-            )
-          }
-          style={({ pressed }) => [
-            styles.startButton,
-            pressed ? styles.startButtonPressed : null,
-          ]}
-        >
-          <Text style={styles.startButtonText}>Start today&apos;s workout</Text>
-        </Pressable>
-      </View>
+            <View style={styles.exerciseList}>
+              {exercises.map((exercise, index) => (
+                <View key={`${workout.signature}:${exercise.name}`} style={styles.exerciseRow}>
+                  <View style={styles.exerciseIndex}>
+                    <Text style={styles.exerciseIndexText}>{index + 1}</Text>
+                  </View>
+                  <Text numberOfLines={1} style={styles.exerciseName}>
+                    {exercise.name}
+                  </Text>
+                  <Text style={styles.exerciseSets}>
+                    {formatTodayWorkoutSetLabel(exercise)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Start today's workout"
+              onPress={() => onStartWorkout(workout)}
+              style={({ pressed }) => [
+                styles.startButton,
+                pressed ? styles.startButtonPressed : null,
+              ]}
+            >
+              <Text style={styles.startButtonText}>Start today&apos;s workout</Text>
+            </Pressable>
+          </>
+        ) : (
+          <View style={styles.loadingPreview}>
+            <ActivityIndicator color={theme.colors.primary} size="small" />
+            <Text style={styles.loadingText}>Building your workout</Text>
+          </View>
+        )}
+      </Animated.View>
     </View>
   );
 }
@@ -269,7 +338,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
-    shuffleButton: {
+    rollButton: {
       borderRadius: 999,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -277,13 +346,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : theme.colors.surfaceMuted,
-      paddingHorizontal: 12,
+      paddingHorizontal: 14,
       paddingVertical: 8,
     },
-    shuffleButtonPressed: {
+    rollButtonPressed: {
       opacity: 0.85,
     },
-    shuffleButtonText: {
+    rollButtonText: {
       color: theme.colors.textPrimary,
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
@@ -343,5 +412,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    loadingPreview: {
+      minHeight: 128,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+    },
+    loadingText: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
   });

@@ -8,6 +8,7 @@
     "mobile:android": "pnpm --dir apps/mobile android",
     "mobile:ios": "pnpm --dir apps/mobile ios",
     "mobile:web": "pnpm --dir apps/mobile web",
+    "generate:exercise-catalog": "node scripts/generate-mobile-exercise-catalog.mjs",
     "android": "pnpm --dir apps/mobile android",
     "ios": "pnpm --dir apps/mobile ios",
     "coaching:dev": "pnpm --dir apps/coaching/app dev",

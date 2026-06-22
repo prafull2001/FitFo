@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  browseCatalogExercises,
   getExerciseSwapRecommendations,
   matchCatalogExercise,
+  PICKER_MUSCLE_FILTERS,
   searchCatalogExercises,
 } from "./exerciseSubstitutions";
 
@@ -43,6 +45,34 @@ describe("getExerciseSwapRecommendations", () => {
 
     expect(recs.some((item) => item.name === "Pull-Up")).toBe(false);
     expect(recs.some((item) => item.name === "Chin-Up")).toBe(false);
+  });
+});
+
+describe("browseCatalogExercises", () => {
+  it("includes the full seeded catalog", () => {
+    expect(browseCatalogExercises({}).length).toBeGreaterThanOrEqual(200);
+  });
+
+  it("exposes a filter chip for every major muscle group", () => {
+    expect(PICKER_MUSCLE_FILTERS).toEqual([
+      "all",
+      "chest",
+      "back",
+      "shoulders",
+      "biceps",
+      "triceps",
+      "core",
+      "quads",
+      "hamstrings",
+      "glutes",
+      "calves",
+    ]);
+  });
+
+  it("filters by granular muscle group", () => {
+    const biceps = browseCatalogExercises({ muscleGroup: "biceps" });
+    expect(biceps.length).toBeGreaterThan(10);
+    expect(biceps.every((entry) => entry.pickerGroup === "biceps")).toBe(true);
   });
 });
 
