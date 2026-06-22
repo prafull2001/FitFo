@@ -1,12 +1,12 @@
 import {
   type RefObject,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import {
   ActivityIndicator,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -19,19 +19,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import {
-  getDefaultShareMetricKey,
-  getWorkoutShareMetricOptions,
-  type ShareMetricKey,
-  type ShareMetricOption,
-  type UnlockedShareMetricKey,
-  type WorkoutShareStats,
-} from "../../lib/workoutShareStats";
+import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
   STORY_LAYOUT_HEIGHT,
   STORY_LAYOUT_WIDTH,
 } from "../../lib/storyShareLayout";
-import WorkoutStoryShareCanvas from "./WorkoutStoryShareCanvas";
+import WorkoutShareSticker from "./WorkoutShareSticker";
 
 const ORANGE = "#FF6B2C";
 const SHEET = "#10151C";
@@ -41,24 +34,14 @@ const BORDER = "#29313C";
 const TEXT = "#FFF8F5";
 const MUTED = "#939AA6";
 
-const METRIC_ICONS: Record<ShareMetricKey, keyof typeof Ionicons.glyphMap> = {
-  volume: "barbell-outline",
-  duration: "time-outline",
-  calories: "flame-outline",
-  prs: "trophy-outline",
-  sets: "checkbox-outline",
-  bpm: "heart-outline",
-};
-
 export interface ShareCustomizerSelection {
-  selectedMetricKeys: UnlockedShareMetricKey[];
-  heroMetricKey: UnlockedShareMetricKey | null;
   highlightedSetId: string | null;
 }
 
 interface ShareCustomizerModalProps {
   visible: boolean;
   stats: WorkoutShareStats;
+  backgroundImageUri: string;
   isSharing: boolean;
   onClose: () => void;
   onShare: (
@@ -67,13 +50,10 @@ interface ShareCustomizerModalProps {
   ) => Promise<void>;
 }
 
-function isUnlockedMetricKey(key: ShareMetricKey): key is UnlockedShareMetricKey {
-  return key !== "bpm";
-}
-
 export function ShareCustomizerModal({
   visible,
   stats,
+  backgroundImageUri,
   isSharing,
   onClose,
   onShare,
@@ -81,95 +61,37 @@ export function ShareCustomizerModal({
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const storyCaptureRef = useRef<View>(null);
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [bpmFlash, setBpmFlash] = useState(false);
-  const [selectedMetricKeys, setSelectedMetricKeys] = useState<UnlockedShareMetricKey[]>([]);
-  const [heroMetricKey, setHeroMetricKey] = useState<UnlockedShareMetricKey | null>(null);
   const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
-
-  const metricOptions = useMemo(() => getWorkoutShareMetricOptions(stats), [stats]);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
 
-    const defaultMetric = getDefaultShareMetricKey(stats);
     const defaultHighlightSetId =
       stats.highlightSets.find((set) => set.id === stats.topLift?.id)?.id ??
       stats.highlightSets[0]?.id ??
       null;
-    setSelectedMetricKeys([defaultMetric]);
-    setHeroMetricKey(defaultMetric);
     setHighlightedSetId(defaultHighlightSetId);
-    setBpmFlash(false);
   }, [stats, visible]);
 
-  useEffect(
-    () => () => {
-      if (flashTimerRef.current) {
-        clearTimeout(flashTimerRef.current);
-      }
-    },
-    [],
-  );
-
   const previewScale = Math.min(
-    (width - 48) / STORY_LAYOUT_WIDTH,
-    (height * 0.43) / STORY_LAYOUT_HEIGHT,
-    0.88,
+    (width - 32) / STORY_LAYOUT_WIDTH,
+    (height * 0.48) / STORY_LAYOUT_HEIGHT,
+    0.94,
   );
   const previewWidth = STORY_LAYOUT_WIDTH * previewScale;
   const previewHeight = STORY_LAYOUT_HEIGHT * previewScale;
   const previewInsetX = (STORY_LAYOUT_WIDTH - previewWidth) / 2;
   const previewInsetY = (STORY_LAYOUT_HEIGHT - previewHeight) / 2;
-  const sheetMaxHeight = Math.min(height * 0.62, 560);
-  const shareDisabled = selectedMetricKeys.length === 0 || isSharing;
-
-  const flashBpmPill = () => {
-    setBpmFlash(true);
-    if (flashTimerRef.current) {
-      clearTimeout(flashTimerRef.current);
-    }
-    flashTimerRef.current = setTimeout(() => {
-      setBpmFlash(false);
-      flashTimerRef.current = null;
-    }, 1600);
-  };
-
-  const toggleMetric = (option: ShareMetricOption) => {
-    if (option.locked || option.key === "bpm") {
-      flashBpmPill();
-      return;
-    }
-
-    if (!option.available || !isUnlockedMetricKey(option.key)) {
-      return;
-    }
-
-    const key = option.key;
-    setSelectedMetricKeys((current) => {
-      if (current.includes(key)) {
-        const next = current.filter((item) => item !== key);
-        setHeroMetricKey((hero) => (hero === key ? next[0] ?? null : hero));
-        return next;
-      }
-
-      setHeroMetricKey(key);
-      return [...current, key];
-    });
-  };
+  const sheetMaxHeight = Math.min(height * 0.54, 500);
 
   const handleShare = () => {
-    if (shareDisabled) {
+    if (isSharing) {
       return;
     }
 
-    void onShare(storyCaptureRef, {
-      selectedMetricKeys,
-      heroMetricKey,
-      highlightedSetId,
-    });
+    void onShare(storyCaptureRef, { highlightedSetId });
   };
 
   return (
@@ -187,11 +109,17 @@ export function ShareCustomizerModal({
         <View
           style={[
             styles.previewArea,
-            { paddingTop: insets.top + 12, paddingBottom: 14 },
+            { paddingTop: insets.top + 10, paddingBottom: 12 },
           ]}
         >
           <View style={{ width: previewWidth, height: previewHeight, overflow: "hidden" }}>
+            <Image
+              resizeMode="cover"
+              source={{ uri: backgroundImageUri }}
+              style={StyleSheet.absoluteFillObject}
+            />
             <View
+              pointerEvents="none"
               style={[
                 styles.previewScaleWrap,
                 {
@@ -201,10 +129,8 @@ export function ShareCustomizerModal({
                 },
               ]}
             >
-              <WorkoutStoryShareCanvas
+              <WorkoutShareSticker
                 highlightedSetId={highlightedSetId}
-                heroMetricKey={heroMetricKey}
-                selectedMetricKeys={selectedMetricKeys}
                 stats={stats}
               />
             </View>
@@ -222,7 +148,7 @@ export function ShareCustomizerModal({
         >
           <View style={styles.handle} />
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>WHAT TO SHARE</Text>
+            <Text style={styles.sheetTitle}>CUSTOMIZE</Text>
             <Pressable
               accessibilityLabel="Close story customizer"
               accessibilityRole="button"
@@ -235,118 +161,19 @@ export function ShareCustomizerModal({
             </Pressable>
           </View>
 
+          <View style={styles.fixedStatsNote}>
+            <Ionicons color={MUTED} name="information-circle-outline" size={17} />
+            <Text style={styles.fixedStatsText}>Total weight and time are always shown</Text>
+          </View>
+
           <ScrollView
             bounces={false}
             contentContainerStyle={styles.sheetScrollContent}
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.metricGrid}>
-              {metricOptions.map((option) => {
-                const selected =
-                  isUnlockedMetricKey(option.key) &&
-                  selectedMetricKeys.includes(option.key);
-                const locked = Boolean(option.locked);
-                const unavailable = !option.available && !locked;
-
-                return (
-                  <Pressable
-                    key={option.key}
-                    accessibilityRole={locked ? "button" : "checkbox"}
-                    accessibilityState={{
-                      checked: selected,
-                      disabled: unavailable,
-                    }}
-                    disabled={unavailable}
-                    onPress={() => toggleMetric(option)}
-                    style={({ pressed }) => [
-                      styles.metricCard,
-                      selected ? styles.metricCardSelected : null,
-                      locked ? styles.metricCardLocked : null,
-                      unavailable ? styles.metricCardUnavailable : null,
-                      pressed && !unavailable ? styles.metricCardPressed : null,
-                    ]}
-                  >
-                    <View style={styles.metricCardTop}>
-                      <View
-                        style={[
-                          styles.metricIcon,
-                          selected ? styles.metricIconSelected : null,
-                          locked || unavailable ? styles.metricIconMuted : null,
-                        ]}
-                      >
-                        <Ionicons
-                          color={selected ? ORANGE : locked || unavailable ? MUTED : TEXT}
-                          name={METRIC_ICONS[option.key]}
-                          size={20}
-                        />
-                      </View>
-
-                      {locked ? (
-                        <Ionicons color={MUTED} name="lock-closed" size={17} />
-                      ) : (
-                        <View
-                          style={[
-                            styles.checkCircle,
-                            selected ? styles.checkCircleSelected : null,
-                          ]}
-                        >
-                          {selected ? (
-                            <Ionicons color="#11151B" name="checkmark" size={14} />
-                          ) : null}
-                        </View>
-                      )}
-                    </View>
-
-                    {locked ? (
-                      <View
-                        style={[
-                          styles.comingSoonPill,
-                          bpmFlash ? styles.comingSoonPillFlash : null,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.comingSoonText,
-                            bpmFlash ? styles.comingSoonTextFlash : null,
-                          ]}
-                        >
-                          COMING SOON
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.metricValue,
-                        locked || unavailable ? styles.metricValueMuted : null,
-                      ]}
-                    >
-                      {option.value}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.metricLabel,
-                        locked || unavailable ? styles.metricLabelMuted : null,
-                      ]}
-                    >
-                      {option.pickerLabel}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
             {stats.highlightSets.length > 0 ? (
               <View style={styles.highlightSection}>
-                <Text style={styles.sectionTitle}>HIGHLIGHT A SET</Text>
-                <HighlightRow
-                  active={highlightedSetId == null}
-                  detail={null}
-                  label="None"
-                  onPress={() => setHighlightedSetId(null)}
-                />
+                <Text style={styles.sectionTitle}>FEATURE A TOP SET</Text>
                 {stats.highlightSets.map((set) => (
                   <HighlightRow
                     key={set.id}
@@ -357,18 +184,20 @@ export function ShareCustomizerModal({
                   />
                 ))}
               </View>
-            ) : null}
+            ) : (
+              <Text style={styles.emptySetNote}>No completed sets to feature yet.</Text>
+            )}
           </ScrollView>
 
           <Pressable
             accessibilityLabel="Share story"
             accessibilityRole="button"
-            disabled={shareDisabled}
+            disabled={isSharing}
             onPress={handleShare}
             style={({ pressed }) => [
               styles.shareButton,
-              pressed && !shareDisabled ? styles.shareButtonPressed : null,
-              shareDisabled ? styles.shareButtonDisabled : null,
+              pressed && !isSharing ? styles.shareButtonPressed : null,
+              isSharing ? styles.shareButtonDisabled : null,
             ]}
           >
             {isSharing ? (
@@ -376,18 +205,16 @@ export function ShareCustomizerModal({
             ) : (
               <>
                 <Ionicons color="#fff" name="logo-instagram" size={20} />
-                <Text style={styles.shareButtonText}>Share story</Text>
+                <Text style={styles.shareButtonText}>Share to story</Text>
               </>
             )}
           </Pressable>
         </View>
 
-        <View pointerEvents="none" style={styles.offscreenStory}>
-          <WorkoutStoryShareCanvas
+        <View pointerEvents="none" style={styles.offscreenSticker}>
+          <WorkoutShareSticker
             ref={storyCaptureRef}
             highlightedSetId={highlightedSetId}
-            heroMetricKey={heroMetricKey}
-            selectedMetricKeys={selectedMetricKeys}
             stats={stats}
           />
         </View>
@@ -403,7 +230,7 @@ function HighlightRow({
   onPress,
 }: {
   active: boolean;
-  detail: string | null;
+  detail: string;
   label: string;
   onPress: () => void;
 }) {
@@ -422,11 +249,9 @@ function HighlightRow({
         <Text numberOfLines={1} style={styles.highlightLabel}>
           {label}
         </Text>
-        {detail ? (
-          <Text numberOfLines={1} style={styles.highlightDetail}>
-            {detail}
-          </Text>
-        ) : null}
+        <Text numberOfLines={1} style={styles.highlightDetail}>
+          {detail}
+        </Text>
       </View>
       <View style={[styles.highlightRadio, active ? styles.highlightRadioActive : null]}>
         {active ? <Ionicons color="#11151B" name="checkmark" size={15} /> : null}
@@ -448,6 +273,8 @@ const styles = StyleSheet.create({
   previewScaleWrap: {
     width: STORY_LAYOUT_WIDTH,
     height: STORY_LAYOUT_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
   },
   sheet: {
     width: "100%",
@@ -485,113 +312,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sheetScrollContent: {
-    gap: 22,
-    paddingBottom: 2,
-  },
-  metricGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 14,
-  },
-  metricCard: {
-    width: "47%",
-    flexGrow: 1,
-    minHeight: 132,
-    borderRadius: 18,
-    borderWidth: 1.4,
-    borderColor: BORDER,
-    backgroundColor: CARD,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    justifyContent: "space-between",
-  },
-  metricCardSelected: {
-    borderColor: ORANGE,
-    backgroundColor: CARD_SELECTED,
-  },
-  metricCardLocked: {
-    opacity: 0.62,
-  },
-  metricCardUnavailable: {
-    opacity: 0.42,
-  },
-  metricCardPressed: {
-    opacity: 0.82,
-  },
-  metricCardTop: {
-    minHeight: 28,
+  fixedStatsNote: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
+    gap: 7,
   },
-  metricIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-  },
-  metricIconSelected: {
-    backgroundColor: "rgba(255, 107, 44, 0.14)",
-  },
-  metricIconMuted: {
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
-  },
-  checkCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: "#3D4552",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkCircleSelected: {
-    borderColor: ORANGE,
-    backgroundColor: ORANGE,
-  },
-  metricValue: {
-    marginTop: 10,
-    fontFamily: F.black,
-    fontSize: 25,
-    lineHeight: 30,
-    color: TEXT,
-  },
-  metricValueMuted: {
-    color: MUTED,
-  },
-  metricLabel: {
+  fixedStatsText: {
+    flex: 1,
     fontFamily: F.medium,
-    fontSize: 15,
+    fontSize: 14,
     color: MUTED,
   },
-  metricLabelMuted: {
-    color: "#787F8C",
-  },
-  comingSoonPill: {
-    position: "absolute",
-    top: 14,
-    left: 40,
-    maxWidth: 116,
-    borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  comingSoonPillFlash: {
-    backgroundColor: ORANGE,
-  },
-  comingSoonText: {
-    fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.3,
-    color: "#A3AAB6",
-  },
-  comingSoonTextFlash: {
-    color: "#fff",
+  sheetScrollContent: {
+    gap: 12,
+    paddingBottom: 2,
   },
   highlightSection: {
     gap: 10,
@@ -600,11 +334,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: F.bold,
     fontSize: 12,
-    letterSpacing: 3,
+    letterSpacing: 2.5,
     color: MUTED,
   },
   highlightRow: {
-    minHeight: 66,
+    minHeight: 72,
     borderRadius: 16,
     borderWidth: 1.4,
     borderColor: BORDER,
@@ -628,7 +362,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   highlightLabel: {
-    fontFamily: F.bold,
+    fontFamily: F.semiBold,
     fontSize: 17,
     lineHeight: 22,
     color: TEXT,
@@ -639,8 +373,8 @@ const styles = StyleSheet.create({
     color: MUTED,
   },
   highlightRadio: {
-    width: 28,
-    height: 28,
+    width: 30,
+    height: 30,
     borderRadius: 999,
     borderWidth: 2,
     borderColor: "#3D4552",
@@ -651,8 +385,13 @@ const styles = StyleSheet.create({
     borderColor: ORANGE,
     backgroundColor: ORANGE,
   },
+  emptySetNote: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    color: MUTED,
+  },
   shareButton: {
-    minHeight: 52,
+    minHeight: 54,
     borderRadius: 18,
     backgroundColor: ORANGE,
     flexDirection: "row",
@@ -671,7 +410,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: "#fff",
   },
-  offscreenStory: {
+  offscreenSticker: {
     position: "absolute",
     left: -5000,
     top: 0,
