@@ -800,7 +800,7 @@ export function AddWorkoutModal({
                   ) : null}
 
                   <Pressable
-                    accessibilityLabel="Start an empty workout"
+                    accessibilityLabel="Start a manual workout"
                     accessibilityRole="button"
                     onPress={onCreateManual}
                     style={({ pressed }) => [
@@ -815,8 +815,8 @@ export function AddWorkoutModal({
                         size={24}
                       />
                     </View>
-                    <Text style={styles.optionTitle}>Start empty workout</Text>
-                    <Text style={styles.optionSubtitle}>Track sets on the fly</Text>
+                    <Text style={styles.optionTitle}>Manual</Text>
+                    <Text style={styles.optionSubtitle}>Log live</Text>
                   </Pressable>
                 </View>
 

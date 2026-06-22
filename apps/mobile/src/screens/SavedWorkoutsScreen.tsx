@@ -1290,6 +1290,7 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
+      <View style={styles.hubCardsStack}>
       <View style={styles.dayHeroSection}>
       {isViewingToday ? (
         activeWorkout ? (
@@ -1323,7 +1324,6 @@ export function SavedWorkoutsScreen({
       ) : null}
       </View>
 
-      <View style={styles.hubLinksBlock}>
         <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
 
         <View style={styles.hubLinksList}>
@@ -1868,6 +1868,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 4,
       paddingBottom: 0,
     },
+    hubCardsStack: {
+      gap: 8,
+    },
+    hubLinksList: {
+      marginTop: 0,
+    },
     todayHubEyebrowRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1900,10 +1906,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     todayHubThumbImage: {
       width: "100%",
       height: "100%",
-    },
-    hubLinksBlock: {
-      gap: 0,
-      paddingTop: 0,
     },
     hubFillSection: {
       marginTop: 8,
@@ -1939,9 +1941,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-    },
-    hubLinksList: {
-      marginTop: 12,
     },
     listRow: {
       flexDirection: "row",
