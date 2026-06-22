@@ -37,7 +37,7 @@ function categoryMeta(category: InboxNotificationCategory): {
       return { icon: "barbell-outline", tint: "#FF6F22" };
     case "system":
     default:
-      return { icon: "sparkles-outline", tint: "#A855F7" };
+      return { icon: "notifications-outline", tint: "#71717A" };
   }
 }
 

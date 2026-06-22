@@ -52,7 +52,7 @@ export function ReferralScreen({
   }, [load]);
 
   const shareMessage = summary
-    ? `Train with me on FitFo — use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
+    ? `Train with me on Fitfo — use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
     : "";
 
   const onShare = useCallback(async () => {
@@ -101,7 +101,7 @@ export function ReferralScreen({
             </View>
             <Text style={styles.heroTitle}>Give a month, get a month</Text>
             <Text style={styles.heroBody}>
-              Your friend gets {REWARD_MONTHS} month of FitFo Pro free. When they join,
+              Gift a friend {REWARD_MONTHS} free month of Fitfo Pro. When they join,
               you get {REWARD_MONTHS} month too.
             </Text>
           </View>
@@ -214,12 +214,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     backBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
     headerTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      letterSpacing: -0.2,
     },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
-    errorText: { color: theme.colors.textSecondary, fontSize: 15, textAlign: "center" },
+    errorText: {
+      color: theme.colors.textSecondary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Regular",
+      fontWeight: "400",
+      textAlign: "center",
+    },
     retryBtn: {
       paddingHorizontal: 20,
       paddingVertical: 10,
@@ -227,7 +234,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
     },
-    retryText: { color: theme.colors.textPrimary, fontFamily: "Satoshi-Bold", fontWeight: "700" },
+    retryText: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     scroll: { padding: 16, paddingBottom: 48, gap: 12 },
     hero: {
       borderRadius: 22,
@@ -240,35 +251,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     heroBadge: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
+      width: 52,
+      height: 52,
+      borderRadius: 26,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(255, 111, 34, 0.10)",
       marginBottom: 4,
     },
     heroTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
+      fontSize: 24,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.4,
+      fontWeight: "700",
+      letterSpacing: -0.6,
       textAlign: "center",
     },
     heroBody: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontSize: 14,
       lineHeight: 20,
+      fontFamily: "Satoshi-Regular",
+      fontWeight: "400",
       textAlign: "center",
+      maxWidth: 300,
     },
     label: {
       color: theme.colors.textMuted,
       fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       textTransform: "uppercase",
-      letterSpacing: 0.6,
+      letterSpacing: 0.8,
       marginTop: 4,
     },
     codeRow: { flexDirection: "row", gap: 10, alignItems: "stretch" },
@@ -285,10 +302,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     codeText: {
       color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 2,
+      fontSize: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      letterSpacing: 2.5,
     },
     copyBtn: {
       flexDirection: "row",
@@ -298,7 +315,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
     },
-    copyText: { color: theme.colors.primary, fontFamily: "Satoshi-Bold", fontWeight: "700" },
+    copyText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     shareBtn: {
       flexDirection: "row",
       alignItems: "center",
@@ -309,7 +330,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 16,
       marginTop: 4,
     },
-    shareText: { color: "#000", fontSize: 16, fontFamily: "Satoshi-Bold", fontWeight: "800" },
+    shareText: {
+      color: "#000",
+      fontSize: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     statsRow: { flexDirection: "row", gap: 12, marginTop: 8 },
     statCard: {
       flex: 1,
@@ -323,11 +349,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     statValue: {
       color: theme.colors.textPrimary,
-      fontSize: 26,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 28,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      letterSpacing: -0.5,
     },
-    statLabel: { color: theme.colors.textMuted, fontSize: 12, fontWeight: "600" },
+    statLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     emptyCard: {
       borderRadius: 16,
       backgroundColor: theme.colors.surface,
@@ -335,7 +367,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       padding: 18,
     },
-    emptyText: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20 },
+    emptyText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Regular",
+      fontWeight: "400",
+    },
     referralRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -357,14 +395,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     referralInitial: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
-    referralName: { flex: 1, color: theme.colors.textPrimary, fontSize: 15, fontWeight: "600" },
+    referralName: {
+      flex: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
     badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
     badgeRewarded: { backgroundColor: theme.colors.surfaceMuted },
     badgePending: { backgroundColor: "transparent", borderWidth: 1, borderColor: theme.colors.borderSoft },
-    badgeText: { fontSize: 12, fontFamily: "Satoshi-Bold", fontWeight: "700" },
+    badgeText: { fontSize: 12, fontFamily: "Satoshi-Medium", fontWeight: "500" },
     badgeTextRewarded: { color: theme.colors.primary },
     badgeTextPending: { color: theme.colors.textMuted },
   });

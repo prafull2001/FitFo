@@ -73,7 +73,7 @@ export function PostPaywallWelcomeModal({
           style={styles.backdropPressable}
         >
           <BlurView
-            intensity={Platform.OS === "ios" ? 48 : 72}
+            intensity={Platform.OS === "ios" ? 36 : 48}
             style={styles.blur}
             tint={theme.mode === "dark" ? "dark" : "light"}
           />
@@ -82,113 +82,115 @@ export function PostPaywallWelcomeModal({
             style={[
               styles.blurTint,
               theme.mode === "dark"
-                ? { backgroundColor: "rgba(0, 0, 0, 0.38)" }
-                : { backgroundColor: "rgba(18, 25, 48, 0.22)" },
+                ? { backgroundColor: "rgba(0, 0, 0, 0.52)" }
+                : { backgroundColor: "rgba(18, 25, 48, 0.28)" },
             ]}
           />
         </Pressable>
 
         <View pointerEvents="box-none" style={styles.cardRail}>
           <View style={styles.card}>
-            <Animated.View
-              style={[
-                styles.headerIcon,
-                {
-                  opacity: iconOpacity,
-                  transform: [{ scale: iconScale }],
-                },
-              ]}
-            >
-              <Ionicons
-                color={theme.colors.primary}
-                name="barbell-outline"
-                size={22}
-              />
-            </Animated.View>
-
-            <Text accessibilityRole="header" style={styles.title}>
-              Build Your First Plan
-            </Text>
-
-            <View style={styles.bodyWrap}>
-              <Text style={styles.body}>
-                Create a custom workout plan tailored to your goals. Fitfo
-                schedules every session and tracks your progress automatically.
-              </Text>
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Build my plan"
-              onPress={() => {
-                onDismiss();
-                onBuildPlan?.();
-              }}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed ? styles.primaryButtonPressed : null,
-              ]}
-            >
-              <Text style={styles.primaryButtonText}>Build my plan</Text>
-            </Pressable>
-
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or find workouts to import</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            <View style={styles.socialRow}>
-              <Pressable
-                accessibilityLabel="Open Instagram"
-                accessibilityRole="button"
-                onPress={() => {
-                  void openInstagramApp();
-                }}
-                style={({ pressed }) => [
-                  styles.socialButton,
-                  pressed ? styles.socialButtonPressed : null,
-                ]}
-              >
-                <Ionicons color="#E4405F" name="logo-instagram" size={22} />
-                <Text style={styles.socialButtonText}>Instagram</Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Open TikTok"
-                accessibilityRole="button"
-                onPress={() => {
-                  void openTikTokApp();
-                }}
-                style={({ pressed }) => [
-                  styles.socialButton,
-                  pressed ? styles.socialButtonPressed : null,
+            <View style={styles.cardInner}>
+              <Animated.View
+                style={[
+                  styles.headerIcon,
+                  {
+                    opacity: iconOpacity,
+                    transform: [{ scale: iconScale }],
+                  },
                 ]}
               >
                 <Ionicons
-                  color={theme.colors.textPrimary}
-                  name="logo-tiktok"
+                  color={theme.colors.primary}
+                  name="barbell-outline"
                   size={22}
                 />
-                <Text style={styles.socialButtonText}>TikTok</Text>
+              </Animated.View>
+
+              <Text accessibilityRole="header" style={styles.title}>
+                Build Your First Plan
+              </Text>
+
+              <View style={styles.bodyWrap}>
+                <Text style={styles.body}>
+                  Create a custom workout plan tailored to your goals. Fitfo
+                  schedules every session and tracks your progress automatically.
+                </Text>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Build my plan"
+                onPress={() => {
+                  onDismiss();
+                  onBuildPlan?.();
+                }}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed ? styles.primaryButtonPressed : null,
+                ]}
+              >
+                <Text style={styles.primaryButtonText}>Build my plan</Text>
+              </Pressable>
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>or find workouts to import</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <View style={styles.socialRow}>
+                <Pressable
+                  accessibilityLabel="Open Instagram"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void openInstagramApp();
+                  }}
+                  style={({ pressed }) => [
+                    styles.socialButton,
+                    pressed ? styles.socialButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons color="#E4405F" name="logo-instagram" size={22} />
+                  <Text style={styles.socialButtonText}>Instagram</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Open TikTok"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void openTikTokApp();
+                  }}
+                  style={({ pressed }) => [
+                    styles.socialButton,
+                    pressed ? styles.socialButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={theme.colors.textPrimary}
+                    name="logo-tiktok"
+                    size={22}
+                  />
+                  <Text style={styles.socialButtonText}>TikTok</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.hint}>
+                Scroll the feed, then Share → Fitfo to turn any workout video into
+                a real routine.
+              </Text>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Continue in Fitfo"
+                onPress={onDismiss}
+                style={({ pressed }) => [
+                  styles.skipButton,
+                  pressed ? styles.skipButtonPressed : null,
+                ]}
+              >
+                <Text style={styles.skipButtonText}>Continue in Fitfo</Text>
               </Pressable>
             </View>
-
-            <Text style={styles.hint}>
-              Scroll the feed, then Share → Fitfo to turn any workout video into
-              a real routine.
-            </Text>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Continue in Fitfo"
-              onPress={onDismiss}
-              style={({ pressed }) => [
-                styles.skipButton,
-                pressed ? styles.skipButtonPressed : null,
-              ]}
-            >
-              <Text style={styles.skipButtonText}>Continue in Fitfo</Text>
-            </Pressable>
           </View>
         </View>
       </View>
@@ -220,45 +222,50 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: "100%",
       maxWidth: 380,
       alignSelf: "center",
-      borderRadius: 28,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 22,
-      paddingTop: 22,
-      paddingBottom: 16,
-      borderWidth: 1,
+      borderRadius: 24,
+      backgroundColor:
+        theme.mode === "dark" ? "#141416" : theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor:
-        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.07)"
+          : theme.colors.borderSoft,
+      ...theme.shadows.softCard,
+    },
+    cardInner: {
+      paddingHorizontal: 24,
+      paddingTop: 24,
+      paddingBottom: 18,
     },
     headerIcon: {
-      height: 46,
-      width: 46,
-      borderRadius: 15,
+      height: 44,
+      width: 44,
+      borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
       alignSelf: "center",
       backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 14,
+      marginBottom: 16,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
+      fontSize: 21,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.35,
+      fontWeight: "700",
+      letterSpacing: -0.45,
       textAlign: "center",
-      marginBottom: 14,
+      marginBottom: 10,
     },
     bodyWrap: {
       gap: 0,
       marginBottom: 16,
     },
     body: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontSize: 15,
       lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontFamily: "Satoshi-Regular",
+      fontWeight: "400",
       textAlign: "center",
     },
     bodyParagraph: {
@@ -271,18 +278,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     socialButton: {
       flex: 1,
-      minHeight: 52,
+      minHeight: 50,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      borderRadius: 16,
-      borderWidth: 2,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.04)"
-          : "rgba(71, 88, 240, 0.04)",
+      backgroundColor: theme.colors.surfaceMuted,
     },
     socialButtonPressed: {
       opacity: 0.88,
@@ -290,8 +294,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     socialButtonText: {
       color: theme.colors.textPrimary,
       fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     hint: {
       color: theme.colors.textMuted,
@@ -303,11 +307,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     primaryButton: {
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 14,
+      paddingVertical: 15,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
       marginBottom: 16,
-      ...theme.shadows.primary,
     },
     primaryButtonPressed: {
       opacity: 0.92,
@@ -316,7 +319,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: "#1A0A02",
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontWeight: "700",
     },
     dividerRow: {
       flexDirection: "row",
