@@ -189,6 +189,7 @@ export interface StorefrontPublicProfile {
   primary_result?: string;
   proof_line?: string;
   ideal_client?: string;
+  client_requirements?: string;
   best_for?: string[];
   testimonials?: string[];
   training_specialties?: string[];

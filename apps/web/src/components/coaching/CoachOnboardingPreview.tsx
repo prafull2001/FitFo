@@ -85,6 +85,16 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
             {pub.one_line_promise || "Your one-line promise will appear here as you type it."}
           </p>
 
+          {/* Price */}
+          <div className="mt-3 inline-flex items-baseline gap-1.5 rounded-full border border-[rgba(255,90,20,.28)] bg-[rgba(255,90,20,.1)] px-3.5 py-1.5">
+            <span className="text-[18px] font-black leading-none text-white">
+              {priceCents > 0 ? formatPrice(priceCents) : "Set price"}
+            </span>
+            {priceCents > 0 && (
+              <span className="text-[12px] font-semibold text-[#ff8a4d]">/ month</span>
+            )}
+          </div>
+
           {/* Stats */}
           {stats.length > 0 && (
             <div className="mt-4 flex gap-2.5">

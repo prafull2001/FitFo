@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
-import { OfferCard } from "./OfferCard";
-import { CoachingBuyCard } from "./CoachingBuyCard";
+import { CoachingStickyBuy } from "./CoachingStickyBuy";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -90,11 +89,16 @@ export default async function CoachStorefrontPage({
   ].filter(Boolean) as { label: string; href: string }[];
 
   const hasAbout = Boolean(profile.bio || profile.ideal_client || bestFor.length);
+  const requirements = profile.client_requirements?.trim();
+
+  const coachingPriceCents = store.coaching_price_cents ?? 0;
+  const coachingCurrency = store.coaching_currency || "usd";
+  const canBuy = coachingPriceCents > 0;
 
   return (
-    <main className="flex min-h-screen flex-col bg-bg">
+    <main className="flex min-h-screen flex-col bg-bg pb-28">
       {/* Hero */}
-      <section className="mx-auto w-full max-w-2xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
+      <section className="mx-auto w-full max-w-3xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         {profile.profile_photo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -129,6 +133,19 @@ export default async function CoachStorefrontPage({
           </p>
         ) : null}
 
+        {canBuy ? (
+          <div className="mt-5 inline-flex items-baseline gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-2">
+            <span className="text-[20px] font-bold tracking-tight text-text-primary">
+              {new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: coachingCurrency.toUpperCase(),
+                minimumFractionDigits: coachingPriceCents % 100 === 0 ? 0 : 2,
+              }).format(coachingPriceCents / 100)}
+            </span>
+            <span className="text-[13px] font-medium text-primary">/ month</span>
+          </div>
+        ) : null}
+
         {specialties.length > 0 ? (
           <div className="mt-5 flex flex-wrap gap-2">
             {specialties.map((s) => (
@@ -158,39 +175,9 @@ export default async function CoachStorefrontPage({
         ) : null}
       </section>
 
-      {/* Offers — the one-click buy. Falls back to a flat "Buy coaching" card
-          so people can always pay and unlock access, even without offers. */}
-      <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
-        {store.offers.length > 0 ? (
-          <div className="grid gap-4">
-            {store.offers.map((offer) => (
-              <OfferCard
-                key={offer.id}
-                offer={offer}
-                handle={store.handle}
-                brandName={store.brand_name}
-                checkoutEnabled={store.checkout_enabled}
-              />
-            ))}
-          </div>
-        ) : store.coaching_price_cents && store.coaching_price_cents > 0 ? (
-          <CoachingBuyCard
-            handle={store.handle}
-            brandName={store.brand_name}
-            priceCents={store.coaching_price_cents}
-            currency={store.coaching_currency || "usd"}
-            checkoutEnabled={store.checkout_enabled}
-          />
-        ) : (
-          <div className="rounded-2xl border border-border-soft bg-surface p-6 text-[14px] text-text-secondary">
-            This coach isn&apos;t accepting clients yet. Check back soon.
-          </div>
-        )}
-      </section>
-
       {/* About the coach */}
       {hasAbout ? (
-        <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
+        <section className="mx-auto w-full max-w-3xl px-5 pb-12 sm:px-8">
           <h2 className="text-[13px] font-semibold uppercase tracking-[0.16em] text-text-muted">
             About {displayName || store.brand_name}
           </h2>
@@ -237,12 +224,24 @@ export default async function CoachStorefrontPage({
               ))}
             </div>
           ) : null}
+
+          {requirements ? (
+            <div className="mt-5 flex gap-3 rounded-2xl border border-border-soft bg-surface-muted p-4">
+              <span className="shrink-0 text-base">📋</span>
+              <div>
+                <h3 className="text-[13px] font-semibold text-text-primary">Requirements</h3>
+                <p className="mt-1 text-[14px] leading-relaxed text-text-secondary">
+                  {requirements}
+                </p>
+              </div>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
       {/* Testimonials */}
       {testimonials.length > 0 ? (
-        <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
+        <section className="mx-auto w-full max-w-3xl px-5 pb-12 sm:px-8">
           <h2 className="text-[13px] font-semibold uppercase tracking-[0.16em] text-text-muted">
             What clients say
           </h2>
@@ -260,7 +259,7 @@ export default async function CoachStorefrontPage({
       ) : null}
 
       {/* How it works — sets the app expectation (delivery happens in FitFo) */}
-      <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
+      <section className="mx-auto w-full max-w-3xl px-5 pb-12 sm:px-8">
         <div className="rounded-2xl border border-border-soft bg-surface-muted p-6">
           <h2 className="text-[15px] font-semibold text-text-primary">
             How it works
@@ -284,7 +283,7 @@ export default async function CoachStorefrontPage({
 
       {/* Social proof links */}
       {socialLinks.length > 0 ? (
-        <section className="mx-auto w-full max-w-2xl px-5 pb-20 sm:px-8">
+        <section className="mx-auto w-full max-w-3xl px-5 pb-20 sm:px-8">
           <div className="flex flex-wrap gap-3">
             {socialLinks.map((l) => (
               <a
@@ -300,6 +299,21 @@ export default async function CoachStorefrontPage({
           </div>
         </section>
       ) : null}
+
+      {/* Sticky one-click buy bar */}
+      {canBuy ? (
+        <CoachingStickyBuy
+          handle={store.handle}
+          brandName={store.brand_name}
+          priceCents={coachingPriceCents}
+          currency={coachingCurrency}
+          checkoutEnabled={store.checkout_enabled}
+        />
+      ) : (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-soft bg-bg/85 px-5 py-4 text-center text-[13px] text-text-muted backdrop-blur-lg">
+          This coach isn&apos;t accepting clients yet. Check back soon.
+        </div>
+      )}
     </main>
   );
 }

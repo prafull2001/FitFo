@@ -338,6 +338,9 @@ def _build_public_profile(
         ),
         "primary_result": _first_nonempty(pub.get("primary_result"), onboarding.get("primary_result")),
         "ideal_client": _first_nonempty(pub.get("ideal_client"), onboarding.get("ideal_client")),
+        "client_requirements": _first_nonempty(
+            pub.get("client_requirements"), onboarding.get("client_requirements")
+        ),
         "proof_line": _first_nonempty(pub.get("proof_line"), coach.get("proof_line")),
         "years_training": _first_nonempty(pub.get("years_training")),
         "years_coaching": _first_nonempty(pub.get("years_coaching")),
