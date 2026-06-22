@@ -1,0 +1,213 @@
+"""Whop embedded-chat backend.
+
+All Whop secret-key calls live here (never in the browser/app). FitFo is a
+single Whop company (``WHOP_COMPANY_ID``); each FitFo user we want in chat is
+enrolled as a Whop *connected account* so we can mint per-user access tokens for
+the embedded ChatElement. A chat "room" is a Whop Chat *experience* whose
+channel id (``chat_feed_...``) the frontend renders.
+
+Env:
+    WHOP_API_KEY        Bearer secret key (server-only)            [required]
+    WHOP_COMPANY_ID     biz_...  the FitFo platform company         [required]
+    WHOP_CHAT_APP_ID    app_...  the Whop Chat app (to create rooms) [required to create]
+    WHOP_API_BASE       override base URL (default api.whop.com)    [optional]
+    WHOP_API_VERSION    x-api-version date header (e.g. 2026-06-09) [optional]
+
+REST endpoints used (https://docs.whop.com):
+    POST /companies        enroll a connected account  -> owner_user.id
+    POST /access_tokens    mint an embedded-chat token -> token
+    POST /experiences      create a Chat experience    -> exp_...
+    GET  /chat_channels/{id}  resolve channel by exp/channel id -> chat_feed_...
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+_LOG = logging.getLogger(__name__)
+
+# Default scopes for the embedded chat components (from Whop's quickstart).
+DEFAULT_SCOPED_ACTIONS: List[str] = [
+    "chat:message:create",
+    "chat:read",
+    "dms:read",
+    "dms:message:manage",
+    "dms:channel:manage",
+    "support_chat:read",
+    "support_chat:message:create",
+]
+
+_TIMEOUT = httpx.Timeout(20.0)
+
+
+class WhopNotConfiguredError(RuntimeError):
+    """Raised when a required Whop env var is missing."""
+
+
+class WhopChatError(RuntimeError):
+    """Raised when a Whop API call fails. Carries the HTTP status + detail."""
+
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _env(*names: str) -> str:
+    for name in names:
+        val = os.environ.get(name)
+        if val and val.strip():
+            return val.strip()
+    return ""
+
+
+def api_key() -> str:
+    return _env("WHOP_API_KEY")
+
+
+def company_id() -> str:
+    return _env("WHOP_COMPANY_ID")
+
+
+def chat_app_id() -> str:
+    return _env("WHOP_CHAT_APP_ID")
+
+
+def _base_url() -> str:
+    return (_env("WHOP_API_BASE") or "https://api.whop.com/api/v1").rstrip("/")
+
+
+def is_configured() -> bool:
+    """True when we can at least mint tokens (key + company)."""
+    return bool(api_key() and company_id())
+
+
+def _headers() -> Dict[str, str]:
+    key = api_key()
+    if not key:
+        raise WhopNotConfiguredError("WHOP_API_KEY is not set; chat is unavailable.")
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+    version = _env("WHOP_API_VERSION")
+    if version:
+        # Whop date-versions the API; harmless if the deployment ignores it.
+        headers["x-api-version"] = version
+    return headers
+
+
+def _request(method: str, path: str, *, json: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    url = f"{_base_url()}{path}"
+    try:
+        with httpx.Client(timeout=_TIMEOUT) as client:
+            resp = client.request(method, url, headers=_headers(), json=json)
+    except httpx.HTTPError as exc:
+        raise WhopChatError(f"whop_request_failed: {exc}") from exc
+
+    if resp.status_code >= 400:
+        detail = resp.text[:400]
+        _LOG.warning("whop %s %s -> %s %s", method, path, resp.status_code, detail)
+        raise WhopChatError(
+            f"whop_error_{resp.status_code}: {detail}", status_code=resp.status_code
+        )
+    if not resp.content:
+        return {}
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise WhopChatError(f"whop_bad_json: {exc}") from exc
+
+
+# ─── User sync (connected accounts) ──────────────────────────────────────
+
+
+def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str) -> str:
+    """Create a Whop connected account for a FitFo user and return its user id.
+
+    Each call creates a new connected company under the FitFo platform company;
+    callers should persist the returned id and skip this once they have it.
+    """
+    biz = company_id()
+    if not biz:
+        raise WhopNotConfiguredError("WHOP_COMPANY_ID is not set; chat is unavailable.")
+
+    payload: Dict[str, Any] = {
+        "parent_company_id": biz,
+        "title": (name or email or f"FitFo {fitfo_id}").strip(),
+        "metadata": {"fitfo_id": str(fitfo_id)},
+    }
+    if email:
+        payload["email"] = email.strip().lower()
+
+    data = _request("POST", "/companies", json=payload)
+    owner = data.get("owner_user") or {}
+    whop_user_id = owner.get("id") or data.get("user_id")
+    if not whop_user_id:
+        raise WhopChatError(f"whop_user_sync_no_id: {str(data)[:200]}")
+    return str(whop_user_id)
+
+
+# ─── Access tokens (embedded chat) ───────────────────────────────────────
+
+
+def create_access_token(
+    *, user_id: str, scoped_actions: Optional[List[str]] = None
+) -> str:
+    """Mint a short-lived embedded-chat access token for a Whop user."""
+    biz = company_id()
+    if not biz:
+        raise WhopNotConfiguredError("WHOP_COMPANY_ID is not set; chat is unavailable.")
+    payload = {
+        "company_id": biz,
+        "user_id": user_id,
+        "scoped_actions": scoped_actions or DEFAULT_SCOPED_ACTIONS,
+    }
+    data = _request("POST", "/access_tokens", json=payload)
+    token = data.get("token")
+    if not token:
+        raise WhopChatError(f"whop_token_missing: {str(data)[:200]}")
+    return str(token)
+
+
+# ─── Channels (Chat experiences) ─────────────────────────────────────────
+
+
+def create_chat_channel(*, name: str) -> Dict[str, str]:
+    """Create a Whop Chat experience and resolve its channel id.
+
+    Returns {"experience_id": "exp_...", "channel_id": "chat_feed_..."}.
+    The channel_id is what the embedded ChatElement renders.
+    """
+    biz = company_id()
+    app_id = chat_app_id()
+    if not biz:
+        raise WhopNotConfiguredError("WHOP_COMPANY_ID is not set; chat is unavailable.")
+    if not app_id:
+        raise WhopNotConfiguredError(
+            "WHOP_CHAT_APP_ID is not set; cannot create chat channels."
+        )
+
+    exp = _request(
+        "POST",
+        "/experiences",
+        json={"app_id": app_id, "company_id": biz, "name": (name or "Chat").strip()},
+    )
+    experience_id = exp.get("id")
+    if not experience_id:
+        raise WhopChatError(f"whop_experience_no_id: {str(exp)[:200]}")
+
+    channel_id = _resolve_channel_id(str(experience_id))
+    return {"experience_id": str(experience_id), "channel_id": channel_id}
+
+
+def _resolve_channel_id(experience_or_channel_id: str) -> str:
+    """Resolve a chat_feed_ channel id from a Chat experience (or channel) id."""
+    data = _request("GET", f"/chat_channels/{experience_or_channel_id}")
+    channel_id = data.get("id") or data.get("channel_id")
+    if not channel_id:
+        raise WhopChatError(f"whop_channel_unresolved: {str(data)[:200]}")
+    return str(channel_id)

@@ -51,40 +51,41 @@ export default async function CheckoutPage({
   const price = formatPrice(priceCents, currency);
 
   return (
-    <main className="min-h-screen w-full bg-bg">
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col lg:flex-row">
-        {/* Left — FitFo-branded order summary */}
-        <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1a1208] via-[#15100c] to-[#0e0e10] px-6 py-10 sm:px-10 lg:w-[44%] lg:py-14">
-          {/* Glow accents */}
-          <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 -right-10 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
+    <main className="flex min-h-screen w-full flex-col bg-bg lg:flex-row">
+      {/* Left — FitFo-branded order summary (fills its half; content hugs center) */}
+      <section className="relative flex flex-col overflow-hidden bg-linear-to-br from-[#1a1208] via-[#15100c] to-[#0e0e10] px-6 py-10 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-16">
+        {/* Glow accents */}
+        <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-primary/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -right-10 h-64 w-64 rounded-full bg-primary/10 blur-3xl" />
 
-          <div className="relative">
-            <Link href={`/${handle}`} className="inline-flex items-center gap-2.5">
-              <Image
-                src="/Fitfo-VectorTrace-512.png"
-                alt="FitFo"
-                width={32}
-                height={32}
-                className="h-8 w-8"
-                priority
-              />
-              <span className="text-[18px] font-bold tracking-tight text-white">FitFo</span>
-            </Link>
+        <div className="relative flex w-full flex-1 flex-col lg:mx-auto lg:max-w-md">
+          <Link href={`/${handle}`} className="inline-flex items-center gap-2.5">
+            <Image
+              src="/Fitfo-VectorTrace-512.png"
+              alt="FitFo"
+              width={32}
+              height={32}
+              className="h-8 w-8"
+              priority
+            />
+            <span className="text-[18px] font-bold tracking-tight text-white">FitFo</span>
+          </Link>
 
+          {/* Offer block, vertically centered in the panel */}
+          <div className="flex flex-1 flex-col justify-center py-12">
             <Link
               href={`/${handle}`}
-              className="mt-10 inline-flex items-center gap-1.5 text-[13px] font-medium text-text-muted transition-colors hover:text-text-primary"
+              className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-text-muted transition-colors hover:text-text-primary"
             >
               ← Back to {store.brand_name}
             </Link>
 
-            <p className="mt-6 text-[13px] font-medium uppercase tracking-[0.16em] text-primary">
+            <p className="mt-8 text-[13px] font-medium uppercase tracking-[0.16em] text-primary">
               Coaching with {store.brand_name}
             </p>
             <div className="mt-3 flex items-baseline gap-2">
               <span
-                className="text-[44px] font-bold leading-none tracking-[-0.03em] text-white"
+                className="text-[52px] font-bold leading-none tracking-[-0.03em] text-white"
                 style={{ fontFamily: "var(--font-display)" }}
               >
                 {price}
@@ -92,12 +93,12 @@ export default async function CheckoutPage({
               <span className="text-[15px] font-medium text-text-muted">/ month</span>
             </div>
             {profile.one_line_promise ? (
-              <p className="mt-4 max-w-sm text-[15px] leading-relaxed text-text-secondary">
+              <p className="mt-4 text-[15px] leading-relaxed text-text-secondary">
                 {profile.one_line_promise}
               </p>
             ) : null}
 
-            <ul className="mt-8 grid gap-3">
+            <ul className="mt-9 grid gap-3.5">
               {INCLUDED.map((item) => (
                 <li key={item} className="flex items-start gap-3 text-[14px] text-text-secondary">
                   <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
@@ -109,28 +110,28 @@ export default async function CheckoutPage({
             </ul>
           </div>
 
-          <div className="relative mt-10 flex items-center gap-2 text-[12px] text-text-muted">
+          <div className="flex items-center gap-2 text-[12px] text-text-muted">
             <span>🔒</span>
             <span>Secure payment · Cancel anytime · Powered by Stripe</span>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Right — payment */}
-        <section className="flex flex-1 flex-col px-5 py-10 sm:px-10 lg:py-14">
-          <div className="mx-auto w-full max-w-md">
-            <h1 className="text-[22px] font-bold tracking-[-0.02em] text-text-primary">
-              Complete your purchase
-            </h1>
-            <p className="mt-1.5 text-[14px] text-text-secondary">
-              After paying you&apos;ll get a one-time access code to unlock coaching in the FitFo app.
-            </p>
+      {/* Right — payment (fills its half; content hugs center, vertically centered) */}
+      <section className="flex flex-1 flex-col justify-center px-5 py-10 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-16">
+        <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-md">
+          <h1 className="text-[24px] font-bold tracking-[-0.02em] text-text-primary">
+            Complete your purchase
+          </h1>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-text-secondary">
+            After paying you&apos;ll get a one-time access code to unlock coaching in the FitFo app.
+          </p>
 
-            <div className="mt-7">
-              <EmbeddedCoachingCheckout handle={store.handle} />
-            </div>
+          <div className="mt-7">
+            <EmbeddedCoachingCheckout handle={store.handle} />
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </main>
   );
 }
