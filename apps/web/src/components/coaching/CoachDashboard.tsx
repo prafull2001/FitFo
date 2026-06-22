@@ -1051,19 +1051,8 @@ function CoachSettingsPanel({
           </label>
         </section>
 
-        {onboarding?.coach_offer?.offer_name ? (
-          <section className="rounded-2xl border border-border-soft bg-surface p-6">
-            <h2 className="text-sm font-semibold text-text-primary">Your offer</h2>
-            <p className="mt-1 text-sm text-text-muted">
-              Workouts are built separately in Programs. This is your sales card from onboarding.
-            </p>
-            <p className="mt-3 font-medium text-text-primary">{onboarding.coach_offer.offer_name}</p>
-            {onboarding.coach_offer.offer_description ? (
-              <p className="mt-1 text-sm text-text-secondary">
-                {onboarding.coach_offer.offer_description}
-              </p>
-            ) : null}
-          </section>
+        {onboarding ? (
+          <OnboardingSummary handle={coachField(coach.handle)} onboarding={onboarding} />
         ) : null}
 
         <section className="rounded-2xl border border-border-soft bg-surface p-6">
@@ -1130,6 +1119,235 @@ function ProfileStat({ label, value }: { label: string; value: number }) {
         {label}
       </div>
     </div>
+  );
+}
+
+function fmtPriceCents(cents?: number | null): string | null {
+  if (!cents || cents <= 0) return null;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
+}
+
+function Pill({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-full border border-border-soft bg-surface-muted px-2.5 py-1 text-[12px] text-text-secondary">
+      {children}
+    </span>
+  );
+}
+
+function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <div className="mt-1 text-sm text-text-secondary">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Read-only recap of everything captured during onboarding so a coach can
+ * confirm what clients see on their public page (fitfo.app/<handle>). Edit the
+ * deeper fields by re-running onboarding; the basics above save inline.
+ */
+function OnboardingSummary({
+  handle,
+  onboarding,
+}: {
+  handle: string;
+  onboarding: CoachOnboardingData;
+}) {
+  const pub = onboarding.coach_public_profile ?? undefined;
+
+  const offers =
+    onboarding.offers && onboarding.offers.length
+      ? onboarding.offers
+      : onboarding.coach_offer
+        ? [onboarding.coach_offer]
+        : [];
+
+  const specialties =
+    pub?.training_specialties?.filter(Boolean) ?? onboarding.specialties?.filter(Boolean) ?? [];
+  const bestFor = pub?.best_for?.filter(Boolean) ?? [];
+  const certifications = pub?.certifications?.filter(Boolean) ?? [];
+  const testimonials = pub?.testimonials?.filter(Boolean) ?? [];
+  const promise = pub?.one_line_promise || onboarding.one_line_promise || undefined;
+  const idealClient = pub?.ideal_client || onboarding.who_you_help || undefined;
+  const proofLine = pub?.proof_line || undefined;
+
+  const stats = [
+    pub?.years_coaching ? `${pub.years_coaching}+ yrs coaching` : null,
+    pub?.years_training ? `${pub.years_training}+ yrs training` : null,
+    pub?.clients_helped ? `${pub.clients_helped}+ clients helped` : null,
+  ].filter(Boolean) as string[];
+
+  const social = pub?.social_links ?? {};
+  const socialLinks = [
+    social.instagram_url && { label: "Instagram", href: social.instagram_url },
+    social.tiktok_url && { label: "TikTok", href: social.tiktok_url },
+    social.youtube_url && { label: "YouTube", href: social.youtube_url },
+    social.website_url && { label: "Website", href: social.website_url },
+  ].filter(Boolean) as { label: string; href: string }[];
+
+  const hasAnything =
+    offers.length > 0 ||
+    specialties.length > 0 ||
+    bestFor.length > 0 ||
+    certifications.length > 0 ||
+    testimonials.length > 0 ||
+    socialLinks.length > 0 ||
+    stats.length > 0 ||
+    Boolean(promise || idealClient || proofLine);
+
+  if (!hasAnything) return null;
+
+  const cleanHandle = handle.replace(/^@/, "").trim();
+
+  return (
+    <section className="rounded-2xl border border-border-soft bg-surface p-6">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-text-primary">From your onboarding</h2>
+        {cleanHandle ? (
+          <a
+            href={`/${cleanHandle}`}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-[12px] font-medium text-primary hover:underline"
+          >
+            View public page
+          </a>
+        ) : null}
+      </div>
+      <p className="mt-1 text-sm text-text-muted">
+        This is what clients see on your sales page. Re-run onboarding to change it.
+      </p>
+
+      <div className="mt-5 space-y-5">
+        {offers.length > 0 ? (
+          <SummaryRow label="Offers">
+            <div className="space-y-2.5">
+              {offers.map((o, i) => {
+                const price = fmtPriceCents(o.price_cents);
+                return (
+                  <div
+                    key={i}
+                    className="rounded-xl border border-border-soft bg-surface-muted/40 px-4 py-3"
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="font-medium text-text-primary">
+                        {o.offer_name || "Coaching"}
+                      </span>
+                      {price ? (
+                        <span className="shrink-0 text-sm font-semibold text-text-primary">
+                          {price}
+                        </span>
+                      ) : (
+                        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-amber-500">
+                          No price set
+                        </span>
+                      )}
+                    </div>
+                    {o.offer_description ? (
+                      <p className="mt-1 text-sm text-text-secondary">{o.offer_description}</p>
+                    ) : null}
+                    {o.includes?.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {o.includes.filter(Boolean).map((inc) => (
+                          <Pill key={inc}>{inc}</Pill>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </SummaryRow>
+        ) : null}
+
+        {promise ? <SummaryRow label="One-line promise">{promise}</SummaryRow> : null}
+        {proofLine ? <SummaryRow label="Proof">{proofLine}</SummaryRow> : null}
+        {idealClient ? <SummaryRow label="Who it's for">{idealClient}</SummaryRow> : null}
+
+        {specialties.length > 0 ? (
+          <SummaryRow label="Specialties">
+            <div className="flex flex-wrap gap-1.5">
+              {specialties.map((s) => (
+                <Pill key={s}>{s}</Pill>
+              ))}
+            </div>
+          </SummaryRow>
+        ) : null}
+
+        {bestFor.length > 0 ? (
+          <SummaryRow label="Best for">
+            <ul className="space-y-1">
+              {bestFor.map((b) => (
+                <li key={b} className="flex items-start gap-2">
+                  <span className="mt-[2px] text-primary">✓</span>
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+          </SummaryRow>
+        ) : null}
+
+        {stats.length > 0 ? (
+          <SummaryRow label="Experience">
+            <div className="flex flex-wrap gap-1.5">
+              {stats.map((s) => (
+                <Pill key={s}>{s}</Pill>
+              ))}
+            </div>
+          </SummaryRow>
+        ) : null}
+
+        {certifications.length > 0 ? (
+          <SummaryRow label="Certifications">
+            <div className="flex flex-wrap gap-1.5">
+              {certifications.map((c) => (
+                <Pill key={c}>{c}</Pill>
+              ))}
+            </div>
+          </SummaryRow>
+        ) : null}
+
+        {testimonials.length > 0 ? (
+          <SummaryRow label="Testimonials">
+            <div className="space-y-2">
+              {testimonials.map((t, i) => (
+                <blockquote
+                  key={i}
+                  className="rounded-xl border border-border-soft bg-surface-muted/40 px-4 py-3 text-sm italic text-text-secondary"
+                >
+                  “{t}”
+                </blockquote>
+              ))}
+            </div>
+          </SummaryRow>
+        ) : null}
+
+        {socialLinks.length > 0 ? (
+          <SummaryRow label="Links">
+            <div className="flex flex-wrap gap-1.5">
+              {socialLinks.map((l) => (
+                <a
+                  key={l.label}
+                  href={l.href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="rounded-full border border-border-soft bg-surface-muted px-2.5 py-1 text-[12px] text-text-secondary hover:text-text-primary"
+                >
+                  {l.label}
+                </a>
+              ))}
+            </div>
+          </SummaryRow>
+        ) : null}
+      </div>
+    </section>
   );
 }
 

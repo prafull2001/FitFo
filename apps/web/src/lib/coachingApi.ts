@@ -184,6 +184,7 @@ export interface StorefrontPublicProfile {
   display_name?: string;
   brand_name?: string;
   profile_photo_url?: string | null;
+  bio?: string;
   one_line_promise?: string;
   primary_result?: string;
   proof_line?: string;
@@ -191,6 +192,11 @@ export interface StorefrontPublicProfile {
   best_for?: string[];
   testimonials?: string[];
   training_specialties?: string[];
+  certifications?: string[];
+  transformation_images?: string[];
+  years_training?: number | null;
+  years_coaching?: number | null;
+  clients_helped?: number | null;
   social_links?: {
     instagram_url?: string;
     tiktok_url?: string;

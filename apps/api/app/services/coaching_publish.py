@@ -96,13 +96,14 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
     supa = get_coaching_supabase()
     published: List[Dict[str, Any]] = []
     for idx, draft in enumerate(drafts):
-        # Skip per-offer drafts explicitly left as draft when others publish.
-        status = str(draft.get("publish_status") or "").lower()
-        if status and status != "published":
-            continue
-
         sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
         row = _offer_row(coach_id, draft, sort_order)
+
+        # Only commit offers that can actually be transacted: a priced offer or
+        # an application-gated one. (Drafts with no price yet are skipped, but we
+        # do NOT gate on publish_status — a live coach page means intent to sell.)
+        if row["amount_cents"] <= 0 and row["offer_type"] != "application":
+            continue
 
         existing = (
             supa.table("coaching_offers")

@@ -9,7 +9,7 @@ Sources:
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from app.services import stripe_billing
 from app.services.coaching_db import get_coaching_supabase
@@ -175,8 +175,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     coach = _first_row(
         supa.table("coaching_coaches")
         .select(
-            "id, name, handle, brand_name, timezone, active, "
-            "stripe_account_status, stripe_charges_enabled"
+            "id, name, handle, brand_name, bio, pitch, proof_line, "
+            "instagram_url, tiktok_url, youtube_url, website_url, "
+            "timezone, active, stripe_account_status, stripe_charges_enabled"
         )
         .eq("handle", explicit)
         .eq("active", True)
@@ -188,23 +189,55 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
 
     coach_id = coach["id"]
 
-    # Public profile (hero copy, photo, testimonials) from the onboarding builder.
-    public_profile: Dict[str, Any] = {}
+    # Pull the whole onboarding row: the rich public profile jsonb is the source
+    # of truth for the sales page, and the offers/legacy drafts let us lazily
+    # commit billable offers if the coach hasn't explicitly hit "publish" yet.
+    onboarding: Dict[str, Any] = {}
     try:
         ob = _first_row(
             supa.table("coaching_coach_onboarding")
-            .select("coach_public_profile")
+            .select("coach_public_profile, offers, coach_offer, one_line_promise, "
+                    "ideal_client, primary_result, training_specialties, best_for, "
+                    "testimonials")
             .eq("coach_id", coach_id)
             .limit(1)
             .execute()
         )
-        if ob and isinstance(ob.get("coach_public_profile"), dict):
-            public_profile = ob["coach_public_profile"]
+        onboarding = ob if isinstance(ob, dict) else {}
     except Exception:
-        public_profile = {}
+        onboarding = {}
 
-    # Billable, published offers (the CTAs that go to Stripe checkout).
-    offers: list[Dict[str, Any]] = []
+    public_profile = _build_public_profile(coach, onboarding)
+
+    offers = _load_offers(supa, coach_id)
+    if not offers:
+        # Nothing committed yet — lazily publish whatever the coach configured in
+        # onboarding so the page is buyable on first view (idempotent upsert).
+        try:
+            from app.services import coaching_publish
+
+            if coaching_publish.publish_coach_offers(coach_id=coach_id, onboarding=onboarding):
+                offers = _load_offers(supa, coach_id)
+        except Exception:
+            pass
+
+    # Charges run on the FitFo platform account, so Buy is enabled whenever
+    # platform billing is configured — coaches don't need to connect Stripe.
+    checkout_enabled = stripe_billing.is_configured()
+
+    return {
+        "coach_id": coach_id,
+        "handle": coach.get("handle"),
+        "brand_name": coach.get("brand_name") or coach.get("name") or "Coaching",
+        "name": coach.get("name"),
+        "public_profile": public_profile,
+        "offers": offers,
+        "checkout_enabled": checkout_enabled,
+    }
+
+
+def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:
+    """Billable, active offers for a coach (the CTAs that go to checkout)."""
     try:
         rows = (
             supa.table("coaching_offers")
@@ -220,29 +253,74 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             .data
             or []
         )
-        # Surface offers that can be transacted (have a price), or that gate on
-        # an application (no upfront price needed to apply).
-        offers = [
-            r
-            for r in rows
-            if (r.get("amount_cents") or 0) > 0 or r.get("offer_type") == "application"
-        ]
     except Exception:
-        offers = []
+        return []
+    # Surface offers that can be transacted (have a price), or that gate on an
+    # application (no upfront price needed to apply).
+    return [
+        r
+        for r in rows
+        if (r.get("amount_cents") or 0) > 0 or r.get("offer_type") == "application"
+    ]
 
-    # Charges run on the FitFo platform account, so Buy is enabled whenever
-    # platform billing is configured — coaches don't need to connect Stripe.
-    checkout_enabled = stripe_billing.is_configured()
 
-    return {
-        "coach_id": coach_id,
-        "handle": coach.get("handle"),
-        "brand_name": coach.get("brand_name") or coach.get("name") or "Coaching",
-        "name": coach.get("name"),
-        "public_profile": public_profile,
-        "offers": offers,
-        "checkout_enabled": checkout_enabled,
+def _first_nonempty(*vals: Any) -> Any:
+    for v in vals:
+        if isinstance(v, str):
+            if v.strip():
+                return v.strip()
+        elif isinstance(v, (list, tuple)):
+            if v:
+                return list(v)
+        elif v not in (None, ""):
+            return v
+    return None
+
+
+def _build_public_profile(
+    coach: Mapping[str, Any], onboarding: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Merge the onboarding public-profile jsonb with the coach row + top-level
+    onboarding fields so EVERY field a coach entered surfaces on the sales page.
+    The jsonb wins; the coach columns / top-level onboarding fields backfill.
+    """
+    pub = onboarding.get("coach_public_profile")
+    pub = dict(pub) if isinstance(pub, dict) else {}
+
+    social = pub.get("social_links")
+    social = dict(social) if isinstance(social, dict) else {}
+    social = {
+        "instagram_url": _first_nonempty(social.get("instagram_url"), coach.get("instagram_url")),
+        "tiktok_url": _first_nonempty(social.get("tiktok_url"), coach.get("tiktok_url")),
+        "youtube_url": _first_nonempty(social.get("youtube_url"), coach.get("youtube_url")),
+        "website_url": _first_nonempty(social.get("website_url"), coach.get("website_url")),
     }
+    social = {k: v for k, v in social.items() if v}
+
+    profile: Dict[str, Any] = {
+        "display_name": _first_nonempty(pub.get("display_name"), coach.get("name")),
+        "brand_name": _first_nonempty(pub.get("brand_name"), coach.get("brand_name")),
+        "profile_photo_url": pub.get("profile_photo_url"),
+        "bio": _first_nonempty(pub.get("bio"), coach.get("bio")),
+        "one_line_promise": _first_nonempty(
+            pub.get("one_line_promise"), onboarding.get("one_line_promise"), coach.get("pitch")
+        ),
+        "primary_result": _first_nonempty(pub.get("primary_result"), onboarding.get("primary_result")),
+        "ideal_client": _first_nonempty(pub.get("ideal_client"), onboarding.get("ideal_client")),
+        "proof_line": _first_nonempty(pub.get("proof_line"), coach.get("proof_line")),
+        "years_training": _first_nonempty(pub.get("years_training")),
+        "years_coaching": _first_nonempty(pub.get("years_coaching")),
+        "clients_helped": _first_nonempty(pub.get("clients_helped")),
+        "certifications": _first_nonempty(pub.get("certifications")) or [],
+        "training_specialties": _first_nonempty(
+            pub.get("training_specialties"), onboarding.get("training_specialties")
+        ) or [],
+        "best_for": _first_nonempty(pub.get("best_for"), onboarding.get("best_for")) or [],
+        "testimonials": _first_nonempty(pub.get("testimonials"), onboarding.get("testimonials")) or [],
+        "transformation_images": _first_nonempty(pub.get("transformation_images")) or [],
+        "social_links": social,
+    }
+    return {k: v for k, v in profile.items() if v not in (None, "", [], {})}
 
 
 def get_legal_doc(slug: str) -> Optional[Dict[str, Any]]:

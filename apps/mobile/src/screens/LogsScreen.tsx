@@ -243,7 +243,7 @@ export function LogsScreen({
       
 
       <View style={styles.titleBlock}>
-        <Text style={styles.eyebrow}>History</Text>
+        <Text style={styles.eyebrow}>Your History</Text>
         <Text style={styles.title}>Progress</Text>
       </View>
 
@@ -558,10 +558,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     eyebrow: {
       color: theme.colors.primary,
-      fontSize: 10,
+      fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.1,
+      letterSpacing: 1.4,
       textTransform: "uppercase",
     },
     title: {

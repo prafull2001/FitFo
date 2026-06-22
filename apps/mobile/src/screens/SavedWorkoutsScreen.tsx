@@ -40,7 +40,6 @@ import { pickSpotlightCreators, CREATOR_WORKOUT_CATALOG } from "../lib/creatorWo
 import { StackedCreatorAvatars } from "../components/StackedCreatorAvatars";
 import { NotificationBellButton } from "../components/NotificationBellButton";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
-import { openRandomSocialApp } from "../lib/openSocialApps";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -61,7 +60,6 @@ interface SavedWorkoutsScreenProps {
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
-  onOpenCreatorWorkouts: () => void;
   onOpenNotifications?: () => void;
   notificationUnreadCount?: number;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
@@ -600,7 +598,7 @@ function formatCalendarSubtitle(date: Date): string {
   return `${dayName}, ${MONTH_LABELS[reference.getMonth()]} ${reference.getDate()}${suffix}`;
 }
 
-function CreatorSpotlightCard({
+export function CreatorSpotlightCard({
   onPress,
   theme,
 }: {
@@ -650,86 +648,6 @@ function CreatorSpotlightCard({
         <Ionicons color="#FFFFFF" name="arrow-forward" size={18} />
       </View>
     </Pressable>
-  );
-}
-
-function HubFillSection({
-  recentWorkouts,
-  onOpenCompletedSession,
-  theme,
-}: {
-  recentWorkouts: CompletedWorkoutRecord[];
-  onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-
-  if (recentWorkouts.length > 0) {
-    return (
-      <View style={styles.hubFillSection}>
-        <Text style={styles.hubFillEyebrow}>Recent</Text>
-        <View style={styles.completedDayCardList}>
-          {recentWorkouts.map((session) => {
-            const title = getRoutineDisplayTitle({
-              sourceUrl: session.source_url,
-              title: session.title,
-              workoutPlan: session.workout_plan,
-            });
-            return (
-              <Pressable
-                key={session.id}
-                accessibilityRole="button"
-                accessibilityLabel={`View completed workout: ${title}`}
-                onPress={() => onOpenCompletedSession(session)}
-                style={({ pressed }) => [
-                  styles.loggedSessionCard,
-                  pressed ? styles.bentoPressed : null,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.loggedSessionIconWrap,
-                    { backgroundColor: theme.colors.success },
-                  ]}
-                >
-                  <Ionicons color="#FFFFFF" name="checkmark" size={16} />
-                </View>
-                <View style={styles.loggedSessionCopy}>
-                  <Text numberOfLines={2} style={styles.loggedSessionTitle}>
-                    {title}
-                  </Text>
-                  <Text style={styles.loggedSessionMeta}>
-                    {formatCompletedWorkoutDate(session.completed_at)}
-                  </Text>
-                </View>
-                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.hubFillSection}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Open TikTok or Instagram to find a workout video"
-        onPress={() => {
-          void openRandomSocialApp();
-        }}
-        style={({ pressed }) => [
-          styles.hubImportTip,
-          pressed ? styles.bentoPressed : null,
-        ]}
-      >
-        <Text style={styles.hubImportTipTitle}>Import from TikTok or Reels</Text>
-        <Text style={styles.hubImportTipBody}>
-          Share a workout video into Fitfo and train it when you are ready.
-        </Text>
-      </Pressable>
-    </View>
   );
 }
 
@@ -888,7 +806,6 @@ export function SavedWorkoutsScreen({
   isScheduleLoading,
   onAddWorkout,
   onBuildCustomProgram,
-  onOpenCreatorWorkouts,
   onOpenNotifications,
   notificationUnreadCount = 0,
   onOpenCompletedSession,
@@ -1094,24 +1011,6 @@ export function SavedWorkoutsScreen({
         ? upcomingAfterSelected
         : upcomingAfterSelected.slice(0, UPCOMING_PREVIEW_LIMIT),
     [isUpcomingExpanded, upcomingAfterSelected],
-  );
-
-  const showHubFillSection =
-    isViewingToday &&
-    !selectionHasPlans &&
-    !selectionHasVisibleLogs &&
-    upcomingAfterSelected.length === 0;
-
-  const recentHubWorkouts = useMemo(
-    () =>
-      [...completedWorkouts]
-        .sort(
-          (left, right) =>
-            new Date(right.completed_at).getTime() -
-            new Date(left.completed_at).getTime(),
-        )
-        .slice(0, 3),
-    [completedWorkouts],
   );
 
   const showSelectedDayEmptyCard =
@@ -1324,8 +1223,6 @@ export function SavedWorkoutsScreen({
       ) : null}
       </View>
 
-        <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
-
         <View style={styles.hubLinksList}>
           <SavedLibraryBento
             onMeasured={onSavedWorkoutsCardMeasured}
@@ -1359,14 +1256,6 @@ export function SavedWorkoutsScreen({
           </Pressable>
         </View>
       </View>
-
-      {showHubFillSection ? (
-        <HubFillSection
-          onOpenCompletedSession={onOpenCompletedSession}
-          recentWorkouts={recentHubWorkouts}
-          theme={theme}
-        />
-      ) : null}
 
       {completedWorkoutsError ? (
         <FeedbackCard

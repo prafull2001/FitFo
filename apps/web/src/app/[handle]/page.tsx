@@ -37,6 +37,7 @@ export async function generateMetadata({
   const description =
     profile.one_line_promise ||
     profile.primary_result ||
+    profile.bio ||
     `Train with ${store.brand_name}. Programs, check-ins, and coaching in the FitFo app.`;
 
   return {
@@ -62,11 +63,37 @@ export default async function CoachStorefrontPage({
   const profile = store.public_profile;
   const promise = profile.one_line_promise || profile.primary_result;
   const testimonials = (profile.testimonials || []).filter(Boolean);
+  const specialties = (profile.training_specialties || []).filter(Boolean);
+  const bestFor = (profile.best_for || []).filter(Boolean);
+  const certifications = (profile.certifications || []).filter(Boolean);
+  const displayName = profile.display_name || store.name || undefined;
+
+  const stats = [
+    profile.years_coaching
+      ? { value: `${profile.years_coaching}+`, label: "Yrs coaching" }
+      : null,
+    profile.years_training
+      ? { value: `${profile.years_training}+`, label: "Yrs training" }
+      : null,
+    profile.clients_helped
+      ? { value: `${profile.clients_helped}+`, label: "Clients helped" }
+      : null,
+  ].filter(Boolean) as { value: string; label: string }[];
+
+  const social = profile.social_links || {};
+  const socialLinks = [
+    social.instagram_url && { label: "Instagram", href: social.instagram_url },
+    social.tiktok_url && { label: "TikTok", href: social.tiktok_url },
+    social.youtube_url && { label: "YouTube", href: social.youtube_url },
+    social.website_url && { label: "Website", href: social.website_url },
+  ].filter(Boolean) as { label: string; href: string }[];
+
+  const hasAbout = Boolean(profile.bio || profile.ideal_client || bestFor.length);
 
   return (
     <main className="flex min-h-screen flex-col bg-bg">
       {/* Hero */}
-      <section className="mx-auto w-full max-w-2xl px-5 pt-20 pb-10 sm:px-8 sm:pt-28">
+      <section className="mx-auto w-full max-w-2xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         {profile.profile_photo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -83,8 +110,14 @@ export default async function CoachStorefrontPage({
           {store.brand_name}
         </h1>
 
+        {displayName && displayName !== store.brand_name ? (
+          <p className="mt-2 text-[14px] font-medium text-text-muted">
+            with {displayName}
+          </p>
+        ) : null}
+
         {promise ? (
-          <p className="mt-4 text-[16px] leading-relaxed text-text-secondary">
+          <p className="mt-4 text-[17px] leading-relaxed text-text-secondary">
             {promise}
           </p>
         ) : null}
@@ -94,9 +127,37 @@ export default async function CoachStorefrontPage({
             {profile.proof_line}
           </p>
         ) : null}
+
+        {specialties.length > 0 ? (
+          <div className="mt-5 flex flex-wrap gap-2">
+            {specialties.map((s) => (
+              <span
+                key={s}
+                className="rounded-full border border-border-soft bg-surface px-3 py-1 text-[12px] font-medium text-text-secondary"
+              >
+                {s}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        {stats.length > 0 ? (
+          <div className="mt-6 flex flex-wrap gap-6">
+            {stats.map((st) => (
+              <div key={st.label}>
+                <div className="text-[22px] font-bold tracking-tight text-text-primary">
+                  {st.value}
+                </div>
+                <div className="text-[12px] uppercase tracking-[0.12em] text-text-muted">
+                  {st.label}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </section>
 
-      {/* Offers */}
+      {/* Offers — the one-click buy */}
       <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
         {store.offers.length === 0 ? (
           <div className="rounded-2xl border border-border-soft bg-surface p-6 text-[14px] text-text-secondary">
@@ -116,6 +177,58 @@ export default async function CoachStorefrontPage({
           </div>
         )}
       </section>
+
+      {/* About the coach */}
+      {hasAbout ? (
+        <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+            About {displayName || store.brand_name}
+          </h2>
+          {profile.bio ? (
+            <p className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-text-secondary">
+              {profile.bio}
+            </p>
+          ) : null}
+
+          {profile.ideal_client ? (
+            <div className="mt-5">
+              <h3 className="text-[14px] font-semibold text-text-primary">
+                Who this is for
+              </h3>
+              <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+                {profile.ideal_client}
+              </p>
+            </div>
+          ) : null}
+
+          {bestFor.length > 0 ? (
+            <ul className="mt-5 grid gap-2">
+              {bestFor.map((b) => (
+                <li
+                  key={b}
+                  className="flex items-start gap-2 text-[14px] leading-relaxed text-text-secondary"
+                >
+                  <span className="mt-[2px] text-primary">✓</span>
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {certifications.length > 0 ? (
+            <div className="mt-5 flex flex-wrap gap-2">
+              {certifications.map((c) => (
+                <span
+                  key={c}
+                  className="rounded-md border border-border-soft bg-surface-muted px-2.5 py-1 text-[12px] text-text-muted"
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Testimonials */}
       {testimonials.length > 0 ? (
@@ -137,7 +250,7 @@ export default async function CoachStorefrontPage({
       ) : null}
 
       {/* How it works — sets the app expectation (delivery happens in FitFo) */}
-      <section className="mx-auto w-full max-w-2xl px-5 pb-20 sm:px-8">
+      <section className="mx-auto w-full max-w-2xl px-5 pb-12 sm:px-8">
         <div className="rounded-2xl border border-border-soft bg-surface-muted p-6">
           <h2 className="text-[15px] font-semibold text-text-primary">
             How it works
@@ -158,6 +271,25 @@ export default async function CoachStorefrontPage({
           </ol>
         </div>
       </section>
+
+      {/* Social proof links */}
+      {socialLinks.length > 0 ? (
+        <section className="mx-auto w-full max-w-2xl px-5 pb-20 sm:px-8">
+          <div className="flex flex-wrap gap-3">
+            {socialLinks.map((l) => (
+              <a
+                key={l.label}
+                href={l.href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="rounded-full border border-border-soft bg-surface px-4 py-2 text-[13px] font-medium text-text-secondary transition-colors hover:text-text-primary"
+              >
+                {l.label}
+              </a>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }

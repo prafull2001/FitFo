@@ -5903,10 +5903,6 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
-          onOpenCreatorWorkouts={() => {
-            setIsCreatorWorkoutsVisible(true);
-            setSelectedCreator(null);
-          }}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
@@ -6052,6 +6048,11 @@ export default function App() {
           onCompleteWorkout={handleCompleteCoachingWorkout}
           onCheckin={handleCoachingCheckin}
           onClaimCode={handleClaimCoachingCode}
+          onOpenCreatorWorkouts={() => {
+            setActiveTab("saved");
+            setIsCreatorWorkoutsVisible(true);
+            setSelectedCreator(null);
+          }}
           themeMode={themeMode}
         />
       ) : null;

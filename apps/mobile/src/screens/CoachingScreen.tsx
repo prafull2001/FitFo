@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CoachingClientMe, CoachingProgramWorkout } from "../types";
+import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
@@ -23,6 +24,7 @@ interface CoachingScreenProps {
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
   onCheckin: () => Promise<void>;
   onClaimCode?: (code: string) => Promise<void>;
+  onOpenCreatorWorkouts?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -34,6 +36,7 @@ export function CoachingScreen({
   onCompleteWorkout,
   onCheckin,
   onClaimCode,
+  onOpenCreatorWorkouts,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -108,6 +111,10 @@ export function CoachingScreen({
           <Text style={styles.title}>Coaching</Text>
         </View>
       </View>
+
+      {onOpenCreatorWorkouts ? (
+        <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
+      ) : null}
 
       {loading && !me ? (
         <View style={styles.center}>
@@ -293,10 +300,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     eyebrow: {
       color: theme.colors.primary,
-      fontSize: 10,
+      fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.1,
+      letterSpacing: 1.4,
       textTransform: "uppercase",
     },
     title: {
