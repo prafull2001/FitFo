@@ -17,7 +17,6 @@ import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import Svg, { Circle } from "react-native-svg";
 
 import {
-  CUSTOM_PROGRAM_TOTAL_WEEKS,
   CUSTOM_PROGRAM_WEEKDAY_LABELS,
   CUSTOM_PROGRAM_GOAL_OPTIONS,
   getProgramCurrentWeek,
@@ -77,8 +76,8 @@ const PROGRESS_RING_RADIUS = (PROGRESS_RING_SIZE - PROGRESS_RING_STROKE) / 2;
 const PROGRESS_RING_CENTER = PROGRESS_RING_SIZE / 2;
 const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
 
-function clampProgramWeek(value: number): number {
-  return Math.max(1, Math.min(CUSTOM_PROGRAM_TOTAL_WEEKS, value));
+function clampProgramWeek(value: number, durationWeeks: number): number {
+  return Math.max(1, Math.min(durationWeeks, value));
 }
 
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -138,7 +137,10 @@ function extractProgramWeek(
 ): number {
   const metaMatch = /week\s+(\d+)/i.exec(routine.metaRight ?? "");
   if (metaMatch) {
-    return clampProgramWeek(Number.parseInt(metaMatch[1], 10));
+    return clampProgramWeek(
+      Number.parseInt(metaMatch[1], 10),
+      program.config.durationWeeks,
+    );
   }
 
   const scheduledDate = parseIsoDate(routine.scheduledFor);
@@ -151,11 +153,15 @@ function extractProgramWeek(
           (1000 * 60 * 60 * 24),
       ),
     );
-    return clampProgramWeek(Math.floor(elapsedDays / 7) + 1);
+    return clampProgramWeek(
+      Math.floor(elapsedDays / 7) + 1,
+      program.config.durationWeeks,
+    );
   }
 
   return clampProgramWeek(
     Math.floor(index / program.config.frequency) + program.startWeek,
+    program.config.durationWeeks,
   );
 }
 
@@ -314,7 +320,8 @@ export function CustomProgramScreen({
       }),
     [scheduledWorkouts],
   );
-  const totalSessionCount = program.config.frequency * CUSTOM_PROGRAM_TOTAL_WEEKS;
+  const totalSessionCount =
+    program.config.frequency * program.config.durationWeeks;
   const completedCount = Math.max(
     0,
     Math.min(totalSessionCount, totalSessionCount - scheduledWorkouts.length),
@@ -338,12 +345,14 @@ export function CustomProgramScreen({
     Array.from(workoutsByWeek.keys()).sort((left, right) => left - right)[0] ??
     currentWeek;
   const [selectedWeek, setSelectedWeek] = useState(() =>
-    clampProgramWeek(firstUpcomingWeek),
+    clampProgramWeek(firstUpcomingWeek, program.config.durationWeeks),
   );
 
   useEffect(() => {
-    setSelectedWeek(clampProgramWeek(firstUpcomingWeek));
-  }, [firstUpcomingWeek, program.builtAt]);
+    setSelectedWeek(
+      clampProgramWeek(firstUpcomingWeek, program.config.durationWeeks),
+    );
+  }, [firstUpcomingWeek, program.builtAt, program.config.durationWeeks]);
 
   const selectedWeekWorkouts = workoutsByWeek.get(selectedWeek) ?? [];
   const selectedWeekDoneCount = Math.max(
@@ -355,7 +364,7 @@ export function CustomProgramScreen({
   );
   const weekSummaries = useMemo(
     () =>
-      Array.from({ length: CUSTOM_PROGRAM_TOTAL_WEEKS }, (_, index) => {
+      Array.from({ length: program.config.durationWeeks }, (_, index) => {
         const week = index + 1;
         const workouts = workoutsByWeek.get(week) ?? [];
         return {
@@ -363,7 +372,7 @@ export function CustomProgramScreen({
           week,
         };
       }),
-    [workoutsByWeek],
+    [program.config.durationWeeks, workoutsByWeek],
   );
   const selectedWeekDateRange = useMemo(() => {
     const firstWorkoutDate = parseIsoDate(selectedWeekWorkouts[0]?.scheduledFor);
@@ -390,7 +399,10 @@ export function CustomProgramScreen({
           .map((day) => CUSTOM_PROGRAM_WEEKDAY_LABELS[day].short)
           .join(" · ")} at ${formatScheduleTimeMinutes(primaryScheduleTime)}`
       : `Flexible at ${formatScheduleTimeMinutes(primaryScheduleTime)}`;
-  const progressWeekLabel = clampProgramWeek(firstUpcomingWeek);
+  const progressWeekLabel = clampProgramWeek(
+    firstUpcomingWeek,
+    program.config.durationWeeks,
+  );
 
   const confirmDelete = () => {
     Alert.alert(
@@ -428,7 +440,9 @@ export function CustomProgramScreen({
       </View>
 
       <View style={styles.hero}>
-        <Text style={styles.eyebrow}>Multi-month program</Text>
+        <Text style={styles.eyebrow}>
+          {program.config.durationWeeks}-week program
+        </Text>
         <Text style={styles.title}>
           {getProgramSplitLabel(program.config.frequency)}
         </Text>
@@ -437,6 +451,7 @@ export function CustomProgramScreen({
             progressRatio={progressRatio}
             styles={styles}
             theme={theme}
+            totalWeeks={program.config.durationWeeks}
             week={progressWeekLabel}
           />
           <View style={styles.heroStats}>
@@ -621,11 +636,13 @@ function ProgramProgressRing({
   progressRatio,
   styles,
   theme,
+  totalWeeks,
   week,
 }: {
   progressRatio: number;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
+  totalWeeks: number;
   week: number;
 }) {
   const dashOffset =
@@ -659,7 +676,7 @@ function ProgramProgressRing({
       <View style={styles.progressRingCenter}>
         <Text style={styles.progressRingWeek}>W{week}</Text>
         <Text style={styles.progressRingTotal}>
-          of {CUSTOM_PROGRAM_TOTAL_WEEKS}
+          of {totalWeeks}
         </Text>
       </View>
     </View>

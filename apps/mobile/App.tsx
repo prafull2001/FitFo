@@ -4091,6 +4091,7 @@ export default function App() {
       void cancelGymScheduleNudge();
       setScheduledWorkoutsError(null);
       posthog.capture("custom_program_built", {
+        duration_weeks: config.durationWeeks,
         frequency: config.frequency,
         generation_mode: generationMode,
         goals: config.goals,
@@ -6676,6 +6677,7 @@ export default function App() {
         <CustomProgramBuilderModal
           generationMode={customProgramGenerationMode}
           initialConfig={storedCustomProgram?.config ?? null}
+          initialProgram={storedCustomProgram}
           onClose={() => setIsCustomProgramBuilderVisible(false)}
           onGenerate={handleGenerateCustomProgram}
           onOpenWorkouts={() => {

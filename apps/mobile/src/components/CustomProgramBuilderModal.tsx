@@ -15,12 +15,18 @@ import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import {
+  CUSTOM_PROGRAM_DEFAULT_DURATION_WEEKS,
+  CUSTOM_PROGRAM_DURATION_OPTIONS,
   CUSTOM_PROGRAM_FREQUENCIES,
   CUSTOM_PROGRAM_GOAL_OPTIONS,
+  CUSTOM_PROGRAM_MIN_WEEKS,
   CUSTOM_PROGRAM_WEEKDAY_LABELS,
+  coerceCustomProgramDurationWeeks,
   formatProgramScheduleLabel,
   formatProgramScheduleReviewLabel,
+  getCustomProgramDurationOptions,
   getDefaultProgramWeekdays,
+  getProgramCurrentWeek,
   getProgramSplitLabel,
   getProgramTrainingWeekPreview,
   getSupportedProgramGoalsFromOnboarding,
@@ -30,10 +36,12 @@ import {
   validateCustomProgramConfig,
   type CustomProgramBuildResult,
   type CustomProgramConfig,
+  type CustomProgramDurationWeeks,
   type CustomProgramFrequency,
   type CustomProgramGenerationMode,
   type CustomProgramSupportedGoal,
   type CustomProgramWeekday,
+  type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import { EquipmentSelector } from "./EquipmentSelector";
 import { formatEquipmentSummary } from "../lib/equipment";
@@ -45,6 +53,7 @@ import type { ExperienceLevel, UserProfile } from "../types";
 interface CustomProgramBuilderModalProps {
   generationMode?: CustomProgramGenerationMode;
   initialConfig?: CustomProgramConfig | null;
+  initialProgram?: StoredCustomProgramRecord | null;
   onClose: () => void;
   onGenerate: (config: CustomProgramConfig) => Promise<CustomProgramBuildResult>;
   onOpenWorkouts?: () => void;
@@ -54,6 +63,7 @@ interface CustomProgramBuilderModalProps {
 }
 
 type BuilderStep =
+  | "duration"
   | "frequency"
   | "goals"
   | "experience"
@@ -63,6 +73,7 @@ type BuilderStep =
   | "complete";
 
 const STEPS: readonly BuilderStep[] = [
+  "duration",
   "frequency",
   "goals",
   "experience",
@@ -113,8 +124,28 @@ function resolveInitialWeekdays(
   return [];
 }
 
+function resolveInitialDurationWeeks(
+  initialConfig: CustomProgramConfig | null | undefined,
+  minimumWeeks: number,
+): CustomProgramDurationWeeks {
+  const selected = coerceCustomProgramDurationWeeks(
+    initialConfig?.durationWeeks,
+    CUSTOM_PROGRAM_DEFAULT_DURATION_WEEKS,
+  );
+  return selected >= minimumWeeks
+    ? selected
+    : (CUSTOM_PROGRAM_DURATION_OPTIONS.find(
+        (durationWeeks) => durationWeeks >= minimumWeeks,
+      ) ??
+      CUSTOM_PROGRAM_DURATION_OPTIONS[
+        CUSTOM_PROGRAM_DURATION_OPTIONS.length - 1
+      ]);
+}
+
 function stepTitle(step: BuilderStep): string {
   switch (step) {
+    case "duration":
+      return "How long do you want your program to be?";
     case "frequency":
       return "How many days can you train?";
     case "goals":
@@ -137,6 +168,7 @@ function stepTitle(step: BuilderStep): string {
 export function CustomProgramBuilderModal({
   generationMode = "restart",
   initialConfig = null,
+  initialProgram = null,
   onClose,
   onGenerate,
   onOpenWorkouts,
@@ -146,7 +178,14 @@ export function CustomProgramBuilderModal({
 }: CustomProgramBuilderModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const [step, setStep] = useState<BuilderStep>("frequency");
+  const minimumDurationWeeks =
+    generationMode === "update"
+      ? getProgramCurrentWeek(initialProgram)
+      : CUSTOM_PROGRAM_MIN_WEEKS;
+  const [step, setStep] = useState<BuilderStep>("duration");
+  const [durationWeeks, setDurationWeeks] = useState<CustomProgramDurationWeeks>(
+    () => resolveInitialDurationWeeks(initialConfig, minimumDurationWeeks),
+  );
   const [frequency, setFrequency] = useState<CustomProgramFrequency>(() =>
     coerceFrequency(initialConfig?.frequency ?? profile.onboarding?.days_per_week),
   );
@@ -190,7 +229,10 @@ export function CustomProgramBuilderModal({
     const nextFrequency = coerceFrequency(
       initialConfig?.frequency ?? profile.onboarding?.days_per_week,
     );
-    setStep("frequency");
+    setStep("duration");
+    setDurationWeeks(
+      resolveInitialDurationWeeks(initialConfig, minimumDurationWeeks),
+    );
     setFrequency(nextFrequency);
     setGoals(resolveInitialGoals(profile, initialConfig));
     setExperienceLevel(
@@ -206,15 +248,20 @@ export function CustomProgramBuilderModal({
     setError(null);
     setIsSubmitting(false);
     setBuildResult(null);
-  }, [initialConfig, profile, visible]);
+  }, [initialConfig, minimumDurationWeeks, profile, visible]);
 
   const stepIndex = step === "complete" ? STEPS.length : STEPS.indexOf(step);
   const selectedWeekdays = weekdays;
   const hasBuildMuscle = goals.includes("build_muscle");
   const hasFatLoss = goals.includes("lose_fat");
+  const availableDurationWeeks = useMemo(
+    () => getCustomProgramDurationOptions(minimumDurationWeeks),
+    [minimumDurationWeeks],
+  );
 
   const config = useMemo<CustomProgramConfig>(
     () => ({
+      durationWeeks,
       frequency,
       goals,
       experienceLevel,
@@ -224,6 +271,7 @@ export function CustomProgramBuilderModal({
     }),
     [
       availableEquipment,
+      durationWeeks,
       experienceLevel,
       frequency,
       goals,
@@ -350,6 +398,52 @@ export function CustomProgramBuilderModal({
 
   const renderStep = () => {
     switch (step) {
+      case "duration":
+        return (
+          <View style={styles.stack}>
+            <View style={styles.optionGrid}>
+              {availableDurationWeeks.map((value) => {
+                const active = durationWeeks === value;
+                return (
+                  <Pressable
+                    key={value}
+                    onPress={() => {
+                      setDurationWeeks(value);
+                      setError(null);
+                    }}
+                    style={[
+                      styles.frequencyButton,
+                      active ? styles.frequencyButtonActive : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.frequencyNumber,
+                        active ? styles.frequencyNumberActive : null,
+                      ]}
+                    >
+                      {value}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.frequencyLabel,
+                        active ? styles.frequencyLabelActive : null,
+                      ]}
+                    >
+                      weeks
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {generationMode === "update" ? (
+              <Text style={styles.helperText}>
+                You are in Week {minimumDurationWeeks}, so your program must be at
+                least {minimumDurationWeeks} weeks long.
+              </Text>
+            ) : null}
+          </View>
+        );
       case "frequency":
         return (
           <View style={styles.optionGrid}>
@@ -696,9 +790,13 @@ export function CustomProgramBuilderModal({
             <Text style={styles.title}>{stepTitle(step)}</Text>
             <Text style={styles.subtitle}>
               {step === "complete"
-                ? "Your multi-month program is already on the calendar."
+                ? "Your custom program is already on the calendar."
                 : step === "review"
-                ? "A multi-month calendar that progresses automatically. Here's how your week looks."
+                ? `A ${durationWeeks}-week calendar that progresses automatically. Here's how your week looks.`
+                : step === "duration"
+                ? generationMode === "update"
+                  ? "Choose the total program length from your original start date."
+                  : "Choose a program length from 4 to 16 weeks."
                 : step === "schedule"
                 ? scheduleMode === "flexible"
                   ? "No set gym days? We'll schedule around your week."
@@ -738,13 +836,13 @@ export function CustomProgramBuilderModal({
                 />
               )}
               <Text style={styles.primaryButtonText}>
-              {isSubmitting
-                ? "Building..."
-                : step === "review"
-                  ? generationMode === "update"
-                    ? "Update program"
-                    : "Build multi-month program"
-                  : "Continue"}
+                {isSubmitting
+                  ? "Building..."
+                  : step === "review"
+                    ? generationMode === "update"
+                      ? "Update program"
+                      : "Build program"
+                    : "Continue"}
               </Text>
             </Pressable>
           </View>
@@ -785,7 +883,9 @@ function ProgramReadySummary({
   const updateLabel =
     generationMode === "update" && result?.startWeek
       ? `Your program has been updated from Week ${result.startWeek}.`
-      : "Fitfo built your multi-month plan.";
+      : result
+        ? `Fitfo built your ${result.config.durationWeeks}-week plan.`
+        : "Fitfo built your plan.";
   const scheduleLabel =
     generationMode === "update"
       ? "every remaining session is scheduled for you."
@@ -807,6 +907,11 @@ function ProgramReadySummary({
         <ReadyStat label="Schedule" styles={styles} value={schedule || "Set"} />
         <ReadyStat label="Split" styles={styles} value={split || "Custom"} />
         <ReadyStat label="Goal" styles={styles} value={goalLabel} />
+        <ReadyStat
+          label="Length"
+          styles={styles}
+          value={result ? `${result.config.durationWeeks} weeks` : "Set"}
+        />
         <ReadyStat
           label="Calendar"
           styles={styles}
@@ -977,6 +1082,13 @@ function ProgramReviewPanel({
             styles={styles}
             theme={theme}
             value={scheduleLabel}
+          />
+          <ReviewEditCard
+            label="Program length"
+            onPress={() => onEditStep("duration")}
+            styles={styles}
+            theme={theme}
+            value={`${config.durationWeeks} weeks`}
           />
           <ReviewEditCard
             fullWidth
