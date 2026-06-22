@@ -218,6 +218,22 @@ export interface CoachStorefront {
   /** Flat price for the simple one-button "Buy coaching" path. */
   coaching_price_cents?: number;
   coaching_currency?: string;
+  /** When true, the page collects presale interest (phone) instead of charging. */
+  presale_enabled?: boolean;
+}
+
+/** Capture a pre-launch interest signup (phone, no payment). */
+export async function joinPresale(input: {
+  handle: string;
+  name?: string;
+  phone: string;
+  email?: string;
+  source?: string;
+}): Promise<{ ok: boolean; coach_id: string }> {
+  return request<{ ok: boolean; coach_id: string }>("/presale", {
+    method: "POST",
+    body: input,
+  });
 }
 
 /** Server-side fetch for the public sales page. Returns null on 404. */
@@ -264,6 +280,66 @@ export async function startCoachingCheckout(
       body: { handle, email },
     },
   );
+}
+
+// ─── Coach chat (Whop embedded chat) ─────────────────────────────────────
+
+export interface CoachChatConfig {
+  enabled: boolean;
+  can_create_rooms: boolean;
+}
+
+export interface CoachChatRoom {
+  id: string;
+  coach_id: string;
+  client_id: string | null;
+  name: string;
+  room_type: "group" | "community" | "announcement" | "private";
+  whop_channel_type: "channel" | "dm" | "support";
+  whop_experience_id: string | null;
+  whop_channel_id: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Whether chat is configured for this deployment (and if rooms can be created). */
+export function fetchChatConfig(): Promise<CoachChatConfig> {
+  return request<CoachChatConfig>(`/me/chat/config`, { auth: "coach" });
+}
+
+/** Mint a short-lived Whop embedded-chat token for the signed-in coach. */
+export function fetchChatToken(): Promise<{ token: string }> {
+  return request<{ token: string }>(`/me/chat/token`, {
+    method: "POST",
+    auth: "coach",
+  });
+}
+
+/** List the coach's (non-archived) chat rooms. */
+export function listChatRooms(): Promise<{ rooms: CoachChatRoom[] }> {
+  return request<{ rooms: CoachChatRoom[] }>(`/me/chat/rooms`, { auth: "coach" });
+}
+
+/** Create a new Whop-backed chat room for the coach. */
+export function createChatRoom(input: {
+  name: string;
+  room_type?: CoachChatRoom["room_type"];
+  client_id?: string;
+}): Promise<{ room: CoachChatRoom }> {
+  return request<{ room: CoachChatRoom }>(`/me/chat/rooms`, {
+    method: "POST",
+    auth: "coach",
+    body: input,
+  });
+}
+
+/** Archive (soft-delete) a chat room. */
+export function archiveChatRoom(roomId: string): Promise<void> {
+  return request<void>(`/me/chat/rooms/${encodeURIComponent(roomId)}`, {
+    method: "DELETE",
+    auth: "coach",
+  });
 }
 
 export interface LegalDocMeta {

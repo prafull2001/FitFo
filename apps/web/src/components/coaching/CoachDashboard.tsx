@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Search,
   UserRound,
   Users,
@@ -46,11 +47,12 @@ import {
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { ProgramsPanel } from "./ProgramsPanel";
+import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { CoachShareLink } from "./CoachShareLink";
 
-type View = "overview" | "clients" | "programs" | "settings";
+type View = "overview" | "clients" | "messages" | "programs" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -255,6 +257,7 @@ export function CoachDashboard() {
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
+    { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "settings", label: "Profile", icon: UserRound },
   ];
@@ -262,6 +265,7 @@ export function CoachDashboard() {
   const navLabels: Record<View, string> = {
     overview: "Overview",
     clients: "Clients",
+    messages: "Messages",
     programs: "Programs",
     settings: "Profile",
   };
@@ -398,6 +402,8 @@ export function CoachDashboard() {
               />
             ) : view === "clients" ? (
               <ClientsTable clients={filteredClients} onPick={setSelected} />
+            ) : view === "messages" ? (
+              <CoachMessagesPanel />
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
             ) : (

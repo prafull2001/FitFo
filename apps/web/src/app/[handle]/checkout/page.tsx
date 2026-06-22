@@ -110,10 +110,6 @@ export default async function CheckoutPage({
             </ul>
           </div>
 
-          <div className="flex items-center gap-2 text-[12px] text-text-muted">
-            <span>🔒</span>
-            <span>Secure payment · Cancel anytime · Powered by Stripe</span>
-          </div>
         </div>
       </section>
 

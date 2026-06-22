@@ -177,7 +177,8 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         .select(
             "id, name, handle, brand_name, bio, pitch, proof_line, "
             "instagram_url, tiktok_url, youtube_url, website_url, "
-            "timezone, active, stripe_account_status, stripe_charges_enabled"
+            "timezone, active, stripe_account_status, stripe_charges_enabled, "
+            "presale_enabled"
         )
         .eq("handle", explicit)
         .eq("active", True)
@@ -238,7 +239,59 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "checkout_enabled": checkout_enabled,
         "coaching_price_cents": coaching_price_cents,
         "coaching_currency": coaching_currency,
+        "presale_enabled": bool(coach.get("presale_enabled")),
     }
+
+
+def capture_presale_lead(
+    *,
+    handle: Optional[str] = None,
+    coach_id: Optional[str] = None,
+    name: Optional[str] = None,
+    phone: str,
+    email: Optional[str] = None,
+    source: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record a pre-launch interest signup (phone-first, no payment).
+
+    Resolves the coach by id or handle, then upserts the lead so a resubmit
+    from the same number updates rather than duplicates. Returns {ok, coach_id}.
+    """
+    supa = get_coaching_supabase()
+
+    resolved_coach_id = (coach_id or "").strip() or None
+    if not resolved_coach_id:
+        h = (handle or "").strip().lower()
+        if not h or not _HANDLE_RE.match(h):
+            raise ValueError("coach_required")
+        row = _first_row(
+            supa.table("coaching_coaches")
+            .select("id")
+            .eq("handle", h)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+        if not row:
+            raise ValueError("coach_not_found")
+        resolved_coach_id = row["id"]
+
+    cleaned_phone = (phone or "").strip()
+    if len(cleaned_phone) < 7:
+        raise ValueError("invalid_phone")
+
+    payload = {
+        "coach_id": resolved_coach_id,
+        "name": (name or "").strip() or None,
+        "phone": cleaned_phone,
+        "email": (email or "").strip().lower() or None,
+        "source": (source or "").strip() or None,
+    }
+    # Upsert on the (coach_id, phone) unique key so refreshes don't duplicate.
+    supa.table("coaching_presale_leads").upsert(
+        payload, on_conflict="coach_id,phone"
+    ).execute()
+    return {"ok": True, "coach_id": resolved_coach_id}
 
 
 def _resolve_coaching_price(

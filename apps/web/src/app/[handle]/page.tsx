@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
+import { PresaleForm } from "./PresaleForm";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -93,7 +94,9 @@ export default async function CoachStorefrontPage({
 
   const coachingPriceCents = store.coaching_price_cents ?? 0;
   const coachingCurrency = store.coaching_currency || "usd";
-  const canBuy = coachingPriceCents > 0;
+  const isPresale = Boolean(store.presale_enabled);
+  // In presale mode we collect interest (phone) instead of charging.
+  const canBuy = coachingPriceCents > 0 && !isPresale;
 
   return (
     <main className="flex min-h-screen flex-col bg-bg pb-28">
@@ -144,6 +147,12 @@ export default async function CoachStorefrontPage({
             </span>
             <span className="text-[13px] font-medium text-primary">/ month</span>
           </div>
+        ) : isPresale ? (
+          <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-2">
+            <span className="text-[13px] font-semibold uppercase tracking-[0.14em] text-primary">
+              Launching soon
+            </span>
+          </div>
         ) : null}
 
         {specialties.length > 0 ? (
@@ -174,6 +183,13 @@ export default async function CoachStorefrontPage({
           </div>
         ) : null}
       </section>
+
+      {/* Presale capture — replaces the buy flow before launch */}
+      {isPresale ? (
+        <section className="mx-auto w-full max-w-3xl px-5 pb-12 sm:px-8">
+          <PresaleForm handle={store.handle} brandName={store.brand_name} />
+        </section>
+      ) : null}
 
       {/* About the coach */}
       {hasAbout ? (
@@ -300,7 +316,7 @@ export default async function CoachStorefrontPage({
         </section>
       ) : null}
 
-      {/* Sticky one-click buy bar */}
+      {/* Sticky one-click buy bar (suppressed in presale mode — the form is the CTA) */}
       {canBuy ? (
         <CoachingStickyBuy
           handle={store.handle}
@@ -309,7 +325,7 @@ export default async function CoachStorefrontPage({
           currency={coachingCurrency}
           checkoutEnabled={store.checkout_enabled}
         />
-      ) : (
+      ) : isPresale ? null : (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-soft bg-bg/85 px-5 py-4 text-center text-[13px] text-text-muted backdrop-blur-lg">
           This coach isn&apos;t accepting clients yet. Check back soon.
         </div>

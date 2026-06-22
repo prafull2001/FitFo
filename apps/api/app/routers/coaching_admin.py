@@ -75,6 +75,7 @@ class CoachUpdateRequest(BaseModel):
     handle: Optional[str] = Field(default=None, max_length=40)
     brand_name: Optional[str] = Field(default=None, max_length=200)
     active: Optional[bool] = None
+    presale_enabled: Optional[bool] = None
 
 
 def _coach_out(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -491,3 +492,39 @@ def mark_payout_paid(coach_id: str, body: MarkPaidRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     settled = len(res.data or [])
     return {"ok": True, "coach_id": coach_id, "settled": settled}
+
+
+# ─── Presale leads ───────────────────────────────────────────────────────
+
+
+@router.get("/coaches/{coach_id}/presale")
+def list_presale_leads(coach_id: str) -> Dict[str, Any]:
+    """Pre-launch interest signups for a coach (newest first) + counts."""
+    try:
+        supa = get_coaching_supabase()
+        rows = (
+            supa.table("coaching_presale_leads")
+            .select("id, name, phone, email, source, notified_at, created_at")
+            .eq("coach_id", coach_id)
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        coach = (
+            supa.table("coaching_coaches")
+            .select("presale_enabled")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "coach_id": coach_id,
+        "presale_enabled": bool(coach and coach[0].get("presale_enabled")),
+        "total": len(rows),
+        "notified": sum(1 for r in rows if r.get("notified_at")),
+        "leads": rows,
+    }

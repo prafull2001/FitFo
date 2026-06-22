@@ -78,6 +78,38 @@ def coach_storefront(handle: str) -> JSONResponse:
     return JSONResponse(data, status_code=200)
 
 
+class PresaleLeadRequest(BaseModel):
+    handle: Optional[str] = Field(default=None, max_length=40)
+    coach_id: Optional[str] = Field(default=None, max_length=64)
+    name: Optional[str] = Field(default=None, max_length=200)
+    phone: str = Field(..., min_length=7, max_length=32)
+    email: Optional[str] = Field(default=None, max_length=320)
+    source: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/presale")
+def join_presale(body: PresaleLeadRequest) -> JSONResponse:
+    """Capture a pre-launch interest signup (phone, no payment) for a coach."""
+    try:
+        result = coaching_public.capture_presale_lead(
+            handle=body.handle,
+            coach_id=body.coach_id,
+            name=body.name,
+            phone=body.phone,
+            email=body.email,
+            source=body.source,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        status = 404 if code == "coach_not_found" else 400
+        return JSONResponse({"error": code}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "presale_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
 @router.api_route("/legal-docs", methods=["GET", "POST"])
 async def legal_docs(
     slug: Optional[str] = Query(default=None),
