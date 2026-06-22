@@ -1,0 +1,133 @@
+"""Publish coach onboarding offers into the billable coaching_offers catalog.
+
+Onboarding keeps flexible draft jsonb (coaching_coach_onboarding.offers). When a
+coach publishes, we upsert rows into coaching_offers so they can be transacted.
+
+Charges run on FitFo's platform Stripe account with inline pricing, so we do NOT
+create per-coach Stripe Price objects here — committing the amount is enough.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, Optional
+
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+_SORT_ORDER = {"one_on_one": 0, "mass": 1, "program": 2}
+
+
+def _collect_draft_offers(onboarding: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    offers = onboarding.get("offers")
+    if isinstance(offers, list) and offers:
+        return [o for o in offers if isinstance(o, dict)]
+    legacy = onboarding.get("coach_offer")
+    if isinstance(legacy, dict) and legacy:
+        return [legacy]
+    return []
+
+
+def _map_offer_type(draft: Mapping[str, Any]) -> str:
+    pricing = str(draft.get("pricing_model") or "").lower()
+    if draft.get("application_required") or pricing == "application":
+        return "application"
+    if pricing in ("payment_plan", "installments"):
+        return "payment_plan"
+    if pricing in ("monthly", "yearly", "subscription", "month", "year"):
+        return "subscription"
+    return "one_time"
+
+
+def _billing_interval(draft: Mapping[str, Any], offer_type: str) -> Optional[str]:
+    pricing = str(draft.get("pricing_model") or "").lower()
+    if pricing in ("yearly", "year"):
+        return "year"
+    if offer_type == "subscription":
+        return "month"
+    return None
+
+
+def _description(draft: Mapping[str, Any]) -> Optional[str]:
+    desc = draft.get("description") or draft.get("offer_description")
+    if not desc:
+        includes = draft.get("includes") or draft.get("services")
+        if isinstance(includes, list):
+            desc = ", ".join(str(x) for x in includes if x)
+    return str(desc).strip()[:2000] if desc else None
+
+
+def _offer_row(coach_id: str, draft: Mapping[str, Any], sort_order: int) -> Dict[str, Any]:
+    slug = str(draft.get("id") or draft.get("type") or "offer").strip().lower()[:80] or "offer"
+    name = str(draft.get("name") or draft.get("offer_name") or "Coaching").strip()[:200] or "Coaching"
+    offer_type = _map_offer_type(draft)
+    amount = draft.get("price_cents")
+    if amount is None:
+        amount = draft.get("offer_price_cents") or 0
+
+    return {
+        "coach_id": coach_id,
+        "slug": slug,
+        "name": name,
+        "description": _description(draft),
+        "offer_type": offer_type,
+        "amount_cents": max(0, int(amount or 0)),
+        "currency": str(draft.get("currency") or "usd").lower(),
+        "billing_interval": _billing_interval(draft, offer_type),
+        "installment_count": draft.get("installment_count"),
+        "requires_application": bool(
+            draft.get("application_required") or offer_type == "application"
+        ),
+        "capacity": draft.get("capacity"),
+        "active": True,
+        "sort_order": sort_order,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Upsert coaching_offers from onboarding drafts. Returns the committed rows."""
+    drafts = _collect_draft_offers(onboarding)
+    if not drafts:
+        return []
+
+    supa = get_coaching_supabase()
+    published: List[Dict[str, Any]] = []
+    for idx, draft in enumerate(drafts):
+        # Skip per-offer drafts explicitly left as draft when others publish.
+        status = str(draft.get("publish_status") or "").lower()
+        if status and status != "published":
+            continue
+
+        sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
+        row = _offer_row(coach_id, draft, sort_order)
+
+        existing = (
+            supa.table("coaching_offers")
+            .select("id")
+            .eq("coach_id", coach_id)
+            .eq("slug", row["slug"])
+            .limit(1)
+            .execute()
+            .data
+        )
+        try:
+            if existing:
+                res = (
+                    supa.table("coaching_offers")
+                    .update(row)
+                    .eq("id", existing[0]["id"])
+                    .execute()
+                )
+            else:
+                res = supa.table("coaching_offers").insert(row).execute()
+            if res.data:
+                published.append(res.data[0])
+        except Exception as exc:
+            _LOG.exception(
+                "failed to publish offer coach=%s slug=%s: %s", coach_id, row["slug"], exc
+            )
+
+    return published

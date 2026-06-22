@@ -5,6 +5,7 @@ header via `require_coach`. GET or POST (the SPA uses both); `?client_id=` switc
 to the single-client deep dive.
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +15,8 @@ from pydantic import BaseModel, Field
 from app.services import coaching_client, coaching_cohort, coaching_programs, supabase_db
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/coaching", tags=["coaching"])
 
@@ -336,6 +339,7 @@ def upsert_my_onboarding(
             )
             if coach_res.data:
                 onboarded_at = coach_res.data[0].get("onboarded_at")
+        _maybe_publish_offers(str(coach["id"]), body)
         return {
             "onboarding": res.data[0] if res.data else payload,
             "onboarded_at": onboarded_at,
@@ -344,6 +348,34 @@ def upsert_my_onboarding(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save onboarding: {exc}") from exc
+
+
+def _maybe_publish_offers(coach_id: str, body: "CoachOnboardingRequest") -> None:
+    """Commit draft offers to coaching_offers when the coach publishes.
+
+    Best-effort: a publish-sync failure must not fail the onboarding save.
+    """
+    publish_status = (body.publish_status or "").strip().lower()
+    offers = body.offers or []
+    has_published_offer = any(
+        isinstance(o, dict) and str(o.get("publish_status") or "").lower() == "published"
+        for o in offers
+    )
+    if publish_status != "published" and not has_published_offer:
+        return
+    try:
+        from app.services import coaching_publish
+
+        coaching_publish.publish_coach_offers(
+            coach_id=coach_id,
+            onboarding={
+                "offers": body.offers,
+                "coach_offer": body.coach_offer,
+                "publish_status": body.publish_status,
+            },
+        )
+    except Exception:  # noqa: BLE001 — never block onboarding save on publish sync
+        _LOG.exception("offer publish sync failed for coach=%s", coach_id)
 
 
 @router.post("/me/avatar")

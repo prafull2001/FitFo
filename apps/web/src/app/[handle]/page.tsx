@@ -109,6 +109,7 @@ export default async function CoachStorefrontPage({
                 key={offer.id}
                 offer={offer}
                 handle={store.handle}
+                brandName={store.brand_name}
                 checkoutEnabled={store.checkout_enabled}
               />
             ))}

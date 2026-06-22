@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
+from app.services import stripe_billing
 from app.services.coaching_db import get_coaching_supabase
 
 # Mirrors apps/coaching/app/supabase/functions/_shared/feature_flags.ts
@@ -219,19 +220,19 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             .data
             or []
         )
-        # Only surface offers that can actually be transacted (have a price), or
-        # that gate on an application (no upfront price needed to apply).
+        # Surface offers that can be transacted (have a price), or that gate on
+        # an application (no upfront price needed to apply).
         offers = [
             r
             for r in rows
-            if r.get("stripe_price_id") or r.get("offer_type") == "application"
+            if (r.get("amount_cents") or 0) > 0 or r.get("offer_type") == "application"
         ]
     except Exception:
         offers = []
 
-    # The page can show offers but should only enable Buy when the coach can
-    # actually accept charges (Connect onboarding complete).
-    checkout_enabled = bool(coach.get("stripe_charges_enabled"))
+    # Charges run on the FitFo platform account, so Buy is enabled whenever
+    # platform billing is configured — coaches don't need to connect Stripe.
+    checkout_enabled = stripe_billing.is_configured()
 
     return {
         "coach_id": coach_id,

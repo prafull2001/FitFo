@@ -2,15 +2,16 @@
 
 This is the reusable Stripe core for selling coaching on the web
 (fitfo.app/<handle>). It is deliberately isolated from FitFo's mobile billing
-(RevenueCat) per the migration audit: coaching money moves through the coach's
-OWN Stripe account via Connect, and FitFo skims an application_fee.
+(RevenueCat) per the migration audit. All coaching payments are charged on
+FitFo's OWN (platform) Stripe account; coaches are paid out separately later.
 
 Secrets use COACHING_* env names so they never collide with FitFo's OTP/other
 secrets:
 
-    COACHING_STRIPE_SECRET_KEY      sk_live_... / sk_test_...
-    COACHING_STRIPE_WEBHOOK_SECRET  whsec_...            (set after Slice 4)
-    COACHING_PUBLIC_WEB_URL         https://fitfo.app    (checkout return base)
+    COACHING_STRIPE_SECRET_KEY        sk_live_... / sk_test_...
+    COACHING_STRIPE_PUBLISHABLE_KEY   pk_live_... / pk_test_...   (embedded UI)
+    COACHING_STRIPE_WEBHOOK_SECRET    whsec_...
+    COACHING_PUBLIC_WEB_URL           https://fitfo.app           (return base)
 
 Routers call these helpers; they never touch the `stripe` SDK directly. Nothing
 here writes to the DB — persistence lives in the routers/services that call in.
@@ -59,6 +60,11 @@ def _stripe():
 
 def is_configured() -> bool:
     return bool(_env("COACHING_STRIPE_SECRET_KEY", "STRIPE_SECRET_KEY"))
+
+
+def publishable_key() -> Optional[str]:
+    """Platform publishable key for the embedded checkout UI."""
+    return _env("COACHING_STRIPE_PUBLISHABLE_KEY", "STRIPE_PUBLISHABLE_KEY")
 
 
 # ─── Connect onboarding ──────────────────────────────────────────────────
@@ -171,47 +177,54 @@ def ensure_offer_price(
 
 def create_checkout_session(
     *,
-    account_id: str,
-    platform_fee_bps: int,
     offer: Mapping[str, Any],
     customer_email: Optional[str],
     success_url: str,
     cancel_url: str,
+    return_url: Optional[str] = None,
     metadata: Mapping[str, str],
+    embedded: bool = True,
 ) -> Dict[str, str]:
-    """Create a Checkout Session on the coach's connected account.
+    """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
-    Handles all four offer types:
-      - subscription : recurring `mode=subscription`, fee via application_fee_percent
-      - one_time     : `mode=payment`, fee via application_fee_amount
-      - payment_plan : `mode=subscription` capped to N installments, then cancels
-      - application  : same as the underlying paid type; gating happens upstream
+    All funds land in the FitFo balance; coaches are paid out separately later.
+    Pricing is built inline from the offer, so no per-coach Price object is
+    needed and the coach does not have to connect Stripe for checkout to work:
+      - subscription : recurring `mode=subscription`
+      - one_time     : `mode=payment`
+      - payment_plan : `mode=subscription` tagged with installment_count
+      - application  : gated upstream (never reaches checkout)
 
-    Returns {"id": session_id, "url": checkout_url}.
+    When embedded=True (default), uses ui_mode=embedded and returns client_secret
+    so the buyer pays inside FitFo's own UI. When embedded=False, returns a
+    hosted checkout url for redirect flows.
     """
     stripe = _stripe()
-    fee_pct = platform_fee_bps / 100.0  # bps -> percent (1500 -> 15.0)
     offer_type = offer["offer_type"]
-    price_id = offer.get("stripe_price_id")
-    if not price_id:
-        raise ValueError("Offer has no stripe_price_id; publish the offer first.")
+    amount = int(offer.get("amount_cents") or 0)
+    if amount <= 0:
+        raise ValueError("Offer has no price to charge.")
+
+    recurring: Optional[Dict[str, Any]] = None
+    if offer_type in ("subscription", "payment_plan"):
+        recurring = {"interval": offer.get("billing_interval") or "month"}
+
+    price_data: Dict[str, Any] = {
+        "currency": offer.get("currency") or "usd",
+        "unit_amount": amount,
+        "product_data": {"name": offer.get("name") or "Coaching"},
+    }
+    if recurring:
+        price_data["recurring"] = recurring
 
     common: Dict[str, Any] = {
-        "line_items": [{"price": price_id, "quantity": 1}],
-        "success_url": success_url,
-        "cancel_url": cancel_url,
+        "line_items": [{"price_data": price_data, "quantity": 1}],
         "metadata": dict(metadata),
         "client_reference_id": metadata.get("offer_id"),
+        "mode": "subscription" if recurring else "payment",
     }
-    if customer_email:
-        common["customer_email"] = customer_email
-
-    if offer_type in ("subscription", "payment_plan"):
-        common["mode"] = "subscription"
-        sub_data: Dict[str, Any] = {
-            "application_fee_percent": fee_pct,
-            "metadata": dict(metadata),
-        }
+    if recurring:
+        sub_data: Dict[str, Any] = {"metadata": dict(metadata)}
         if offer_type == "payment_plan":
             installments = int(offer.get("installment_count") or 0)
             if installments < 2:
@@ -220,19 +233,25 @@ def create_checkout_session(
             # the webhook cancels the subscription once N invoices are paid.
             sub_data["metadata"]["installment_count"] = str(installments)
         common["subscription_data"] = sub_data
-        common["payment_intent_data"] = None
-    else:  # one_time (and 'application' resolves here once approved)
-        common["mode"] = "payment"
-        common["payment_intent_data"] = {
-            "application_fee_amount": round(int(offer["amount_cents"]) * platform_fee_bps / 10000),
-            "metadata": dict(metadata),
-        }
+
+    if embedded:
+        common["ui_mode"] = "embedded"
+        common["return_url"] = return_url or success_url
+    else:
+        common["success_url"] = success_url
+        common["cancel_url"] = cancel_url
+    if customer_email:
+        common["customer_email"] = customer_email
 
     session = stripe.checkout.Session.create(
-        stripe_account=account_id,  # charge on the connected account (direct charge)
         **{k: v for k, v in common.items() if v is not None},
     )
-    return {"id": session.id, "url": session.url}
+    out: Dict[str, str] = {"id": session.id}
+    if embedded:
+        out["client_secret"] = session.client_secret or ""
+    else:
+        out["url"] = session.url or ""
+    return out
 
 
 # ─── Webhook verification (used in Slice 4) ──────────────────────────────

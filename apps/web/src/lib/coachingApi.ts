@@ -221,15 +221,21 @@ export async function fetchStorefront(handle: string): Promise<CoachStorefront |
   return res.json() as Promise<CoachStorefront>;
 }
 
-/** Start Stripe Checkout for an offer; returns the URL to redirect the buyer to. */
+/**
+ * Start embedded Stripe Checkout for an offer. Returns a client_secret the web
+ * UI mounts with Stripe's EmbeddedCheckout (the buyer pays inside FitFo's UI).
+ */
 export async function startCheckout(
   offerId: string,
   email?: string,
-): Promise<{ url: string; session_id: string }> {
-  return request<{ url: string; session_id: string }>("/checkout", {
-    method: "POST",
-    body: { offer_id: offerId, email },
-  });
+): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
+  return request<{ session_id: string; client_secret: string; publishable_key: string }>(
+    "/checkout",
+    {
+      method: "POST",
+      body: { offer_id: offerId, email },
+    },
+  );
 }
 
 export interface LegalDocMeta {
