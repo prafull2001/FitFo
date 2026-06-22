@@ -20,12 +20,14 @@ import type {
 } from "../types";
 
 export type CustomProgramFrequency = 2 | 3 | 4 | 5 | 6 | 7;
+export type CustomProgramDurationWeeks = 4 | 6 | 8 | 10 | 12 | 14 | 16;
 export type CustomProgramSupportedGoal = "build_muscle" | "lose_fat";
 export type CustomProgramWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type CustomProgramScheduleMode = "fixed" | "flexible";
 export type CustomProgramGenerationMode = "restart" | "update";
 
 export interface CustomProgramConfig {
+  durationWeeks: CustomProgramDurationWeeks;
   frequency: CustomProgramFrequency;
   goals: CustomProgramSupportedGoal[];
   experienceLevel: ExperienceLevel;
@@ -78,7 +80,22 @@ export const CUSTOM_PROGRAM_FREQUENCIES: readonly CustomProgramFrequency[] = [
 ] as const;
 
 export const CUSTOM_PROGRAM_BADGE_LABEL = "Multi-Month Program";
-export const CUSTOM_PROGRAM_TOTAL_WEEKS = 10;
+export const CUSTOM_PROGRAM_DURATION_OPTIONS: readonly CustomProgramDurationWeeks[] = [
+  4,
+  6,
+  8,
+  10,
+  12,
+  14,
+  16,
+] as const;
+export const CUSTOM_PROGRAM_MIN_WEEKS = CUSTOM_PROGRAM_DURATION_OPTIONS[0];
+export const CUSTOM_PROGRAM_MAX_WEEKS =
+  CUSTOM_PROGRAM_DURATION_OPTIONS[CUSTOM_PROGRAM_DURATION_OPTIONS.length - 1];
+export const CUSTOM_PROGRAM_DEFAULT_DURATION_WEEKS: CustomProgramDurationWeeks =
+  8;
+export const CUSTOM_PROGRAM_LEGACY_DURATION_WEEKS: CustomProgramDurationWeeks =
+  10;
 
 export const CUSTOM_PROGRAM_WEEKDAY_LABELS: Record<
   CustomProgramWeekday,
@@ -461,9 +478,35 @@ export function getSupportedProgramGoalsFromOnboarding(
   return next;
 }
 
+export function isCustomProgramDurationWeeks(
+  value: number | null | undefined,
+): value is CustomProgramDurationWeeks {
+  return CUSTOM_PROGRAM_DURATION_OPTIONS.includes(
+    value as CustomProgramDurationWeeks,
+  );
+}
+
+export function coerceCustomProgramDurationWeeks(
+  value: number | null | undefined,
+  fallback: CustomProgramDurationWeeks = CUSTOM_PROGRAM_DEFAULT_DURATION_WEEKS,
+): CustomProgramDurationWeeks {
+  return isCustomProgramDurationWeeks(value) ? value : fallback;
+}
+
+export function getCustomProgramDurationOptions(
+  minimumWeeks: number = CUSTOM_PROGRAM_MIN_WEEKS,
+): CustomProgramDurationWeeks[] {
+  return CUSTOM_PROGRAM_DURATION_OPTIONS.filter(
+    (durationWeeks) => durationWeeks >= minimumWeeks,
+  );
+}
+
 export function validateCustomProgramConfig(
   config: CustomProgramConfig,
 ): string | null {
+  if (!isCustomProgramDurationWeeks(config.durationWeeks)) {
+    return `Choose a program length from ${CUSTOM_PROGRAM_MIN_WEEKS} to ${CUSTOM_PROGRAM_MAX_WEEKS} weeks.`;
+  }
   if (!CUSTOM_PROGRAM_FREQUENCIES.includes(config.frequency)) {
     return "Choose a weekly frequency from 2 to 7 days.";
   }
@@ -515,6 +558,10 @@ export async function readStoredCustomProgramRecord(
     }
     parsed.config = {
       ...parsed.config,
+      durationWeeks: coerceCustomProgramDurationWeeks(
+        parsed.config.durationWeeks,
+        CUSTOM_PROGRAM_LEGACY_DURATION_WEEKS,
+      ),
       availableEquipment: resolveProgramEquipment(parsed.config),
     };
     return parsed;
@@ -788,7 +835,10 @@ function describeWorkout(template: WorkoutTemplate, config: CustomProgramConfig)
 }
 
 export function getProgramCurrentWeek(
-  record: Pick<StoredCustomProgramRecord, "startDateIso"> | null | undefined,
+  record:
+    | Pick<StoredCustomProgramRecord, "config" | "startDateIso">
+    | null
+    | undefined,
   now: Date = new Date(),
 ): number {
   if (!record?.startDateIso) {
@@ -804,9 +854,13 @@ export function getProgramCurrentWeek(
     0,
     Math.floor((today.getTime() - startMs) / (1000 * 60 * 60 * 24)),
   );
+  const durationWeeks = coerceCustomProgramDurationWeeks(
+    record.config?.durationWeeks,
+    CUSTOM_PROGRAM_LEGACY_DURATION_WEEKS,
+  );
   return Math.max(
     1,
-    Math.min(CUSTOM_PROGRAM_TOTAL_WEEKS, Math.floor(elapsedDays / 7) + 1),
+    Math.min(durationWeeks, Math.floor(elapsedDays / 7) + 1),
   );
 }
 
@@ -829,7 +883,12 @@ export function buildCustomProgramScheduledWorkouts(
     generationMode === "update"
       ? getProgramCurrentWeek(options?.existingProgram, options?.startDate)
       : 1;
-  const weeksToSchedule = CUSTOM_PROGRAM_TOTAL_WEEKS - startWeek + 1;
+  if (startWeek > config.durationWeeks) {
+    throw new Error(
+      `Your program is already in Week ${startWeek}. Choose ${startWeek} or more weeks.`,
+    );
+  }
+  const weeksToSchedule = config.durationWeeks - startWeek + 1;
   const count = config.frequency * weeksToSchedule;
   const startDate = options?.startDate ?? new Date();
   const dates =
@@ -853,7 +912,7 @@ export function buildCustomProgramScheduledWorkouts(
       description: describeWorkout(template, config),
       meta_left:
         exerciseCount === 1 ? "1 exercise" : `${exerciseCount} exercises`,
-      meta_right: `Week ${week} of ${CUSTOM_PROGRAM_TOTAL_WEEKS}`,
+      meta_right: `Week ${week} of ${config.durationWeeks}`,
       badge_label: CUSTOM_PROGRAM_BADGE_LABEL,
       workout_plan: plan,
     };

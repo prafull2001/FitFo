@@ -488,6 +488,7 @@ export function RecoveryMapScreen({
       {profile ? (
         <CustomProgramBuilderModal
           initialConfig={storedProgram?.config ?? null}
+          initialProgram={storedProgram}
           generationMode={builderGenerationMode}
           onClose={() => setIsBuilderVisible(false)}
           onGenerate={handleGenerateProgram}
