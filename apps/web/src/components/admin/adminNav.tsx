@@ -3,6 +3,7 @@ import {
   Bell,
   BookOpen,
   ClipboardCheck,
+  DollarSign,
   Dumbbell,
   Home,
   Star,
@@ -48,6 +49,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Create coaches and set dashboard passwords.",
+  },
+  {
+    label: "Payouts",
+    href: "/admin/coaching/payouts",
+    icon: DollarSign,
+    description: "Track every transaction and what each creator is owed.",
   },
   {
     label: "Library",
