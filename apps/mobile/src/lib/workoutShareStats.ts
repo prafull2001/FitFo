@@ -139,26 +139,35 @@ export function getSessionHighlightSets(
       }
 
       const weight = parseLoggedNumber(set.loggedWeight);
-      const reps = parseLoggedNumber(set.loggedReps);
-      if (weight == null || reps == null || weight <= 0 || reps <= 0) {
-        continue;
-      }
+      const loggedReps = parseLoggedNumber(set.loggedReps);
+      const reps = loggedReps ?? set.targetReps ?? 0;
+      const hasWeight = weight != null && weight > 0;
+      const hasReps = reps > 0;
+      const hasDuration = (set.targetDurationSec ?? 0) > 0;
 
-      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      const weightLbs = hasWeight ? toWeightLbs(weight as number, set.weightUnit) : 0;
       const roundedReps = Math.round(reps);
       const isPersonalRecord = exerciseKey
-        ? setBeatsPreviousRecord(weightLbs, exerciseKey, setIndex + 1, lookup)
+        ? hasWeight && setBeatsPreviousRecord(weightLbs, exerciseKey, setIndex + 1, lookup)
         : false;
+      const valueLabel = hasWeight && hasReps
+        ? `${formatLoggedWeight(weight as number, set.weightUnit)} × ${roundedReps}`
+        : hasReps
+          ? `${roundedReps} reps`
+          : `${Math.max(1, Math.round((set.targetDurationSec ?? 0) / 60))} min`;
+      const displayValue = hasWeight || hasReps || hasDuration
+        ? valueLabel
+        : set.label?.trim() || `Set ${setIndex + 1}`;
       const candidate = {
         id: `${exercise.id}:${set.id}`,
         exerciseName: exercise.name,
-        valueLabel: `${formatLoggedWeight(weight, set.weightUnit)} × ${roundedReps}${
+        valueLabel: `${displayValue}${
           isPersonalRecord ? " · PR" : ""
         }`,
         isPersonalRecord,
         weightLbs,
         reps: roundedReps,
-        score: weightLbs * 1000 + roundedReps,
+        score: weightLbs * 1000 + roundedReps + (hasDuration ? 1 : 0),
       };
 
       if (!bestForExercise || candidate.score > bestForExercise.score) {

@@ -144,7 +144,7 @@ export function ShareCustomizerModal({
             ) : (
               <View style={styles.photoPlaceholder}>
                 <Ionicons color={MUTED} name="image-outline" size={28} />
-                <Text style={styles.photoPlaceholderText}>Choose a gym photo to preview</Text>
+                <Text style={styles.photoPlaceholderText}>CHOOSE A GYM PHOTO TO PREVIEW</Text>
               </View>
             )}
             <View
@@ -202,7 +202,7 @@ export function ShareCustomizerModal({
           >
             {stats.highlightSets.length > 0 ? (
               <View style={styles.highlightSection}>
-                <Text style={styles.sectionTitle}>FEATURE A TOP SET</Text>
+                <Text style={styles.sectionTitle}>CHOOSE A SET TO DISPLAY</Text>
                 {stats.highlightSets.map((set) => (
                   <HighlightRow
                     key={set.id}
@@ -367,14 +367,16 @@ const styles = StyleSheet.create({
   photoPlaceholder: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
+    justifyContent: "flex-start",
+    gap: 8,
+    paddingTop: 24,
     backgroundColor: "#15191F",
   },
   photoPlaceholderText: {
-    fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 1.6,
+    color: "rgba(147, 154, 166, 0.88)",
   },
   sheet: {
     width: "100%",

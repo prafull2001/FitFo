@@ -38,13 +38,16 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
             {highlightedSet ? (
               <View style={styles.topSet}>
                 <Text style={styles.topSetLabel}>★ TOP SET</Text>
-                <Text numberOfLines={1} style={styles.topSetValue}>
-                  {highlightedSet.exerciseName} · {highlightedSet.valueLabel}
+                <Text numberOfLines={1} style={styles.topSetName}>
+                  {highlightedSet.exerciseName}
+                </Text>
+                <Text numberOfLines={1} style={styles.topSetDetail}>
+                  {highlightedSet.valueLabel}
                 </Text>
               </View>
             ) : null}
 
-            <Ionicons color={ORANGE} name="barbell-outline" size={29} />
+            <Ionicons color={ORANGE} name="barbell" size={34} />
           </View>
 
           <View style={styles.brandLockup}>
@@ -89,31 +92,31 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "transparent",
     paddingHorizontal: 20,
-    paddingTop: 72,
-    paddingBottom: 26,
+    paddingTop: 84,
+    paddingBottom: 30,
   },
   statsStack: {
     width: "100%",
     alignItems: "center",
-    gap: 28,
+    gap: 32,
   },
   statRead: {
     alignItems: "center",
     gap: 3,
   },
   statLabel: {
-    fontFamily: F.semiBold,
-    fontSize: 11,
-    letterSpacing: 2.5,
-    color: "rgba(255, 248, 245, 0.82)",
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 2.8,
+    color: "rgba(255, 248, 245, 0.9)",
     textAlign: "center",
     ...textShadow,
   },
   statValue: {
     maxWidth: "100%",
-    fontFamily: F.condensedBold,
-    fontSize: 48,
-    lineHeight: 52,
+    fontFamily: F.condensedBlack,
+    fontSize: 58,
+    lineHeight: 62,
     color: "#FFF8F5",
     letterSpacing: -1.1,
     textAlign: "center",
@@ -123,23 +126,32 @@ const styles = StyleSheet.create({
     width: "100%",
     alignItems: "center",
     gap: 6,
-    marginTop: 4,
+    marginTop: 7,
   },
   topSetLabel: {
-    fontFamily: F.semiBold,
-    fontSize: 11,
-    letterSpacing: 2.8,
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 3,
     color: ORANGE,
     textAlign: "center",
     ...textShadow,
   },
-  topSetValue: {
+  topSetName: {
+    width: "100%",
+    fontFamily: F.condensedBlack,
+    fontSize: 30,
+    lineHeight: 34,
+    color: "#FFF8F5",
+    letterSpacing: -0.6,
+    textAlign: "center",
+    ...textShadow,
+  },
+  topSetDetail: {
     width: "100%",
     fontFamily: F.semiBold,
-    fontSize: 19,
-    lineHeight: 24,
-    color: "#FFF8F5",
-    letterSpacing: -0.25,
+    fontSize: 18,
+    lineHeight: 23,
+    color: "rgba(255, 248, 245, 0.94)",
     textAlign: "center",
     ...textShadow,
   },
