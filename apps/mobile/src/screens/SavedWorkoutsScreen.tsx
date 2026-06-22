@@ -1177,7 +1177,7 @@ export function SavedWorkoutsScreen({
               pressed ? styles.bentoPressed : null,
             ]}
           >
-            <Ionicons color={accent} name="add" size={24} />
+            <Ionicons color="#FFFFFF" name="add" size={24} />
           </Pressable>
         </View>
       </View>
@@ -1538,13 +1538,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.primary,
+      borderWidth: 1,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.1)"
-          : "rgba(20, 32, 85, 0.1)",
-      ...theme.shadows.softCard,
+          ? "rgba(255, 255, 255, 0.12)"
+          : "rgba(255, 255, 255, 0.35)",
+      ...theme.shadows.primary,
     },
     eyebrow: {
       color: theme.colors.primary,

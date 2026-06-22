@@ -209,11 +209,13 @@ function RecordingOrb({
   paused,
   accent,
   level,
+  onPress,
 }: {
   active: boolean;
   paused: boolean;
   accent: string;
   level: number;
+  onPress: () => void;
 }) {
   const ring1 = useRef(new Animated.Value(0)).current;
   const ring2 = useRef(new Animated.Value(0)).current;
@@ -297,7 +299,15 @@ function RecordingOrb({
   const liveScale = active && !paused ? 1 + Math.min(0.12, level * 0.12) : 1;
 
   return (
-    <View style={stylesWave.orbWrap}>
+    <Pressable
+      accessibilityLabel={paused ? "Resume recording" : "Pause recording"}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        stylesWave.orbWrap,
+        pressed ? { opacity: 0.92, transform: [{ scale: 0.98 }] } : null,
+      ]}
+    >
       <Animated.View
         style={[
           stylesWave.orbRing,
@@ -322,9 +332,9 @@ function RecordingOrb({
           },
         ]}
       >
-        <Ionicons color="#FFFFFF" name={paused ? "pause" : "mic"} size={40} />
+        <Ionicons color="#FFFFFF" name={paused ? "play" : "mic"} size={40} />
       </Animated.View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -629,6 +639,7 @@ export function VoiceWorkoutButton({
             accent={accent}
             active={isLiveRecording}
             level={normalizeMetering(recorderState.metering)}
+            onPress={togglePause}
             paused={isPaused}
           />
 
@@ -649,7 +660,7 @@ export function VoiceWorkoutButton({
           </View>
 
           <Text style={styles.recordHint} translate={false}>
-            Speak naturally — say exercises, sets, and reps.
+            Speak naturally. Say exercises, sets, and reps.
           </Text>
           <Text style={styles.recordHintExample} translate={false}>
             “{EXAMPLE_PHRASES[1]}”
@@ -661,7 +672,7 @@ export function VoiceWorkoutButton({
             accessibilityLabel="Cancel recording"
             onPress={cancelEverything}
             style={({ pressed }) => [
-              styles.textControl,
+              styles.controlCancelSlot,
               pressed ? styles.controlPressed : null,
             ]}
           >
@@ -679,25 +690,10 @@ export function VoiceWorkoutButton({
               pressed ? styles.controlPressed : null,
             ]}
           >
-            <Ionicons color="#FFFFFF" name="checkmark" size={22} />
+            <Ionicons color="#FFFFFF" name="checkmark" size={20} />
             <Text style={styles.doneBtnText} translate={false}>
               Done
             </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityLabel={isPaused ? "Resume recording" : "Pause recording"}
-            onPress={togglePause}
-            style={({ pressed }) => [
-              styles.pauseOrb,
-              pressed ? styles.controlPressed : null,
-            ]}
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name={isPaused ? "play" : "pause"}
-              size={22}
-            />
           </Pressable>
         </View>
       </View>
@@ -938,13 +934,14 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       maxWidth: 300,
     },
     doneBtn: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      paddingHorizontal: 28,
-      height: 60,
-      borderRadius: 30,
+      gap: 6,
+      paddingHorizontal: 20,
+      height: 52,
+      borderRadius: 26,
       shadowColor: colors.primary,
       shadowOpacity: 0.32,
       shadowRadius: 16,
@@ -954,7 +951,7 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     doneBtnText: {
       color: "#FFFFFF",
       fontFamily: F.bold,
-      fontSize: 17,
+      fontSize: 16,
     },
     sheetEyebrow: {
       color: colors.primary,
@@ -1050,28 +1047,25 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       width: "100%",
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
+      gap: 16,
       paddingTop: 8,
     },
-    textControl: {
-      paddingVertical: 12,
-      paddingHorizontal: 4,
-      minWidth: 72,
-    },
-    textControlLabel: {
-      color: colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 15,
-    },
-    pauseOrb: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
+    controlCancelSlot: {
+      height: 52,
+      minWidth: 52,
+      paddingHorizontal: 18,
+      borderRadius: 26,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.borderSoft,
+    },
+    textControlLabel: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+      lineHeight: 20,
     },
     stopOrb: {
       width: 72,
