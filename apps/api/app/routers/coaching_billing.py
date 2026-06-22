@@ -128,6 +128,26 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     }
 
 
+@router.get("/checkout/status")
+def checkout_status(session_id: str) -> Dict[str, Any]:
+    """Post-checkout poll for the success page: returns the claim code once the
+    webhook has recorded the paid entitlement."""
+    from app.services import coaching_client
+
+    try:
+        ent = coaching_client.get_entitlement_by_session(session_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if ent is None or not ent.get("claim_code"):
+        # Webhook may not have landed yet; tell the client to keep polling.
+        return {"ready": False}
+    return {
+        "ready": True,
+        "claim_code": ent["claim_code"],
+        "claimed": bool(ent.get("claimed_at")),
+    }
+
+
 @router.post("/me/billing/publish")
 def publish_my_offers(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """Commit the coach's onboarding draft offers into the billable catalog."""

@@ -162,6 +162,100 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     return res.data[0]
 
 
+def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
+    """Look up a paid entitlement by Stripe Checkout session id (success page)."""
+    if not session_id:
+        return None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_entitlements")
+        .select("id, claim_code, claimed_at, status")
+        .eq("stripe_checkout_session_id", session_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
+    """Redeem a claim code: attach the entitlement to this FitFo profile and
+    create/link the coach's roster row (coaching_clients). Idempotent for the
+    same profile."""
+    normalized = (code or "").strip().upper().replace("-", "").replace(" ", "")
+    if not normalized:
+        raise ValueError("code_required")
+
+    supa = get_coaching_supabase()
+    ent = (
+        supa.table("coaching_entitlements")
+        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email")
+        .eq("claim_code", normalized)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not ent:
+        raise LookupError("invalid_code")
+    entitlement = ent[0]
+
+    # Already claimed?
+    existing_profile = entitlement.get("profile_id")
+    if existing_profile and existing_profile != profile_id:
+        raise PermissionError("code_already_claimed")
+
+    coach_id = entitlement.get("coach_id")
+    now = "now()"
+
+    # Reuse an existing client row for this profile, else create one so the coach
+    # sees the buyer in their cohort. (One profile = one client, per migration 038.)
+    client = get_client_by_profile(profile_id)
+    if client is None:
+        prof = None
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            prof = get_profile_by_id(profile_id)
+        except Exception:
+            prof = None
+        # coaching_clients.email is NOT NULL + unique per coach. Prefer a real
+        # email, else a stable per-profile placeholder so the row is unique.
+        email = (
+            (prof or {}).get("email")
+            or entitlement.get("email")
+            or f"{profile_id}@app.fitfo"
+        )
+        insert = {
+            "coach_id": coach_id,
+            "profile_id": profile_id,
+            "email": str(email).strip().lower(),
+            "name": (prof or {}).get("full_name") or "Fitfo client",
+            "status": "active",
+            "linked_at": now,
+        }
+        created = supa.table("coaching_clients").insert(insert).execute().data
+        client = created[0] if created else None
+    elif not client.get("coach_id") and coach_id:
+        supa.table("coaching_clients").update({"coach_id": coach_id}).eq(
+            "id", client["id"]
+        ).execute()
+
+    client_id = (client or {}).get("id")
+
+    supa.table("coaching_entitlements").update(
+        {
+            "profile_id": profile_id,
+            "client_id": client_id,
+            "access_active": True,
+            "status": "active",
+            "claimed_at": now,
+            "updated_at": now,
+        }
+    ).eq("id", entitlement["id"]).execute()
+
+    return {"claimed": True, "coach": _coach_public(coach_id)}
+
+
 # ── Coach-side: link + search ───────────────────────────────────────────
 
 

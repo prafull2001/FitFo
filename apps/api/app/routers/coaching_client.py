@@ -23,6 +23,10 @@ class WorkoutCompleteRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
 
 
+class ClaimRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=24)
+
+
 class CheckinRequest(BaseModel):
     date: Optional[str] = None
     workout_completed: Optional[str] = None
@@ -45,6 +49,26 @@ def client_me(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load coaching: {exc}") from exc
+
+
+@router.post("/claim")
+def claim_coaching(
+    body: ClaimRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Redeem a coaching claim code to link this account to the coach + offer."""
+    try:
+        return coaching_client.claim_entitlement(profile_id, body.code)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="code_required")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="invalid_code")
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="code_already_claimed")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not claim code: {exc}") from exc
 
 
 @router.post("/workout-complete")

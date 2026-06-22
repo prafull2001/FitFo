@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
@@ -21,6 +22,7 @@ interface CoachingScreenProps {
   onRefresh: () => void;
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
   onCheckin: () => Promise<void>;
+  onClaimCode?: (code: string) => Promise<void>;
   themeMode?: ThemeMode;
 }
 
@@ -31,6 +33,7 @@ export function CoachingScreen({
   onRefresh,
   onCompleteWorkout,
   onCheckin,
+  onClaimCode,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -41,6 +44,26 @@ export function CoachingScreen({
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [checkinBusy, setCheckinBusy] = useState(false);
   const [checkedIn, setCheckedIn] = useState(false);
+  const [claimCode, setClaimCode] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+
+  const submitClaim = async () => {
+    const code = claimCode.trim();
+    if (!code || claimBusy || !onClaimCode) return;
+    setClaimBusy(true);
+    setClaimError(null);
+    try {
+      await onClaimCode(code);
+      setClaimCode("");
+    } catch (e) {
+      setClaimError(
+        e instanceof Error && e.message ? e.message : "That code didn't work. Check and retry.",
+      );
+    } finally {
+      setClaimBusy(false);
+    }
+  };
 
   const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
   const week = me?.program?.weeks?.[weekIndex] ?? me?.program?.weeks?.[0] ?? null;
@@ -100,11 +123,43 @@ export function CoachingScreen({
       ) : !me?.linked ? (
         <View style={styles.emptyCard}>
           <View style={styles.emptyCopy}>
-            <Text style={styles.emptyTitle}>Not connected yet</Text>
+            <Text style={styles.emptyTitle}>Have an access code?</Text>
             <Text style={styles.emptyBody}>
-              Share your username with your coach to get linked.
+              Enter the code from your coaching purchase to unlock your program.
             </Text>
           </View>
+
+          <View style={styles.claimRow}>
+            <TextInput
+              value={claimCode}
+              onChangeText={(t) => setClaimCode(t.toUpperCase())}
+              placeholder="XXXX-XXXX"
+              placeholderTextColor={theme.colors.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!claimBusy}
+              style={styles.claimInput}
+              onSubmitEditing={() => void submitClaim()}
+              returnKeyType="done"
+            />
+            <Pressable
+              disabled={claimBusy || !claimCode.trim()}
+              onPress={() => void submitClaim()}
+              style={[
+                styles.claimBtn,
+                claimBusy || !claimCode.trim() ? styles.claimBtnDisabled : null,
+              ]}
+            >
+              {claimBusy ? (
+                <ActivityIndicator color={theme.colors.surface} size="small" />
+              ) : (
+                <Text style={styles.claimBtnText}>Unlock</Text>
+              )}
+            </Pressable>
+          </View>
+          {claimError ? <Text style={styles.claimError}>{claimError}</Text> : null}
+
+          <Text style={styles.claimDivider}>or share your username with your coach</Text>
           {me?.my_username ? (
             <View style={styles.usernameBox}>
               <Text style={styles.usernameLabel}>Your username</Text>
@@ -278,6 +333,52 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
       fontSize: 13,
       lineHeight: 18,
+    },
+    claimRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    claimInput: {
+      flex: 1,
+      height: 48,
+      borderRadius: 14,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 14,
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 16,
+      letterSpacing: 2,
+    },
+    claimBtn: {
+      height: 48,
+      borderRadius: 14,
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 88,
+    },
+    claimBtnDisabled: { opacity: 0.4 },
+    claimBtnText: {
+      color: theme.colors.surface,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    claimError: {
+      color: theme.colors.error,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 12,
+    },
+    claimDivider: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 12,
+      textAlign: "center",
     },
     usernameBox: {
       borderRadius: 16,

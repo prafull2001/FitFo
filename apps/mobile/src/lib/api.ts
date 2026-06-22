@@ -1119,6 +1119,20 @@ export async function fetchCoachingClientMe(
   });
 }
 
+export async function claimCoaching(
+  accessToken: string,
+  code: string,
+): Promise<{ claimed: boolean; coach?: { name?: string; brand_name?: string } | null }> {
+  return request<{ claimed: boolean; coach?: { name?: string; brand_name?: string } | null }>(
+    "/coaching/client/claim",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ code }),
+    },
+  );
+}
+
 export async function completeCoachingWorkout(
   accessToken: string,
   body: { week?: number; day?: number; name?: string },

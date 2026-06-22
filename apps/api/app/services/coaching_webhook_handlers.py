@@ -8,6 +8,7 @@ truth for access) and dedupe by event id via coaching_stripe_events.
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
@@ -15,9 +16,34 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
+# Unambiguous alphabet (no 0/O/1/I) for human-typed claim codes.
+_CLAIM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _generate_claim_code(length: int = 8) -> str:
+    return "".join(secrets.choice(_CLAIM_ALPHABET) for _ in range(length))
+
+
+def _unique_claim_code() -> str:
+    supa = get_coaching_supabase()
+    for _ in range(6):
+        code = _generate_claim_code()
+        hit = (
+            supa.table("coaching_entitlements")
+            .select("id")
+            .eq("claim_code", code)
+            .limit(1)
+            .execute()
+            .data
+        )
+        if not hit:
+            return code
+    # Extremely unlikely; widen the space rather than fail the webhook.
+    return _generate_claim_code(10)
 
 
 def _event_seen(event_id: str) -> bool:
@@ -43,40 +69,52 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
     metadata = session.get("metadata") or {}
     coach_id = metadata.get("coach_id")
     offer_id = metadata.get("offer_id")
+    if not coach_id:
+        _LOG.warning("checkout.session.completed missing coach_id: %s", session.get("id"))
+        return
+
+    # Email is captured for receipts/support only — it is NOT the link key.
+    # The buyer attaches their FitFo profile later via the claim code.
     email = (session.get("customer_details") or {}).get("email") or session.get(
         "customer_email"
     )
-    if not coach_id or not email:
-        _LOG.warning("checkout.session.completed missing coach_id/email: %s", session.get("id"))
-        return
 
     supa = get_coaching_supabase()
     now = _now_iso()
+    session_id = session.get("id")
+
+    existing = (
+        supa.table("coaching_entitlements")
+        .select("id, claim_code")
+        .eq("stripe_checkout_session_id", session_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
         "offer_id": offer_id,
-        "email": str(email).strip().lower(),
+        "email": str(email).strip().lower() if email else "",
+        # Purchase is paid/active; app access turns on once the buyer redeems
+        # the claim code (which sets profile_id and creates the roster row).
         "access_active": True,
         "status": "active",
         "stripe_customer_id": session.get("customer"),
         "stripe_subscription_id": session.get("subscription"),
-        "stripe_checkout_session_id": session.get("id"),
+        "stripe_checkout_session_id": session_id,
         "granted_at": now,
         "revoked_at": None,
         "updated_at": now,
     }
 
-    existing = (
-        supa.table("coaching_entitlements")
-        .select("id")
-        .eq("stripe_checkout_session_id", session.get("id"))
-        .limit(1)
-        .execute()
-        .data
-    )
     if existing:
+        # Preserve an already-minted code so a webhook retry keeps the same code.
+        if not existing[0].get("claim_code"):
+            payload["claim_code"] = _unique_claim_code()
         supa.table("coaching_entitlements").update(payload).eq("id", existing[0]["id"]).execute()
     else:
+        payload["claim_code"] = _unique_claim_code()
         payload["created_at"] = now
         supa.table("coaching_entitlements").insert(payload).execute()
 

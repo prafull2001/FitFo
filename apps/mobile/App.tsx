@@ -115,6 +115,7 @@ import {
   createBodyWeightEntry,
   createCompletedWorkout,
   createIngestionJob,
+  claimCoaching,
   createScheduledWorkout,
   createWorkoutPost,
   fetchCoachingClientMe,
@@ -1995,6 +1996,17 @@ export default function App() {
     await submitCoachingCheckin(accessToken, { workout_completed: "yes" });
     void loadCoachingMe(accessToken);
   }, [accessToken, loadCoachingMe]);
+
+  const handleClaimCoachingCode = useCallback(
+    async (code: string) => {
+      if (!accessToken) {
+        return;
+      }
+      await claimCoaching(accessToken, code);
+      void loadCoachingMe(accessToken);
+    },
+    [accessToken, loadCoachingMe],
+  );
 
   const handleOpenComposer = useCallback(
     (
@@ -6039,6 +6051,7 @@ export default function App() {
           }}
           onCompleteWorkout={handleCompleteCoachingWorkout}
           onCheckin={handleCoachingCheckin}
+          onClaimCode={handleClaimCoachingCode}
           themeMode={themeMode}
         />
       ) : null;

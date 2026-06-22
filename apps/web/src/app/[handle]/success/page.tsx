@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { ClaimCode } from "./ClaimCode";
+
 export default async function CheckoutSuccessPage({
   params,
   searchParams,
@@ -20,12 +22,11 @@ export default async function CheckoutSuccessPage({
           You&apos;re in
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
-          Payment received. Open the Fitfo app and sign in with the same email you used at
-          checkout to access your coaching.
+          Payment received. Use the access code below in the Fitfo app to unlock your coaching.
         </p>
-        {sessionId ? (
-          <p className="mt-4 break-all text-[12px] text-text-muted">Reference: {sessionId}</p>
-        ) : null}
+
+        {sessionId ? <ClaimCode sessionId={sessionId} /> : null}
+
         <Link
           href={`/${handle}`}
           className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
