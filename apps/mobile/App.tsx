@@ -5948,8 +5948,6 @@ export default function App() {
           isLoading={completedWorkoutsLoading}
           onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
           onOpenCoach={() => setIsCoachHubVisible(true)}
-          onOpenNotifications={handleOpenNotifications}
-          notificationUnreadCount={inboxUnreadCount}
           onOpenWorkout={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
           onRetry={() => {

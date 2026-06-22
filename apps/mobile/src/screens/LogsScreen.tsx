@@ -31,7 +31,6 @@ import {
   LOGS_PREVIEW_WORKOUTS,
 } from "../lib/logsPreviewFixtures";
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
-import { NotificationBellButton } from "../components/NotificationBellButton";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -52,8 +51,6 @@ interface LogsScreenProps {
   onDeleteCompletedSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   /** Opens the AI coach chat from History. */
   onOpenCoach?: () => void;
-  onOpenNotifications?: () => void;
-  notificationUnreadCount?: number;
   /** Row id matching an in-flight delete (shows spinner instead of trash). */
   deletingCompletedWorkoutId?: string | null;
   workouts: CompletedWorkoutRecord[];
@@ -102,8 +99,6 @@ export function LogsScreen({
   isLoading,
   onDeleteCompletedSession,
   onOpenCoach,
-  onOpenNotifications,
-  notificationUnreadCount = 0,
   onOpenWorkout,
   onResumeWorkout,
   onRetry,
@@ -249,16 +244,7 @@ export function LogsScreen({
 
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>History</Text>
-        <View style={styles.titleRow}>
-          <Text style={styles.title}>Progress</Text>
-          {onOpenNotifications ? (
-            <NotificationBellButton
-              onPress={onOpenNotifications}
-              themeMode={themeMode}
-              unreadCount={notificationUnreadCount}
-            />
-          ) : null}
-        </View>
+        <Text style={styles.title}>Progress</Text>
       </View>
 
       <View style={styles.progressStack}>
@@ -569,11 +555,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 4,
       paddingHorizontal: 2,
       marginTop: 4,
-    },
-    titleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
     },
     eyebrow: {
       color: theme.colors.primary,
