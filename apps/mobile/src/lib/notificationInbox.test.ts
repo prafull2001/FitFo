@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  countUnreadInboxNotifications,
+  inboxItemFromPushPayload,
+  inboxItemFromWorkoutReady,
+} from "./notificationInbox";
+import type { InboxNotification } from "./notificationInbox";
+
+describe("notificationInbox helpers", () => {
+  it("maps import-ready push payloads to workout inbox items", () => {
+    const item = inboxItemFromPushPayload({
+      title: "Your workout's ready.",
+      body: "Upper is built. Tap to schedule or save it.",
+      data: { kind: "ingestion-ready", jobId: "job-1" },
+    });
+
+    expect(item).toMatchObject({
+      category: "workout",
+      dedupeKey: "import-job-1",
+      action: { type: "import", jobId: "job-1" },
+    });
+  });
+
+  it("builds workout-ready inbox items with stable dedupe keys", () => {
+    const item = inboxItemFromWorkoutReady({
+      title: "Your workout is ready",
+      body: "Upper is built.",
+      jobId: "job-2",
+    });
+
+    expect(item.dedupeKey).toBe("import-job-2");
+  });
+
+  it("counts unread notifications", () => {
+    const rows: InboxNotification[] = [
+      {
+        id: "1",
+        category: "system",
+        title: "A",
+        body: "B",
+        createdAt: new Date().toISOString(),
+        readAt: null,
+        action: { type: "none" },
+      },
+      {
+        id: "2",
+        category: "system",
+        title: "C",
+        body: "D",
+        createdAt: new Date().toISOString(),
+        readAt: new Date().toISOString(),
+        action: { type: "none" },
+      },
+    ];
+
+    expect(countUnreadInboxNotifications(rows)).toBe(1);
+  });
+});

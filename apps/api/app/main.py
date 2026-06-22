@@ -33,11 +33,13 @@ from app.routers import (
     ingest,
     jobs,
     lift_history,
+    referrals,
     revenuecat,
     saved_workouts,
     scheduled_workouts,
     voice_workouts,
     webhooks,
+    whop_webhooks,
     workout_posts,
 )
 from app.services import notification_scheduler
@@ -109,6 +111,7 @@ app.include_router(coaching_admin.router)
 app.include_router(coaching_client.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
+app.include_router(referrals.router)
 app.include_router(body_weight.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
@@ -118,6 +121,10 @@ app.include_router(admin_notifications.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
 app.include_router(revenuecat.router)
+# Whop webhook receiver, exposed at both /webhooks/whop (existing convention)
+# and /api/v1/webhooks/whop (path requested for the Whop dashboard).
+app.include_router(whop_webhooks.router)
+app.include_router(whop_webhooks.router, prefix="/api/v1")
 
 
 @app.get("/health")

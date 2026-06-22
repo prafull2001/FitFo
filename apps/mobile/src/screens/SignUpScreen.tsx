@@ -18,13 +18,15 @@ import { AppleSignInButton } from "../components/AppleSignInButton";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface SignUpScreenProps {
-  onCreateAccount: (fullName: string, phone: string) => void;
+  onCreateAccount: (fullName: string, phone: string, inviteCode?: string) => void;
   onAppleSignIn: () => void;
   onSwitchToLogin: () => void;
   error?: string | null;
   notice?: string | null;
   initialFullName?: string;
   initialPhoneNumber?: string;
+  /** Prefilled invite code (e.g. from a fitfo.app/i/<code> universal link). */
+  initialInviteCode?: string;
   isSubmitting?: boolean;
   isAppleSubmitting?: boolean;
   themeMode?: ThemeMode;
@@ -38,12 +40,16 @@ export function SignUpScreen({
   notice,
   initialFullName,
   initialPhoneNumber,
+  initialInviteCode,
   isSubmitting = false,
   isAppleSubmitting = false,
   themeMode = "light",
 }: SignUpScreenProps) {
   const [fullName, setFullName] = useState(initialFullName || "");
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber || "");
+  const [inviteCode, setInviteCode] = useState(initialInviteCode || "");
+  // Auto-expand the invite field when a code arrived via deep link.
+  const [inviteOpen, setInviteOpen] = useState(Boolean(initialInviteCode));
   const [agreed, setAgreed] = useState(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -56,6 +62,13 @@ export function SignUpScreen({
   useEffect(() => {
     setPhoneNumber(initialPhoneNumber || "");
   }, [initialPhoneNumber]);
+
+  useEffect(() => {
+    if (initialInviteCode) {
+      setInviteCode(initialInviteCode);
+      setInviteOpen(true);
+    }
+  }, [initialInviteCode]);
 
   return (
     <KeyboardAvoidingView
@@ -130,6 +143,32 @@ export function SignUpScreen({
             </View>
           </View>
 
+          {inviteOpen ? (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Invite code</Text>
+              <View style={styles.inputShell}>
+                <Ionicons color={theme.colors.primary} name="gift-outline" size={20} />
+                <TextInput
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  onChangeText={(t) => setInviteCode(t.toUpperCase())}
+                  placeholder="FRIEND-CODE"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.input}
+                  value={inviteCode}
+                />
+              </View>
+              <Text style={styles.inviteHint}>
+                Enter a friend&apos;s code and you both get a free month of Pro.
+              </Text>
+            </View>
+          ) : (
+            <Pressable onPress={() => setInviteOpen(true)} style={styles.inviteToggle}>
+              <Ionicons color={theme.colors.primary} name="gift-outline" size={16} />
+              <Text style={styles.inviteToggleText}>Have an invite code?</Text>
+            </Pressable>
+          )}
+
           <Pressable onPress={() => setAgreed((current) => !current)} style={styles.termsRow}>
             <View style={[styles.checkbox, agreed ? styles.checkboxChecked : null]}>
               {agreed ? (
@@ -156,7 +195,13 @@ export function SignUpScreen({
 
           <Pressable
             disabled={!canSubmit}
-            onPress={() => onCreateAccount(fullName.trim(), phoneNumber.trim())}
+            onPress={() =>
+              onCreateAccount(
+                fullName.trim(),
+                phoneNumber.trim(),
+                inviteCode.trim() || undefined,
+              )
+            }
             style={({ pressed }) => [
               styles.primaryButton,
               !canSubmit ? styles.primaryButtonDisabled : null,
@@ -293,6 +338,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       color: theme.colors.textPrimary,
       fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    inviteHint: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      paddingHorizontal: 4,
+    },
+    inviteToggle: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 4,
+    },
+    inviteToggleText: {
+      color: theme.colors.primary,
+      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },

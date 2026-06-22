@@ -53,6 +53,8 @@ interface ProfileScreenProps {
   userId?: string | null;
   onOpenCreator?: (creator: CreatorWorkoutCatalog) => void;
   onBrowseCreators?: () => void;
+  /** Opens the dedicated referral screen (Invite Friends card). */
+  onOpenReferrals?: () => void;
 }
 
 export function ProfileScreen({
@@ -70,6 +72,7 @@ export function ProfileScreen({
   userId = null,
   onOpenCreator,
   onBrowseCreators,
+  onOpenReferrals,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
 
@@ -285,6 +288,21 @@ export function ProfileScreen({
             themeMode={themeMode}
             userId={userId}
           />
+        ) : null}
+
+        {onOpenReferrals ? (
+          <Pressable onPress={onOpenReferrals} style={styles.inviteCard}>
+            <View style={styles.inviteIconWrap}>
+              <Ionicons color={theme.colors.primary} name="gift" size={20} />
+            </View>
+            <View style={styles.inviteTextWrap}>
+              <Text style={styles.inviteTitle}>Invite friends</Text>
+              <Text style={styles.inviteBody} numberOfLines={2}>
+                Give a month, get a month of Fitfo Pro.
+              </Text>
+            </View>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
+          </Pressable>
         ) : null}
 
         <WorkoutContributionGraph graph={contributionGraph} themeMode={themeMode} />
@@ -569,6 +587,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     feedLoading: {
       paddingVertical: 20,
       alignItems: "center",
+    },
+    inviteCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    inviteIconWrap: {
+      width: 44,
+      height: 44,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(255, 111, 34, 0.10)",
+    },
+    inviteTextWrap: { flex: 1, gap: 3, minWidth: 0 },
+    inviteTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    inviteBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     postsEmptyState: {
       alignItems: "center",

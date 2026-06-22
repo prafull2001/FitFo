@@ -91,7 +91,13 @@ Rules:
 - "confidence" is your 0..1 confidence that you understood the request well
   enough to build a safe workout. If the request is vague (e.g. "make me a
   workout" with no focus), set intent "unclear", add a question to missingInfo,
-  and use a low confidence."""
+  and use a low confidence.
+- DURATION: if the user gives a target time, set "durationMinutes" to it and
+  size the workout to fit. Estimate each exercise as about
+  0.75 min setup + sets × (reps × 0.06 min + rest_seconds / 60). Choose the
+  number of exercises, sets, reps, and rest so the TOTAL lands within ~10% of
+  the target. Prefer adjusting exercise count and sets to hit the target rather
+  than overshooting; it is better to be slightly under than over."""
 
 
 # ── Result type ───────────────────────────────────────────────────────────────
@@ -342,17 +348,31 @@ def _normalize_exercise(raw: Mapping[str, Any], entry: cat.ExerciseEntry) -> dic
     }
 
 
-def _estimate_exercise_minutes(sets: int) -> int:
-    """Per-exercise budget: 2 sets → 8 min, 3 → 10, 4 → 12 (4 + 2×sets)."""
-    normalized = max(1, int(sets or 1))
-    return 4 + 2 * normalized
+# Time model: a set costs its working time (reps × seconds/rep, or an explicit
+# hold) plus the rest afterwards; each exercise carries a fixed setup cost.
+_SETUP_OVERHEAD_SEC = 45
+_SECONDS_PER_REP = 3.5
+_DEFAULT_REST_SEC = 75
+
+
+def _estimate_exercise_seconds(exercise: Mapping[str, Any]) -> float:
+    sets = max(1, int(exercise.get("sets") or 1))
+    rest_raw = exercise.get("rest_sec")
+    rest = int(rest_raw) if isinstance(rest_raw, (int, float)) and rest_raw >= 0 else _DEFAULT_REST_SEC
+    duration_raw = exercise.get("duration_sec")
+    if isinstance(duration_raw, (int, float)) and duration_raw > 0:
+        work_per_set: float = float(duration_raw)
+    else:
+        reps = max(1, int(exercise.get("reps") or MIN_REPS))
+        work_per_set = reps * _SECONDS_PER_REP
+    return _SETUP_OVERHEAD_SEC + sets * (work_per_set + rest)
 
 
 def _estimate_duration_minutes(exercises: Sequence[Mapping[str, Any]]) -> int:
     if not exercises:
         return 1
-    total = sum(_estimate_exercise_minutes(ex.get("sets") or 1) for ex in exercises)
-    return max(1, total)
+    total_seconds = sum(_estimate_exercise_seconds(ex) for ex in exercises)
+    return max(1, round(total_seconds / 60))
 
 
 def _title_from_groups(groups: Sequence[str]) -> str:
@@ -451,7 +471,7 @@ def assemble_draft(
     all_exercises = [ex for block in plan["blocks"] for ex in block["exercises"]]
     estimated = _estimate_duration_minutes(all_exercises)
     requested_minutes = _coerce_int(llm_obj.get("durationMinutes"), 0)
-    if requested_minutes and abs(estimated - requested_minutes) / requested_minutes > 0.4:
+    if requested_minutes and abs(estimated - requested_minutes) / requested_minutes > 0.2:
         warnings.append(
             f"You asked for about {requested_minutes} min; this plan is closer to "
             f"{estimated} min. Adjust sets or exercises as needed."

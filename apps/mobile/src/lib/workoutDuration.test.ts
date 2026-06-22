@@ -1,18 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { estimateExerciseMinutes, estimateWorkoutMinutes } from "./workoutDuration";
+import {
+  estimateExerciseSeconds,
+  estimateWorkoutMinutes,
+} from "./workoutDuration";
 import type { WorkoutPlan } from "../types";
 
-describe("estimateExerciseMinutes", () => {
-  it("maps common set counts to the expected budgets", () => {
-    expect(estimateExerciseMinutes(2)).toBe(8);
-    expect(estimateExerciseMinutes(3)).toBe(10);
-    expect(estimateExerciseMinutes(4)).toBe(12);
+describe("estimateExerciseSeconds", () => {
+  it("accounts for sets, reps, and rest", () => {
+    // 45 setup + 3 × (10 reps × 3.5 + 90 rest) = 45 + 3 × 125 = 420
+    expect(
+      estimateExerciseSeconds({ sets: 3, reps: 10, rest_sec: 90 }),
+    ).toBe(420);
   });
 
-  it("extrapolates linearly for other set counts", () => {
-    expect(estimateExerciseMinutes(1)).toBe(6);
-    expect(estimateExerciseMinutes(5)).toBe(14);
+  it("uses a timed hold instead of reps when provided", () => {
+    // 45 setup + 4 × (30 hold + 60 rest) = 45 + 360 = 405
+    expect(
+      estimateExerciseSeconds({ sets: 4, duration_sec: 30, rest_sec: 60 }),
+    ).toBe(405);
+  });
+
+  it("falls back to defaults when fields are missing", () => {
+    // 45 setup + 3 × (10 reps × 3.5 + 75 rest) = 45 + 3 × 110 = 375
+    expect(estimateExerciseSeconds({})).toBe(375);
   });
 });
 
@@ -31,7 +42,9 @@ describe("estimateWorkoutMinutes", () => {
       ],
     };
 
-    expect(estimateWorkoutMinutes(plan)).toBe(30);
+    // Squat: 45 + 4×(28+75)=457; RDL: 45 + 3×(35+75)=375; Calf: 45 + 2×(42+75)=279
+    // total = 1111s → round(1111/60) = 19
+    expect(estimateWorkoutMinutes(plan)).toBe(19);
   });
 
   it("returns null when the plan has no exercises", () => {

@@ -31,6 +31,7 @@ import {
   LOGS_PREVIEW_WORKOUTS,
 } from "../lib/logsPreviewFixtures";
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
+import { NotificationBellButton } from "../components/NotificationBellButton";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -51,6 +52,8 @@ interface LogsScreenProps {
   onDeleteCompletedSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   /** Opens the AI coach chat from History. */
   onOpenCoach?: () => void;
+  onOpenNotifications?: () => void;
+  notificationUnreadCount?: number;
   /** Row id matching an in-flight delete (shows spinner instead of trash). */
   deletingCompletedWorkoutId?: string | null;
   workouts: CompletedWorkoutRecord[];
@@ -99,6 +102,8 @@ export function LogsScreen({
   isLoading,
   onDeleteCompletedSession,
   onOpenCoach,
+  onOpenNotifications,
+  notificationUnreadCount = 0,
   onOpenWorkout,
   onResumeWorkout,
   onRetry,
@@ -246,6 +251,13 @@ export function LogsScreen({
         <Text style={styles.eyebrow}>History</Text>
         <View style={styles.titleRow}>
           <Text style={styles.title}>Progress</Text>
+          {onOpenNotifications ? (
+            <NotificationBellButton
+              onPress={onOpenNotifications}
+              themeMode={themeMode}
+              unreadCount={notificationUnreadCount}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -918,7 +930,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sessionCard: {
       flexDirection: "row",
       alignItems: "center",
-      borderRadius: theme.radii.large,
+      borderRadius: theme.radii.small,
       backgroundColor: theme.colors.surface,
       paddingHorizontal: 14,
       paddingVertical: 12,
@@ -937,7 +949,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sessionIcon: {
       width: 40,
       height: 40,
-      borderRadius: 13,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,

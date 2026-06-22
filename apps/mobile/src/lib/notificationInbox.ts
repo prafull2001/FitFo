@@ -1,0 +1,279 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import type { AppTab } from "../types";
+
+const KEY_PREFIX = "@fitfo:notification-inbox";
+const MAX_INBOX_ITEMS = 100;
+const WELCOME_DEDUPE_KEY = "welcome-inbox-v1";
+
+const INGESTION_READY_NOTIFICATION_KIND = "ingestion-ready";
+const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
+const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
+const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
+const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
+const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
+
+type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
+
+export type InboxNotificationCategory = "social" | "coach" | "system" | "workout";
+
+export type InboxNotificationAction =
+  | { type: "tab"; tab: AppTab }
+  | { type: "saved_library" }
+  | { type: "import"; jobId?: string | null }
+  | { type: "add_workout" }
+  | { type: "coaching" }
+  | { type: "creator_workouts" }
+  | { type: "settings" }
+  | { type: "none" };
+
+export interface InboxNotification {
+  id: string;
+  category: InboxNotificationCategory;
+  title: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+  action: InboxNotificationAction;
+  dedupeKey?: string | null;
+}
+
+function storageKey(userId: string): string {
+  return `${KEY_PREFIX}:${userId.trim()}`;
+}
+
+function sortInbox(items: InboxNotification[]): InboxNotification[] {
+  return [...items].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+}
+
+export async function readInboxNotifications(
+  userId: string,
+): Promise<InboxNotification[]> {
+  const trimmed = userId.trim();
+  if (!trimmed) return [];
+  try {
+    const raw = await AsyncStorage.getItem(storageKey(trimmed));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return sortInbox(parsed as InboxNotification[]);
+  } catch {
+    return [];
+  }
+}
+
+export async function writeInboxNotifications(
+  userId: string,
+  items: InboxNotification[],
+): Promise<void> {
+  const trimmed = userId.trim();
+  if (!trimmed) return;
+  try {
+    await AsyncStorage.setItem(
+      storageKey(trimmed),
+      JSON.stringify(sortInbox(items).slice(0, MAX_INBOX_ITEMS)),
+    );
+  } catch {
+    // best-effort
+  }
+}
+
+export async function upsertInboxNotification(
+  userId: string,
+  item: Omit<InboxNotification, "createdAt" | "readAt"> & {
+    createdAt?: string;
+    readAt?: string | null;
+  },
+): Promise<InboxNotification[]> {
+  const trimmed = userId.trim();
+  if (!trimmed) return [];
+
+  const current = await readInboxNotifications(trimmed);
+  const dedupeKey = item.dedupeKey?.trim() || item.id;
+  if (dedupeKey && current.some((row) => (row.dedupeKey ?? row.id) === dedupeKey)) {
+    return current;
+  }
+
+  const nextItem: InboxNotification = {
+    id: item.id,
+    category: item.category,
+    title: item.title.trim(),
+    body: item.body.trim(),
+    action: item.action,
+    dedupeKey: item.dedupeKey ?? null,
+    createdAt: item.createdAt ?? new Date().toISOString(),
+    readAt: item.readAt ?? null,
+  };
+
+  const next = sortInbox([nextItem, ...current]).slice(0, MAX_INBOX_ITEMS);
+  await writeInboxNotifications(trimmed, next);
+  return next;
+}
+
+export async function markInboxNotificationRead(
+  userId: string,
+  notificationId: string,
+): Promise<InboxNotification[]> {
+  const trimmed = userId.trim();
+  if (!trimmed) return [];
+
+  const now = new Date().toISOString();
+  const current = await readInboxNotifications(trimmed);
+  const next = current.map((item) =>
+    item.id === notificationId && !item.readAt ? { ...item, readAt: now } : item,
+  );
+  await writeInboxNotifications(trimmed, next);
+  return next;
+}
+
+export async function markAllInboxNotificationsRead(
+  userId: string,
+): Promise<InboxNotification[]> {
+  const trimmed = userId.trim();
+  if (!trimmed) return [];
+
+  const now = new Date().toISOString();
+  const current = await readInboxNotifications(trimmed);
+  const next = current.map((item) =>
+    item.readAt ? item : { ...item, readAt: now },
+  );
+  await writeInboxNotifications(trimmed, next);
+  return next;
+}
+
+export function countUnreadInboxNotifications(items: InboxNotification[]): number {
+  return items.filter((item) => !item.readAt).length;
+}
+
+export async function ensureWelcomeInboxNotification(
+  userId: string,
+): Promise<InboxNotification[]> {
+  return upsertInboxNotification(userId, {
+    id: WELCOME_DEDUPE_KEY,
+    dedupeKey: WELCOME_DEDUPE_KEY,
+    category: "system",
+    title: "Your notification center is ready",
+    body: "Workout updates, coach activity, and product announcements will appear here.",
+    action: { type: "tab", tab: "saved" },
+  });
+}
+
+function engagementScreenToAction(
+  screen?: EngagementNotificationScreen | null,
+): InboxNotificationAction {
+  switch (screen) {
+    case "import":
+      return { type: "add_workout" };
+    case "library":
+      return { type: "saved_library" };
+    case "coach":
+      return { type: "tab", tab: "coach" };
+    case "workouts":
+    default:
+      return { type: "tab", tab: "saved" };
+  }
+}
+
+export function inboxItemFromPushPayload(args: {
+  title?: string | null;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+}): Omit<InboxNotification, "createdAt" | "readAt"> | null {
+  const data = args.data ?? {};
+  const kind = typeof data.kind === "string" ? data.kind : null;
+  if (!kind) return null;
+
+  const title = args.title?.trim() || "Fitfo";
+  const body = args.body?.trim() || "";
+
+  if (kind === INGESTION_READY_NOTIFICATION_KIND) {
+    const jobId = typeof data.jobId === "string" ? data.jobId.trim() : "";
+    return {
+      id: jobId ? `import-${jobId}` : `import-${Date.now()}`,
+      dedupeKey: jobId ? `import-${jobId}` : undefined,
+      category: "workout",
+      title: title || "Your workout is ready",
+      body: body || "Tap to review, schedule, or save it.",
+      action: { type: "import", jobId: jobId || null },
+    };
+  }
+
+  if (kind === ENGAGEMENT_NOTIFICATION_KIND) {
+    const screen =
+      typeof data.screen === "string"
+        ? (data.screen as EngagementNotificationScreen)
+        : null;
+    const subKind = typeof data.subKind === "string" ? data.subKind : kind;
+    return {
+      id: `engagement-${subKind}-${Date.now()}`,
+      dedupeKey: `engagement-${subKind}`,
+      category: "system",
+      title,
+      body,
+      action: engagementScreenToAction(screen),
+    };
+  }
+
+  if (
+    kind === V2_LAUNCH_WINBACK_NOTIFICATION_KIND ||
+    kind === V2_LAUNCH_BROADCAST_NOTIFICATION_KIND
+  ) {
+    return {
+      id: `feature-${kind}`,
+      dedupeKey: kind,
+      category: "system",
+      title: title || "New in Fitfo",
+      body: body || "Tap to see what's new.",
+      action: { type: "tab", tab: "saved" },
+    };
+  }
+
+  if (kind === TRIAL_PRE_CHARGE_NOTIFICATION_KIND) {
+    return {
+      id: "trial-pre-charge",
+      dedupeKey: "trial-pre-charge",
+      category: "system",
+      title: title || "Trial ending soon",
+      body: body || "Review your subscription before your trial converts.",
+      action: { type: "settings" },
+    };
+  }
+
+  if (kind === TRIAL_CONVERTED_NOTIFICATION_KIND) {
+    return {
+      id: "trial-converted",
+      dedupeKey: "trial-converted",
+      category: "system",
+      title: title || "Welcome to Fitfo Pro",
+      body: body || "Your subscription is active.",
+      action: { type: "none" },
+    };
+  }
+
+  return {
+    id: `push-${kind}-${Date.now()}`,
+    dedupeKey: kind,
+    category: "system",
+    title,
+    body,
+    action: { type: "none" },
+  };
+}
+
+export function inboxItemFromWorkoutReady(args: {
+  title: string;
+  body: string;
+  jobId: string;
+}): Omit<InboxNotification, "createdAt" | "readAt"> {
+  const jobId = args.jobId.trim();
+  return {
+    id: `import-${jobId}`,
+    dedupeKey: `import-${jobId}`,
+    category: "workout",
+    title: args.title.trim() || "Your workout is ready",
+    body: args.body.trim(),
+    action: { type: "import", jobId },
+  };
+}

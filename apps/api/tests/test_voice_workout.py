@@ -210,7 +210,7 @@ class MetadataTests(unittest.TestCase):
         self.assertIsInstance(result.estimated_duration_minutes, int)
         self.assertGreater(result.estimated_duration_minutes, 0)
 
-    def test_duration_estimate_uses_set_count_budget(self) -> None:
+    def test_duration_estimate_accounts_for_sets_reps_and_rest(self) -> None:
         result = vw.assemble_draft(
             _llm(
                 exercises=[
@@ -222,7 +222,9 @@ class MetadataTests(unittest.TestCase):
             transcript="t",
             source="create_modal",
         )
-        self.assertEqual(result.estimated_duration_minutes, 30)
+        # Each set is reps×3.5s work + 90s rest, plus 45s setup per exercise.
+        # Squat 545 + RDL 420 + Calf 295 = 1260s → round(1260/60) = 21 min.
+        self.assertEqual(result.estimated_duration_minutes, 21)
 
     def test_duration_mismatch_warns(self) -> None:
         result = vw.assemble_draft(

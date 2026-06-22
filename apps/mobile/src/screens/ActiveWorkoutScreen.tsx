@@ -13,6 +13,7 @@ import { Keyboard,
   StyleSheet,
   Pressable,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 
 import CoachSheet from "../components/CoachSheet";
@@ -125,6 +126,9 @@ interface ActiveWorkoutScreenProps {
   userId?: string | null;
   accessToken?: string | null;
   onOpenSuggestFeatures?: () => void;
+  /** Opens the exercise catalog immediately (empty / manual start). */
+  openExercisePickerOnMount?: boolean;
+  onExercisePickerOpened?: () => void;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -194,6 +198,8 @@ export function ActiveWorkoutScreen({
   userId = null,
   accessToken = null,
   onOpenSuggestFeatures,
+  openExercisePickerOnMount = false,
+  onExercisePickerOpened,
 }: ActiveWorkoutScreenProps) {
   const preferredWeightUnit: "lb" | "kg" =
     unitSystem === "metric" ? "kg" : "lb";
@@ -211,6 +217,7 @@ export function ActiveWorkoutScreen({
   const [showOverview, setShowOverview] = useState(false);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
+  const didAutoOpenExercisePickerRef = useRef(false);
   const [coachOpen, setCoachOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [restElapsed, setRestElapsed] = useState(0);
@@ -669,6 +676,19 @@ export function ActiveWorkoutScreen({
     setIsExercisePickerVisible(true);
   }, []);
 
+  useEffect(() => {
+    if (
+      !openExercisePickerOnMount ||
+      didAutoOpenExercisePickerRef.current ||
+      exercises.length > 0
+    ) {
+      return;
+    }
+    didAutoOpenExercisePickerRef.current = true;
+    setIsExercisePickerVisible(true);
+    onExercisePickerOpened?.();
+  }, [exercises.length, onExercisePickerOpened, openExercisePickerOnMount]);
+
   const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
     const newExercise = createActiveExercisePreviewFromWorkoutExercise(exercise);
     setExercises((prev) => {
@@ -812,6 +832,8 @@ export function ActiveWorkoutScreen({
                 );
               })}
           </View>
+        ) : exercises.length === 0 ? (
+          <EmptyWorkoutStartHero onAddExercise={handleBrowseExercises} />
         ) : (
           <FinishedHero onFinish={() => setShowFinish(true)} />
         )}
@@ -994,7 +1016,33 @@ export function ActiveWorkoutScreen({
   );
 }
 
-// ─── Finished hero ────────────────────────────────────────────────────────────
+// ─── Empty / finished heroes ──────────────────────────────────────────────────
+
+function EmptyWorkoutStartHero({
+  onAddExercise,
+}: {
+  onAddExercise: () => void;
+}) {
+  const C = darkColors;
+  return (
+    <View style={heroStyles.container}>
+      <View style={[heroStyles.circle, heroStyles.emptyCircle]}>
+        <Ionicons color={C.primary} name="barbell-outline" size={34} />
+      </View>
+      <Text style={heroStyles.heading} translate={false}>
+        Add your first exercise
+      </Text>
+      <Text style={heroStyles.subtitle} translate={false}>
+        Pick from the catalog and log sets as you go. No setup required.
+      </Text>
+      <Pressable onPress={onAddExercise} style={heroStyles.button}>
+        <Text style={heroStyles.buttonText} translate={false}>
+          Add exercise
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
 
 function FinishedHero({ onFinish }: { onFinish: () => void }) {
   const C = darkColors;
@@ -1036,6 +1084,13 @@ const heroStyles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 20,
     elevation: 8,
+  },
+  emptyCircle: {
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   checkmark: {
     fontSize: 36,

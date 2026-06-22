@@ -799,7 +799,7 @@ export function AddWorkoutModal({
                   ) : null}
 
                   <Pressable
-                    accessibilityLabel="Build a workout manually"
+                    accessibilityLabel="Start an empty workout"
                     accessibilityRole="button"
                     onPress={onCreateManual}
                     style={({ pressed }) => [
@@ -810,12 +810,12 @@ export function AddWorkoutModal({
                     <View style={styles.optionIconCircle}>
                       <Ionicons
                         color={theme.colors.primary}
-                        name="create-outline"
+                        name="play-outline"
                         size={24}
                       />
                     </View>
-                    <Text style={styles.optionTitle}>Manual</Text>
-                    <Text style={styles.optionSubtitle}>Build from scratch</Text>
+                    <Text style={styles.optionTitle}>Start empty workout</Text>
+                    <Text style={styles.optionSubtitle}>Track sets on the fly</Text>
                   </Pressable>
                 </View>
 

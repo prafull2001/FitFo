@@ -1731,6 +1731,49 @@ export function formatCompletedWorkoutDate(value: string): string {
   });
 }
 
+function isOptimisticCompletedWorkoutId(id: string): boolean {
+  return id.startsWith("optimistic-");
+}
+
+function pickPreferredCompletedWorkout(
+  a: CompletedWorkoutRecord,
+  b: CompletedWorkoutRecord,
+): CompletedWorkoutRecord {
+  const aOptimistic = isOptimisticCompletedWorkoutId(a.id);
+  const bOptimistic = isOptimisticCompletedWorkoutId(b.id);
+  if (aOptimistic !== bOptimistic) {
+    return aOptimistic ? b : a;
+  }
+
+  const aTime = new Date(a.completed_at).getTime();
+  const bTime = new Date(b.completed_at).getTime();
+  if (Number.isNaN(aTime) || Number.isNaN(bTime)) {
+    return a;
+  }
+  return bTime >= aTime ? b : a;
+}
+
+/** Collapse duplicate history rows (same session logged twice). */
+export function dedupeCompletedWorkouts(
+  rows: CompletedWorkoutRecord[],
+): CompletedWorkoutRecord[] {
+  const bestByKey = new Map<string, CompletedWorkoutRecord>();
+
+  for (const row of rows) {
+    const key = row.started_at?.trim() ? row.started_at.trim() : row.id;
+    const existing = bestByKey.get(key);
+    bestByKey.set(
+      key,
+      existing ? pickPreferredCompletedWorkout(existing, row) : row,
+    );
+  }
+
+  return [...bestByKey.values()].sort(
+    (a, b) =>
+      new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime(),
+  );
+}
+
 export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,

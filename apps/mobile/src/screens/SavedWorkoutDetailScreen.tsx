@@ -603,6 +603,7 @@ export function SavedWorkoutDetailScreen({
 
       <View style={styles.primaryActionRow}>
         <View
+          style={styles.primaryButtonWrap}
           collapsable={false}
           ref={(node) => {
             startSessionMeasureRef.current = node;
@@ -1484,6 +1485,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 10,
       paddingHorizontal: 4,
+    },
+    primaryButtonWrap: {
+      flex: 1,
     },
     primaryButton: {
       flex: 1,

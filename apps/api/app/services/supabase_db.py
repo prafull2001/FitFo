@@ -240,7 +240,8 @@ PROFILE_SELECT_FIELDS = (
     "id, full_name, username, instagram_handle, phone, email, apple_user_id, "
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
-    "creator_code_trial_expires_at, created_at, updated_at"
+    "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
+    "pro_bonus_source, created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -1201,6 +1202,18 @@ def create_completed_workout(
         payload["started_at"] = started_at
     if completed_at is not None:
         payload["completed_at"] = completed_at
+
+    if started_at is not None:
+        existing = (
+            supa.table("completed_workouts")
+            .select("*")
+            .eq("user_id", user_id)
+            .eq("started_at", started_at)
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            return existing.data[0]
 
     result = supa.table("completed_workouts").insert(payload).execute()
     if not result.data:

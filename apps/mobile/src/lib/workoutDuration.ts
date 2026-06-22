@@ -1,12 +1,43 @@
 import type { WorkoutPlan } from "../types";
 
 /**
- * Per-exercise time budget from set count.
- * 2 sets → 8 min, 3 sets → 10 min, 4 sets → 12 min (4 + 2×sets).
+ * Tunables for the time model. A set costs its working time (reps × seconds/rep,
+ * or an explicit hold duration) plus the rest taken afterwards; each exercise
+ * also carries a fixed setup/transition cost.
  */
-export function estimateExerciseMinutes(setCount: number): number {
-  const sets = Math.max(1, Math.round(setCount));
-  return 4 + 2 * sets;
+const SETUP_OVERHEAD_SEC = 45;
+const SECONDS_PER_REP = 3.5;
+const DEFAULT_SETS = 3;
+const DEFAULT_REPS = 10;
+const DEFAULT_REST_SEC = 75;
+
+export interface ExerciseTiming {
+  sets?: number | null;
+  reps?: number | null;
+  rest_sec?: number | null;
+  duration_sec?: number | null;
+}
+
+/**
+ * Estimated wall-clock seconds for a single exercise, accounting for sets,
+ * reps (or a timed hold), and the rest taken between/after sets.
+ */
+export function estimateExerciseSeconds(exercise: ExerciseTiming): number {
+  const sets = Math.max(1, Math.round(exercise.sets ?? DEFAULT_SETS));
+  const restSec =
+    exercise.rest_sec != null && exercise.rest_sec >= 0
+      ? exercise.rest_sec
+      : DEFAULT_REST_SEC;
+  const workPerSet =
+    exercise.duration_sec != null && exercise.duration_sec > 0
+      ? exercise.duration_sec
+      : Math.max(1, Math.round(exercise.reps ?? DEFAULT_REPS)) * SECONDS_PER_REP;
+  return SETUP_OVERHEAD_SEC + sets * (workPerSet + restSec);
+}
+
+/** Convenience: per-exercise budget in whole minutes (min 1). */
+export function estimateExerciseMinutes(exercise: ExerciseTiming): number {
+  return Math.max(1, Math.round(estimateExerciseSeconds(exercise) / 60));
 }
 
 export function estimateWorkoutMinutes(
@@ -16,13 +47,13 @@ export function estimateWorkoutMinutes(
     return null;
   }
 
-  let totalMinutes = 0;
+  let totalSeconds = 0;
   let exerciseCount = 0;
 
   for (const block of plan.blocks) {
     for (const exercise of block.exercises || []) {
       exerciseCount += 1;
-      totalMinutes += estimateExerciseMinutes(exercise.sets ?? 1);
+      totalSeconds += estimateExerciseSeconds(exercise);
     }
   }
 
@@ -30,5 +61,5 @@ export function estimateWorkoutMinutes(
     return null;
   }
 
-  return Math.max(1, totalMinutes);
+  return Math.max(1, Math.round(totalSeconds / 60));
 }

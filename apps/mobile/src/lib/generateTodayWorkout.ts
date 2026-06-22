@@ -5,7 +5,7 @@ import {
   type EquipmentToken,
 } from "./equipment";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
-import { estimateExerciseMinutes } from "./workoutDuration";
+import { estimateExerciseSeconds } from "./workoutDuration";
 import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
 import type {
   CompletedWorkoutRecord,
@@ -250,21 +250,21 @@ export function summarizeTodayWorkoutPlan(plan: WorkoutPlan): {
 } {
   let exerciseCount = 0;
   let setCount = 0;
-  let totalMinutes = 0;
+  let totalSeconds = 0;
 
   for (const block of plan.blocks) {
     for (const exercise of block.exercises) {
       exerciseCount += 1;
       const sets = exercise.sets ?? 1;
       setCount += sets;
-      totalMinutes += estimateExerciseMinutes(sets);
+      totalSeconds += estimateExerciseSeconds(exercise);
     }
   }
 
   return {
     exerciseCount,
     setCount,
-    estimatedMinutes: Math.max(1, totalMinutes),
+    estimatedMinutes: Math.max(1, Math.round(totalSeconds / 60)),
   };
 }
 

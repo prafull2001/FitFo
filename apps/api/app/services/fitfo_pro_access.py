@@ -63,12 +63,23 @@ def profile_has_active_creator_code_trial(profile: Mapping[str, Any]) -> bool:
     return datetime.now(timezone.utc) < expires_at
 
 
+def profile_has_active_pro_bonus(profile: Mapping[str, Any]) -> bool:
+    """True while a referral (or other server-granted) Pro bonus window is live."""
+    expires_at = _parse_utc_datetime(profile.get("pro_bonus_expires_at"))
+    if expires_at is None:
+        return False
+    return datetime.now(timezone.utc) < expires_at
+
+
 def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
     """True when this account should be treated as Pro on the backend."""
     if profile.get("creator_pass_redeemed_at"):
         return True
 
     if profile_has_active_creator_code_trial(profile):
+        return True
+
+    if profile_has_active_pro_bonus(profile):
         return True
 
     user_id = str(profile.get("id") or "").strip()

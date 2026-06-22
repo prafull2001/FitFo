@@ -134,6 +134,7 @@ import {
   listScheduledWorkouts,
   listWorkoutPosts,
   patchProfile,
+  redeemReferralCode,
   saveInstagramHandle,
   saveOnboarding,
   saveUsername,
@@ -187,6 +188,7 @@ import { createTodayWorkoutRoutinePreview } from "./src/lib/generateTodayWorkout
 import {
   buildCompletedWorkoutRequest,
   createOptimisticCompletedWorkoutRecord,
+  dedupeCompletedWorkouts,
   canReplayCompletedSession,
   createActiveSessionFromCompletedWorkout,
   createActiveSessionFromPlan,
@@ -275,8 +277,24 @@ import {
   isV2MigrationNeeded,
 } from "./src/lib/v2Migration";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
+import {
+  NotificationsScreen,
+  type InboxNotificationAction,
+} from "./src/screens/NotificationsScreen";
+import {
+  countUnreadInboxNotifications,
+  ensureWelcomeInboxNotification,
+  inboxItemFromPushPayload,
+  inboxItemFromWorkoutReady,
+  markAllInboxNotificationsRead,
+  markInboxNotificationRead,
+  readInboxNotifications,
+  upsertInboxNotification,
+  type InboxNotification,
+} from "./src/lib/notificationInbox";
 import {
   PostComposerModal,
   type PostComposerSubmit,
@@ -770,6 +788,13 @@ export default function App() {
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
+  const [isNotificationsVisible, setIsNotificationsVisible] = useState(false);
+  const [isReferralsVisible, setIsReferralsVisible] = useState(false);
+  // Invite code captured at signup, redeemed once the new account has a token.
+  const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(null);
+  const [inboxNotifications, setInboxNotifications] = useState<InboxNotification[]>(
+    [],
+  );
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
@@ -943,6 +968,15 @@ export default function App() {
   const handledNativeShareUrls = useRef(new Set<string>());
   const handledImportLaunchNotificationRef = useRef(false);
   const pendingPostPaywallWelcomeRef = useRef(false);
+  const finishingWorkoutStartedAtRef = useRef<number | null>(null);
+  const recordInboxNotificationRef = useRef<
+    (
+      item: Omit<InboxNotification, "createdAt" | "readAt"> & {
+        createdAt?: string;
+        readAt?: string | null;
+      },
+    ) => Promise<void>
+  >(async () => undefined);
   // Tracks any pending post-close cleanup of AddWorkoutModal so we can cancel
   // it if the user re-opens the modal before the cleanup fires (otherwise a
   // late reset would wipe out freshly re-populated state).
@@ -1431,12 +1465,24 @@ export default function App() {
     if (job?.status === "complete" && latestImportedRoutine && jobId) {
       setIsImportRunningInBackground(false);
       if (!isAddWorkoutVisible) {
+        const creatorHandle = getCreatorDisplayLabel(
+          latestImportedRoutine.sourceUrl ?? null,
+          latestImportedRoutine.title,
+        );
+        const cleanTitle = latestImportedRoutine.title.trim() || "Your workout";
+        const body = creatorHandle
+          ? `${creatorHandle}'s ${cleanTitle} is built. Tap to schedule or save it.`
+          : `${cleanTitle} is built. Tap to schedule or save it.`;
+        void recordInboxNotificationRef.current(
+          inboxItemFromWorkoutReady({
+            title: "Your workout is ready",
+            body,
+            jobId,
+          }),
+        );
         void notifyWorkoutReady({
           title: latestImportedRoutine.title,
-          creatorHandle: getCreatorDisplayLabel(
-            latestImportedRoutine.sourceUrl ?? null,
-            latestImportedRoutine.title,
-          ),
+          creatorHandle,
           jobId,
         });
       }
@@ -1543,6 +1589,43 @@ export default function App() {
 
   // Re-opens the AddWorkoutModal when the user taps the "Workout's ready"
   // notification (local or server push). Optionally restores `jobId` from payload.
+  const inboxUnreadCount = useMemo(
+    () => countUnreadInboxNotifications(inboxNotifications),
+    [inboxNotifications],
+  );
+
+  const recordInboxNotification = useCallback(
+    async (
+      item: Omit<InboxNotification, "createdAt" | "readAt"> & {
+        createdAt?: string;
+        readAt?: string | null;
+      },
+    ) => {
+      if (!currentUser?.id) {
+        return;
+      }
+      const next = await upsertInboxNotification(currentUser.id, item);
+      setInboxNotifications(next);
+    },
+    [currentUser?.id],
+  );
+  recordInboxNotificationRef.current = recordInboxNotification;
+
+  const recordInboxFromPush = useCallback(
+    async (content: Notifications.NotificationContent) => {
+      const mapped = inboxItemFromPushPayload({
+        title: content.title,
+        body: content.body,
+        data: (content.data ?? null) as Record<string, unknown> | null,
+      });
+      if (!mapped) {
+        return;
+      }
+      await recordInboxNotification(mapped);
+    },
+    [recordInboxNotification],
+  );
+
   const handleEngagementFromNotification = useCallback(
     (screen?: EngagementNotificationScreen | null) => {
       switch (screen) {
@@ -1578,6 +1661,89 @@ export default function App() {
     [cancelPendingAddWorkoutCleanup],
   );
 
+  const handleOpenNotifications = useCallback(() => {
+    setIsNotificationsVisible(true);
+  }, []);
+
+  const handleInboxNotificationAction = useCallback(
+    (action: InboxNotificationAction) => {
+      setIsNotificationsVisible(false);
+      switch (action.type) {
+        case "tab":
+          setActiveTab(action.tab);
+          return;
+        case "saved_library":
+          setActiveTab("saved");
+          setIsSavedLibraryVisible(true);
+          return;
+        case "import":
+          handleReopenImportFromNotification(action.jobId ?? null);
+          return;
+        case "add_workout":
+          handleOpenAddWorkout();
+          return;
+        case "coaching":
+          setActiveTab("coaching");
+          return;
+        case "creator_workouts":
+          setActiveTab("saved");
+          setIsCreatorWorkoutsVisible(true);
+          setSelectedCreator(null);
+          return;
+        case "settings":
+          setIsSettingsVisible(true);
+          return;
+        case "none":
+        default:
+          return;
+      }
+    },
+    [handleOpenAddWorkout, handleReopenImportFromNotification],
+  );
+
+  const handleOpenInboxNotification = useCallback(
+    async (notification: InboxNotification) => {
+      if (currentUser?.id && !notification.readAt) {
+        const next = await markInboxNotificationRead(
+          currentUser.id,
+          notification.id,
+        );
+        setInboxNotifications(next);
+      }
+      handleInboxNotificationAction(notification.action);
+    },
+    [currentUser?.id, handleInboxNotificationAction],
+  );
+
+  const handleMarkAllInboxRead = useCallback(async () => {
+    if (!currentUser?.id) {
+      return;
+    }
+    const next = await markAllInboxNotificationsRead(currentUser.id);
+    setInboxNotifications(next);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setInboxNotifications([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      await ensureWelcomeInboxNotification(currentUser.id);
+      if (cancelled) {
+        return;
+      }
+      const rows = await readInboxNotifications(currentUser.id);
+      if (!cancelled) {
+        setInboxNotifications(rows);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
   // Cold start: user opened the app by tapping an import-ready or trial
   // lifecycle push. Each `kind` routes to its own handler — the import case
   // pops the AddWorkoutModal, the 48h pre-charge case opens Manage Subscription.
@@ -1596,6 +1762,7 @@ export default function App() {
       if (cancelled || !last?.notification?.request?.content?.data) {
         return;
       }
+      void recordInboxFromPush(last.notification.request.content);
       const raw = last.notification.request.content.data as Record<string, unknown>;
       if (
         raw?.kind === INGESTION_READY_NOTIFICATION_KIND &&
@@ -1637,6 +1804,7 @@ export default function App() {
     currentUser?.id,
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
+    recordInboxFromPush,
     revenueCat,
   ]);
 
@@ -1659,6 +1827,7 @@ export default function App() {
   useEffect(() => {
     const subscription = Notifications.addNotificationResponseReceivedListener(
       (response) => {
+        void recordInboxFromPush(response.notification.request.content);
         const data = response.notification.request.content.data as
           | { kind?: string; jobId?: string }
           | undefined;
@@ -1688,7 +1857,21 @@ export default function App() {
       },
     );
     return () => subscription.remove();
-  }, [handleReopenImportFromNotification, handleEngagementFromNotification, revenueCat]);
+  }, [
+    handleReopenImportFromNotification,
+    handleEngagementFromNotification,
+    recordInboxFromPush,
+    revenueCat,
+  ]);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        void recordInboxFromPush(notification.request.content);
+      },
+    );
+    return () => subscription.remove();
+  }, [recordInboxFromPush]);
 
   useEffect(
     () => () => {
@@ -1744,7 +1927,7 @@ export default function App() {
     try {
       // Completed workout history is account-backed and should survive logout/login and device switches.
       const rows = await listCompletedWorkouts(token);
-      setCompletedWorkouts(rows);
+      setCompletedWorkouts(dedupeCompletedWorkouts(rows));
       setCompletedWorkoutsLoaded(true);
     } catch (error) {
       setCompletedWorkoutsError(
@@ -3725,47 +3908,24 @@ export default function App() {
     [completedWorkouts],
   );
 
-  const handleCreateManualWorkout = useCallback(() => {
-    if (!accessToken) {
-      return;
-    }
-
+  const handleStartEmptyWorkout = useCallback(() => {
     setSubmitError(null);
     setIsAddWorkoutVisible(false);
     resetImportFlow();
 
-    void (async () => {
-      try {
-        const saved = await saveWorkoutForLater(accessToken, {
-          title: CUSTOM_DRAFT_WORKOUT_TITLE,
-          description: null,
-          meta_left: null,
-          meta_right: null,
-          badge_label: MANUAL_WORKOUT_IN_PROGRESS_BADGE,
-          workout_plan: createEmptyCustomWorkoutPlan(),
-        });
-        const preview = createSavedRoutinePreviewFromRecord(saved);
-        setSavedWorkouts((current) => {
-          const withoutDuplicate = current.filter((item) => item.id !== preview.id);
-          return [preview, ...withoutDuplicate];
-        });
-        // Immediately open the manual draft editor so "Create manually" feels
-        // like a navigation action (not a silent save).
-        setSelectedSavedRoutine(preview);
-        setOpenManualExercisePicker(true);
-        setActiveTab("saved");
-        setIsSavedLibraryVisible(false);
-        setSavedWorkoutsError(null);
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Unable to create that workout right now.";
-        setSavedWorkoutsError(message);
-        Alert.alert("Couldn't create workout", message);
-      }
-    })();
-  }, [accessToken, resetImportFlow]);
+    const plan = createEmptyCustomWorkoutPlan("Workout");
+    const preview: SavedRoutinePreview = {
+      id: `empty-${Date.now()}`,
+      title: "Workout",
+      description: "Add exercises as you go.",
+      metaLeft: "",
+      metaRight: "",
+      workoutPlan: plan,
+    };
+
+    setOpenManualExercisePicker(true);
+    handleStartSession(preview, "manual");
+  }, [handleStartSession, resetImportFlow]);
 
   // Voice flow from the create modal: persist the spoken draft as a fresh saved
   // workout and drop the user into the same editor as "Create manually", so the
@@ -4099,6 +4259,11 @@ export default function App() {
         return;
       }
 
+      if (finishingWorkoutStartedAtRef.current === session.startedAt) {
+        return;
+      }
+      finishingWorkoutStartedAtRef.current = session.startedAt;
+
       const optimisticId = `optimistic-${session.startedAt}`;
       if (currentUser?.id) {
         const optimistic = createOptimisticCompletedWorkoutRecord(
@@ -4106,10 +4271,12 @@ export default function App() {
           currentUser.id,
           difficulty,
         );
-        setCompletedWorkouts((current) => [
-          optimistic,
-          ...current.filter((record) => record.id !== optimisticId),
-        ]);
+        setCompletedWorkouts((current) =>
+          dedupeCompletedWorkouts([
+            optimistic,
+            ...current.filter((record) => record.id !== optimisticId),
+          ]),
+        );
       }
 
       try {
@@ -4118,12 +4285,14 @@ export default function App() {
           accessToken,
           buildCompletedWorkoutRequest(session, difficulty),
         );
-        setCompletedWorkouts((current) => [
-          completed,
-          ...current.filter(
-            (record) => record.id !== optimisticId && record.id !== completed.id,
-          ),
-        ]);
+        setCompletedWorkouts((current) =>
+          dedupeCompletedWorkouts([
+            completed,
+            ...current.filter(
+              (record) => record.id !== optimisticId && record.id !== completed.id,
+            ),
+          ]),
+        );
         setCompletedWorkoutsLoaded(true);
         setCompletedWorkoutsError(null);
         void loadLatestLiftSnapshots(accessToken);
@@ -4178,6 +4347,7 @@ export default function App() {
           requestPermission: true,
         });
       } catch (error) {
+        finishingWorkoutStartedAtRef.current = null;
         setCompletedWorkoutsError(
           error instanceof Error ? error.message : "Unable to save your workout log.",
         );
@@ -4722,11 +4892,13 @@ export default function App() {
   );
 
   const handleCreateAccount = useCallback(
-    async (fullName: string, phone: string) => {
+    async (fullName: string, phone: string, inviteCode?: string) => {
       setAuthSubmittingMode("signup");
       setAuthError(null);
       setAuthNotice(null);
       setAuthPrefillFullName(fullName);
+      // Hold the code through the OTP step; applied after the account exists.
+      setPendingReferralCode(inviteCode?.trim() ? inviteCode.trim() : null);
 
       try {
         const response = await checkAccountStatus(phone);
@@ -4780,6 +4952,27 @@ export default function App() {
           response.profile,
           response.access_token,
         );
+
+        // Apply a referral code captured at signup. Best-effort: a bad/duplicate
+        // code must never block the user from getting into the app.
+        if (pendingOtpChallenge.intent === "signup" && pendingReferralCode) {
+          try {
+            const reward = await redeemReferralCode(
+              response.access_token,
+              pendingReferralCode,
+            );
+            setAuthNotice(
+              `Invite applied — you've got ${Math.round(reward.referred_reward_days / 30)} month of Pro free.`,
+            );
+            posthog.capture("referral_redeemed", { user_id: profile.id });
+          } catch (referralError) {
+            // Surface nothing intrusive; the account is already created.
+            console.warn("referral redeem failed", referralError);
+          } finally {
+            setPendingReferralCode(null);
+          }
+        }
+
         posthog.identify(profile.id, {
           $set: { name: profile.full_name, phone: profile.phone },
           $set_once: {
@@ -4799,7 +4992,7 @@ export default function App() {
         setAuthSubmittingMode(null);
       }
     },
-    [finalizeAuthSession, pendingOtpChallenge],
+    [finalizeAuthSession, pendingOtpChallenge, pendingReferralCode],
   );
 
   const handleResendOtp = useCallback(async () => {
@@ -5395,6 +5588,8 @@ export default function App() {
           userId={currentUser?.id ?? null}
           accessToken={accessToken}
           onOpenSuggestFeatures={handleOpenSuggestFeaturesFromCoach}
+          openExercisePickerOnMount={openManualExercisePicker}
+          onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
         />
       );
     }
@@ -5562,6 +5757,32 @@ export default function App() {
       );
     }
 
+    if (isReferralsVisible && accessToken) {
+      return (
+        <ReferralScreen
+          accessToken={accessToken}
+          onBack={() => setIsReferralsVisible(false)}
+          themeMode={themeMode}
+        />
+      );
+    }
+
+    if (isNotificationsVisible) {
+      return (
+        <NotificationsScreen
+          notifications={inboxNotifications}
+          onBack={() => setIsNotificationsVisible(false)}
+          onMarkAllRead={() => {
+            void handleMarkAllInboxRead();
+          }}
+          onOpenNotification={(notification) => {
+            void handleOpenInboxNotification(notification);
+          }}
+          themeMode={themeMode}
+        />
+      );
+    }
+
     if (activeTab === "saved") {
       const selectedCreatorProfile = selectedCreator;
       if (selectedCreatorProfile) {
@@ -5643,6 +5864,8 @@ export default function App() {
             setIsCreatorWorkoutsVisible(true);
             setSelectedCreator(null);
           }}
+          onOpenNotifications={handleOpenNotifications}
+          notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
           onSavedWorkoutsCardMeasured={(rect) => {
             if (hubTourStep === "saved_card") {
@@ -5715,6 +5938,8 @@ export default function App() {
           isLoading={completedWorkoutsLoading}
           onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
           onOpenCoach={() => setIsCoachHubVisible(true)}
+          onOpenNotifications={handleOpenNotifications}
+          notificationUnreadCount={inboxUnreadCount}
           onOpenWorkout={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
           onRetry={() => {
@@ -5816,6 +6041,7 @@ export default function App() {
               setIsCreatorWorkoutsVisible(true);
               setSelectedCreator(null);
             }}
+            onOpenReferrals={() => setIsReferralsVisible(true)}
           />
         );
       }
@@ -6223,6 +6449,10 @@ export default function App() {
               </View>
               {!isFitnessProfileVisible &&
               !isSettingsVisible &&
+              !isNotificationsVisible &&
+              !isReferralsVisible &&
+              !isCustomProgramVisible &&
+              !isCustomProgramBuilderVisible &&
               !(activeSession && isActiveWorkoutVisible) &&
               !workoutPreviewRoutine &&
               !workoutCelebration ? (
@@ -6236,8 +6466,10 @@ export default function App() {
                     setWorkoutPreviewReplayRecord(null);
                     setIsFitnessProfileVisible(false);
                     setIsSettingsVisible(false);
+                    setIsNotificationsVisible(false);
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
+                    setIsCustomProgramBuilderVisible(false);
                     setIsSavedLibraryVisible(false);
                     setIsCoachHubVisible(false);
                     setActiveTab(tab);
@@ -6245,8 +6477,10 @@ export default function App() {
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);
                     setIsSettingsVisible(false);
+                    setIsNotificationsVisible(false);
                     setIsProfileVisible(false);
                     setIsCustomProgramVisible(false);
+                    setIsCustomProgramBuilderVisible(false);
                     handleOpenAddWorkout();
                   }}
                   themeMode={themeMode}
@@ -6333,7 +6567,7 @@ export default function App() {
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
-        onCreateManual={handleCreateManualWorkout}
+        onCreateManual={handleStartEmptyWorkout}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
         availableEquipment={currentUser?.onboarding?.available_equipment ?? []}
         completedWorkouts={completedWorkouts}

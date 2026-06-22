@@ -515,6 +515,64 @@ export async function redeemCreatorPass(
   });
 }
 
+// ─── Referrals ─────────────────────────────────────────────────────────────
+
+export interface ReferralItem {
+  name: string;
+  avatar_url?: string | null;
+  status?: string | null;
+  joined_at?: string | null;
+}
+
+export interface ReferralSummary {
+  code: string;
+  link: string;
+  referred_count: number;
+  rewarded_count: number;
+  months_earned: number;
+  pro_bonus_expires_at?: string | null;
+  referrals: ReferralItem[];
+}
+
+export interface ReferralValidateResponse {
+  valid: boolean;
+  referrer_name?: string;
+}
+
+export interface ReferralRedeemResponse {
+  ok: boolean;
+  referred_reward_days: number;
+  referrer_name?: string | null;
+}
+
+/** The current user's invite code, link, and referral progress. */
+export async function fetchReferralSummary(
+  accessToken: string,
+): Promise<ReferralSummary> {
+  return request<ReferralSummary>("/referrals/me", { accessToken });
+}
+
+/** Confirm/prefill an invite code on the signup screen (no auth needed). */
+export async function validateReferralCode(
+  code: string,
+): Promise<ReferralValidateResponse> {
+  return request<ReferralValidateResponse>(
+    `/referrals/validate?code=${encodeURIComponent(code)}`,
+  );
+}
+
+/** Apply an invite code for the signed-in (newly created) account. */
+export async function redeemReferralCode(
+  accessToken: string,
+  code: string,
+): Promise<ReferralRedeemResponse> {
+  return request<ReferralRedeemResponse>("/referrals/redeem", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ code }),
+  });
+}
+
 export async function sendOtp(
   body: SendOtpRequest,
 ): Promise<SendOtpResponse> {

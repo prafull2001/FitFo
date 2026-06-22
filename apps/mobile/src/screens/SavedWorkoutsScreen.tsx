@@ -38,6 +38,7 @@ import {
 } from "../lib/fitfo";
 import { pickSpotlightCreators, CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
 import { StackedCreatorAvatars } from "../components/StackedCreatorAvatars";
+import { NotificationBellButton } from "../components/NotificationBellButton";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { openRandomSocialApp } from "../lib/openSocialApps";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -61,6 +62,8 @@ interface SavedWorkoutsScreenProps {
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
   onOpenCreatorWorkouts: () => void;
+  onOpenNotifications?: () => void;
+  notificationUnreadCount?: number;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
   onOpenSavedList: () => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
@@ -286,6 +289,25 @@ function CompletedTodayWorkoutRow({
   );
 }
 
+function formatSelectedDayStatus(args: {
+  scheduledCount: number;
+  loggedCount: number;
+  hasPlans: boolean;
+  hasLogs: boolean;
+}): string {
+  const { scheduledCount, loggedCount, hasPlans, hasLogs } = args;
+  if (hasPlans && hasLogs) {
+    return `${scheduledCount} scheduled · ${loggedCount} logged`;
+  }
+  if (hasPlans) {
+    return scheduledCount === 1 ? "1 scheduled" : `${scheduledCount} scheduled`;
+  }
+  if (hasLogs) {
+    return loggedCount === 1 ? "1 logged" : `${loggedCount} logged`;
+  }
+  return "Nothing scheduled";
+}
+
 function SelectedDayEmptyCard({
   accent,
   onAddWorkout,
@@ -316,9 +338,11 @@ function SelectedDayEmptyCard({
           <Ionicons color={accent} name="calendar-outline" size={22} />
         </View>
         <View style={styles.scheduledEmptyTextBlock}>
-          <Text style={styles.scheduledEmptyTitle}>Nothing on this day</Text>
-          <Text style={styles.scheduledEmptyBody}>
-            Browse your library or create a workout.
+          <Text style={styles.scheduledEmptyTitle} translate={false}>
+            Nothing scheduled
+          </Text>
+          <Text style={styles.scheduledEmptyBody} translate={false}>
+            Import, browse your library, or create a workout for this day.
           </Text>
         </View>
       </View>
@@ -408,10 +432,10 @@ function TodayWorkoutHubCard({
             <Text style={styles.todayHubEyebrowRight}>{eyebrowRight}</Text>
           ) : null}
         </View>
-        <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
+        <Text numberOfLines={1} style={styles.creatorSpotlightTitle} translate={false}>
           {title}
         </Text>
-        <Text numberOfLines={2} style={styles.creatorSpotlightSub}>
+        <Text numberOfLines={2} style={styles.creatorSpotlightSub} translate={false}>
           {subtitle}
         </Text>
       </View>
@@ -487,7 +511,7 @@ function StartTodayWorkoutEmpty({
       onPress={onPress}
       subtitle="Import or schedule one for today"
       theme={theme}
-      title="Nothing scheduled yet"
+      title="Nothing scheduled"
     />
   );
 }
@@ -865,6 +889,8 @@ export function SavedWorkoutsScreen({
   onAddWorkout,
   onBuildCustomProgram,
   onOpenCreatorWorkouts,
+  onOpenNotifications,
+  notificationUnreadCount = 0,
   onOpenCompletedSession,
   onOpenSavedList,
   onOpenWorkout,
@@ -1088,6 +1114,15 @@ export function SavedWorkoutsScreen({
     [completedWorkouts],
   );
 
+  const showSelectedDayEmptyCard =
+    !isViewingToday && !selectionHasPlans && !selectionHasLogs;
+  const selectedDayStatusLabel = formatSelectedDayStatus({
+    scheduledCount: scheduledForSelected.length,
+    loggedCount: completedForSelected.length,
+    hasPlans: selectionHasPlans,
+    hasLogs: selectionHasLogs,
+  });
+
   const handleScheduledSectionLayout = (event: LayoutChangeEvent) => {
     setScheduledSectionY(event.nativeEvent.layout.y);
   };
@@ -1124,18 +1159,27 @@ export function SavedWorkoutsScreen({
           <Text style={styles.eyebrow}>YOUR HUB</Text>
           <Text style={styles.title}>Workouts</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add workout"
-          hitSlop={10}
-          onPress={onAddWorkout}
-          style={({ pressed }) => [
-            styles.headerAddButton,
-            pressed ? styles.bentoPressed : null,
-          ]}
-        >
-          <Ionicons color={accent} name="add" size={24} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          {onOpenNotifications ? (
+            <NotificationBellButton
+              onPress={onOpenNotifications}
+              themeMode={themeMode}
+              unreadCount={notificationUnreadCount}
+            />
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add workout"
+            hitSlop={10}
+            onPress={onAddWorkout}
+            style={({ pressed }) => [
+              styles.headerAddButton,
+              pressed ? styles.bentoPressed : null,
+            ]}
+          >
+            <Ionicons color={accent} name="add" size={24} />
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.calendarSection} onLayout={handleScheduledSectionLayout}>
@@ -1149,14 +1193,10 @@ export function SavedWorkoutsScreen({
             <Text style={styles.dateHeaderWeekday}>
               {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
             </Text>
-            <Text style={styles.dateHeaderStatus}>
+            <Text style={styles.dateHeaderStatus} translate={false}>
               {MONTH_LABELS[selectedDateObject.getMonth()]}
-              {" • "}
-              {selectionHasPlans
-                ? `${scheduledForSelected.length} scheduled`
-                : selectionHasLogs
-                  ? `${completedForSelected.length} logged`
-                  : "nothing scheduled"}
+              {" · "}
+              {selectedDayStatusLabel}
             </Text>
           </View>
           {!isViewingToday ? (
@@ -1250,6 +1290,7 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
+      <View style={styles.dayHeroSection}>
       {isViewingToday ? (
         activeWorkout ? (
           <ResumeWorkoutRow
@@ -1272,7 +1313,7 @@ export function SavedWorkoutsScreen({
         ) : (
           <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
         )
-      ) : !selectionHasPlans && !selectionHasLogs ? (
+      ) : showSelectedDayEmptyCard ? (
         <SelectedDayEmptyCard
           accent={accent}
           onAddWorkout={onAddWorkout}
@@ -1280,6 +1321,7 @@ export function SavedWorkoutsScreen({
           theme={theme}
         />
       ) : null}
+      </View>
 
       <View style={styles.hubLinksBlock}>
         <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
@@ -1338,6 +1380,12 @@ export function SavedWorkoutsScreen({
       ) : null}
 
       <View style={styles.section}>
+        {!isScheduleLoading && !scheduledError && selectionHasPlans ? (
+          <Text style={[styles.calendarScheduledEyebrow, { color: accent }]} translate={false}>
+            Scheduled
+          </Text>
+        ) : null}
+
         {isScheduleLoading ? (
           <FeedbackCard
             body="Loading your scheduled workouts."
@@ -1356,14 +1404,8 @@ export function SavedWorkoutsScreen({
           />
         ) : (
           <>
-            {selectionHasPlans ? (
-              <>
-                {selectionHasVisibleLogs ? (
-                  <Text style={[styles.calendarScheduledEyebrow, { color: accent }]}>
-                    Scheduled
-                  </Text>
-                ) : null}
-                {scheduledForSelected.map((routine) => (
+            {selectionHasPlans
+              ? scheduledForSelected.map((routine) => (
                   <WorkoutCard
                     key={routine.id}
                     accent="scheduled"
@@ -1390,10 +1432,8 @@ export function SavedWorkoutsScreen({
                     routine={routine}
                     theme={theme}
                   />
-                ))}
-              </>
-            ) : null}
-
+                ))
+              : null}
           </>
         )}
 
@@ -1472,7 +1512,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
-      gap: 12,
+      gap: 16,
     },
     headerRow: {
       flexDirection: "row",
@@ -1486,6 +1526,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleBlock: {
       gap: 2,
       flex: 1,
+    },
+    headerActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
     },
     headerAddButton: {
       width: 40,
@@ -1818,6 +1863,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
     },
+    dayHeroSection: {
+      gap: 12,
+      paddingTop: 4,
+      paddingBottom: 0,
+    },
     todayHubEyebrowRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1853,6 +1903,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubLinksBlock: {
       gap: 0,
+      paddingTop: 0,
     },
     hubFillSection: {
       marginTop: 8,
@@ -1979,7 +2030,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarCluster: {
-      marginTop: -2,
+      marginTop: 6,
     },
     calendarStrip: {
       marginHorizontal: -2,
@@ -2217,32 +2268,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarSection: {
-      gap: 4,
-      paddingHorizontal: 2,
-      marginBottom: 4,
-    },
-    section: {
       gap: 10,
       paddingHorizontal: 2,
-      marginTop: 0,
+      paddingBottom: 8,
     },
-    sectionDivider: {
-      flexDirection: "row",
-      alignItems: "center",
-      marginBottom: 4,
-    },
-    sectionDividerAccent: {
-      width: 36,
-      height: 2,
-      borderRadius: 999,
-    },
-    sectionDividerLine: {
-      flex: 1,
-      height: StyleSheet.hairlineWidth,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(15, 23, 42, 0.08)",
+    section: {
+      gap: 12,
+      paddingHorizontal: 2,
+      paddingTop: 0,
     },
     sectionEyebrow: {
       fontSize: 11,
@@ -2561,9 +2594,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     upcomingSectionDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginTop: 8,
+      marginTop: 4,
+      marginBottom: 4,
     },
-
     emptyStateCard: {
       borderRadius: 24,
       backgroundColor: theme.colors.surface,

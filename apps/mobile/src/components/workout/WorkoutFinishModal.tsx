@@ -40,6 +40,15 @@ export default function WorkoutFinishModal({
     0,
   );
   const [difficulty, setDifficulty] = React.useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+
+  const handleConfirm = () => {
+    if (isSubmitting) {
+      return;
+    }
+    setIsSubmitting(true);
+    onConfirm(difficulty);
+  };
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
@@ -103,8 +112,14 @@ export default function WorkoutFinishModal({
             </View>
           ) : null}
 
-          <Pressable onPress={() => onConfirm(difficulty)} style={styles.confirmBtn}>
-            <Text style={styles.confirmBtnText}>Save & finish</Text>
+          <Pressable
+            disabled={isSubmitting}
+            onPress={handleConfirm}
+            style={[styles.confirmBtn, isSubmitting ? styles.confirmBtnDisabled : null]}
+          >
+            <Text style={styles.confirmBtnText}>
+              {isSubmitting ? "Saving…" : "Save & finish"}
+            </Text>
           </Pressable>
           <Pressable onPress={onCancel} style={styles.cancelBtn}>
             <Text style={styles.cancelBtnText}>Keep going</Text>
@@ -255,6 +270,9 @@ const styles = StyleSheet.create({
     backgroundColor: C.primary,
     alignItems: "center",
     marginTop: 4,
+  },
+  confirmBtnDisabled: {
+    opacity: 0.65,
   },
   confirmBtnText: {
     fontFamily: F.bold,
