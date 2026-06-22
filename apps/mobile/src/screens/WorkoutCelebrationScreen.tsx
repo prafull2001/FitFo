@@ -24,7 +24,7 @@ import {
 } from "../components/workout/ShareCustomizerModal";
 import {
   isInstagramStoriesShareAvailable,
-  shareStoryCardViewToInstagramStories,
+  shareStickerViewToInstagramStories,
 } from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
@@ -64,7 +64,7 @@ interface WorkoutCelebrationScreenProps {
   nextSession?: NextSessionSummary | null;
   onDone: () => void;
   /** Opens the post composer to share this workout to the personal profile feed. */
-  onShareToProfile?: () => void;
+  onShareToProfile?: (photoUri?: string) => void;
   onScheduleAgain?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
@@ -128,6 +128,7 @@ export function WorkoutCelebrationScreen({
   const handleShare = async (
     captureRef: RefObject<View | null>,
     selection: ShareCustomizerSelection,
+    backgroundImageUri: string,
   ) => {
     if (isSharing || !instagramShareAvailable) {
       return;
@@ -139,13 +140,16 @@ export function WorkoutCelebrationScreen({
       workout_id: workout.id,
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
-      has_background_photo: false,
-      selected_metrics: selection.selectedMetricKeys,
-      hero_metric: selection.heroMetricKey,
+      has_background_photo: true,
+      selected_metrics: ["volume", "duration"],
+      hero_metric: "volume",
       has_highlighted_set: Boolean(selection.highlightedSetId),
     });
 
-    const result = await shareStoryCardViewToInstagramStories(captureRef);
+    const result = await shareStickerViewToInstagramStories(
+      captureRef,
+      backgroundImageUri,
+    );
     setIsSharing(false);
 
     if (result.ok) {
@@ -153,8 +157,8 @@ export function WorkoutCelebrationScreen({
       posthog.capture("workout_share_completed", {
         workout_id: workout.id,
         destination: "instagram_stories",
-        selected_metrics: selection.selectedMetricKeys,
-        hero_metric: selection.heroMetricKey,
+        selected_metrics: ["volume", "duration"],
+        hero_metric: "volume",
         has_highlighted_set: Boolean(selection.highlightedSetId),
       });
       return;
@@ -363,6 +367,14 @@ export function WorkoutCelebrationScreen({
             setIsShareCustomizerVisible(false);
           }
         }}
+        onPostToProfile={
+          onShareToProfile
+            ? (photoUri) => {
+                setIsShareCustomizerVisible(false);
+                setTimeout(() => onShareToProfile(photoUri), 300);
+              }
+            : undefined
+        }
         onShare={handleShare}
         stats={stats}
         visible={isShareCustomizerVisible}

@@ -29,6 +29,8 @@ interface PostComposerModalProps {
   isSaving?: boolean;
   /** Stats from the workout being posted, shown as a preview. */
   stats?: WorkoutPostStats | null;
+  /** A photo already chosen for a story can be reused for a profile post. */
+  initialPhotoUri?: string | null;
   themeMode?: ThemeMode;
 }
 
@@ -39,6 +41,7 @@ export function PostComposerModal({
   onSubmit,
   isSaving = false,
   stats = null,
+  initialPhotoUri = null,
   themeMode = "dark",
 }: PostComposerModalProps) {
   const theme = getTheme(themeMode);
@@ -69,12 +72,18 @@ export function PostComposerModal({
       return;
     }
 
+    if (initialPhotoUri) {
+      setPhoto({ uri: initialPhotoUri });
+      autoCameraLaunchedRef.current = true;
+      return;
+    }
+
     if (autoCameraLaunchedRef.current) {
       return;
     }
     autoCameraLaunchedRef.current = true;
     void handleTakePhoto();
-  }, [handleTakePhoto, visible]);
+  }, [handleTakePhoto, initialPhotoUri, visible]);
 
   const canPost = photo !== null && !isSaving && !isOpeningCamera;
 

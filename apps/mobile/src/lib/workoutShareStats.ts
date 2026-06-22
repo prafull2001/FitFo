@@ -39,26 +39,6 @@ export interface WorkoutShareStats {
   avgHeartRateLabel?: string | null;
 }
 
-export type ShareMetricKey = "volume" | "duration" | "calories" | "prs" | "sets" | "bpm";
-export type UnlockedShareMetricKey = Exclude<ShareMetricKey, "bpm">;
-export type StickerStatKey = UnlockedShareMetricKey;
-
-export interface StickerStatOption {
-  key: StickerStatKey;
-  value: string;
-  label: string;
-  available: boolean;
-}
-
-export interface ShareMetricOption {
-  key: ShareMetricKey;
-  value: string;
-  label: string;
-  pickerLabel: string;
-  available: boolean;
-  locked?: boolean;
-}
-
 function parseLoggedNumber(value: string): number | null {
   const parsed = Number.parseFloat(value.trim());
   return Number.isFinite(parsed) ? parsed : null;
@@ -159,26 +139,35 @@ export function getSessionHighlightSets(
       }
 
       const weight = parseLoggedNumber(set.loggedWeight);
-      const reps = parseLoggedNumber(set.loggedReps);
-      if (weight == null || reps == null || weight <= 0 || reps <= 0) {
-        continue;
-      }
+      const loggedReps = parseLoggedNumber(set.loggedReps);
+      const reps = loggedReps ?? set.targetReps ?? 0;
+      const hasWeight = weight != null && weight > 0;
+      const hasReps = reps > 0;
+      const hasDuration = (set.targetDurationSec ?? 0) > 0;
 
-      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      const weightLbs = hasWeight ? toWeightLbs(weight as number, set.weightUnit) : 0;
       const roundedReps = Math.round(reps);
       const isPersonalRecord = exerciseKey
-        ? setBeatsPreviousRecord(weightLbs, exerciseKey, setIndex + 1, lookup)
+        ? hasWeight && setBeatsPreviousRecord(weightLbs, exerciseKey, setIndex + 1, lookup)
         : false;
+      const valueLabel = hasWeight && hasReps
+        ? `${formatLoggedWeight(weight as number, set.weightUnit)} × ${roundedReps}`
+        : hasReps
+          ? `${roundedReps} reps`
+          : `${Math.max(1, Math.round((set.targetDurationSec ?? 0) / 60))} min`;
+      const displayValue = hasWeight || hasReps || hasDuration
+        ? valueLabel
+        : set.label?.trim() || `Set ${setIndex + 1}`;
       const candidate = {
         id: `${exercise.id}:${set.id}`,
         exerciseName: exercise.name,
-        valueLabel: `${formatLoggedWeight(weight, set.weightUnit)} × ${roundedReps}${
+        valueLabel: `${displayValue}${
           isPersonalRecord ? " · PR" : ""
         }`,
         isPersonalRecord,
         weightLbs,
         reps: roundedReps,
-        score: weightLbs * 1000 + roundedReps,
+        score: weightLbs * 1000 + roundedReps + (hasDuration ? 1 : 0),
       };
 
       if (!bestForExercise || candidate.score > bestForExercise.score) {
@@ -240,119 +229,6 @@ export function sessionPersonalRecordCount(
   }
 
   return count;
-}
-
-export function getWorkoutShareMetricOptions(stats: WorkoutShareStats): ShareMetricOption[] {
-  return [
-    {
-      key: "volume",
-      value: stats.volumeLabel ?? "0 lb",
-      label: "volume lifted",
-      pickerLabel: "Volume lifted",
-      available: stats.volumeLabel != null,
-    },
-    {
-      key: "duration",
-      value: stats.durationLabel,
-      label: "duration",
-      pickerLabel: "Duration",
-      available: true,
-    },
-    {
-      key: "calories",
-      value: stats.caloriesLabel ?? "0 cal",
-      label: "calories",
-      pickerLabel: "Calories",
-      available: stats.caloriesLabel != null,
-    },
-    {
-      key: "prs",
-      value:
-        stats.prCount > 0
-          ? `${stats.prCount} PR${stats.prCount !== 1 ? "s" : ""}`
-          : "0 PRs",
-      label: "PRs hit",
-      pickerLabel: "PRs hit",
-      available: stats.prCount > 0,
-    },
-    {
-      key: "sets",
-      value: stats.setsLabel,
-      label: "sets completed",
-      pickerLabel: "Sets completed",
-      available: true,
-    },
-    {
-      key: "bpm",
-      value: stats.avgHeartRateLabel ?? "-- bpm",
-      label: "avg heart rate",
-      pickerLabel: "Avg heart rate",
-      available: false,
-      locked: true,
-    },
-  ];
-}
-
-export function getDefaultShareMetricKey(stats: WorkoutShareStats): UnlockedShareMetricKey {
-  const options = getWorkoutShareMetricOptions(stats);
-  const preferred = options.find((option) => option.key === "volume" && option.available);
-  if (preferred?.key && preferred.key !== "bpm") {
-    return preferred.key;
-  }
-
-  const fallback =
-    options.find(
-      (option): option is ShareMetricOption & { key: UnlockedShareMetricKey } =>
-        option.key !== "bpm" && option.available,
-    ) ?? null;
-
-  return fallback?.key ?? "duration";
-}
-
-export function getWorkoutShareMetricDisplay(
-  stats: WorkoutShareStats,
-  key: ShareMetricKey,
-): ShareMetricOption {
-  const option = getWorkoutShareMetricOptions(stats).find((o) => o.key === key);
-  if (option) {
-    return option;
-  }
-  return {
-    key: "duration",
-    value: stats.durationLabel,
-    label: "duration",
-    pickerLabel: "Duration",
-    available: true,
-  };
-}
-
-export function getStickerStatOptions(stats: WorkoutShareStats): StickerStatOption[] {
-  return getWorkoutShareMetricOptions(stats)
-    .filter(
-      (option): option is ShareMetricOption & { key: StickerStatKey } =>
-        option.key !== "bpm",
-    )
-    .map((option) => ({
-      key: option.key,
-      value: option.available ? option.value : "",
-      label: option.label,
-      available: option.available,
-    }));
-}
-
-export function getDefaultStickerStatKey(stats: WorkoutShareStats): StickerStatKey {
-  return getDefaultShareMetricKey(stats);
-}
-
-export function getStickerStatDisplay(
-  stats: WorkoutShareStats,
-  key: StickerStatKey,
-): { value: string; label: string } {
-  const option = getStickerStatOptions(stats).find((o) => o.key === key);
-  if (option?.available) {
-    return { value: option.value, label: option.label };
-  }
-  return { value: stats.setsLabel, label: "sets completed" };
 }
 
 export function buildWorkoutShareStats(

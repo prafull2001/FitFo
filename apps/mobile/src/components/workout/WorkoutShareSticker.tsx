@@ -1,50 +1,62 @@
-import {
-  forwardRef } from "react";
-import { Image,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "../LocalizedText";
+import { forwardRef } from "react";
+import { Image, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
+import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 
 const STICKER_WIDTH = 360;
+const STICKER_HEIGHT = 520;
+const ORANGE = "#FF6B2C";
 
 export const WORKOUT_SHARE_STICKER_WIDTH = STICKER_WIDTH;
+export const WORKOUT_SHARE_STICKER_HEIGHT = STICKER_HEIGHT;
 
 interface WorkoutShareStickerProps {
   stats: WorkoutShareStats;
-  stickerStat?: { value: string; label: string };
+  highlightedSetId?: string | null;
 }
 
+/**
+ * A quiet, transparent Instagram Story sticker. Instagram receives the gym
+ * photo as its background; this view paints only the centered workout read.
+ */
 const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
-  function WorkoutShareSticker({ stats, stickerStat }, ref) {
-    const statValue = stickerStat?.value ?? (stats.volumeLabel ?? stats.setsLabel);
-    const statLabel = stickerStat?.label ?? (stats.volumeLabel ? "volume lifted" : null);
+  function WorkoutShareSticker({ stats, highlightedSetId = null }, ref) {
+    const highlightedSet = highlightedSetId
+      ? stats.highlightSets.find((set) => set.id === highlightedSetId) ?? null
+      : null;
 
     return (
       <View ref={ref} collapsable={false} style={styles.canvas}>
         <View style={styles.content}>
-          <Image
-            resizeMode="contain"
-            source={require("../../../assets/vector-no-bg.png")}
-            style={styles.logo}
-          />
+          <View style={styles.statsStack}>
+            <StatRead label="TOTAL WEIGHT" value={stats.volumeLabel ?? "—"} />
+            <StatRead label="TIME" value={stats.durationLabel} />
 
-          <Text style={styles.trackedWith}>tracked with fitfo</Text>
+            {highlightedSet ? (
+              <View style={styles.topSet}>
+                <Text style={styles.topSetLabel}>★ TOP SET</Text>
+                <Text numberOfLines={1} style={styles.topSetName}>
+                  {highlightedSet.exerciseName}
+                </Text>
+                <Text numberOfLines={1} style={styles.topSetDetail}>
+                  {highlightedSet.valueLabel}
+                </Text>
+              </View>
+            ) : null}
 
-          <Text style={styles.statValue}>{statValue}</Text>
-          {statLabel ? (
-            <Text style={styles.statLabel}>{statLabel}</Text>
-          ) : null}
+            <Ionicons color={ORANGE} name="barbell" size={34} />
+          </View>
 
-          <Text numberOfLines={2} style={styles.workoutName}>
-            {stats.title}
-          </Text>
-
-          <View style={styles.storePill}>
-            <Text style={styles.storePillText}>view on fitfo</Text>
+          <View style={styles.brandLockup}>
+            <Image
+              resizeMode="contain"
+              source={require("../../../assets/vector-no-bg.png")}
+              style={styles.logo}
+            />
+            <Text style={styles.brandName}>fitfo</Text>
           </View>
         </View>
       </View>
@@ -52,8 +64,19 @@ const WorkoutShareSticker = forwardRef<View, WorkoutShareStickerProps>(
   },
 );
 
-const stickerTextShadow = {
-  textShadowColor: "rgba(0, 0, 0, 0.55)",
+function StatRead({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statRead}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={styles.statValue}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const textShadow = {
+  textShadowColor: "rgba(0, 0, 0, 0.68)",
   textShadowOffset: { width: 0, height: 1 },
   textShadowRadius: 4,
 };
@@ -61,70 +84,94 @@ const stickerTextShadow = {
 const styles = StyleSheet.create({
   canvas: {
     width: STICKER_WIDTH,
+    height: STICKER_HEIGHT,
     backgroundColor: "transparent",
   },
   content: {
+    flex: 1,
     alignItems: "center",
     backgroundColor: "transparent",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    paddingTop: 84,
+    paddingBottom: 30,
   },
-  logo: {
-    width: 96,
-    height: 30,
+  statsStack: {
+    width: "100%",
+    alignItems: "center",
+    gap: 32,
   },
-  trackedWith: {
-    fontFamily: F.medium,
-    fontSize: 12,
-    color: "rgba(255, 248, 245, 0.92)",
-    letterSpacing: 0.4,
-    textAlign: "center",
-    ...stickerTextShadow,
-  },
-  statValue: {
-    fontFamily: F.black,
-    fontSize: 40,
-    lineHeight: 44,
-    color: "#FFF8F5",
-    letterSpacing: -0.8,
-    textAlign: "center",
-    ...stickerTextShadow,
+  statRead: {
+    alignItems: "center",
+    gap: 3,
   },
   statLabel: {
     fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    color: "#FF8238",
+    fontSize: 12,
+    letterSpacing: 2.8,
+    color: "rgba(255, 248, 245, 0.9)",
     textAlign: "center",
-    textTransform: "uppercase",
-    ...stickerTextShadow,
+    ...textShadow,
   },
-  workoutName: {
-    fontFamily: F.display,
-    fontSize: 20,
-    lineHeight: 24,
+  statValue: {
+    maxWidth: "100%",
+    fontFamily: F.condensedBlack,
+    fontSize: 58,
+    lineHeight: 62,
     color: "#FFF8F5",
-    letterSpacing: -0.4,
-    maxWidth: 320,
+    letterSpacing: -1.1,
     textAlign: "center",
-    ...stickerTextShadow,
+    ...textShadow,
   },
-  storePill: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(255, 130, 56, 0.7)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginTop: 4,
+  topSet: {
+    width: "100%",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 7,
   },
-  storePillText: {
+  topSetLabel: {
     fontFamily: F.bold,
-    fontSize: 11,
-    color: "#FF8238",
-    letterSpacing: 0.3,
+    fontSize: 12,
+    letterSpacing: 3,
+    color: ORANGE,
     textAlign: "center",
-    ...stickerTextShadow,
+    ...textShadow,
+  },
+  topSetName: {
+    width: "100%",
+    fontFamily: F.condensedBlack,
+    fontSize: 30,
+    lineHeight: 34,
+    color: "#FFF8F5",
+    letterSpacing: -0.6,
+    textAlign: "center",
+    ...textShadow,
+  },
+  topSetDetail: {
+    width: "100%",
+    fontFamily: F.semiBold,
+    fontSize: 18,
+    lineHeight: 23,
+    color: "rgba(255, 248, 245, 0.94)",
+    textAlign: "center",
+    ...textShadow,
+  },
+  brandLockup: {
+    marginTop: "auto",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  logo: {
+    width: 27,
+    height: 24,
+  },
+  brandName: {
+    fontFamily: F.displayMedium,
+    fontSize: 24,
+    lineHeight: 28,
+    color: "#FFF8F5",
+    letterSpacing: -0.3,
+    ...textShadow,
   },
 });
 
