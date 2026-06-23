@@ -3,18 +3,71 @@ import { Check } from "lucide-react";
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 
-const BENEFITS = [
-  "Custom programming",
-  "Weekly check-ins",
-  "Direct messaging",
-  "All in the FitFo app",
-];
-
 const STEPS = [
   "Check out securely.",
   "Open the FitFo app.",
   "Get your program and train.",
 ];
+
+const PRIMARY_RESULT_VERB: Record<string, string> = {
+  build_muscle: "build muscle",
+  lose_fat: "lose fat",
+  get_stronger: "get stronger",
+  stay_consistent: "stay consistent",
+  general_fitness: "get fitter",
+  athletic_performance: "perform better",
+};
+
+const MAIN_GOALS = new Set(["Muscle growth", "Fat loss", "Strength", "Consistency"]);
+const EXPERIENCE_LEVELS = new Set([
+  "Beginners",
+  "Intermediate lifters",
+  "Advanced lifters",
+]);
+
+/**
+ * Benefits written from the coach's own profile (name, specialty, who it's for)
+ * so each storefront reads personal instead of boilerplate. Falls back to
+ * sensible generics when a coach hasn't filled everything in.
+ */
+function buildBenefits({
+  firstName,
+  specialties,
+  bestFor,
+  primaryResult,
+}: {
+  firstName: string;
+  specialties: string[];
+  bestFor: string[];
+  primaryResult?: string;
+}): string[] {
+  const spec = specialties[0];
+  const goalVerb = primaryResult ? PRIMARY_RESULT_VERB[primaryResult] : undefined;
+
+  const programming = spec
+    ? `Custom ${spec.toLowerCase()} programming`
+    : goalVerb
+      ? `Programming designed to ${goalVerb}`
+      : "Custom programming for your goals";
+
+  const level = bestFor.find((b) => EXPERIENCE_LEVELS.has(b));
+  const goal = bestFor.find((b) => MAIN_GOALS.has(b));
+  const fit =
+    level && goal
+      ? `Built for ${level.toLowerCase()} chasing ${goal.toLowerCase()}`
+      : level
+        ? `Built for ${level.toLowerCase()}`
+        : goal
+          ? `Focused on ${goal.toLowerCase()}`
+          : "Everything inside the FitFo app";
+
+  return [
+    programming,
+    `Weekly check-ins with ${firstName}`,
+    `Message ${firstName} directly anytime`,
+    fit,
+  ];
+}
 
 export function StorefrontLanding({
   handle,
@@ -29,6 +82,8 @@ export function StorefrontLanding({
   currency = "usd",
   checkoutEnabled,
   socialLinks = {},
+  bestFor = [],
+  primaryResult,
 }: {
   handle: string;
   brandName: string;
@@ -42,9 +97,12 @@ export function StorefrontLanding({
   currency?: string;
   checkoutEnabled: boolean;
   socialLinks?: SocialLinks;
+  bestFor?: string[];
+  primaryResult?: string;
 }) {
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const price = formatMoney(priceCents, currency);
+  const benefits = buildBenefits({ firstName, specialties, bestFor, primaryResult });
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg pb-24 lg:flex-row">
@@ -57,8 +115,6 @@ export function StorefrontLanding({
         certification={certification}
         profilePhotoUrl={profilePhotoUrl}
         socialLinks={socialLinks}
-        badgeLabel="Now enrolling"
-        badgeTone="emerald"
       />
 
       <CoachRightPanel>
@@ -90,7 +146,7 @@ export function StorefrontLanding({
           </p>
 
           <ul className="mt-7 grid gap-3">
-            {BENEFITS.map((b) => (
+            {benefits.map((b) => (
               <li key={b} className="flex items-start gap-3 text-[14px] text-text-secondary">
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                   <Check size={13} strokeWidth={3} />

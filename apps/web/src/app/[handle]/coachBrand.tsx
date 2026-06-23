@@ -109,7 +109,7 @@ export function CoachBrandPanel({
   certification?: string;
   profilePhotoUrl?: string | null;
   socialLinks?: SocialLinks;
-  badgeLabel: string;
+  badgeLabel?: string;
   badgeTone?: BadgeTone;
 }) {
   const word = lastWord(motto);
@@ -168,17 +168,19 @@ export function CoachBrandPanel({
             />
             <span className="text-[16px] font-bold tracking-tight text-white">FitFo</span>
           </div>
-          <span
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
-          >
-            <span className="relative flex h-1.5 w-1.5">
-              <span
-                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
-              />
-              <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+          {badgeLabel ? (
+            <span
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
+            >
+              <span className="relative flex h-1.5 w-1.5">
+                <span
+                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
+                />
+                <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+              </span>
+              {badgeLabel}
             </span>
-            {badgeLabel}
-          </span>
+          ) : null}
         </div>
 
         {/* Center */}
@@ -267,25 +269,25 @@ export function CoachBrandPanel({
               ))}
             </div>
           ) : null}
-        </div>
 
-        {/* Social */}
-        {social.length > 0 ? (
-          <div className="fo-presale-rise flex flex-wrap gap-2.5" style={{ animationDelay: "0.34s" }}>
-            {social.map(({ label, href, Icon }) => (
-              <a
-                key={label}
-                href={href}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[13px] font-medium text-text-secondary transition-colors hover:border-white/25 hover:text-white"
-              >
-                <Icon size={15} />
-                {label}
-              </a>
-            ))}
-          </div>
-        ) : null}
+          {/* Social */}
+          {social.length > 0 ? (
+            <div className="fo-presale-rise mt-6 flex flex-wrap gap-2.5" style={{ animationDelay: "0.38s" }}>
+              {social.map(({ label, href, Icon }) => (
+                <a
+                  key={label}
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[13px] font-medium text-text-secondary transition-colors hover:border-white/25 hover:text-white"
+                >
+                  <Icon size={15} />
+                  {label}
+                </a>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );

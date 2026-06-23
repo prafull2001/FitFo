@@ -28,8 +28,8 @@ export function CoachingStickyBuy({
   const price = formatPrice(priceCents, currency);
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-soft bg-bg/85 backdrop-blur-lg">
-      <div className="mx-auto flex w-full max-w-3xl items-center gap-4 px-5 py-3.5 sm:px-8 sm:py-4">
+    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4 sm:pb-5">
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-6 rounded-[20px] border border-white/12 bg-white/6 px-5 py-3.5 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150 sm:gap-8 sm:px-6 sm:py-4">
         <div className="hidden flex-col sm:flex">
           <span className="text-[12px] uppercase tracking-[0.12em] text-text-muted">
             Coaching
