@@ -8,11 +8,14 @@ Sources:
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import stripe_billing
 from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
 
 # Mirrors apps/coaching/app/supabase/functions/_shared/feature_flags.ts
 MULTI_TIER_ENABLED = True
@@ -418,6 +421,19 @@ def capture_2on1_presale_lead(
     if len(cleaned_phone) < 7:
         raise ValueError("invalid_phone")
 
+    # Detect whether this is a first-time signup so the caller can send a one-time
+    # confirmation text (and we don't re-text people who just resubmit the form).
+    existing = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id")
+        .eq("phone", cleaned_phone)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    is_new = not existing
+
     payload = {
         "name": (name or "").strip() or None,
         "phone": cleaned_phone,
@@ -426,7 +442,37 @@ def capture_2on1_presale_lead(
     supa.table("coaching_2on1_presale_leads").upsert(
         payload, on_conflict="phone"
     ).execute()
-    return {"ok": True}
+    return {"ok": True, "is_new": is_new}
+
+
+def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) -> bool:
+    """Best-effort instant confirmation text for a new 2:1 presale signup.
+
+    Never raises — a missing Twilio config or a send failure must not break the
+    signup. Returns True only when a message was actually handed to Twilio.
+    """
+    from app.services import twilio_sms
+
+    to = (phone or "").strip()
+    if len(to) < 7:
+        return False
+    if not twilio_sms.sms_configured():
+        _LOG.info("2on1-confirm: twilio not configured; skipping confirmation SMS")
+        return False
+
+    first = (name or "").strip().split(" ")[0] if name else ""
+    greeting = f"Hey {first}, you're" if first else "You're"
+    body = (
+        f"{greeting} on the list for 2:1 Coaching with Jacob & Nuno. "
+        "We'll text you the moment doors open so you get first access and the "
+        "founding rate. Reply STOP to opt out."
+    )
+    try:
+        twilio_sms.send_sms(to=to, body=body)
+        return True
+    except Exception:  # noqa: BLE001 — confirmation is best-effort
+        _LOG.warning("2on1-confirm: confirmation SMS failed", exc_info=True)
+        return False
 
 
 def _resolve_coaching_price(

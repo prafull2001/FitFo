@@ -10,7 +10,7 @@ as plain dicts to guarantee byte-parity with the originals.
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -174,7 +174,9 @@ class TwoOnOnePresaleRequest(BaseModel):
 
 
 @router.post("/2on1-presale")
-def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
+def join_2on1_presale(
+    body: TwoOnOnePresaleRequest, background_tasks: BackgroundTasks
+) -> JSONResponse:
     """Capture a pre-launch signup (name + phone, no payment) for the platform
     2:1 coaching offer promoted at fitfo.app/coaching/jacob-and-nuno."""
     try:
@@ -189,7 +191,17 @@ def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception:
         return JSONResponse({"error": "presale_failed"}, status_code=500)
-    return JSONResponse(result, status_code=200)
+
+    # First-time signups get an instant "you're on the list" text. Fire it in the
+    # background (best-effort) so the form response isn't blocked on Twilio.
+    if result.get("is_new"):
+        background_tasks.add_task(
+            coaching_public.send_2on1_presale_confirmation,
+            phone=body.phone,
+            name=body.name,
+        )
+
+    return JSONResponse({"ok": True}, status_code=200)
 
 
 @router.api_route("/legal-docs", methods=["GET", "POST"])
