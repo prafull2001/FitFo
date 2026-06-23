@@ -185,22 +185,21 @@ export function CoachBrandPanel({
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
-          <div className="fo-presale-rise fo-presale-float relative aspect-16/11 w-full overflow-hidden rounded-3xl border border-white/10 bg-[#120d0a] shadow-2xl">
+          <div className="fo-presale-rise fo-presale-float relative h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
             {profilePhotoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
                 <span
-                  className="text-[88px] font-bold leading-none text-primary/80"
+                  className="text-[72px] font-bold leading-none text-primary/80"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {initial}
                 </span>
               </div>
             )}
-            <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent" />
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
               <div className="fo-presale-sheen absolute -inset-y-2 left-0 w-1/3 bg-linear-to-r from-transparent via-white/10 to-transparent" />
             </div>
           </div>

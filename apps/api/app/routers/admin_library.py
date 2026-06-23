@@ -175,6 +175,22 @@ async def update_creator(creator_id: str, body: UpdateCreatorRequest) -> dict[st
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.delete(
+    "/creators/{creator_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def delete_creator(creator_id: str) -> None:
+    """Delete a creator and all of their library workouts."""
+    try:
+        creator_library_db.delete_creator(creator_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return None
+
+
 @router.post("/creators/{creator_id}/avatar", dependencies=[Depends(_admin_enabled)])
 async def upload_creator_avatar(
     creator_id: str,

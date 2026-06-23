@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Megaphone, Loader2 } from "lucide-react";
 
 import {
   CoachingApiError,
@@ -69,19 +68,13 @@ export function CoachPresaleCard({ handle }: { handle?: string | null }) {
   const enabled = Boolean(data?.presale_enabled);
 
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            <Megaphone size={18} />
-          </div>
-          <div>
-            <h2 className="text-[16px] font-bold text-text-primary">Presale mode</h2>
-            <p className="mt-0.5 max-w-md text-[13px] leading-relaxed text-text-muted">
-              Collect interested clients (phone, no payment) before you launch. Your public
-              page shows a signup form instead of the buy button while this is on.
-            </p>
-          </div>
+    <section className="rounded-2xl border border-border-soft bg-surface p-5">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-[15px] font-semibold text-text-primary">Presale mode</h2>
+          <p className="mt-0.5 text-[13px] text-text-muted">
+            Collect interested clients before you launch.
+          </p>
         </div>
 
         <button
@@ -104,51 +97,38 @@ export function CoachPresaleCard({ handle }: { handle?: string | null }) {
 
       {error ? <p className="mt-3 text-[13px] text-red-300">{error}</p> : null}
 
-      {loading ? (
-        <p className="mt-4 flex items-center gap-2 text-[13px] text-text-muted">
-          <Loader2 className="animate-spin" size={14} /> Loading…
+      {enabled && handle ? (
+        <p className="mt-3 text-[12.5px] text-text-muted">
+          Link: <span className="font-medium text-text-secondary">fitfo.app/{handle}</span>
         </p>
-      ) : data && (enabled || data.total > 0) ? (
-        <>
-          {enabled && handle ? (
-            <p className="mt-4 text-[12.5px] text-text-muted">
-              Share your presale link:{" "}
-              <span className="font-medium text-text-secondary">fitfo.app/{handle}</span>
-            </p>
-          ) : null}
+      ) : null}
 
-          <div className="mt-5 flex flex-wrap items-center gap-6">
-            <div>
-              <p className="text-2xl font-bold text-text-primary">{data.total}</p>
-              <p className="text-[11px] uppercase tracking-wide text-text-muted">signups</p>
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-text-primary">{data.notified}</p>
-              <p className="text-[11px] uppercase tracking-wide text-text-muted">notified</p>
-            </div>
+      {!loading && data && data.total > 0 ? (
+        <div className="mt-4 border-t border-border-soft pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] text-text-secondary">
+              <span className="font-semibold text-text-primary">{data.total}</span> signups
+              {" · "}
+              <span className="font-semibold text-text-primary">{data.notified}</span> notified
+            </p>
             {data.leads.length > 0 ? (
               <button
                 type="button"
                 onClick={() => void copyNumbers()}
-                className="ml-auto rounded-lg border border-border-soft px-3 py-2 text-[12px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+                className="rounded-lg border border-border-soft px-3 py-1.5 text-[12px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
               >
-                {copied ? "Copied ✓" : "Copy all numbers"}
+                {copied ? "Copied ✓" : "Copy numbers"}
               </button>
             ) : null}
           </div>
 
-          {data.leads.length === 0 ? (
-            <p className="mt-5 text-[13px] text-text-muted">
-              No presale signups yet. Turn presale on and share your link to start collecting.
-            </p>
-          ) : (
-            <div className="mt-5 overflow-x-auto">
+          {data.leads.length > 0 ? (
+            <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-[13px]">
                 <thead className="text-text-muted">
                   <tr className="border-b border-border-soft">
                     <th className="px-3 py-2 font-medium">Name</th>
                     <th className="px-3 py-2 font-medium">Phone</th>
-                    <th className="px-3 py-2 font-medium">Email</th>
                     <th className="px-3 py-2 font-medium">Joined</th>
                     <th className="px-3 py-2 font-medium">Status</th>
                   </tr>
@@ -158,7 +138,6 @@ export function CoachPresaleCard({ handle }: { handle?: string | null }) {
                     <tr key={l.id} className="border-b border-border-soft/60 last:border-0">
                       <td className="px-3 py-2 text-text-primary">{l.name || "—"}</td>
                       <td className="px-3 py-2 font-medium text-text-primary">{l.phone}</td>
-                      <td className="px-3 py-2 text-text-secondary">{l.email || "—"}</td>
                       <td className="px-3 py-2 text-text-muted">{fmtDate(l.created_at)}</td>
                       <td className="px-3 py-2">
                         <span className={l.notified_at ? "text-text-muted" : "text-primary"}>
@@ -170,8 +149,8 @@ export function CoachPresaleCard({ handle }: { handle?: string | null }) {
                 </tbody>
               </table>
             </div>
-          )}
-        </>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

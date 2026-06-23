@@ -7,6 +7,7 @@ import {
   Creator,
   LibraryApiError,
   createCreator,
+  deleteCreator,
   listCreators,
 } from "@/lib/library";
 
@@ -26,6 +27,7 @@ export default function AdminCreatorsPage() {
   const [displayName, setDisplayName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -80,6 +82,27 @@ export default function AdminCreatorsPage() {
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const remove = async (creator: Creator) => {
+    const label = creator.display_name || `@${creator.handle}`;
+    const extra =
+      creator.counts.total > 0
+        ? ` This also deletes their ${creator.counts.total} workout${
+            creator.counts.total === 1 ? "" : "s"
+          }.`
+        : "";
+    if (!window.confirm(`Delete ${label}?${extra} This can't be undone.`)) return;
+    setDeletingId(creator.id);
+    setError(null);
+    try {
+      await deleteCreator(creator.id);
+      await refresh();
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -208,12 +231,22 @@ export default function AdminCreatorsPage() {
                   approved · {creator.counts.pending} pending
                 </p>
               </div>
-              <Link
-                href={`/admin/library?creator_id=${creator.id}`}
-                className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
-              >
-                Open
-              </Link>
+              <div className="flex shrink-0 items-center gap-2">
+                <Link
+                  href={`/admin/library?creator_id=${creator.id}`}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
+                >
+                  Open
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void remove(creator)}
+                  disabled={deletingId === creator.id}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted transition hover:border-red-700/60 hover:text-red-400 disabled:opacity-50"
+                >
+                  {deletingId === creator.id ? "Deleting…" : "Delete"}
+                </button>
+              </div>
             </li>
           ))}
         </ul>

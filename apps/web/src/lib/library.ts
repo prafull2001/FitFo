@@ -272,6 +272,23 @@ export async function updateCreator(
   );
 }
 
+export async function deleteCreator(creatorId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/library/creators/${creatorId}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(body).detail || message;
+    } catch {
+      if (body) message = body;
+    }
+    throw new LibraryApiError(res.status, message);
+  }
+}
+
 export async function uploadCreatorAvatar(
   creatorId: string,
   file: File,

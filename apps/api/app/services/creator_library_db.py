@@ -282,6 +282,18 @@ def update_creator(creator_id: str, *, fields: dict[str, Any]) -> dict[str, Any]
     return result.data[0]
 
 
+def delete_creator(creator_id: str) -> None:
+    """
+    Permanently delete a creator and all of their library workouts. Raises
+    RuntimeError when the creator doesn't exist.
+    """
+    supa = get_supabase()
+    supa.table("library_workouts").delete().eq("creator_id", creator_id).execute()
+    result = supa.table("creators").delete().eq("id", creator_id).execute()
+    if not result.data:
+        raise RuntimeError(f"creator {creator_id} not found")
+
+
 # ─── library_workouts ───────────────────────────────────────────────────
 
 
