@@ -185,7 +185,7 @@ export function CoachBrandPanel({
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
-          <div className="fo-presale-rise fo-presale-float relative h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
+          <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
             {profilePhotoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
