@@ -167,6 +167,31 @@ def join_presale(body: PresaleLeadRequest) -> JSONResponse:
     return JSONResponse(result, status_code=200)
 
 
+class TwoOnOnePresaleRequest(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    phone: str = Field(..., min_length=7, max_length=32)
+    source: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/2on1-presale")
+def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
+    """Capture a pre-launch signup (name + phone, no payment) for the platform
+    2:1 coaching offer promoted at fitfo.app/coaching/2-on-1."""
+    try:
+        result = coaching_public.capture_2on1_presale_lead(
+            name=body.name,
+            phone=body.phone,
+            source=body.source,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "presale_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
 @router.api_route("/legal-docs", methods=["GET", "POST"])
 async def legal_docs(
     slug: Optional[str] = Query(default=None),

@@ -236,6 +236,18 @@ export async function joinPresale(input: {
   });
 }
 
+/** Capture a pre-launch signup for the platform 2:1 coaching offer (no payment). */
+export async function join2on1Presale(input: {
+  name?: string;
+  phone: string;
+  source?: string;
+}): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/2on1-presale", {
+    method: "POST",
+    body: input,
+  });
+}
+
 /** Server-side fetch for the public sales page. Returns null on 404. */
 export async function fetchStorefront(handle: string): Promise<CoachStorefront | null> {
   const res = await fetch(`${COACHING_API_BASE}/storefront/${encodeURIComponent(handle)}`, {
