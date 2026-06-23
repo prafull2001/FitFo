@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Plus, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 export const inputCls =
   "w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70";
@@ -215,6 +215,96 @@ export function TextList({
       onChange={(next) => onChange(next.filter((x) => x.trim() || next.length === 1))}
       placeholder={placeholder}
     />
+  );
+}
+
+/**
+ * Free-text tag input: typing a comma or Enter commits the current text as its
+ * own chip (pasting "a, b, c" makes three chips). Each entry renders as a
+ * distinct bubble so it's clear they're separate items.
+ */
+export function TagInput({
+  items,
+  onChange,
+  placeholder,
+  accent = false,
+  icon,
+}: {
+  items: string[];
+  onChange: (items: string[]) => void;
+  placeholder: string;
+  /** Orange "badge" styling so the chips read as a distinct kind of value. */
+  accent?: boolean;
+  /** Optional leading glyph inside each chip (e.g. a medal for certifications). */
+  icon?: ReactNode;
+}) {
+  const [draft, setDraft] = useState("");
+
+  const commit = (raw: string) => {
+    const parts = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) {
+      setDraft("");
+      return;
+    }
+    const next = [...items];
+    for (const part of parts) {
+      if (!next.some((x) => x.toLowerCase() === part.toLowerCase())) {
+        next.push(part);
+      }
+    }
+    onChange(next);
+    setDraft("");
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "," || e.key === "Enter") {
+      e.preventDefault();
+      commit(draft);
+    } else if (e.key === "Backspace" && draft === "" && items.length > 0) {
+      onChange(items.slice(0, -1));
+    }
+  };
+
+  const chipCls = accent
+    ? "border-primary/40 bg-primary/10 text-primary-bright"
+    : "border-border-soft bg-surface text-text-secondary";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-soft bg-surface-muted p-2.5 transition focus-within:border-primary">
+      {items.map((item, i) => (
+        <span
+          key={`${item}-${i}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-semibold ${chipCls}`}
+        >
+          {icon ? <span className="text-[12px] leading-none">{icon}</span> : null}
+          {item}
+          <button
+            type="button"
+            onClick={() => onChange(items.filter((_, j) => j !== i))}
+            className="ml-0.5 opacity-70 transition hover:opacity-100"
+            aria-label={`Remove ${item}`}
+          >
+            <X size={13} />
+          </button>
+        </span>
+      ))}
+      <input
+        value={draft}
+        onChange={(e) => {
+          const v = e.target.value;
+          // Pasting / typing a comma immediately splits into chips.
+          if (v.includes(",")) commit(v);
+          else setDraft(v);
+        }}
+        onKeyDown={onKeyDown}
+        onBlur={() => commit(draft)}
+        placeholder={items.length ? "Add another…" : placeholder}
+        className="min-w-[140px] flex-1 bg-transparent px-1.5 py-1 text-[15px] text-text-primary outline-none placeholder:text-text-muted/70"
+      />
+    </div>
   );
 }
 

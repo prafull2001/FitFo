@@ -102,6 +102,19 @@ export function formatCoachHandle(handle: string): string {
   return clean ? `@${clean}` : "@coach";
 }
 
+/**
+ * The coach motto is "I'm going to get you ___." — split it into the lead-in,
+ * the chosen word (which we render in orange), and any trailing punctuation.
+ * Returns null when the text isn't a motto so callers can fall back to plain text.
+ */
+export function splitMottoPromise(
+  text: string,
+): { prefix: string; word: string; suffix: string } | null {
+  const m = (text || "").match(/^(.*\bget you\s+)(\S+?)([.!?]*)$/i);
+  if (!m) return null;
+  return { prefix: m[1]!, word: m[2]!, suffix: m[3]! };
+}
+
 export function coachSpecialtyFromProfile(pub: CoachPublicProfileJson): string {
   const specialties = pub.training_specialties ?? [];
   if (specialties[0]?.trim()) return specialties[0].trim();

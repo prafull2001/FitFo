@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Play, Plus } from "lucide-react";
 import {
   buildCoachDisplayProfile,
   formatCoachHandle,
+  splitMottoPromise,
   type CoachDisplayInput,
   type CoachDisplayProfile,
 } from "@fitfo/coach-profile";
@@ -127,13 +128,30 @@ function DiscoverProfileBody({
           >
             {heroName}
           </p>
-          <p
-            className={`mt-2 line-clamp-3 text-[15px] leading-5 ${
-              isDraft && promiseText.includes("will appear here") ? "text-white/45" : "text-white/85"
-            }`}
-          >
-            {promiseText}
-          </p>
+          {(() => {
+            const motto = isDraft && !hasPromise ? null : splitMottoPromise(promiseText);
+            if (motto) {
+              return (
+                <p
+                  className="mt-2 line-clamp-3 text-[22px] font-black leading-tight tracking-[-0.4px] text-white"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {motto.prefix}
+                  <span style={{ color: MOBILE.primary }}>{motto.word}</span>
+                  {motto.suffix}
+                </p>
+              );
+            }
+            return (
+              <p
+                className={`mt-2 line-clamp-3 text-[15px] leading-5 ${
+                  isDraft && promiseText.includes("will appear here") ? "text-white/45" : "text-white/85"
+                }`}
+              >
+                {promiseText}
+              </p>
+            );
+          })()}
         </div>
       </div>
 
@@ -219,23 +237,55 @@ function DiscoverProfileBody({
           </p>
         </div>
 
-        <div className="mt-6">
-          <p
-            className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
-            style={{ color: MOBILE.textMuted }}
-          >
-            Best for
-          </p>
-          <div className="mt-2 flex flex-col gap-2">
-            {display.bestFor.map((item) => (
-              <div key={item} className="flex items-start gap-2">
-                <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
-                <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
-                  {item}
-                </span>
-              </div>
-            ))}
+        <div
+          className={`mt-6 grid gap-x-4 gap-y-2 ${
+            display.trustSignals.length > 0 ? "grid-cols-2" : "grid-cols-1"
+          }`}
+        >
+          <div>
+            <p
+              className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
+              style={{ color: MOBILE.textMuted }}
+            >
+              Best for
+            </p>
+            <div className="mt-2 flex flex-col gap-2">
+              {display.bestFor.map((item) => (
+                <div key={item} className="flex items-start gap-2">
+                  <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
+                  <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
+                    {item}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
+
+          {display.trustSignals.length > 0 ? (
+            <div>
+              <p
+                className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
+                style={{ color: MOBILE.textMuted }}
+              >
+                Specialties
+              </p>
+              <div className="mt-2 flex flex-col items-start gap-2">
+                {display.trustSignals.map((signal) => (
+                  <span
+                    key={signal}
+                    className="max-w-full break-words rounded-[12px] border px-3 py-1.5 text-left text-[12px] font-bold leading-snug"
+                    style={{
+                      backgroundColor: MOBILE.surfaceMuted,
+                      borderColor: MOBILE.borderSoft,
+                      color: MOBILE.textSecondary,
+                    }}
+                  >
+                    {signal}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {display.showNotBestFor && display.notBestFor.length > 0 ? (
@@ -254,24 +304,6 @@ function DiscoverProfileBody({
                 </div>
               ))}
             </div>
-          </div>
-        ) : null}
-
-        {display.trustSignals.length > 0 ? (
-          <div className="mt-5 flex flex-wrap gap-2">
-            {display.trustSignals.map((signal) => (
-              <span
-                key={signal}
-                className="rounded-full border px-3 py-1.5 text-[12px] font-bold"
-                style={{
-                  backgroundColor: MOBILE.surfaceMuted,
-                  borderColor: MOBILE.borderSoft,
-                  color: MOBILE.textSecondary,
-                }}
-              >
-                {signal}
-              </span>
-            ))}
           </div>
         ) : null}
 

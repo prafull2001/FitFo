@@ -698,6 +698,23 @@ export function importSocialProfile(
   });
 }
 
+export interface LinkInBioResult {
+  /** Public links discovered on the link-in-bio page, keyed by platform. */
+  suggested_social_links: Record<string, string>;
+}
+
+/**
+ * Best-effort: extract public social links from a coach's link-in-bio page
+ * (Linktree, Beacons, Stan, …). Returns an empty map when nothing is found.
+ */
+export function importLinkInBio(url: string): Promise<LinkInBioResult> {
+  return request<LinkInBioResult>("/onboarding/link-in-bio", {
+    auth: "coach",
+    method: "POST",
+    body: { url },
+  });
+}
+
 /** Sign a coach in with email + password; stores the session token. */
 export async function coachLogin(
   email: string,

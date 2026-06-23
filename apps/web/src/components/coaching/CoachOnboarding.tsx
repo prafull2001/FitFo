@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Camera } from "lucide-react";
 
 import {
   fetchCoachOnboarding,
+  importLinkInBio,
   importSocialProfile,
   saveCoachOnboarding,
   updateCoachPassword,
@@ -49,7 +50,7 @@ import {
   GroupedMultiChip,
   MultiChip,
   StepShell,
-  TextList,
+  TagInput,
   ToggleField,
   inputCls,
 } from "./coachOnboardingUi";
@@ -144,11 +145,22 @@ export function CoachOnboarding({
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Step 1 link-in-bio autofill: paste a Linktree/Beacons/etc. → fill all socials.
+  const [bioLinkUrl, setBioLinkUrl] = useState("");
+  const [bioLinkBusy, setBioLinkBusy] = useState(false);
+  const [bioLinkMsg, setBioLinkMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Hydrate from the server only once. `coach` is a fresh object literal on
+  // every parent render, so depending on it would refetch + overwrite live
+  // edits (wiping the live preview as you type).
+  const hydratedRef = useRef(false);
   useEffect(() => {
+    if (hydratedRef.current) return;
     let cancelled = false;
     void fetchCoachOnboarding()
       .then((res) => {
         if (!cancelled) {
+          hydratedRef.current = true;
           setState(hydrateWizardState(res.onboarding, coach));
         }
       })
@@ -159,7 +171,8 @@ export function CoachOnboarding({
     return () => {
       cancelled = true;
     };
-  }, [coach]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const step = state.step;
   const meta = STEP_META[step] ?? STEP_META[0];
@@ -273,6 +286,60 @@ export function CoachOnboarding({
       setImportMsg({ ok: false, text: "Import failed — just fill in your details below." });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const runLinkInBioImport = async () => {
+    const url = bioLinkUrl.trim();
+    if (!url || bioLinkBusy) return;
+    setBioLinkBusy(true);
+    setBioLinkMsg(null);
+    try {
+      const { suggested_social_links: suggestions } = await importLinkInBio(url);
+      const fieldByPlatform: Record<
+        string,
+        keyof NonNullable<typeof state.publicProfile.social_links>
+      > = {
+        instagram: "instagram_url",
+        tiktok: "tiktok_url",
+        youtube: "youtube_url",
+        website: "website_url",
+      };
+
+      let filled = 0;
+      setState((s) => {
+        const pub = s.publicProfile;
+        const socialLinks: NonNullable<typeof pub.social_links> = { ...pub.social_links };
+        for (const [plat, link] of Object.entries(suggestions)) {
+          const field = fieldByPlatform[plat];
+          if (!field || !link?.trim()) continue;
+          // Only fill empty fields so we never clobber what the coach typed.
+          if (!socialLinks[field]?.trim()) {
+            socialLinks[field] = link;
+            filled += 1;
+          }
+        }
+        return { ...s, publicProfile: { ...pub, social_links: socialLinks } };
+      });
+
+      if (filled > 0) {
+        setBioLinkMsg({
+          ok: true,
+          text: `Found ${filled} link${filled === 1 ? "" : "s"} from your bio. Review them below.`,
+        });
+      } else {
+        setBioLinkMsg({
+          ok: false,
+          text: "Couldn't find new links there. Add them manually below.",
+        });
+      }
+    } catch {
+      setBioLinkMsg({
+        ok: false,
+        text: "Couldn't read that link. Add your socials manually below.",
+      });
+    } finally {
+      setBioLinkBusy(false);
     }
   };
 
@@ -568,21 +635,7 @@ export function CoachOnboarding({
                     placeholder="Alex Kim"
                   />
                 </Field>
-                {isSignup ? (
-                  <Field label="Your claimed username">
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary-soft px-4 py-3">
-                      <span className="truncate text-[15px] font-semibold text-text-primary">
-                        fitfo.app/{pub.handle}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-primary-soft-text">
-                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] text-black">
-                          ✓
-                        </span>
-                        Claimed
-                      </span>
-                    </div>
-                  </Field>
-                ) : (
+                {isSignup ? null : (
                   <Field label="Handle" required>
                     <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                       <span className="px-3 py-3 text-text-muted">@</span>
@@ -595,14 +648,6 @@ export function CoachOnboarding({
                     </div>
                   </Field>
                 )}
-                <Field label="Brand name" hint="Optional, public">
-                  <input
-                    value={pub.brand_name || ""}
-                    onChange={(e) => setPublic({ brand_name: e.target.value })}
-                    className={inputCls}
-                    placeholder="AK Coaching"
-                  />
-                </Field>
                 {isSignup ? null : (
                   <Field label="Contact email" required hint="Private -- not shown on your public page">
                     <input
@@ -627,7 +672,50 @@ export function CoachOnboarding({
 
             {step === 1 ? (
               <StepShell title="" subtitle="">
-                <Field label="Instagram" hint="Optional, public">
+                <div className="rounded-2xl border border-primary/25 bg-primary-soft/40 p-4">
+                  <p className="text-[14px] font-semibold text-text-primary">
+                    Have a link in bio?
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] text-text-muted">
+                    Paste your Linktree, Beacons, Stan, etc. and we&apos;ll fill in
+                    your socials automatically.
+                  </p>
+                  <div className="mt-2.5 flex gap-2">
+                    <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                      <input
+                        value={bioLinkUrl}
+                        onChange={(e) => setBioLinkUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void runLinkInBioImport();
+                          }
+                        }}
+                        className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-text-primary outline-none placeholder:text-text-muted/70"
+                        placeholder="linktr.ee/yourname"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runLinkInBioImport()}
+                      disabled={bioLinkBusy || !bioLinkUrl.trim()}
+                      className="shrink-0 rounded-xl bg-primary px-4 text-[14px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {bioLinkBusy ? "Reading…" : "Autofill"}
+                    </button>
+                  </div>
+                  {bioLinkMsg ? (
+                    <p
+                      className={`mt-2 text-[12.5px] ${
+                        bioLinkMsg.ok ? "text-primary-soft-text" : "text-text-muted"
+                      }`}
+                    >
+                      {bioLinkMsg.text}
+                    </p>
+                  ) : null}
+                </div>
+
+                <Field label="Instagram" hint="Public">
                   <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                     <span className="flex items-center px-3 text-text-muted">@</span>
                     <input
@@ -640,7 +728,7 @@ export function CoachOnboarding({
                     />
                   </div>
                 </Field>
-                <Field label="TikTok" hint="Optional, public">
+                <Field label="TikTok" hint="Public">
                   <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                     <span className="flex items-center px-3 text-text-muted">@</span>
                     <input
@@ -653,7 +741,7 @@ export function CoachOnboarding({
                     />
                   </div>
                 </Field>
-                <Field label="YouTube" hint="Optional, public">
+                <Field label="YouTube" hint="Public">
                   <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                     <span className="flex items-center px-3 text-text-muted">@</span>
                     <input
@@ -666,7 +754,7 @@ export function CoachOnboarding({
                     />
                   </div>
                 </Field>
-                <Field label="Website" hint="Optional, public">
+                <Field label="Website" hint="Public">
                   <input
                     value={pub.social_links?.website_url || ""}
                     onChange={(e) =>
@@ -730,7 +818,7 @@ export function CoachOnboarding({
                     />
                   </div>
                 </div>
-                <Field label="Proof line" hint="Optional, public">
+                <Field label="Proof line" hint="Public">
                   <input
                     value={pub.proof_line || ""}
                     onChange={(e) => setPublic({ proof_line: e.target.value })}
@@ -738,11 +826,13 @@ export function CoachOnboarding({
                     className={inputCls}
                   />
                 </Field>
-                <Field label="Certifications" hint="Optional, public">
-                  <TextList
+                <Field label="Certifications" hint="Public">
+                  <TagInput
                     items={pub.certifications || []}
                     onChange={(certifications) => setPublic({ certifications })}
-                    placeholder="CSCS, NASM..."
+                    placeholder="Type a cert and press comma or enter (e.g. NASM, CSCS)"
+                    accent
+                    icon="🏅"
                   />
                 </Field>
               </StepShell>

@@ -330,7 +330,7 @@ export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardi
       includes: ["Workout plan", "Workout logging", "Weekly check-ins"],
       communication_expectation_public: "",
       pricing_model: "monthly",
-      price_cents: 2900,
+      price_cents: 0,
       free_trial_enabled: false,
       sample_workout_enabled: true,
       cta_text: "take_fit_check",

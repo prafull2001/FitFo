@@ -58,6 +58,10 @@ class SocialImportRequest(BaseModel):
     handle: str = Field(..., min_length=1, max_length=200)
 
 
+class LinkInBioRequest(BaseModel):
+    url: str = Field(..., min_length=4, max_length=2000)
+
+
 class LinkClientRequest(BaseModel):
     username: Optional[str] = Field(default=None, max_length=40)
     profile_id: Optional[str] = None
@@ -521,6 +525,23 @@ async def import_social_profile(
             "bio": None,
             "error": str(exc)[:120],
         }
+
+
+@router.post("/onboarding/link-in-bio")
+async def import_link_in_bio(
+    body: LinkInBioRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Best-effort: extract public social links from a coach's link-in-bio page
+    (Linktree, Beacons, Stan, …) so onboarding can prefill all their socials at
+    once. Always returns a stable shape; failures come back as an empty dict."""
+    from app.services import coaching_social
+
+    try:
+        suggested = await coaching_social.fetch_link_in_bio_links(body.url.strip())
+    except Exception:  # noqa: BLE001 - never hard-fail onboarding
+        suggested = {}
+    return {"suggested_social_links": suggested}
 
 
 @router.get("/me/notifications")

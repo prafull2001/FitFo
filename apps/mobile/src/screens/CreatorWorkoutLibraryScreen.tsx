@@ -10,6 +10,7 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
+import { splitMottoPromise } from "@fitfo/coach-profile";
 import { WorkoutCard } from "../components/WorkoutCard";
 import { CreatorAvatar } from "../components/CreatorAvatar";
 import {
@@ -184,9 +185,23 @@ export function CreatorWorkoutLibraryScreen({
           <Text numberOfLines={1} style={styles.heroName}>
             {creator.name}
           </Text>
-          <Text numberOfLines={3} style={styles.heroTagline}>
-            {conversion.heroPromise}
-          </Text>
+          {(() => {
+            const motto = splitMottoPromise(conversion.heroPromise);
+            if (motto) {
+              return (
+                <Text numberOfLines={3} style={styles.heroMotto}>
+                  {motto.prefix}
+                  <Text style={{ color: accent }}>{motto.word}</Text>
+                  {motto.suffix}
+                </Text>
+              );
+            }
+            return (
+              <Text numberOfLines={3} style={styles.heroTagline}>
+                {conversion.heroPromise}
+              </Text>
+            );
+          })()}
         </View>
       </View>
 
@@ -402,6 +417,15 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    heroMotto: {
+      marginTop: 2,
+      color: "#FFFFFF",
+      fontSize: 24,
+      lineHeight: 28,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: -0.6,
     },
     body: {
       paddingHorizontal: 20,
