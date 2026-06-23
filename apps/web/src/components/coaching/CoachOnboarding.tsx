@@ -32,7 +32,6 @@ import {
   mottoWordFromPromise,
   normalizeMottoWord,
   promiseFromMottoWord,
-  IDEAL_CLIENT_TRAITS,
   buildOnboardingSavePayload,
   defaultWizardState,
   formatPrice,
@@ -48,7 +47,6 @@ import {
   ChipRow,
   Field,
   GroupedMultiChip,
-  MultiChip,
   StepShell,
   TagInput,
   ToggleField,
@@ -912,17 +910,6 @@ export function CoachOnboarding({
                     selected={pub.best_for || []}
                     onToggle={(v) =>
                       toggleMulti(v, pub.best_for || [], (best_for) => setPublic({ best_for }))
-                    }
-                  />
-                </Field>
-                <Field label="Your ideal client" hint="Tap a few — shows in your About">
-                  <MultiChip
-                    options={IDEAL_CLIENT_TRAITS}
-                    selected={pub.ideal_client_traits || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, pub.ideal_client_traits || [], (ideal_client_traits) =>
-                        setPublic({ ideal_client_traits }),
-                      )
                     }
                   />
                 </Field>

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Check } from "lucide-react";
 
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
@@ -48,7 +47,7 @@ export function StorefrontLanding({
   const price = formatMoney(priceCents, currency);
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg pb-24 lg:flex-row lg:pb-0">
+    <main className="flex min-h-screen w-full flex-col bg-bg pb-24 lg:flex-row">
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
@@ -101,28 +100,6 @@ export function StorefrontLanding({
             ))}
           </ul>
 
-          <div className="sticky bottom-0 z-10 mt-7 -mx-5 bg-bg/80 px-5 pb-5 pt-4 backdrop-blur-sm sm:-mx-10 sm:px-10 lg:-mx-14 lg:px-14">
-            {checkoutEnabled ? (
-              <Link
-                href={`/${handle}/checkout`}
-                className="flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_36px_-8px_rgba(255,90,20,0.75)] transition hover:opacity-90"
-              >
-                Get coaching
-              </Link>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black opacity-40"
-              >
-                Checkout coming soon
-              </button>
-            )}
-            <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
-              <span aria-hidden>🔒</span> Secure checkout powered by Stripe
-            </p>
-          </div>
-
           <div className="mt-9 border-t border-border-soft pt-7">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
               How it works
@@ -147,16 +124,14 @@ export function StorefrontLanding({
         </div>
       </CoachRightPanel>
 
-      {/* Mobile-only sticky buy bar (the right panel CTA covers desktop) */}
-      <div className="lg:hidden">
-        <CoachingStickyBuy
-          handle={handle}
-          brandName={brandName}
-          priceCents={priceCents}
-          currency={currency}
-          checkoutEnabled={checkoutEnabled}
-        />
-      </div>
+      {/* Sticky buy bar pinned to the bottom on every screen size */}
+      <CoachingStickyBuy
+        handle={handle}
+        brandName={brandName}
+        priceCents={priceCents}
+        currency={currency}
+        checkoutEnabled={checkoutEnabled}
+      />
     </main>
   );
 }
