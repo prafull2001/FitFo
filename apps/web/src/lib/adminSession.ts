@@ -138,7 +138,11 @@ export async function proxyAdminApi(
     body: init?.body,
   });
   const body = await upstream.text();
-  return new NextResponse(body, {
+  // 204/304 responses must not carry a body — passing one (even "") makes the
+  // NextResponse constructor throw, which surfaces to the client as an HTTP 500
+  // even though the upstream call (e.g. DELETE) actually succeeded.
+  const hasBody = body.length > 0 && upstream.status !== 204 && upstream.status !== 304;
+  return new NextResponse(hasBody ? body : null, {
     status: upstream.status,
     headers: {
       "Cache-Control": "no-store",
