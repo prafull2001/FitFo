@@ -8,9 +8,18 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services import twilio_sms
 from app.services.app_update_campaign import (
     app_update_result_to_dict,
     send_app_update_notifications,
+)
+from app.services.coaching_2on1_blast import (
+    PresaleBlastResult,
+    audience_to_dict,
+    count_candidates,
+    get_audience,
+    result_to_dict as presale_blast_result_to_dict,
+    run_blast,
 )
 from app.services.custom_broadcast import (
     CustomBroadcastResult,
@@ -191,3 +200,89 @@ def send_custom(
         queued=True,
     )
     return custom_broadcast_result_to_dict(result)
+
+
+@router.get("/2on1-presale", dependencies=[Depends(require_admin_users_access)])
+def get_2on1_presale_audience() -> dict[str, Any]:
+    """Audience size for the 2:1 coaching presale SMS blast (Twilio)."""
+    audience = get_audience()
+    return {
+        **audience_to_dict(audience),
+        "sms_configured": twilio_sms.sms_configured(),
+    }
+
+
+class TwoOnOneBlastRequest(BaseModel):
+    message: str = Field(
+        min_length=1,
+        max_length=1200,
+        description="SMS body. Use {name} to insert the lead's first name.",
+    )
+    only_pending: bool = Field(
+        default=True,
+        description="When true, skip leads already texted (notified_at set).",
+    )
+    dry_run: bool = Field(
+        default=True,
+        description="When true, counts the audience without texting anyone.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=50_000,
+        description="Optional cap for a staged send.",
+    )
+
+
+@router.post("/2on1-presale", dependencies=[Depends(require_admin_users_access)])
+def send_2on1_presale(
+    body: TwoOnOneBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    """Text (or preview) the 2:1 coaching presale list that the program is live.
+
+    Defaults to dry_run=True — set dry_run=false to actually send. Preview
+    returns the audience size instantly. A real send is dispatched to a
+    background task (queued=true) so large lists never hit the gateway timeout.
+    """
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required.")
+
+    candidates = count_candidates(only_pending=body.only_pending, limit=body.limit)
+
+    if body.dry_run:
+        return presale_blast_result_to_dict(
+            PresaleBlastResult(
+                candidates=candidates,
+                sent=0,
+                failed=0,
+                dry_run=True,
+                queued=False,
+            )
+        )
+
+    if not twilio_sms.sms_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Twilio SMS is not configured. Set TWILIO_MESSAGING_SERVICE_SID "
+                "or TWILIO_SMS_FROM (plus TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)."
+            ),
+        )
+
+    background_tasks.add_task(
+        run_blast,
+        message=message,
+        only_pending=body.only_pending,
+        limit=body.limit,
+    )
+    return presale_blast_result_to_dict(
+        PresaleBlastResult(
+            candidates=candidates,
+            sent=0,
+            failed=0,
+            dry_run=False,
+            queued=True,
+        )
+    )

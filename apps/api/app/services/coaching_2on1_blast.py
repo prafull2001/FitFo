@@ -1,0 +1,126 @@
+"""Launch-day SMS blast for the 2:1 coaching presale list.
+
+Texts everyone who signed up at fitfo.app/coaching/2-on-1 (the
+``coaching_2on1_presale_leads`` table) that the program is live. Sends via
+Twilio (see ``twilio_sms``) and stamps ``notified_at`` per lead so re-runs can
+skip people already texted.
+
+Like the push broadcasts, a real send fans out in a FastAPI BackgroundTask so
+the HTTP request returns immediately instead of blocking on Twilio.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, List, Mapping, Optional
+
+from app.services import twilio_sms
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+_TABLE = "coaching_2on1_presale_leads"
+
+
+@dataclass(frozen=True)
+class PresaleBlastAudience:
+    total: int
+    pending: int
+    notified: int
+
+
+@dataclass(frozen=True)
+class PresaleBlastResult:
+    candidates: int
+    sent: int
+    failed: int
+    dry_run: bool
+    queued: bool
+
+
+def audience_to_dict(a: PresaleBlastAudience) -> Mapping[str, Any]:
+    return {"total": a.total, "pending": a.pending, "notified": a.notified}
+
+
+def result_to_dict(r: PresaleBlastResult) -> Mapping[str, Any]:
+    return {
+        "candidates": r.candidates,
+        "sent": r.sent,
+        "failed": r.failed,
+        "dry_run": r.dry_run,
+        "queued": r.queued,
+    }
+
+
+def get_audience() -> PresaleBlastAudience:
+    """Total signups, how many are still un-texted, and how many were notified."""
+    supa = get_coaching_supabase()
+    rows = supa.table(_TABLE).select("id, notified_at").execute().data or []
+    total = len(rows)
+    notified = sum(1 for r in rows if r.get("notified_at"))
+    return PresaleBlastAudience(total=total, pending=total - notified, notified=notified)
+
+
+def _fetch_leads(
+    *, only_pending: bool, limit: Optional[int]
+) -> List[Mapping[str, Any]]:
+    supa = get_coaching_supabase()
+    query = supa.table(_TABLE).select("id, name, phone, notified_at")
+    if only_pending:
+        query = query.is_("notified_at", "null")
+    query = query.order("created_at", desc=False)
+    if limit:
+        query = query.limit(limit)
+    return query.execute().data or []
+
+
+def count_candidates(*, only_pending: bool, limit: Optional[int]) -> int:
+    """Audience size for the given filters (used by the dry-run preview)."""
+    return len(_fetch_leads(only_pending=only_pending, limit=limit))
+
+
+def _personalize(message: str, name: Optional[str]) -> str:
+    """Replace ``{name}`` with the lead's first name (falls back to 'there')."""
+    if "{name}" not in message:
+        return message
+    first = ((name or "").strip().split(" ") or [""])[0]
+    return message.replace("{name}", first or "there")
+
+
+def run_blast(*, message: str, only_pending: bool, limit: Optional[int]) -> int:
+    """Text every targeted lead and stamp ``notified_at``. Best-effort.
+
+    Sends sequentially and never raises so one bad number can't abort the run.
+    Returns the count successfully sent.
+    """
+    leads = _fetch_leads(only_pending=only_pending, limit=limit)
+    if not leads:
+        _LOG.info("2on1-blast: no leads to text")
+        return 0
+
+    supa = get_coaching_supabase()
+    sent = 0
+    failed = 0
+    for lead in leads:
+        phone = (lead.get("phone") or "").strip()
+        if len(phone) < 7:
+            continue
+        try:
+            twilio_sms.send_sms(to=phone, body=_personalize(message, lead.get("name")))
+        except Exception:
+            failed += 1
+            _LOG.warning("2on1-blast: send failed lead=%s", lead.get("id"))
+            continue
+        sent += 1
+        try:
+            supa.table(_TABLE).update({"notified_at": "now()"}).eq(
+                "id", lead["id"]
+            ).execute()
+        except Exception:
+            _LOG.warning("2on1-blast: mark-notified failed lead=%s", lead.get("id"))
+
+    _LOG.info(
+        "2on1-blast: candidates=%s sent=%s failed=%s", len(leads), sent, failed
+    )
+    return sent

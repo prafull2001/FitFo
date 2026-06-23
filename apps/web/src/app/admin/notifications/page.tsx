@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { TwoOnOnePresaleBlast } from "@/components/admin/TwoOnOnePresaleBlast";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const NOTIFICATIONS_API = "/api/admin/notifications";
@@ -296,6 +297,8 @@ export default function AdminNotificationsPage() {
           </ul>
         </div>
       ) : null}
+
+      <TwoOnOnePresaleBlast />
     </main>
   );
 }
