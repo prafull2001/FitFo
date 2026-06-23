@@ -582,6 +582,7 @@ function PresaleModal({ onClose }: { onClose: () => void }) {
                     />
                   </div>
                 </div>
+              </div>
 
               {error ? (
                 <p className="mt-[11px] text-[13px] text-red-400">{error}</p>
