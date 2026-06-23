@@ -267,6 +267,15 @@ export function TwoOnOnePresale() {
           </div>
         </div>
 
+        {/* more coaches coming */}
+        <p
+          className="fo-2o1-rise mt-[22px] max-w-[460px] text-[13.5px] font-medium text-[#a1a1aa]"
+          style={{ animationDelay: "0.2s" }}
+        >
+          More of your favorite coaches are joining the team, including{" "}
+          <span className="font-semibold text-[#e7e5e4]">Jesse Wilson</span>.
+        </p>
+
         {/* CTA */}
         <button
           type="button"
