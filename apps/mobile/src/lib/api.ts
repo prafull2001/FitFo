@@ -1299,3 +1299,27 @@ export interface CreatorWorkoutsResponse {
 export async function getCreatorWorkouts(): Promise<CreatorWorkoutsResponse> {
   return request<CreatorWorkoutsResponse>("/creator-workouts");
 }
+
+// ─── coaching coaches (public, from the Coaching admin) ─────────────────────
+
+export interface CoachingCoachApi {
+  id: string;
+  handle: string | null;
+  name: string | null;
+  brand_name: string | null;
+  avatar_url: string | null;
+  specialty: string | null;
+  tagline: string | null;
+  bio: string | null;
+  social_links: Record<string, string | null>;
+  onboarded: boolean;
+}
+
+export interface CoachingCoachesResponse {
+  coaches: CoachingCoachApi[];
+}
+
+/** Public endpoint — every active coach from the Coaching admin. No auth. */
+export async function getCoachingCoaches(): Promise<CoachingCoachesResponse> {
+  return request<CoachingCoachesResponse>("/coaching/coaches");
+}

@@ -15,22 +15,14 @@ import {
 import {
   AUDIENCE_SIZES,
   BEST_FOR_GROUPS,
-  CHECK_IN_CADENCE,
-  CHECK_IN_DAYS,
-  CLIENT_RED_FLAGS,
-  COACH_CAPACITY,
   COACHING_LEVELS,
   CTA_OPTIONS,
-  DEFAULT_FIT_CHECK_QUESTIONS,
   INCLUDES_GROUPS,
-  NOT_BEST_FOR,
-  NUTRITION_LEVELS,
   OFFER_DURATIONS,
   ONBOARDING_STEP_COUNT,
   PRIMARY_OFFER_TYPES,
   PRIMARY_RESULTS,
   PRICING_MODELS,
-  RESPONSE_TIMES,
   STEP_META,
   TRAINING_SPECIALTIES,
   buildOnboardingSavePayload,
@@ -46,7 +38,6 @@ import {
 } from "./coachOnboardingShared";
 import {
   ChipRow,
-  EditableList,
   Field,
   GroupedMultiChip,
   MultiChip,
@@ -98,31 +89,17 @@ function validateStep(
       }
       return null;
     case 3:
-      if (!pub.one_line_promise?.trim()) return "Add your one-line promise.";
-      if (!pub.ideal_client?.trim()) return "Describe your ideal client.";
       if (!pub.training_specialties?.length) return "Pick at least one specialty.";
       return null;
     case 4:
       if (!pub.best_for?.length) return "Select at least one best-fit option.";
       return null;
     case 5:
-      if (!offer.offer_name?.trim()) return "Name your offer.";
-      if (!offer.primary_offer_type) return "Choose an offer type.";
-      if (!offer.coaching_level) return "Choose a coaching level.";
-      return null;
-    case 6:
-      if (!offer.includes?.length) return "Select at least one included item.";
-      return null;
-    case 9: {
-      if (!offer.pricing_model) return "Choose a pricing model.";
-      if (!offer.cta_text) return "Choose a CTA.";
-      const paid =
-        offer.pricing_model !== "free" && offer.pricing_model !== "application";
-      if (paid && (!offer.price_cents || offer.price_cents <= 0)) {
-        return "Set a price for paid offers.";
+    case 9:
+      if (!offer.price_cents || offer.price_cents <= 0) {
+        return "Set your coaching price.";
       }
       return null;
-    }
     default:
       return null;
   }
@@ -189,13 +166,6 @@ export function CoachOnboarding({
   const setOffer = useCallback((patch: Partial<CoachOnboardingWizardState["offer"]>) => {
     setState((s) => ({ ...s, offer: { ...s.offer, ...patch } }));
   }, []);
-
-  const setFitCheck = useCallback(
-    (patch: Partial<CoachOnboardingWizardState["fitCheck"]>) => {
-      setState((s) => ({ ...s, fitCheck: { ...s.fitCheck, ...patch } }));
-    },
-    [],
-  );
 
   const persist = useCallback(
     async (nextStep: number, complete = false, publishStatus?: "draft" | "published") => {
@@ -269,14 +239,14 @@ export function CoachOnboarding({
 
   const finish = async (publishStatus: "draft" | "published") => {
     setError(null);
-    const msg = validateStep(9, state, mode);
+    const msg = validateStep(ONBOARDING_STEP_COUNT - 1, state, mode);
     if (msg) {
       setError(msg);
       return;
     }
     setSaving(true);
     try {
-      await persist(9, true, publishStatus);
+      await persist(ONBOARDING_STEP_COUNT - 1, true, publishStatus);
       if (publishStatus === "published") {
         setPublished(true);
       } else {
@@ -336,7 +306,6 @@ export function CoachOnboarding({
   const pub = state.publicProfile;
   const priv = state.privateProfile;
   const offer = state.offer;
-  const fitCheck = state.fitCheck;
   const isFinal = step === ONBOARDING_STEP_COUNT - 1;
   const isPaid =
     offer.pricing_model !== "free" && offer.pricing_model !== "application";
@@ -354,8 +323,8 @@ export function CoachOnboarding({
           <span className="text-[13.5px] font-medium text-text-muted">Coach setup</span>
         </div>
         <div className="flex items-center gap-3.5">
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#71717a]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] leading-none text-[#71717a]">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34d399]" />
             {saving ? "Saving…" : "Saved"}
           </span>
           <button
@@ -626,13 +595,6 @@ export function CoachOnboarding({
                     placeholder="CSCS, NASM..."
                   />
                 </Field>
-                <Field label="Testimonials" hint="Optional, public">
-                  <TextList
-                    items={pub.testimonials || []}
-                    onChange={(testimonials) => setPublic({ testimonials })}
-                    placeholder="Client quote or result..."
-                  />
-                </Field>
               </StepShell>
             ) : null}
 
@@ -643,22 +605,6 @@ export function CoachOnboarding({
                     options={PRIMARY_RESULTS}
                     value={pub.primary_result || "build_muscle"}
                     onPick={(v) => setPublic({ primary_result: v })}
-                  />
-                </Field>
-                <Field label="One-line promise" required>
-                  <input
-                    value={pub.one_line_promise || ""}
-                    onChange={(e) => setPublic({ one_line_promise: e.target.value })}
-                    placeholder="I help intermediate lifters build muscle with structured hypertrophy training."
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Ideal client" required>
-                  <input
-                    value={pub.ideal_client || ""}
-                    onChange={(e) => setPublic({ ideal_client: e.target.value })}
-                    placeholder="Intermediate lifters with gym access who can train 4-5 days per week."
-                    className={inputCls}
                   />
                 </Field>
                 <Field label="Training specialties" required hint={`${pub.training_specialties?.length ?? 0} / 4`}>
@@ -687,30 +633,6 @@ export function CoachOnboarding({
                     }
                   />
                 </Field>
-                <Field label="Not best for" hint="Private by default">
-                  <MultiChip
-                    options={NOT_BEST_FOR}
-                    selected={priv.not_best_for || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, priv.not_best_for || [], (not_best_for) =>
-                        setPrivate({ not_best_for }),
-                      )
-                    }
-                  />
-                </Field>
-                <ToggleField
-                  label={`Show “not best for” on public page`}
-                  checked={pub.show_not_best_for_publicly ?? false}
-                  onChange={(show_not_best_for_publicly) => setPublic({ show_not_best_for_publicly })}
-                />
-                <Field label="Client requirements" hint="Optional, public">
-                  <input
-                    value={pub.client_requirements || ""}
-                    onChange={(e) => setPublic({ client_requirements: e.target.value })}
-                    placeholder="Must have gym access and be able to train at least 4 days per week."
-                    className={inputCls}
-                  />
-                </Field>
               </StepShell>
             ) : null}
 
@@ -736,146 +658,6 @@ export function CoachOnboarding({
                   Clients pay this to get coaching from you inside the FitFo app.
                   You&apos;ll build the workouts separately in Programs.
                 </p>
-              </StepShell>
-            ) : null}
-
-            {step === 6 ? (
-              <StepShell title="" subtitle="">
-                <div className="inline-flex items-center gap-1.5 self-start rounded-full border border-white/[0.08] bg-white/[0.05] px-3 py-1.5 text-[11.5px] font-medium text-text-muted">
-                  🔒 Private — only you and Fitfo see this
-                </div>
-                <Field label="Coach capacity" hint="Private">
-                  <ChipRow
-                    options={COACH_CAPACITY.map((c) => ({ value: c, label: c }))}
-                    value={priv.coach_capacity || ""}
-                    onPick={(v) => setPrivate({ coach_capacity: priv.coach_capacity === v ? "" : v })}
-                  />
-                </Field>
-                <Field label="Response time" hint="Private">
-                  <ChipRow
-                    options={RESPONSE_TIMES.map((r) => ({ value: r, label: r }))}
-                    value={priv.response_time || ""}
-                    onPick={(v) => setPrivate({ response_time: priv.response_time === v ? "" : v })}
-                  />
-                </Field>
-                <Field label="Check-in cadence" hint="Private">
-                  <ChipRow
-                    options={CHECK_IN_CADENCE.map((c) => ({ value: c, label: c }))}
-                    value={priv.check_in_cadence || ""}
-                    onPick={(v) => setPrivate({ check_in_cadence: v })}
-                  />
-                </Field>
-                <Field label="Check-in day" hint="Private">
-                  <ChipRow
-                    options={CHECK_IN_DAYS.map((d) => ({ value: d, label: d }))}
-                    value={priv.check_in_day || ""}
-                    onPick={(v) => setPrivate({ check_in_day: priv.check_in_day === v ? "" : v })}
-                  />
-                </Field>
-                <ToggleField
-                  label="Accepts client questions"
-                  checked={priv.accepts_questions ?? true}
-                  onChange={(accepts_questions) => setPrivate({ accepts_questions })}
-                />
-                <ToggleField
-                  label="Allows form checks"
-                  checked={priv.allows_form_checks ?? false}
-                  onChange={(allows_form_checks) => setPrivate({ allows_form_checks })}
-                />
-                <Field label="Nutrition support" hint="Private">
-                  <ChipRow
-                    options={NUTRITION_LEVELS.map((n) => ({ value: n, label: n }))}
-                    value={priv.nutrition_support_level || "None"}
-                    onPick={(v) => setPrivate({ nutrition_support_level: v })}
-                  />
-                </Field>
-                <Field label="Client red flags" hint="Private">
-                  <MultiChip
-                    options={CLIENT_RED_FLAGS}
-                    selected={priv.client_red_flags || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, priv.client_red_flags || [], (client_red_flags) =>
-                        setPrivate({ client_red_flags }),
-                      )
-                    }
-                  />
-                </Field>
-                <Field label="Internal notes" hint="Private">
-                  <textarea
-                    value={priv.internal_notes || ""}
-                    onChange={(e) => setPrivate({ internal_notes: e.target.value })}
-                    rows={2}
-                    className={`${inputCls} resize-y`}
-                  />
-                </Field>
-              </StepShell>
-            ) : null}
-
-            {step === 7 ? (
-              <StepShell title="" subtitle="">
-                {/* Enable toggle as highlighted card */}
-                <div className="flex items-center justify-between gap-3 rounded-[14px] border border-[rgba(255,90,20,.25)] bg-[rgba(255,90,20,.07)] px-[18px] py-[15px]">
-                  <div>
-                    <p className="text-sm font-bold">Enable Fit Check</p>
-                    <p className="mt-0.5 text-[12.5px] text-text-muted">
-                      A short intake so you only get clients who fit.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={fitCheck.enable_fit_check ?? true}
-                    onClick={() => setFitCheck({ enable_fit_check: !(fitCheck.enable_fit_check ?? true) })}
-                    className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-                      (fitCheck.enable_fit_check ?? true) ? "bg-primary" : "bg-border-soft"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
-                        (fitCheck.enable_fit_check ?? true) ? "left-[22px]" : "left-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {(fitCheck.enable_fit_check ?? true) ? (
-                  <>
-                    <Field
-                      label="Client questions"
-                      hint={`${(fitCheck.selected_questions?.length ?? DEFAULT_FIT_CHECK_QUESTIONS.length)} questions`}
-                    >
-                      <EditableList
-                        items={
-                          fitCheck.selected_questions?.length
-                            ? fitCheck.selected_questions
-                            : [...DEFAULT_FIT_CHECK_QUESTIONS]
-                        }
-                        onChange={(selected_questions) => setFitCheck({ selected_questions })}
-                        placeholder="Question…"
-                      />
-                    </Field>
-                    <ToggleField
-                      label="Require photos"
-                      checked={fitCheck.require_photos ?? false}
-                      onChange={(require_photos) => setFitCheck({ require_photos })}
-                    />
-                    <ToggleField
-                      label="Require weight"
-                      checked={fitCheck.require_weight ?? false}
-                      onChange={(require_weight) => setFitCheck({ require_weight })}
-                    />
-                    <ToggleField
-                      label="Require training history"
-                      checked={fitCheck.require_training_history ?? false}
-                      onChange={(require_training_history) => setFitCheck({ require_training_history })}
-                    />
-                    <ToggleField
-                      label="Require dieting history"
-                      checked={fitCheck.require_dieting_history ?? false}
-                      onChange={(require_dieting_history) => setFitCheck({ require_dieting_history })}
-                    />
-                  </>
-                ) : null}
               </StepShell>
             ) : null}
 

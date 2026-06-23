@@ -24,7 +24,7 @@ import {
   type CreatorWorkoutCatalog,
   type CreatorWorkoutCatalogEntry,
 } from "../lib/creatorWorkouts";
-import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useFollowedCreators } from "../hooks/useFollowedCreators";
 import { creatorMatchesFollow } from "../lib/followedCreatorsStorage";
 import {
@@ -431,7 +431,7 @@ export function CreatorWorkoutsScreen({
     [availableEquipment],
   );
 
-  const { catalog, loading, refetch } = useCreatorWorkoutCatalog();
+  const { catalog, loading, refetch } = useCoachingCoaches();
   const { followedRefs } = useFollowedCreators(userId);
 
   useEffect(() => {

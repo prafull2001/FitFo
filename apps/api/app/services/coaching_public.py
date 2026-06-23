@@ -243,6 +243,97 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     }
 
 
+_PRIMARY_RESULT_LABELS = {
+    "build_muscle": "Build muscle",
+    "lose_fat": "Lose fat",
+    "get_stronger": "Get stronger",
+    "stay_consistent": "Stay consistent",
+    "general_fitness": "General fitness",
+    "athletic_performance": "Athletic performance",
+    "bodybuilding_prep": "Bodybuilding prep",
+}
+
+
+def list_public_coaches() -> list[Dict[str, Any]]:
+    """All active, publicly-listable coaches from the Coaching admin.
+
+    This is the source of truth for the mobile "Discover coaches" feed — the
+    same coaches an operator sees at /admin/coaching. Only coaches with a handle
+    (a real public page) are returned, newest first.
+    """
+    supa = get_coaching_supabase()
+    try:
+        coaches = (
+            supa.table("coaching_coaches")
+            .select(
+                "id, name, handle, brand_name, bio, pitch, proof_line, "
+                "instagram_url, tiktok_url, youtube_url, website_url, "
+                "onboarded_at, created_at"
+            )
+            .eq("active", True)
+            .not_.is_("handle", "null")
+            .neq("handle", "demo")
+            .neq("handle", "coach")
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    if not coaches:
+        return []
+
+    # Pull onboarding profiles for these coaches in one query so we can surface
+    # their photo, specialty, and promise without N round-trips.
+    onboarding_by_coach: Dict[str, Dict[str, Any]] = {}
+    try:
+        coach_ids = [c["id"] for c in coaches if c.get("id")]
+        rows = (
+            supa.table("coaching_coach_onboarding")
+            .select(
+                "coach_id, coach_public_profile, one_line_promise, ideal_client, "
+                "primary_result, training_specialties, best_for, testimonials"
+            )
+            .in_("coach_id", coach_ids)
+            .execute()
+            .data
+            or []
+        )
+        for row in rows:
+            if isinstance(row, dict) and row.get("coach_id"):
+                onboarding_by_coach[row["coach_id"]] = row
+    except Exception:
+        onboarding_by_coach = {}
+
+    out: list[Dict[str, Any]] = []
+    for coach in coaches:
+        onboarding = onboarding_by_coach.get(coach["id"], {})
+        profile = _build_public_profile(coach, onboarding)
+        specialties = profile.get("training_specialties") or []
+        primary_result = profile.get("primary_result")
+        specialty = (
+            specialties[0]
+            if specialties
+            else _PRIMARY_RESULT_LABELS.get(primary_result or "", "")
+        ) or "Coaching"
+        out.append(
+            {
+                "id": coach["id"],
+                "handle": coach.get("handle"),
+                "name": profile.get("display_name") or coach.get("name") or coach.get("handle"),
+                "brand_name": profile.get("brand_name") or coach.get("brand_name"),
+                "avatar_url": profile.get("profile_photo_url"),
+                "specialty": specialty,
+                "tagline": profile.get("one_line_promise") or coach.get("pitch"),
+                "bio": profile.get("bio") or coach.get("bio"),
+                "social_links": profile.get("social_links") or {},
+                "onboarded": bool(coach.get("onboarded_at")),
+            }
+        )
+    return out
+
+
 def capture_presale_lead(
     *,
     handle: Optional[str] = None,

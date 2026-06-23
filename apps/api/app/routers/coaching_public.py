@@ -93,6 +93,21 @@ def me_coach_public(
         return coaching_public.empty_coach_response()
 
 
+@router.get("/coaches")
+def list_coaches() -> JSONResponse:
+    """Public list of active coaches (the mobile Discover feed). No auth.
+
+    Always returns 200 with a (possibly empty) list so the app degrades cleanly.
+    """
+    try:
+        coaches = coaching_public.list_public_coaches()
+    except SupabaseNotConfiguredError:
+        coaches = []
+    except Exception:
+        coaches = []
+    return JSONResponse({"coaches": coaches}, status_code=200)
+
+
 @router.get("/storefront/{handle}")
 def coach_storefront(handle: str) -> JSONResponse:
     """Public sales page (fitfo.app/<handle>): brand, profile, published offers.

@@ -1,7 +1,7 @@
 import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
-import type { CreatorWorkoutApiCreator } from "./api";
+import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "./api";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
 
@@ -660,6 +660,48 @@ export function buildCreatorWorkoutCatalogFromApi(
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
     });
+}
+
+/**
+ * Maps the public Coaching-admin coaches (`/coaching/coaches`) into the same
+ * CreatorWorkoutCatalog shape the Discover screen consumes. These are real
+ * coaches an operator created in the admin — no bundled/hardcoded fallback.
+ * Programs are empty until a coach publishes one, which the UI renders as
+ * "Programs coming soon".
+ */
+export function buildCatalogFromCoachingCoaches(
+  coaches: CoachingCoachApi[],
+): CreatorWorkoutCatalog[] {
+  return coaches.map((coach) => {
+    const handle = (coach.handle ?? "").replace(/^@/, "");
+    const links = coach.social_links ?? {};
+    const urls: string[] = [];
+    for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
+      const url = links[key];
+      if (typeof url === "string" && url.trim()) {
+        urls.push(url.trim());
+      }
+    }
+    urls.push(...defaultProfileUrlsForHandle(handle));
+
+    return {
+      id: coach.id,
+      name: coach.brand_name || coach.name || handle || "Coach",
+      specialty: coach.specialty || "Coaching",
+      handle,
+      avatar: resolveCreatorAvatar({
+        handle,
+        id: coach.id,
+        avatarUrl: coach.avatar_url,
+        preferRemote: true,
+      }),
+      avatarUrl: coach.avatar_url,
+      profileUrls: dedupeProfileUrls(urls),
+      tagline: coach.tagline ?? undefined,
+      bio: coach.bio ?? undefined,
+      workouts: [],
+    } satisfies CreatorWorkoutCatalog;
+  });
 }
 
 export function createCreatorWorkoutPreview(

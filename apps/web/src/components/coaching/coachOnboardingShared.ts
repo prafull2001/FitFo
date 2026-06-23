@@ -4,7 +4,7 @@ import type {
   CoachProfile,
 } from "@/lib/coachingApi";
 
-export const ONBOARDING_STEP_COUNT = 9;
+export const ONBOARDING_STEP_COUNT = 7;
 
 // ─── Social handle ↔ URL helpers ─────────────────────────────────────────
 // Inputs accept a plain handle (@arjunnkulkarni) or a full URL. We store as
@@ -46,8 +46,6 @@ export const STEP_META = [
   { title: "What transformation do you sell?", subtitle: "This becomes the main promise on your public coach page." },
   { title: "Who is this best for?", subtitle: "Help clients know if your coaching is right for them." },
   { title: "Set your coaching price", subtitle: "Clients pay this to train with you on FitFo. You can change it anytime." },
-  { title: "How do you want coaching to work?", subtitle: "This is private. Fitfo uses it to manage clients and expectations." },
-  { title: "What should clients answer before joining?", subtitle: "This helps Fitfo match them to your offer and personalize their experience." },
   { title: "Review + publish", subtitle: "Review your public page and finish setup." },
 ] as const;
 

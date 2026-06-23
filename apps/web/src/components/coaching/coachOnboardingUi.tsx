@@ -49,7 +49,7 @@ export function Field({
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <span className="text-[13px] font-semibold text-text-primary">
           {label}
-          {required ? <span className="text-primary"> *</span> : null}
+          {required ? <span className="text-text-primary"> *</span> : null}
         </span>
         {hint ? <span className="text-[12px] text-text-muted">{hint}</span> : null}
       </div>
