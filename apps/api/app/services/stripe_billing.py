@@ -54,7 +54,8 @@ def _stripe():
         )
     stripe.api_key = key
     # Pin a version so webhook payload shapes are stable across SDK upgrades.
-    stripe.api_version = _env("COACHING_STRIPE_API_VERSION") or "2024-06-20"
+    # 2025-03-31.basil is the minimum that supports Checkout `ui_mode: "custom"`.
+    stripe.api_version = _env("COACHING_STRIPE_API_VERSION") or "2025-03-31.basil"
     return stripe
 
 
