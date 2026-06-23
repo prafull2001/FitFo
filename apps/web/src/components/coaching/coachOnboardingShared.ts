@@ -59,6 +59,32 @@ export const PRIMARY_RESULTS = [
   { value: "bodybuilding_prep", label: "Bodybuilding prep" },
 ] as const;
 
+// The coach motto is always the phrase "I'm going to get you ___" — coaches only
+// choose the single word at the end. It is stored as the public `one_line_promise`.
+export const MOTTO_PREFIX = "I'm going to get you";
+
+export const MOTTO_SUGGESTIONS = [
+  "jacked", "lean", "strong", "shredded", "fit", "unstoppable",
+] as const;
+
+/** Sanitize a motto word down to a single word (letters/apostrophe/hyphen only). */
+export function normalizeMottoWord(raw: string): string {
+  return (raw.split(/\s+/)[0] || "").replace(/[^a-zA-Z'-]/g, "").slice(0, 24);
+}
+
+/** Pull the trailing word out of an existing "...get you ___" motto. */
+export function mottoWordFromPromise(promise?: string | null): string {
+  if (!promise) return "";
+  const m = promise.trim().match(/get you\s+([^\s.!?]+)/i);
+  return m ? normalizeMottoWord(m[1]) : "";
+}
+
+/** Build the full motto from a single word, or "" when there is no word. */
+export function promiseFromMottoWord(word: string): string {
+  const w = normalizeMottoWord(word);
+  return w ? `${MOTTO_PREFIX} ${w}.` : "";
+}
+
 export const TRAINING_SPECIALTIES = [
   "Hypertrophy", "Fat loss", "Strength", "Women's training", "Powerlifting",
   "Calisthenics", "Athletic performance", "Bodybuilding", "Mobility",

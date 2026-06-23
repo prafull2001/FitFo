@@ -12,6 +12,7 @@ function formatCode(code: string): string {
 
 export function ClaimCode({ sessionId }: { sessionId: string }) {
   const [code, setCode] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
@@ -27,7 +28,17 @@ export function ClaimCode({ sessionId }: { sessionId: string }) {
           { cache: "no-store" },
         );
         if (res.ok) {
-          const data = (await res.json()) as { ready: boolean; claim_code?: string };
+          const data = (await res.json()) as {
+            ready: boolean;
+            claim_code?: string;
+            linked?: boolean;
+          };
+          if (data.ready && data.linked) {
+            // Purchase was auto-attached to an existing FitFo account at
+            // checkout — no claim code needed, just open the app.
+            if (active) setLinked(true);
+            return;
+          }
           if (data.ready && data.claim_code) {
             if (active) setCode(data.claim_code);
             return;
@@ -48,6 +59,23 @@ export function ClaimCode({ sessionId }: { sessionId: string }) {
       active = false;
     };
   }, [sessionId]);
+
+  if (linked) {
+    return (
+      <div className="mt-6 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+          You&apos;re all set
+        </p>
+        <p className="mt-2 text-[17px] font-bold text-text-primary">
+          Coaching added to your FitFo account.
+        </p>
+        <p className="mt-2 text-[13px] leading-relaxed text-text-secondary">
+          Open the FitFo app and head to <span className="font-semibold">Coaching</span> — your
+          coach and program are waiting. No code needed.
+        </p>
+      </div>
+    );
+  }
 
   if (code) {
     return (

@@ -10,7 +10,7 @@ import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { CreatorAvatar } from "../CreatorAvatar";
-import { useCreatorWorkoutCatalog } from "../../hooks/useCreatorWorkoutCatalog";
+import { useCoachingCoaches } from "../../hooks/useCoachingCoaches";
 import { useFollowedCreators } from "../../hooks/useFollowedCreators";
 import { creatorMatchesFollow } from "../../lib/followedCreatorsStorage";
 import {
@@ -35,7 +35,7 @@ export function FollowedCoachesSection({
 }: FollowedCoachesSectionProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { catalog, loading: catalogLoading } = useCreatorWorkoutCatalog();
+  const { catalog, loading: catalogLoading } = useCoachingCoaches();
   const { followedRefs, ready: followsReady } = useFollowedCreators(userId);
 
   const followedCreators = useMemo(

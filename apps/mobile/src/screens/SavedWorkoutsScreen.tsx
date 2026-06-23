@@ -2369,7 +2369,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginTop: 12,
+      marginTop: 4,
       marginBottom: 10,
       gap: 12,
     },

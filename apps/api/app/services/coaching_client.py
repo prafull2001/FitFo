@@ -169,7 +169,7 @@ def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_entitlements")
-        .select("id, claim_code, claimed_at, status")
+        .select("id, claim_code, claimed_at, status, profile_id")
         .eq("stripe_checkout_session_id", session_id)
         .limit(1)
         .execute()
@@ -205,11 +205,27 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
         raise PermissionError("code_already_claimed")
 
     coach_id = entitlement.get("coach_id")
+    attach_entitlement_to_profile(entitlement, profile_id)
+    return {"claimed": True, "coach": _coach_public(coach_id)}
+
+
+def attach_entitlement_to_profile(
+    entitlement: Dict[str, Any], profile_id: str
+) -> Optional[str]:
+    """Link an entitlement to a FitFo profile and ensure a coaching_clients row.
+
+    Shared by the claim-code redeem flow and the paid auto-link flow (when a
+    buyer enters their FitFo @username at checkout). Idempotent for the same
+    profile. Returns the resulting coaching_clients.id.
+    """
+    supa = get_coaching_supabase()
+    coach_id = entitlement.get("coach_id")
     now = "now()"
 
     # Reuse an existing client row for this profile, else create one so the coach
     # sees the buyer in their cohort. (One profile = one client, per migration 038.)
     client = get_client_by_profile(profile_id)
+    newly_linked = False
     if client is None:
         prof = None
         try:
@@ -235,10 +251,12 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
         }
         created = supa.table("coaching_clients").insert(insert).execute().data
         client = created[0] if created else None
+        newly_linked = True
     elif not client.get("coach_id") and coach_id:
         supa.table("coaching_clients").update({"coach_id": coach_id}).eq(
             "id", client["id"]
         ).execute()
+        newly_linked = True
 
     client_id = (client or {}).get("id")
 
@@ -253,7 +271,22 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
         }
     ).eq("id", entitlement["id"]).execute()
 
-    return {"claimed": True, "coach": _coach_public(coach_id)}
+    # Send the new client's info to their coach (dashboard bell + push). Only on
+    # the first link so a webhook retry / re-claim doesn't re-notify.
+    if newly_linked and coach_id:
+        try:
+            from app.services import coaching_notifications
+
+            coaching_notifications.notify_coach_new_client(
+                coach_id=str(coach_id),
+                client_id=client_id,
+                client_name=(client or {}).get("name"),
+                client_email=(client or {}).get("email"),
+            )
+        except Exception:  # noqa: BLE001 - never fail the link on a notify error
+            pass
+
+    return client_id
 
 
 # ── Coach-side: link + search ───────────────────────────────────────────

@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
-import { PresaleForm } from "./PresaleForm";
+import { PresaleLanding } from "./PresaleLanding";
+import { StorefrontLanding } from "./StorefrontLanding";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -98,6 +99,45 @@ export default async function CoachStorefrontPage({
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
+  // Pre-launch: a dedicated, fully-branded split-screen waitlist experience.
+  if (isPresale) {
+    return (
+      <PresaleLanding
+        handle={store.handle}
+        brandName={store.brand_name}
+        displayName={displayName}
+        motto={profile.one_line_promise || promise}
+        bio={profile.bio}
+        specialties={specialties}
+        certification={certifications[0]}
+        profilePhotoUrl={profile.profile_photo_url}
+        priceCents={coachingPriceCents || undefined}
+        currency={coachingCurrency}
+        socialLinks={profile.social_links || {}}
+      />
+    );
+  }
+
+  // Live: the branded split-screen "now enrolling" sales page.
+  if (canBuy) {
+    return (
+      <StorefrontLanding
+        handle={store.handle}
+        brandName={store.brand_name}
+        displayName={displayName}
+        motto={profile.one_line_promise || promise}
+        bio={profile.bio}
+        specialties={specialties}
+        certification={certifications[0]}
+        profilePhotoUrl={profile.profile_photo_url}
+        priceCents={coachingPriceCents}
+        currency={coachingCurrency}
+        checkoutEnabled={store.checkout_enabled}
+        socialLinks={profile.social_links || {}}
+      />
+    );
+  }
+
   return (
     <main className="flex min-h-screen flex-col bg-bg pb-28">
       {/* Hero */}
@@ -183,13 +223,6 @@ export default async function CoachStorefrontPage({
           </div>
         ) : null}
       </section>
-
-      {/* Presale capture — replaces the buy flow before launch */}
-      {isPresale ? (
-        <section className="mx-auto w-full max-w-3xl px-5 pb-12 sm:px-8">
-          <PresaleForm handle={store.handle} brandName={store.brand_name} />
-        </section>
-      ) : null}
 
       {/* About the coach */}
       {hasAbout ? (

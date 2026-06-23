@@ -24,7 +24,7 @@ from app.services.coaching_db import get_coaching_supabase
 
 PROGRAM_COLS = (
     "id, coach_id, client_id, name, description, status, is_template, weeks, "
-    "assigned_at, start_date, created_at, version, metadata"
+    "assigned_at, start_date, created_at, version, metadata, parent_program_id"
 )
 
 
@@ -113,6 +113,52 @@ def create_program(
     res = get_coaching_supabase().table("coaching_programs").insert(payload).execute()
     if not res.data:
         raise RuntimeError("Failed to create program")
+    return res.data[0]
+
+
+def assign_template_to_client(
+    coach_id: str,
+    *,
+    template_id: str,
+    client_id: str,
+    start_date: Optional[str] = None,
+    name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Server-side: clone a template into an active program for a client.
+
+    The clone (``weeks`` payload, name) happens here on the backend rather than
+    in the browser so assignment scales and stays consistent. We record
+    ``parent_program_id`` so the assigned copy keeps lineage back to the
+    template. Archives the client's current active program first.
+    """
+    template = get_program(template_id)
+    if template is None or not template.get("is_template"):
+        raise LookupError("template_not_found")
+    if str(template.get("coach_id")) != str(coach_id):
+        # A coach may only assign their own templates.
+        raise PermissionError("not_your_template")
+
+    weeks = template.get("weeks") or []
+
+    _archive_active_for_client(client_id)
+
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "client_id": client_id,
+        "name": (name or template.get("name") or "Program").strip(),
+        "description": template.get("description"),
+        "weeks": weeks,
+        "is_template": False,
+        "status": "active",
+        "parent_program_id": template_id,
+        "assigned_at": "now()",
+    }
+    if start_date:
+        payload["start_date"] = start_date
+
+    res = get_coaching_supabase().table("coaching_programs").insert(payload).execute()
+    if not res.data:
+        raise RuntimeError("Failed to assign program")
     return res.data[0]
 
 

@@ -120,7 +120,7 @@ export default async function CheckoutPage({
             Complete your purchase
           </h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-text-secondary">
-            After paying you&apos;ll get a one-time access code to unlock coaching in the FitFo app.
+            Tell us if you already use FitFo, then pay securely — coaching unlocks in the app.
           </p>
 
           <div className="mt-7">

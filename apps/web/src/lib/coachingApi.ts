@@ -271,14 +271,36 @@ export async function startCheckout(
  */
 export async function startCoachingCheckout(
   handle: string,
-  email?: string,
+  opts?: { email?: string; fitfoUsername?: string },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout/coaching",
     {
       method: "POST",
-      body: { handle, email },
+      body: {
+        handle,
+        email: opts?.email,
+        fitfo_username: opts?.fitfoUsername,
+      },
     },
+  );
+}
+
+export interface FitfoAccountLookup {
+  found: boolean;
+  username?: string;
+  name?: string | null;
+  avatar_url?: string | null;
+}
+
+/**
+ * Confirm a FitFo @username exists so the web checkout can link the purchase to
+ * an existing account (the "I already have the app" path).
+ */
+export async function checkFitfoAccount(username: string): Promise<FitfoAccountLookup> {
+  const clean = username.trim().replace(/^@/, "");
+  return request<FitfoAccountLookup>(
+    `/account-check?username=${encodeURIComponent(clean)}`,
   );
 }
 
@@ -719,6 +741,7 @@ export interface CohortClient {
 export interface CohortStats {
   active_clients: number;
   hit_yesterday: number;
+  checked_in_today?: number;
   unread_messages: number;
   leads: { total: number };
   pending_programs: number;
@@ -803,6 +826,16 @@ export interface CoachAnalytics {
   };
 }
 
+export interface CoachNotification {
+  id: string;
+  kind: string;
+  title: string;
+  body?: string | null;
+  link_path?: string | null;
+  read_at?: string | null;
+  created_at?: string | null;
+}
+
 export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
   clients: CohortClient[];
@@ -811,6 +844,8 @@ export interface CohortOverview {
   upcoming_sessions: Record<string, unknown>[];
   stats: CohortStats;
   analytics?: CoachAnalytics;
+  notifications?: CoachNotification[];
+  notifications_unread?: number;
 }
 
 export interface ClientMobileProfile {
@@ -996,6 +1031,23 @@ export interface ProgramCreate {
   metadata?: Record<string, unknown> | null;
 }
 
+export function fetchCoachNotifications(): Promise<{
+  items: CoachNotification[];
+  unread: number;
+}> {
+  return request<{ items: CoachNotification[]; unread: number }>(`/me/notifications`, {
+    auth: "coach",
+  });
+}
+
+export function markCoachNotificationsRead(ids?: string[]): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/me/notifications/read`, {
+    auth: "coach",
+    method: "POST",
+    body: { ids },
+  });
+}
+
 export function fetchClientPrograms(clientId: string): Promise<{ programs: CoachProgram[] }> {
   return request<{ programs: CoachProgram[] }>(
     `/programs?client_id=${encodeURIComponent(clientId)}`,
@@ -1009,6 +1061,24 @@ export function fetchTemplates(): Promise<{ templates: CoachProgram[] }> {
 
 export function createProgram(body: ProgramCreate): Promise<CoachProgram> {
   return request<CoachProgram>(`/programs`, { auth: "coach", method: "POST", body });
+}
+
+/**
+ * Assign one of the coach's templates to a client. The clone happens
+ * server-side (the API copies the template's weeks into a new active program),
+ * so the browser only needs to pass the template + client ids.
+ */
+export function assignTemplate(body: {
+  template_id: string;
+  client_id: string;
+  start_date?: string;
+  name?: string;
+}): Promise<CoachProgram> {
+  return request<CoachProgram>(`/programs/assign`, {
+    auth: "coach",
+    method: "POST",
+    body,
+  });
 }
 
 export function updateProgram(

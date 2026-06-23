@@ -40,6 +40,19 @@ class ProgramUpdateRequest(BaseModel):
     metadata: Optional[Dict[str, Any]] = None
 
 
+class ProgramAssignRequest(BaseModel):
+    """Assign an existing template to a client — the clone happens server-side."""
+
+    template_id: str = Field(..., min_length=1)
+    client_id: str = Field(..., min_length=1)
+    start_date: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=200)
+
+
+class NotificationsReadRequest(BaseModel):
+    ids: Optional[List[str]] = None
+
+
 class LinkClientRequest(BaseModel):
     username: Optional[str] = Field(default=None, max_length=40)
     profile_id: Optional[str] = None
@@ -478,6 +491,31 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
     }
 
 
+@router.get("/me/notifications")
+def list_my_notifications(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Recent notifications for the dashboard bell (new clients, etc.)."""
+    from app.services import coaching_notifications
+
+    try:
+        return coaching_notifications.list_coach_notifications(coach["id"])
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/me/notifications/read")
+def mark_my_notifications_read(
+    body: NotificationsReadRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, bool]:
+    from app.services import coaching_notifications
+
+    try:
+        coaching_notifications.mark_coach_notifications_read(coach["id"], ids=body.ids)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True}
+
+
 @router.api_route("/me-cohort", methods=["GET", "POST"])
 def me_cohort(
     coach: Dict[str, Any] = Depends(require_coach),
@@ -548,6 +586,34 @@ def create_program(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not create program: {exc}") from exc
+
+
+@router.post("/programs/assign", status_code=201)
+def assign_program(
+    body: ProgramAssignRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Clone one of the coach's templates into an active program for a client.
+
+    Server-side so assignment scales and stays consistent (the browser only
+    picks a template + client). Coaching plans always come from templates.
+    """
+    try:
+        return coaching_programs.assign_template_to_client(
+            coach["id"],
+            template_id=body.template_id,
+            client_id=body.client_id,
+            start_date=body.start_date,
+            name=body.name,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not assign program: {exc}") from exc
 
 
 @router.patch("/programs/{program_id}")

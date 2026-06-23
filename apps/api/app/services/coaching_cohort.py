@@ -84,16 +84,18 @@ def get_cohort_overview(
 ) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     coach_full = _full_coach(coach["id"], coach)
-    is_demo = coach.get("handle") == "demo"
     today = _today()
     week_ago = _days_ago(7)
     yesterday = _days_ago(1)
 
     # ── Roster ────────────────────────────────────────────────────────────
+    # Always scope to the authenticated coach so each coach only ever sees
+    # their own clients (multi-tenant). Relationships are created via the
+    # coaching_clients.coach_id link (claim code / paid auto-link / manual).
     def roster_query():
-        query = supa.table("coaching_clients").select(ROSTER_COLS)
-        if is_demo:
-            query = query.eq("coach_id", coach["id"])
+        query = supa.table("coaching_clients").select(ROSTER_COLS).eq(
+            "coach_id", coach["id"]
+        )
         if q:
             safe = q.replace("%", " ").replace("_", " ").replace(",", " ")
             query = query.or_(
@@ -112,6 +114,7 @@ def get_cohort_overview(
     workouts_by: Dict[str, int] = {}
     last_activity_by: Dict[str, str] = {}
     hit_yesterday_by: Dict[str, bool] = {}
+    checked_in_today_by: Dict[str, bool] = {}
     weekly_by: Dict[str, List[Dict[str, Any]]] = {}
     flags_by: Dict[str, List[Dict[str, Any]]] = {}
 
@@ -162,6 +165,8 @@ def get_cohort_overview(
                 last_activity_by[cid] = ts
             if c.get("date") == yesterday:
                 hit_yesterday_by[cid] = True
+            if c.get("date") == today:
+                checked_in_today_by[cid] = True
 
         for w in _safe_rows(
             lambda: supa.table("coaching_weekly_check_ins")
@@ -243,8 +248,18 @@ def get_cohort_overview(
 
     active_count = sum(1 for c in clients if c.get("status") == "active")
     hit_yesterday_count = sum(1 for c in enriched if c["hit_yesterday"])
+    checked_in_today_count = sum(
+        1 for c in clients if checked_in_today_by.get(c["id"])
+    )
 
     analytics = build_coach_analytics(coach_full, clients, enriched)
+
+    try:
+        from app.services import coaching_notifications
+
+        notifications = coaching_notifications.list_coach_notifications(coach["id"])
+    except Exception:
+        notifications = {"items": [], "unread": 0}
 
     return {
         "coach": coach_full,
@@ -254,9 +269,12 @@ def get_cohort_overview(
         "upcoming_sessions": upcoming_sessions,
         "community_channels": community_channels,
         **_EMPTY_OVERVIEW_EXTRAS,
+        "notifications": notifications["items"],
+        "notifications_unread": notifications["unread"],
         "stats": {
             "active_clients": active_count,
             "hit_yesterday": hit_yesterday_count,
+            "checked_in_today": checked_in_today_count,
             "unread_messages": len(analytics["people"]["questions_needing_attention"]),
             "leads": {"total": len(leads)},
             "pending_programs": 0,
@@ -270,9 +288,14 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     supa = get_coaching_supabase()
 
     def client_query():
-        query = supa.table("coaching_clients").select("*").eq("id", client_id)
-        if coach.get("handle") == "demo":
-            query = query.eq("coach_id", coach["id"])
+        # Scope to the owning coach so a coach can never load another
+        # coach's client by guessing an id.
+        query = (
+            supa.table("coaching_clients")
+            .select("*")
+            .eq("id", client_id)
+            .eq("coach_id", coach["id"])
+        )
         return query.limit(1).execute()
 
     rows = _safe_rows(client_query)

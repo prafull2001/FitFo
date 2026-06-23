@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   startCheckout,
   startCoachingCheckout,
   type StorefrontOffer,
 } from "@/lib/coachingApi";
+import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
 type CheckoutModalProps = {
   /** Offer-based checkout. Omit when doing the flat coaching purchase. */
@@ -28,13 +27,6 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
   const [loading, setLoading] = useState(false);
 
   const title = offer?.name ?? coaching?.title ?? "Coaching";
-
-  // Charges run on the FitFo platform account, so a single platform publishable
-  // key is all the embedded checkout needs (no connected-account routing).
-  const stripePromise = useMemo(() => {
-    if (!session) return null;
-    return loadStripe(session.publishableKey);
-  }, [session]);
 
   const beginCheckout = useCallback(async () => {
     setLoading(true);
@@ -103,13 +95,11 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
               </button>
             </div>
           ) : null}
-          {session && stripePromise ? (
-            <EmbeddedCheckoutProvider
-              stripe={stripePromise as Promise<Stripe | null>}
-              options={{ clientSecret: session.clientSecret }}
-            >
-              <EmbeddedCheckout />
-            </EmbeddedCheckoutProvider>
+          {session ? (
+            <CoachingCheckoutForm
+              clientSecret={session.clientSecret}
+              publishableKey={session.publishableKey}
+            />
           ) : null}
         </div>
 

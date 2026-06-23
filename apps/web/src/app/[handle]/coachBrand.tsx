@@ -1,0 +1,301 @@
+import Image from "next/image";
+import { Globe } from "lucide-react";
+import type { ComponentType, ReactNode } from "react";
+
+export type SocialLinks = {
+  instagram_url?: string;
+  tiktok_url?: string;
+  youtube_url?: string;
+  website_url?: string;
+};
+
+type IconProps = { size?: number };
+
+// lucide-react dropped brand glyphs, so we ship small inline brand icons.
+export function InstagramIcon({ size = 16 }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="2" y="2" width="20" height="20" rx="5.5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function TikTokIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M16.5 3c.36 2.02 1.66 3.62 3.6 3.92v2.55c-1.3.04-2.52-.34-3.6-1.06v6.27a5.34 5.34 0 1 1-5.34-5.34c.3 0 .6.03.88.08v2.62a2.72 2.72 0 1 0 1.9 2.6V3h2.66z" />
+    </svg>
+  );
+}
+
+export function YouTubeIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M23 7.5a3 3 0 0 0-2.1-2.12C19.04 5 12 5 12 5s-7.04 0-8.9.38A3 3 0 0 0 1 7.5 31.3 31.3 0 0 0 .5 12a31.3 31.3 0 0 0 .5 4.5 3 3 0 0 0 2.1 2.12C4.96 19 12 19 12 19s7.04 0 8.9-.38A3 3 0 0 0 23 16.5a31.3 31.3 0 0 0 .5-4.5 31.3 31.3 0 0 0-.5-4.5zM9.75 15.3V8.7L15.5 12z" />
+    </svg>
+  );
+}
+
+/** Last word of the motto, used for the orange "LET'S GET ___" eyebrow. */
+export function lastWord(motto?: string): string {
+  if (!motto) return "";
+  const cleaned = motto.trim().replace(/[.!?]+$/, "");
+  const parts = cleaned.split(/\s+/);
+  return parts[parts.length - 1] || "";
+}
+
+export function instagramHandle(url?: string): string | null {
+  if (!url) return null;
+  const m = url.match(/instagram\.com\/([^/?#]+)/i);
+  return m?.[1] ? `@${m[1].replace(/\/$/, "")}` : null;
+}
+
+export function formatMoney(cents: number, currency: string): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
+}
+
+function MottoText({ motto }: { motto: string }) {
+  const parts = motto.trim().split(/\s+/);
+  const last = parts.pop() ?? "";
+  const head = parts.join(" ");
+  return (
+    <>
+      {head ? `${head} ` : ""}
+      <span className="text-primary">{last}</span>
+    </>
+  );
+}
+
+type BadgeTone = "primary" | "emerald";
+
+/**
+ * Left-hand, fully-branded coach panel shared by the presale and live
+ * (now-enrolling) split-screen storefronts. Animated entrance + floating
+ * hero card; the right column is supplied by the caller.
+ */
+export function CoachBrandPanel({
+  brandName,
+  displayName,
+  motto,
+  bio,
+  specialties = [],
+  certification,
+  profilePhotoUrl,
+  socialLinks = {},
+  badgeLabel,
+  badgeTone = "primary",
+}: {
+  brandName: string;
+  displayName?: string;
+  motto?: string;
+  bio?: string;
+  specialties?: string[];
+  certification?: string;
+  profilePhotoUrl?: string | null;
+  socialLinks?: SocialLinks;
+  badgeLabel: string;
+  badgeTone?: BadgeTone;
+}) {
+  const word = lastWord(motto);
+  const eyebrow = word ? `Let's get ${word}` : `Train with ${brandName}`;
+  const initial = (brandName || "F").charAt(0).toUpperCase();
+
+  const social = [
+    socialLinks.instagram_url && {
+      label: "Instagram",
+      href: socialLinks.instagram_url,
+      Icon: InstagramIcon,
+    },
+    socialLinks.tiktok_url && {
+      label: "TikTok",
+      href: socialLinks.tiktok_url,
+      Icon: TikTokIcon,
+    },
+    socialLinks.youtube_url && {
+      label: "YouTube",
+      href: socialLinks.youtube_url,
+      Icon: YouTubeIcon,
+    },
+    socialLinks.website_url && {
+      label: "Website",
+      href: socialLinks.website_url,
+      Icon: Globe,
+    },
+  ].filter(Boolean) as {
+    label: string;
+    href: string;
+    Icon: ComponentType<IconProps>;
+  }[];
+
+  const badgeCls =
+    badgeTone === "emerald"
+      ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+      : "border-primary/30 bg-primary/10 text-primary";
+  const dotCls = badgeTone === "emerald" ? "bg-emerald-400" : "bg-primary";
+
+  return (
+    <section className="relative flex flex-col overflow-hidden bg-linear-to-br from-[#1a1208] via-[#15100c] to-[#0e0e10] px-6 py-8 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-12">
+      <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-primary/20 blur-3xl fo-join-glow" />
+      <div className="pointer-events-none absolute -bottom-28 -right-16 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+
+      <div className="relative flex w-full flex-1 flex-col lg:mx-auto lg:max-w-lg">
+        {/* Top bar */}
+        <div className="flex items-center justify-between">
+          <div className="inline-flex items-center gap-2.5">
+            <Image
+              src="/Fitfo-VectorTrace-512.png"
+              alt="FitFo"
+              width={30}
+              height={30}
+              className="h-7 w-7"
+              priority
+            />
+            <span className="text-[16px] font-bold tracking-tight text-white">FitFo</span>
+          </div>
+          <span
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
+          >
+            <span className="relative flex h-1.5 w-1.5">
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
+              />
+              <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+            </span>
+            {badgeLabel}
+          </span>
+        </div>
+
+        {/* Center */}
+        <div className="flex flex-1 flex-col justify-center py-10">
+          <div className="fo-presale-rise fo-presale-float relative aspect-16/11 w-full overflow-hidden rounded-3xl border border-white/10 bg-[#120d0a] shadow-2xl">
+            {profilePhotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
+                <span
+                  className="text-[88px] font-bold leading-none text-primary/80"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {initial}
+                </span>
+              </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent" />
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div className="fo-presale-sheen absolute -inset-y-2 left-0 w-1/3 bg-linear-to-r from-transparent via-white/10 to-transparent" />
+            </div>
+          </div>
+
+          <h1
+            className="fo-presale-rise mt-7 text-[40px] font-bold leading-[1.02] tracking-[-0.03em] text-white sm:text-[48px]"
+            style={{ fontFamily: "var(--font-display)", animationDelay: "0.08s" }}
+          >
+            {brandName}
+          </h1>
+
+          {(displayName && displayName !== brandName) || certification ? (
+            <p
+              className="fo-presale-rise mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] font-medium text-text-muted"
+              style={{ animationDelay: "0.14s" }}
+            >
+              {displayName && displayName !== brandName ? <span>with {displayName}</span> : null}
+              {displayName && displayName !== brandName && certification ? (
+                <span className="text-text-muted/40">·</span>
+              ) : null}
+              {certification ? (
+                <span className="inline-flex items-center gap-1 text-primary">
+                  <span aria-hidden>★</span>
+                  {certification}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+
+          <p
+            className="fo-presale-rise mt-7 text-[12px] font-bold uppercase tracking-[0.2em] text-primary"
+            style={{ animationDelay: "0.2s" }}
+          >
+            {eyebrow}
+          </p>
+          {motto ? (
+            <p
+              className="fo-presale-rise mt-2.5 text-[26px] font-bold leading-[1.15] tracking-[-0.02em] text-white sm:text-[30px]"
+              style={{ fontFamily: "var(--font-display)", animationDelay: "0.26s" }}
+            >
+              <MottoText motto={motto} />
+            </p>
+          ) : null}
+
+          {bio ? (
+            <p
+              className="fo-presale-rise mt-4 max-w-md text-[14px] leading-relaxed text-text-secondary"
+              style={{ animationDelay: "0.3s" }}
+            >
+              {bio}
+            </p>
+          ) : null}
+
+          {specialties.length > 0 ? (
+            <div
+              className="fo-presale-rise mt-5 flex flex-wrap gap-2"
+              style={{ animationDelay: "0.34s" }}
+            >
+              {specialties.slice(0, 6).map((s) => (
+                <span
+                  key={s}
+                  className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[12.5px] font-medium text-text-secondary"
+                >
+                  {s}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Social */}
+        {social.length > 0 ? (
+          <div className="fo-presale-rise flex flex-wrap gap-2.5" style={{ animationDelay: "0.34s" }}>
+            {social.map(({ label, href, Icon }) => (
+              <a
+                key={label}
+                href={href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[13px] font-medium text-text-secondary transition-colors hover:border-white/25 hover:text-white"
+              >
+                <Icon size={15} />
+                {label}
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** Right-column wrapper that fills its half and vertically centers content. */
+export function CoachRightPanel({ children }: { children: ReactNode }) {
+  return (
+    <section className="flex flex-1 flex-col justify-center px-5 py-12 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-12">
+      <div className="mx-auto w-full max-w-md">{children}</div>
+    </section>
+  );
+}

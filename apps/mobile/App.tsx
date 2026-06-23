@@ -246,6 +246,7 @@ import { selectHistoricalSetSnapshot } from "./src/lib/suggestedNextSet";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import {
+  cancelCoachingLogReminder,
   cancelGymScheduleNudge,
   cancelWorkoutReminder,
   getAutoNotifyImportsPreference,
@@ -256,6 +257,7 @@ import {
   scheduleNextWorkoutNudgeIfNeeded,
   scheduleWorkoutReminder,
   setAutoNotifyImportsPreference,
+  syncCoachingLogReminder,
   syncExpoPushTokenWithBackend,
   syncGymScheduleNudgeIfNeeded,
   TRIAL_PRE_CHARGE_NOTIFICATION_KIND,
@@ -1969,6 +1971,12 @@ export default function App() {
     try {
       const me = await fetchCoachingClientMe(token);
       setCoachingMe(me);
+      // Client-side accountability loop: keep a daily "log your workout"
+      // reminder scheduled while linked to a coach (cancels when not).
+      void syncCoachingLogReminder({
+        linked: Boolean(me?.linked),
+        coachName: me?.coach?.name ?? me?.coach?.brand_name ?? null,
+      });
     } catch (error) {
       setCoachingError(
         error instanceof Error ? error.message : "Unable to load coaching.",
@@ -2225,6 +2233,7 @@ export default function App() {
       setWorkoutPostsLoaded(false);
       setCoachingMe(null);
       setCoachingError(null);
+      void cancelCoachingLogReminder();
       setLatestLiftSnapshots([]);
       setBodyWeightEntries([]);
       setBodyWeightEntriesError(null);

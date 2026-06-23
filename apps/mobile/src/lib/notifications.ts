@@ -707,6 +707,124 @@ export async function syncGymScheduleNudgeIfNeeded(
   });
 }
 
+// ─── Coaching daily "log your workout" reminder ────────────────────────────
+// Client-side automation for coaching clients: a single daily local
+// notification reminding them to log today's workout / check-in for their
+// coach. Keeps the coach's accountability loop running without any server
+// cron. Cancelled automatically when the client isn't linked to a coach.
+
+const COACHING_LOG_REMINDER_ID_KEY = "@fitfo:coaching-log-reminder-notification-id";
+const COACHING_LOG_REMINDER_HOUR_24H = 18;
+
+export const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
+
+const COACHING_LOG_REMINDER_TITLES = [
+  "Log today's workout.",
+  "Don't break the chain.",
+  "Coach is watching 👀",
+  "Check in for today.",
+];
+
+function buildCoachingLogReminderCopy(coachName: string | null): {
+  title: string;
+  body: string;
+} {
+  const coach = (coachName ?? "").trim();
+  const title = pickRandom(COACHING_LOG_REMINDER_TITLES);
+  const body = coach
+    ? `Did you train today? Log it so ${coach} can see your progress.`
+    : "Did you train today? Log your workout so your coach can see your progress.";
+  return { title, body };
+}
+
+async function readCoachingLogReminderId(): Promise<string | null> {
+  try {
+    const raw = await AsyncStorage.getItem(COACHING_LOG_REMINDER_ID_KEY);
+    return raw && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCoachingLogReminderId(id: string | null): Promise<void> {
+  try {
+    if (id) {
+      await AsyncStorage.setItem(COACHING_LOG_REMINDER_ID_KEY, id);
+    } else {
+      await AsyncStorage.removeItem(COACHING_LOG_REMINDER_ID_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** Drops the daily coaching log reminder (e.g. on logout or when unlinked). */
+export async function cancelCoachingLogReminder(): Promise<void> {
+  const id = await readCoachingLogReminderId();
+  if (id) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch {
+      // already fired or cancelled
+    }
+  }
+  await writeCoachingLogReminderId(null);
+}
+
+/**
+ * Keeps one repeating daily reminder scheduled for linked coaching clients.
+ * No-op (and cancels) when the client isn't linked. Never prompts mid-session:
+ * if alerts aren't already granted we silently skip so we don't nag.
+ */
+export async function syncCoachingLogReminder(args: {
+  linked: boolean;
+  coachName?: string | null;
+}): Promise<void> {
+  try {
+    if (!args.linked) {
+      await cancelCoachingLogReminder();
+      return;
+    }
+
+    const granted = (await Notifications.getPermissionsAsync()).granted;
+    if (!granted) {
+      await cancelCoachingLogReminder();
+      return;
+    }
+
+    await ensureReminderNotificationChannel();
+
+    // Already scheduled and still pending → leave it; daily triggers repeat.
+    const existingId = await readCoachingLogReminderId();
+    if (existingId) {
+      const pending = await Notifications.getAllScheduledNotificationsAsync();
+      if (pending.some((n) => n.identifier === existingId)) {
+        return;
+      }
+    }
+
+    await cancelCoachingLogReminder();
+
+    const copy = buildCoachingLogReminderCopy(args.coachName ?? null);
+    const newId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: copy.title,
+        body: copy.body,
+        sound: "default",
+        data: { kind: COACHING_LOG_REMINDER_NOTIFICATION_KIND },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour: COACHING_LOG_REMINDER_HOUR_24H,
+        minute: 0,
+      },
+    });
+    await writeCoachingLogReminderId(newId);
+  } catch {
+    // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
+  }
+}
+
 /**
  * Identifies the rest-timer "your rest is over" ping so the foreground handler
  * can suppress it (the in-workout overlay already cues the user with a buzz)

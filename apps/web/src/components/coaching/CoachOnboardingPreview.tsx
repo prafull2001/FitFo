@@ -53,7 +53,7 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
           Live preview
         </span>
         <span className="text-[11.5px] text-[#52525b]">
-          fitfo.app/c/{pub.handle || "…"}
+          fitfo.app/{pub.handle || "…"}
         </span>
       </div>
 

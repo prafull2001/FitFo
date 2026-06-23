@@ -11,6 +11,7 @@ import {
   uploadCoachAvatar,
   type CoachProfile,
 } from "@/lib/coachingApi";
+import { SITE_URL } from "@/lib/siteUrls";
 
 import {
   AUDIENCE_SIZES,
@@ -18,12 +19,17 @@ import {
   COACHING_LEVELS,
   CTA_OPTIONS,
   INCLUDES_GROUPS,
+  MOTTO_PREFIX,
+  MOTTO_SUGGESTIONS,
   OFFER_DURATIONS,
   ONBOARDING_STEP_COUNT,
   PRIMARY_OFFER_TYPES,
   PRIMARY_RESULTS,
   PRICING_MODELS,
   STEP_META,
+  mottoWordFromPromise,
+  normalizeMottoWord,
+  promiseFromMottoWord,
   TRAINING_SPECIALTIES,
   buildOnboardingSavePayload,
   defaultWizardState,
@@ -89,6 +95,8 @@ function validateStep(
       }
       return null;
     case 3:
+      if (!mottoWordFromPromise(pub.one_line_promise))
+        return "Pick one word to finish your motto.";
       if (!pub.training_specialties?.length) return "Pick at least one specialty.";
       return null;
     case 4:
@@ -600,6 +608,50 @@ export function CoachOnboarding({
 
             {step === 3 ? (
               <StepShell title="" subtitle="">
+                <Field label="Your motto" required hint="Pick one word — public">
+                  <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-4 py-3 focus-within:border-primary">
+                    <span className="whitespace-nowrap text-[15px] font-medium text-text-secondary">
+                      {MOTTO_PREFIX}
+                    </span>
+                    <input
+                      value={mottoWordFromPromise(pub.one_line_promise)}
+                      onChange={(e) =>
+                        setPublic({
+                          one_line_promise: promiseFromMottoWord(e.target.value),
+                        })
+                      }
+                      placeholder="jacked"
+                      maxLength={24}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-primary-bright outline-none placeholder:font-normal placeholder:text-text-muted/70"
+                    />
+                    <span className="text-[15px] font-medium text-text-secondary">.</span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {MOTTO_SUGGESTIONS.map((word) => {
+                      const active =
+                        mottoWordFromPromise(pub.one_line_promise) ===
+                        normalizeMottoWord(word);
+                      return (
+                        <button
+                          key={word}
+                          type="button"
+                          onClick={() =>
+                            setPublic({ one_line_promise: promiseFromMottoWord(word) })
+                          }
+                          className={`rounded-full border px-3.5 py-2 text-[13px] font-medium transition ${
+                            active
+                              ? "border-primary/55 bg-primary/10 text-primary-bright"
+                              : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
+                          }`}
+                        >
+                          {word}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
                 <Field label="Primary result" required>
                   <ChipRow
                     options={PRIMARY_RESULTS}
@@ -806,27 +858,24 @@ export function CoachOnboarding({
               You&apos;re live, {firstName}!
             </h2>
             <p className="mx-auto mt-3 max-w-[300px] text-[14.5px] leading-relaxed text-text-muted">
-              Your coach page is published. Share your link and start taking clients.
+              Your coach page is published. Copy your link, then head to your
+              profile.
             </p>
-            <div className="mt-6 flex justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPublished(false)}
-                className="rounded-[13px] border border-white/[0.14] bg-none px-[22px] py-3 text-sm font-semibold text-text-primary"
-              >
-                Back to edit
-              </button>
+            <p className="mx-auto mt-3 truncate rounded-[10px] border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[13px] text-text-secondary">
+              {SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}/
+              {state.publicProfile.handle.replace(/^@/, "")}
+            </p>
+            <div className="mt-6 flex justify-center">
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard.writeText(
-                    `https://fitfo.app/c/${state.publicProfile.handle}`,
-                  );
+                  const url = `${SITE_URL.replace(/\/$/, "")}/${state.publicProfile.handle.replace(/^@/, "")}`;
+                  void navigator.clipboard.writeText(url).catch(() => undefined);
                   onComplete();
                 }}
-                className="rounded-[13px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-6 py-3 text-sm font-extrabold text-[#1a0a02]"
+                className="rounded-[13px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-7 py-3 text-sm font-extrabold text-[#1a0a02]"
               >
-                Copy my link
+                Copy link &amp; go to profile
               </button>
             </div>
           </div>

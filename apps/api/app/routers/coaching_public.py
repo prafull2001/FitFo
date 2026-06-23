@@ -38,6 +38,16 @@ def handle_available(handle: str = Query(..., max_length=60)) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.get("/account-check")
+def account_check(username: str = Query(..., max_length=40)) -> Dict[str, Any]:
+    """Does this FitFo @username exist? Powers the checkout's "I already have an
+    account" path so the buyer can confirm before paying."""
+    try:
+        return coaching_public.lookup_fitfo_account(username)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.post("/coach-signup")
 def coach_signup(body: CoachSignupRequest) -> Dict[str, Any]:
     """Claim a username + create a coach shell; return a session token to start

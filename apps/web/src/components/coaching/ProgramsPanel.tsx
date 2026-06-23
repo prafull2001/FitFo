@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import {
+  assignTemplate,
   createProgram,
   fetchClientPrograms,
   fetchTemplates,
@@ -214,6 +215,39 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setStep("build");
   };
 
+  // Server-side assign: the API clones the chosen template into the client's
+  // active program. No client-side build — scales cleanly and keeps lineage.
+  const assignDirect = async () => {
+    if (saving) return;
+    const tpl = templates.find((t) => t.id === startFrom);
+    if (mode !== "client" || !clientId || !tpl) {
+      setError("Pick a client and a template to assign.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await assignTemplate({ template_id: tpl.id, client_id: clientId });
+      setDraft({
+        id: created.id,
+        name: created.name,
+        description: created.description ?? "",
+        weeks: programToWeeks(created),
+      });
+      try {
+        const r = await fetchClientPrograms(clientId);
+        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
+      } catch {
+        // Non-blocking.
+      }
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to assign template.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const editExisting = () => {
     if (!existingActive) return;
     setError(null);
@@ -360,6 +394,8 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           onEditExisting={editExisting}
           onOpenTemplate={openTemplate}
           onBegin={beginBuild}
+          onAssignDirect={() => void assignDirect()}
+          saving={saving}
         />
       ) : step === "build" ? (
         <BuildStep
@@ -468,6 +504,8 @@ function StartStep(props: {
   onEditExisting: () => void;
   onOpenTemplate: (tpl: CoachProgram) => void;
   onBegin: () => void;
+  onAssignDirect: () => void;
+  saving: boolean;
 }) {
   const {
     mode,
@@ -487,7 +525,12 @@ function StartStep(props: {
     onEditExisting,
     onOpenTemplate,
     onBegin,
+    onAssignDirect,
+    saving,
   } = props;
+
+  const selectedTemplate = templates.find((t) => t.id === startFrom) ?? null;
+  const canAssignDirect = mode === "client" && Boolean(clientId) && Boolean(selectedTemplate);
 
   const [clientQuery, setClientQuery] = useState("");
   const noClients = clients.length === 0;
@@ -780,14 +823,25 @@ function StartStep(props: {
         ) : null}
       </div>
 
-      <div className="flex justify-end pb-2">
+      <div className="flex flex-wrap items-center justify-end gap-3 pb-2">
+        {canAssignDirect ? (
+          <button
+            type="button"
+            onClick={onAssignDirect}
+            disabled={saving}
+            className={ghostBtn}
+            title="Assign this template to the client as-is (no edits)"
+          >
+            {saving ? "Assigning…" : `Assign “${selectedTemplate?.name}” as-is`}
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onBegin}
           disabled={mode === "client" && noClients}
           className={primaryBtn}
         >
-          Start building
+          {canAssignDirect ? "Customize first" : "Start building"}
           <ArrowRight size={18} strokeWidth={2.2} />
         </button>
       </div>

@@ -32,11 +32,17 @@ class CheckoutRequest(BaseModel):
 
 class CoachingCheckoutRequest(BaseModel):
     """Simple "Buy coaching" checkout — no offer catalog required. Identify the
-    coach by handle (preferred) or coach_id."""
+    coach by handle (preferred) or coach_id.
+
+    fitfo_username: set when the buyer already has a FitFo account. We resolve it
+    to a profile and link the purchase automatically after payment (no claim
+    code). Leave empty for new buyers — they get a claim code as before.
+    """
 
     handle: Optional[str] = Field(default=None, max_length=64)
     coach_id: Optional[str] = Field(default=None, max_length=64)
     email: Optional[str] = Field(default=None, max_length=320)
+    fitfo_username: Optional[str] = Field(default=None, max_length=40)
 
 
 def _first(result) -> Optional[Dict[str, Any]]:
@@ -240,6 +246,23 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if amount_cents <= 0:
         raise HTTPException(status_code=409, detail="coaching_price_unavailable")
 
+    # If the buyer says they already have a FitFo account, resolve their
+    # @username now so we can fail fast (before they pay) and stash the profile
+    # id in metadata for the webhook to auto-link the purchase.
+    metadata: Dict[str, Any] = {
+        "coach_id": str(coach["id"]),
+        "offer_type": "coaching",
+    }
+    if body.fitfo_username:
+        from app.services.supabase_db import get_profile_by_username
+
+        prof = get_profile_by_username(body.fitfo_username)
+        if not prof:
+            raise HTTPException(status_code=404, detail="fitfo_username_not_found")
+        metadata["fitfo_profile_id"] = str(prof["id"])
+        if prof.get("username"):
+            metadata["fitfo_username"] = str(prof["username"])
+
     brand = coach.get("brand_name") or coach.get("name") or "Coaching"
     handle = coach.get("handle") or ""
     base = stripe_billing.public_web_url()
@@ -258,10 +281,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             success_url=return_url,
             cancel_url=cancel_url,
             return_url=return_url,
-            metadata={
-                "coach_id": str(coach["id"]),
-                "offer_type": "coaching",
-            },
+            metadata=metadata,
             embedded=True,
         )
     except stripe_billing.StripeNotConfiguredError as exc:
@@ -294,10 +314,14 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
     if ent is None or not ent.get("claim_code"):
         # Webhook may not have landed yet; tell the client to keep polling.
         return {"ready": False}
+    # `linked` means the purchase was auto-attached to an existing FitFo account
+    # at checkout (username path) — the success page shows "open the app"
+    # instead of a claim code.
     return {
         "ready": True,
         "claim_code": ent["claim_code"],
         "claimed": bool(ent.get("claimed_at")),
+        "linked": bool(ent.get("profile_id")),
     }
 
 

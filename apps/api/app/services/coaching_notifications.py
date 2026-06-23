@@ -1,0 +1,159 @@
+"""Coaching notifications — durable coach/client alerts.
+
+Backs the dashboard bell (and, when the recipient has the FitFo app installed,
+an Expo push). Writes to the existing ``coaching_notifications`` table. All
+sends are best-effort: a notification failure must never break the action that
+triggered it (a client joining, a workout being logged, etc.).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+
+def _coach_profile_id(coach_id: str) -> Optional[str]:
+    """The coach's FitFo app profile id, if they've linked one (for push)."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("profile_id")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return (rows[0].get("profile_id") if rows else None) or None
+    except Exception:
+        return None
+
+
+def _push_to_profile(profile_id: str, *, title: str, body: str, data: Dict[str, Any]) -> None:
+    """Best-effort Expo push to a FitFo profile's devices (no-op if none)."""
+    try:
+        from app.services import expo_push
+        from app.services.supabase_db import list_expo_push_tokens_for_user
+
+        tokens = list_expo_push_tokens_for_user(profile_id)
+        if not tokens:
+            return
+        expo_push.send_push(
+            expo_push_tokens=tokens,
+            title=title,
+            body=body,
+            data=data,
+            log_label="coaching",
+        )
+    except Exception as exc:  # noqa: BLE001 - never fail the caller
+        _LOG.info("coaching push skipped (%s): %s", profile_id, exc)
+
+
+def create_notification(
+    *,
+    coach_id: Optional[str] = None,
+    client_id: Optional[str] = None,
+    kind: str,
+    title: str,
+    body: Optional[str] = None,
+    link_path: Optional[str] = None,
+) -> Optional[str]:
+    """Insert a coaching_notifications row. Returns its id (or None on failure)."""
+    try:
+        payload: Dict[str, Any] = {"kind": kind, "title": title}
+        if coach_id:
+            payload["coach_id"] = coach_id
+        if client_id:
+            payload["client_id"] = client_id
+        if body:
+            payload["body"] = body
+        if link_path:
+            payload["link_path"] = link_path
+        res = (
+            get_coaching_supabase()
+            .table("coaching_notifications")
+            .insert(payload)
+            .execute()
+        )
+        rows = res.data or []
+        return rows[0]["id"] if rows else None
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("coaching notification insert failed (%s): %s", kind, exc)
+        return None
+
+
+def notify_coach_new_client(
+    *,
+    coach_id: str,
+    client_id: Optional[str],
+    client_name: Optional[str],
+    client_email: Optional[str],
+) -> None:
+    """A new client just joined — record it for the coach's bell and push them."""
+    if not coach_id:
+        return
+    name = (client_name or "").strip() or (client_email or "").strip() or "A new client"
+    title = "New client joined"
+    body = f"{name} just joined your coaching."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="new_client",
+        title=title,
+        body=body,
+        link_path="/coaching/dashboard?view=clients",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={"type": "coaching_new_client", "client_id": client_id},
+        )
+
+
+def list_coach_notifications(coach_id: str, *, limit: int = 20) -> Dict[str, Any]:
+    """Recent notifications for a coach + unread count (for the dashboard bell)."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_notifications")
+            .select("id, kind, title, body, link_path, read_at, created_at")
+            .eq("coach_id", coach_id)
+            .order("created_at", desc=True)
+            .limit(max(1, min(limit, 50)))
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("list coach notifications failed (%s): %s", coach_id, exc)
+        rows = []
+    items: List[Dict[str, Any]] = list(rows)
+    unread = sum(1 for r in items if not r.get("read_at"))
+    return {"items": items, "unread": unread}
+
+
+def mark_coach_notifications_read(
+    coach_id: str, *, ids: Optional[List[str]] = None
+) -> None:
+    """Mark a coach's notifications read (all, or a specific set)."""
+    try:
+        q = (
+            get_coaching_supabase()
+            .table("coaching_notifications")
+            .update({"read_at": "now()"})
+            .eq("coach_id", coach_id)
+            .is_("read_at", "null")
+        )
+        if ids:
+            q = q.in_("id", ids)
+        q.execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("mark notifications read failed (%s): %s", coach_id, exc)

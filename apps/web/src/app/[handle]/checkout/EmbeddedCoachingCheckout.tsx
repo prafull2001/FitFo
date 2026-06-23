@@ -1,34 +1,74 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { EmbeddedCheckout, EmbeddedCheckoutProvider } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { useEffect, useRef, useState } from "react";
+import { Check, Loader2, Smartphone, UserPlus } from "lucide-react";
 
-import { startCoachingCheckout } from "@/lib/coachingApi";
+import { checkFitfoAccount, startCoachingCheckout } from "@/lib/coachingApi";
+import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+
+type AccountMode = "have" | "new";
+type LookupState =
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "found"; name: string | null }
+  | { status: "notfound" }
+  | { status: "error" };
 
 /**
- * Right-hand payment surface for the full-page checkout. Mounts Stripe's
- * EmbeddedCheckout inside FitFo's own UI — charges run on the FitFo platform
- * account, so a single publishable key is all we need.
+ * Right-hand payment surface for the full-page checkout. Two paths:
+ *  • "I already use FitFo" → enter @username; after payment the webhook links
+ *    the purchase to that account and coaching appears in their app (no code).
+ *  • "I'm new to FitFo" → pay, then get a one-time claim code on the success
+ *    page to redeem in the app.
  */
 export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
+  const [mode, setMode] = useState<AccountMode | null>(null);
+  const [username, setUsername] = useState("");
+  const [lookup, setLookup] = useState<LookupState>({ status: "idle" });
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
   } | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  const stripePromise = useMemo(() => {
-    if (!session) return null;
-    return loadStripe(session.publishableKey);
-  }, [session]);
+  // Debounced username availability lookup for the "have account" path.
+  const debounceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (mode !== "have") return;
+    const clean = username.trim().replace(/^@/, "");
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    if (clean.length < 3) {
+      setLookup({ status: "idle" });
+      return;
+    }
+    setLookup({ status: "checking" });
+    debounceRef.current = window.setTimeout(() => {
+      checkFitfoAccount(clean)
+        .then((r) =>
+          setLookup(r.found ? { status: "found", name: r.name ?? null } : { status: "notfound" }),
+        )
+        .catch(() => setLookup({ status: "error" }));
+    }, 350);
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, [username, mode]);
 
-  const beginCheckout = useCallback(async () => {
-    setLoading(true);
+  const canContinue =
+    mode === "new" || (mode === "have" && lookup.status === "found");
+
+  const begin = async () => {
+    if (starting || !canContinue) return;
+    setStarting(true);
     setError(null);
     try {
-      const res = await startCoachingCheckout(handle);
+      const res = await startCoachingCheckout(
+        handle,
+        mode === "have"
+          ? { fitfoUsername: username.trim().replace(/^@/, "") }
+          : undefined,
+      );
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
@@ -36,44 +76,168 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
     } finally {
-      setLoading(false);
+      setStarting(false);
     }
-  }, [handle]);
+  };
 
-  useEffect(() => {
-    void beginCheckout();
-  }, [beginCheckout]);
+  // ── Payment step ────────────────────────────────────────────────────────
+  if (session) {
+    return (
+      <div className="min-h-[420px]">
+        {mode === "have" ? (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-[13px] text-emerald-300">
+            <Check size={15} strokeWidth={3} />
+            Linking to <span className="font-semibold">@{username.trim().replace(/^@/, "")}</span> —
+            coaching unlocks in your app after payment.
+          </div>
+        ) : null}
+        <CoachingCheckoutForm
+          clientSecret={session.clientSecret}
+          publishableKey={session.publishableKey}
+        />
+      </div>
+    );
+  }
 
+  // ── Account chooser step ──────────────────────────────────────────────────
   return (
     <div className="min-h-[420px]">
-      {loading && !session ? (
-        <div className="flex h-[420px] flex-col items-center justify-center gap-3 text-[14px] text-text-muted">
-          <span className="h-6 w-6 animate-spin rounded-full border-2 border-border-soft border-t-primary" />
-          Preparing secure checkout…
+      <p className="text-[13px] font-semibold text-text-primary">
+        Do you already use the FitFo app?
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <ChoiceCard
+          icon={<Smartphone size={18} />}
+          title="I use FitFo"
+          desc="Link this to my account"
+          active={mode === "have"}
+          onClick={() => {
+            setMode("have");
+            setError(null);
+          }}
+        />
+        <ChoiceCard
+          icon={<UserPlus size={18} />}
+          title="I'm new"
+          desc="I'll get an access code"
+          active={mode === "new"}
+          onClick={() => {
+            setMode("new");
+            setError(null);
+          }}
+        />
+      </div>
+
+      {mode === "have" ? (
+        <div className="mt-4">
+          <label
+            htmlFor="fitfo-username"
+            className="text-[12px] font-medium text-text-muted"
+          >
+            Your FitFo username
+          </label>
+          <div className="mt-1.5 flex items-center overflow-hidden rounded-xl border border-white/8 bg-[#1c1613] focus-within:border-primary">
+            <span className="pl-3.5 text-text-muted">@</span>
+            <input
+              id="fitfo-username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="yourname"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent px-2 py-3 text-[15px] text-text-primary outline-none placeholder:text-text-muted"
+            />
+            <span className="pr-3.5">
+              {lookup.status === "checking" ? (
+                <Loader2 size={16} className="animate-spin text-text-muted" />
+              ) : lookup.status === "found" ? (
+                <Check size={16} strokeWidth={3} className="text-emerald-400" />
+              ) : null}
+            </span>
+          </div>
+          {lookup.status === "found" ? (
+            <p className="mt-1.5 text-[12.5px] text-emerald-300">
+              {lookup.name ? `Found you, ${lookup.name}!` : "Account found."} We&apos;ll add coaching
+              to your app automatically.
+            </p>
+          ) : lookup.status === "notfound" ? (
+            <p className="mt-1.5 text-[12.5px] text-amber-400">
+              No FitFo account with that username. Double-check it, or choose “I&apos;m new”.
+            </p>
+          ) : lookup.status === "error" ? (
+            <p className="mt-1.5 text-[12.5px] text-red-300">
+              Couldn&apos;t check that right now — try again.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[12.5px] text-text-muted">
+              Find it under Profile in the FitFo app.
+            </p>
+          )}
         </div>
+      ) : null}
+
+      {mode === "new" ? (
+        <p className="mt-4 text-[13px] leading-relaxed text-text-secondary">
+          No problem — after you pay we&apos;ll show a one-time access code. Download FitFo, create
+          your account, and enter the code to unlock coaching.
+        </p>
       ) : null}
 
       {error ? (
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-5 text-[14px] text-red-300">
+        <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
           {error}
-          <button
-            type="button"
-            onClick={() => void beginCheckout()}
-            className="mt-3 block text-[13px] font-semibold text-primary underline"
-          >
-            Try again
-          </button>
         </div>
       ) : null}
 
-      {session && stripePromise ? (
-        <EmbeddedCheckoutProvider
-          stripe={stripePromise as Promise<Stripe | null>}
-          options={{ clientSecret: session.clientSecret }}
-        >
-          <EmbeddedCheckout />
-        </EmbeddedCheckoutProvider>
-      ) : null}
+      <button
+        type="button"
+        disabled={!canContinue || starting}
+        onClick={() => void begin()}
+        className="mt-6 flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {starting ? (
+          <Loader2 size={20} className="animate-spin" />
+        ) : (
+          "Continue to payment"
+        )}
+      </button>
     </div>
+  );
+}
+
+function ChoiceCard({
+  icon,
+  title,
+  desc,
+  active,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-col gap-1 rounded-2xl border p-4 text-left transition ${
+        active
+          ? "border-primary bg-primary/10"
+          : "border-white/8 bg-[#1c1613] hover:border-white/20"
+      }`}
+    >
+      <span
+        className={`flex h-9 w-9 items-center justify-center rounded-full ${
+          active ? "bg-primary text-black" : "bg-white/8 text-text-secondary"
+        }`}
+      >
+        {icon}
+      </span>
+      <span className="mt-1 text-[14px] font-semibold text-text-primary">{title}</span>
+      <span className="text-[12.5px] text-text-muted">{desc}</span>
+    </button>
   );
 }

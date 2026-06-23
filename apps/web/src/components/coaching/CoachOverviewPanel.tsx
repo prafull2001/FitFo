@@ -169,39 +169,70 @@ function adherenceBarColor(pct: number | null): string {
   return "bg-red-400";
 }
 
-function DonutChart({ pct }: { pct: number }) {
-  const radius = 15.5;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (pct / 100) * circumference;
-
+function isToday(iso: string | null | undefined): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return false;
+  const now = new Date();
   return (
-    <div className="relative h-[72px] w-[72px] shrink-0">
-      <svg viewBox="0 0 36 36" className="h-[72px] w-[72px] -rotate-90">
-        <circle
-          cx="18"
-          cy="18"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          className="text-white/8"
-        />
-        <circle
-          cx="18"
-          cy="18"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference} ${circumference}`}
-          strokeDashoffset={offset}
-          className="text-emerald-400 transition-[stroke-dashoffset] duration-500"
-        />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-sm font-bold text-text-primary">
-        {pct}%
-      </span>
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+function formatMoney(cents: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Math.round(cents / 100));
+}
+
+/**
+ * Subtle decorative trend line for the stat tiles — purely visual flair to
+ * match the dashboard style; it does not encode specific data points.
+ */
+function Sparkline({ tone = "primary" }: { tone?: "primary" | "emerald" }) {
+  const stroke = tone === "emerald" ? "#34d399" : "#FF5A14";
+  const gid = `spark-${tone}`;
+  return (
+    <svg
+      viewBox="0 0 100 28"
+      preserveAspectRatio="none"
+      className="mt-4 h-8 w-full"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5 L100 28 L0 28 Z"
+        fill={`url(#${gid})`}
+      />
+      <path
+        d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ProgressBar({ pct }: { pct: number }) {
+  return (
+    <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/8">
+      <div
+        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+        style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+      />
     </div>
   );
 }
@@ -288,9 +319,12 @@ export function CoachOverviewPanel({
   const hitPct =
     activeCount > 0 ? Math.round((hitYesterday / activeCount) * 100) : 0;
   const totalClients = clients.length;
-  const fillPct =
-    totalClients > 0 ? Math.round((activeCount / totalClients) * 100) : 0;
-  const capacity = overview.coach.one_on_one_capacity as number | null | undefined;
+  const checkedToday =
+    stats?.checked_in_today ??
+    activeClients.filter((c) => isToday(c.last_activity_at)).length;
+  const checkedTodayPct =
+    activeCount > 0 ? Math.round((checkedToday / activeCount) * 100) : 0;
+  const mrrCents = overview.analytics?.money?.mrr_cents ?? null;
 
   const filterOptions: { key: ClientFilter; label: string; count: number }[] = [
     { key: "all", label: "All", count: counts.all },
@@ -323,80 +357,62 @@ export function CoachOverviewPanel({
             </span>
           </div>
           <p className="mt-1 text-sm text-text-muted">
-            {formatOverviewDate()} · {activeCount} active client{activeCount === 1 ? "" : "s"}
+            {formatOverviewDate()} · {activeCount} active client{activeCount === 1 ? "" : "s"} ·{" "}
+            {checkedToday} checked in today
           </p>
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active clients"
           value={String(activeCount)}
-          footer={
-            activeCount === 0 ? (
-              <span className="text-xs text-text-muted">No active clients yet</span>
-            ) : (
-              <div className="mt-4 h-8 rounded-lg bg-gradient-to-r from-primary/5 via-primary/30 to-primary/5" />
-            )
-          }
-        />
-
-        <StatCard
-          label="Hit goals yesterday"
-          value={
-            activeCount > 0 ? (
-              <>
-                {hitYesterday}
-                <span className="text-lg font-medium text-text-muted"> / {activeCount}</span>
-              </>
-            ) : (
-              "0"
-            )
-          }
-          footer={
-            activeCount > 0 ? (
-              <div className="mt-4 space-y-2">
-                <div className="h-2 overflow-hidden rounded-full bg-white/8">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                    style={{ width: `${hitPct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-xs text-text-muted">
-                  <span>{hitPct}% completed</span>
-                </div>
-              </div>
-            ) : (
-              <span className="mt-4 block text-xs text-text-muted">Check-ins will show here</span>
-            )
-          }
-        />
-
-        <StatCard
-          label="Total clients"
-          value={String(totalClients)}
           topRight={
-            capacity != null && capacity > 0 ? (
-              <span className="text-xs text-text-muted">capacity {capacity}</span>
+            pausedCount > 0 ? (
+              <span className="text-xs text-text-muted">{pausedCount} paused</span>
             ) : null
           }
-          footer={
-            <div className="mt-4 flex items-end justify-between gap-4">
-              <div className="space-y-2 text-sm text-text-secondary">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  {activeCount} active
-                </div>
-                {pausedCount > 0 ? (
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-zinc-500" />
-                    {pausedCount} paused
-                  </div>
-                ) : null}
-              </div>
-              {totalClients > 0 ? <DonutChart pct={fillPct} /> : null}
-            </div>
+          sub={`of ${totalClients} total client${totalClients === 1 ? "" : "s"}`}
+          footer={<Sparkline tone="primary" />}
+        />
+
+        <StatCard
+          label="Checked in today"
+          value={String(checkedToday)}
+          topRight={
+            activeCount > 0 ? (
+              <span className="text-xs font-semibold text-emerald-300">{checkedTodayPct}%</span>
+            ) : null
           }
+          sub={`of ${activeCount} active client${activeCount === 1 ? "" : "s"}`}
+          footer={
+            activeCount > 0 ? (
+              <ProgressBar pct={checkedTodayPct} />
+            ) : (
+              <Sparkline tone="emerald" />
+            )
+          }
+        />
+
+        <StatCard
+          label="Goals hit yesterday"
+          value={String(hitYesterday)}
+          topRight={
+            activeCount > 0 ? (
+              <span className="text-xs font-semibold text-emerald-300">{hitPct}%</span>
+            ) : null
+          }
+          sub={`of ${activeCount} active client${activeCount === 1 ? "" : "s"}`}
+          footer={
+            activeCount > 0 ? <ProgressBar pct={hitPct} /> : <Sparkline tone="emerald" />
+          }
+        />
+
+        <StatCard
+          label="Monthly revenue"
+          value={mrrCents != null ? formatMoney(mrrCents) : "—"}
+          sub="recurring · / mo"
+          footer={<Sparkline tone="primary" />}
         />
       </section>
 
@@ -436,9 +452,9 @@ export function CoachOverviewPanel({
                   <button
                     type="button"
                     onClick={() => onPick(client)}
-                    className="shrink-0 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright"
+                    className="shrink-0 rounded-xl border border-border-soft bg-surface px-4 py-2 text-sm font-semibold text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
                   >
-                    Review
+                    View
                   </button>
                 </li>
               );
@@ -594,11 +610,13 @@ function StatCard({
   value,
   footer,
   topRight,
+  sub,
 }: {
   label: string;
   value: ReactNode;
   footer?: ReactNode;
   topRight?: ReactNode;
+  sub?: string;
 }) {
   return (
     <div className="rounded-[24px] border border-border-soft bg-surface p-5">
@@ -612,6 +630,7 @@ function StatCard({
       >
         {value}
       </p>
+      {sub ? <p className="mt-1.5 text-xs text-text-muted">{sub}</p> : null}
       {footer}
     </div>
   );

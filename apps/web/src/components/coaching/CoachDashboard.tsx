@@ -4,12 +4,14 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from "react";
 import {
+  Bell,
   Camera,
   Dumbbell,
   LayoutDashboard,
@@ -33,6 +35,7 @@ import {
   fetchCohort,
   getCoachToken,
   linkClientProfile,
+  markCoachNotificationsRead,
   searchFitfoProfiles,
   unlinkClientProfile,
   updateCoachPassword,
@@ -40,6 +43,7 @@ import {
   uploadCoachAvatar,
   type ClientDeepDive,
   type ClientMobileProfile,
+  type CoachNotification,
   type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
   type CohortClient,
@@ -243,7 +247,7 @@ export function CoachDashboard() {
           }}
           onComplete={() => {
             setJustOnboarded(true);
-            setView("overview");
+            setView("settings");
             void load();
           }}
         />
@@ -372,17 +376,44 @@ export function CoachDashboard() {
           >
             {navLabels[view]}
           </h1>
-          {view === "clients" ? (
-            <div className="ml-auto flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
-              <Search size={15} className="text-text-muted" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search clients"
-                className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
-              />
+          <div className="ml-auto flex items-center gap-3">
+            {view === "clients" ? (
+              <div className="flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
+                <Search size={15} className="text-text-muted" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search clients"
+                  className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
+                />
+              </div>
+            ) : null}
+            <NotificationsBell
+              items={overview?.notifications ?? []}
+              unread={overview?.notifications_unread ?? 0}
+              onViewClients={() => {
+                setSelected(null);
+                setView("clients");
+              }}
+            />
+            <div className="flex items-center gap-2 rounded-full border border-border-soft bg-surface py-1 pl-1 pr-3">
+              <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-primary text-[11px] font-bold text-black">
+                {coach?.photo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={coach.photo_url as string}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initialsFrom(coachName)
+                )}
+              </span>
+              <span className="hidden text-sm font-medium text-text-primary sm:block">
+                {(coach?.name as string) || coachName}
+              </span>
             </div>
-          ) : null}
+          </div>
         </header>
 
         <main className="flex-1 px-5 py-7 sm:px-8">
@@ -436,6 +467,118 @@ export function CoachDashboard() {
 
       {selected ? (
         <ClientDrawer client={selected} onClose={() => setSelected(null)} />
+      ) : null}
+    </div>
+  );
+}
+
+function timeAgo(iso?: string | null): string {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  return `${days}d ago`;
+}
+
+function NotificationsBell({
+  items,
+  unread,
+  onViewClients,
+}: {
+  items: CoachNotification[];
+  unread: number;
+  onViewClients: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [localUnread, setLocalUnread] = useState(unread);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setLocalUnread(unread);
+  }, [unread]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && localUnread > 0) {
+      setLocalUnread(0);
+      void markCoachNotificationsRead().catch(() => undefined);
+    }
+  };
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        aria-label="Notifications"
+        onClick={toggle}
+        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-border-soft bg-surface text-text-secondary transition hover:text-text-primary"
+      >
+        <Bell size={17} />
+        {localUnread > 0 ? (
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-black">
+            {localUnread > 9 ? "9+" : localUnread}
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <div className="absolute right-0 top-11 z-30 w-80 overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-2xl">
+          <div className="border-b border-border-soft px-4 py-3">
+            <p className="text-sm font-bold text-text-primary">Notifications</p>
+          </div>
+          <div className="max-h-96 overflow-y-auto">
+            {items.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-text-muted">
+                Nothing yet. New clients and activity show up here.
+              </p>
+            ) : (
+              items.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    if (n.kind === "new_client") onViewClients();
+                  }}
+                  className="flex w-full items-start gap-3 border-b border-border-soft/60 px-4 py-3 text-left transition last:border-0 hover:bg-surface-muted"
+                >
+                  <span
+                    className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                      n.read_at ? "bg-transparent" : "bg-primary"
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-text-primary">
+                      {n.title}
+                    </span>
+                    {n.body ? (
+                      <span className="mt-0.5 block text-[13px] text-text-secondary">
+                        {n.body}
+                      </span>
+                    ) : null}
+                    <span className="mt-0.5 block text-[11px] text-text-muted">
+                      {timeAgo(n.created_at)}
+                    </span>
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
       ) : null}
     </div>
   );

@@ -137,6 +137,41 @@ def _record_transaction(
         _LOG.info("transaction insert skipped (%s): %s", coach_id, exc)
 
 
+def _auto_link_purchase(
+    *,
+    entitlement_id: str,
+    coach_id: Optional[str],
+    email: str,
+    profile_id: Optional[str],
+    username: Optional[str],
+) -> None:
+    """Attach a freshly-paid entitlement to an existing FitFo account.
+
+    Best-effort: a bad/missing username must never fail the webhook (the buyer
+    still has their claim code as a fallback), so all errors are swallowed.
+    """
+    if not profile_id and not username:
+        return
+    try:
+        from app.services import coaching_client
+
+        resolved_id = (profile_id or "").strip() or None
+        if not resolved_id and username:
+            from app.services.supabase_db import get_profile_by_username
+
+            prof = get_profile_by_username(username)
+            resolved_id = (prof or {}).get("id")
+        if not resolved_id:
+            _LOG.info("auto-link: no FitFo account for username=%s", username)
+            return
+        coaching_client.attach_entitlement_to_profile(
+            {"id": entitlement_id, "coach_id": coach_id, "email": email},
+            resolved_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - never fail the webhook on link errors
+        _LOG.warning("auto-link after checkout failed (%s): %s", entitlement_id, exc)
+
+
 def _grant_from_session(session: Mapping[str, Any]) -> None:
     metadata = session.get("metadata") or {}
     coach_id = metadata.get("coach_id")
@@ -191,6 +226,19 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         payload["created_at"] = now
         inserted = supa.table("coaching_entitlements").insert(payload).execute().data
         entitlement_id = inserted[0]["id"] if inserted else None
+
+    # Two-path web checkout: when the buyer told us they already have a FitFo
+    # account (entered their @username), link the purchase to their profile
+    # right now so coaching appears in their app with no claim code needed. New
+    # buyers (no username) fall through to the claim-code path untouched.
+    if entitlement_id:
+        _auto_link_purchase(
+            entitlement_id=entitlement_id,
+            coach_id=coach_id,
+            email=payload["email"],
+            profile_id=metadata.get("fitfo_profile_id"),
+            username=metadata.get("fitfo_username"),
+        )
 
     # Record the payout-ledger transaction. A subscription's first payment also
     # arrives here (the initial invoice fires separately but is skipped below to

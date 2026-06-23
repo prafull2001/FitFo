@@ -631,3 +631,29 @@ def create_coach_signup(raw_handle: str) -> Dict[str, Any]:
         },
         "handle": handle,
     }
+
+
+def lookup_fitfo_account(username: str) -> Dict[str, Any]:
+    """Confirm a FitFo @username exists (used by the web checkout's
+    "I already have an account" path). Returns just enough to reassure the
+    buyer — never the profile id — so the lookup can't be used to harvest data.
+    """
+    clean = (username or "").strip().lstrip("@").lower()
+    if len(clean) < 3:
+        return {"found": False}
+    try:
+        from app.services.supabase_db import get_profile_by_username
+
+        prof = get_profile_by_username(clean)
+    except Exception:
+        prof = None
+    if not prof:
+        return {"found": False}
+    full_name = (prof.get("full_name") or "").strip()
+    first_name = full_name.split()[0] if full_name else None
+    return {
+        "found": True,
+        "username": prof.get("username") or clean,
+        "name": first_name,
+        "avatar_url": prof.get("avatar_url"),
+    }
