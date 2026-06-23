@@ -338,13 +338,18 @@ function isEphemeralAvatarUrl(url: string): boolean {
   );
 }
 
-export function resolveCreatorAvatar(args: {
+/**
+ * Resolve a creator's real avatar (remote URL or a bundled/local asset for known
+ * creators) or null when they simply don't have one. Callers that render their
+ * own placeholder (e.g. initials) should use this instead of the jacob default.
+ */
+export function resolveCreatorAvatarOrNull(args: {
   handle?: string | null;
   id?: string | null;
   avatarUrl?: string | null;
   thumbnailUrl?: string | null;
   preferRemote?: boolean;
-}): ImageSourcePropType {
+}): ImageSourcePropType | null {
   const remote = args.avatarUrl?.trim() || "";
   const bundled = bundledCatalogMatch(args.handle, args.id);
 
@@ -370,7 +375,17 @@ export function resolveCreatorAvatar(args: {
 
   if (bundled) return bundled.avatar;
 
-  return DEFAULT_CREATOR_AVATAR;
+  return null;
+}
+
+export function resolveCreatorAvatar(args: {
+  handle?: string | null;
+  id?: string | null;
+  avatarUrl?: string | null;
+  thumbnailUrl?: string | null;
+  preferRemote?: boolean;
+}): ImageSourcePropType {
+  return resolveCreatorAvatarOrNull(args) ?? DEFAULT_CREATOR_AVATAR;
 }
 
 export function resolveCreatorAvatarFallback(

@@ -1,0 +1,207 @@
+"""Coaching communities — the scalable group layer for a coach.
+
+Every published coach gets one *default* community with three channels:
+
+    Questions      members ask, the community upvotes, top ones drive the call
+    Wins           physique updates / PRs / wins (members post + react)
+    Announcements  coaches post, clients read only
+
+This module owns creating that structure (idempotently) and managing membership.
+Rooms (the private/Whop-backed coaching chat) are handled separately.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+# The three default channels, in display order. write_permission='coaches'
+# makes Announcements read-only for clients.
+DEFAULT_CHANNELS: List[Dict[str, Any]] = [
+    {
+        "type": "questions",
+        "name": "Questions",
+        "description": "Ask questions and upvote others — top ones get answered on the live call.",
+        "sort_order": 0,
+        "read_permission": "members",
+        "write_permission": "members",
+    },
+    {
+        "type": "wins",
+        "name": "Wins & PRs",
+        "description": "Share physique updates, PRs, and wins. Cheer each other on.",
+        "sort_order": 1,
+        "read_permission": "members",
+        "write_permission": "members",
+    },
+    {
+        "type": "announcements",
+        "name": "Announcements",
+        "description": "Call times, program updates, and coach notes. Read-only.",
+        "sort_order": 2,
+        "read_permission": "members",
+        "write_permission": "coaches",
+    },
+]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_default_community(coach_id: str) -> Optional[Dict[str, Any]]:
+    """Return the coach's default community, or None if not created yet."""
+    supa = get_coaching_supabase()
+    res = (
+        supa.table("coaching_communities")
+        .select("*")
+        .eq("coach_id", coach_id)
+        .eq("is_default", True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def _ensure_default_channels(community_id: str) -> List[Dict[str, Any]]:
+    """Create any missing default channels for a community. Idempotent."""
+    supa = get_coaching_supabase()
+    existing = (
+        supa.table("coaching_channels")
+        .select("type")
+        .eq("community_id", community_id)
+        .execute()
+        .data
+        or []
+    )
+    have = {row.get("type") for row in existing}
+    to_create = [
+        {**chan, "community_id": community_id}
+        for chan in DEFAULT_CHANNELS
+        if chan["type"] not in have
+    ]
+    if to_create:
+        try:
+            supa.table("coaching_channels").insert(to_create).execute()
+        except Exception as exc:  # noqa: BLE001 — unique index races are fine
+            _LOG.warning("default channel insert race for community=%s: %s", community_id, exc)
+
+    return (
+        supa.table("coaching_channels")
+        .select("*")
+        .eq("community_id", community_id)
+        .order("sort_order", desc=False)
+        .execute()
+        .data
+        or []
+    )
+
+
+def add_member(
+    community_id: str,
+    *,
+    coach_id: Optional[str] = None,
+    client_id: Optional[str] = None,
+    profile_id: Optional[str] = None,
+    role: str = "client",
+    status: str = "active",
+) -> Optional[Dict[str, Any]]:
+    """Add (or reactivate) a community member. Idempotent on (community, member)."""
+    if not coach_id and not client_id:
+        return None
+    supa = get_coaching_supabase()
+
+    query = supa.table("coaching_community_members").select("id, status").eq(
+        "community_id", community_id
+    )
+    query = query.eq("coach_id", coach_id) if coach_id else query.eq("client_id", client_id)
+    existing = query.limit(1).execute().data or []
+
+    if existing:
+        # Re-activate / refresh role on an existing membership row.
+        patch = {"status": status, "role": role}
+        if profile_id:
+            patch["profile_id"] = profile_id
+        res = (
+            supa.table("coaching_community_members")
+            .update(patch)
+            .eq("id", existing[0]["id"])
+            .execute()
+        )
+        rows = res.data or []
+        return rows[0] if rows else None
+
+    payload: Dict[str, Any] = {
+        "community_id": community_id,
+        "coach_id": coach_id,
+        "client_id": client_id,
+        "profile_id": profile_id,
+        "role": role,
+        "status": status,
+    }
+    try:
+        res = supa.table("coaching_community_members").insert(payload).execute()
+        rows = res.data or []
+        return rows[0] if rows else payload
+    except Exception as exc:  # noqa: BLE001 — unique index race: member already added
+        _LOG.warning("community member insert race community=%s: %s", community_id, exc)
+        return None
+
+
+def ensure_default_community(
+    coach_id: str,
+    *,
+    coach_name: Optional[str] = None,
+    access_source: str = "manual",
+) -> Optional[Dict[str, Any]]:
+    """
+    Create the coach's default community + three channels + owner membership if
+    it doesn't exist yet. Safe to call repeatedly (e.g. on every publish).
+
+    Returns the community row (with a ``channels`` key), or None if the DB isn't
+    configured. Never raises — community setup must not block onboarding/publish.
+    """
+    try:
+        supa = get_coaching_supabase()
+
+        community = get_default_community(coach_id)
+        if not community:
+            name = (
+                f"{coach_name.strip()}'s Community"
+                if coach_name and coach_name.strip()
+                else "Coaching Community"
+            )
+            payload = {
+                "coach_id": coach_id,
+                "name": name[:120],
+                "is_default": True,
+                "status": "active",
+                "access_source": access_source,
+                "updated_at": _now(),
+            }
+            try:
+                res = supa.table("coaching_communities").insert(payload).execute()
+                community = (res.data or [None])[0]
+            except Exception as exc:  # noqa: BLE001 — race: created concurrently
+                _LOG.warning("default community insert race coach=%s: %s", coach_id, exc)
+                community = get_default_community(coach_id)
+
+        if not community:
+            return None
+
+        community_id = str(community["id"])
+        channels = _ensure_default_channels(community_id)
+        add_member(community_id, coach_id=coach_id, role="owner", status="active")
+
+        community = dict(community)
+        community["channels"] = channels
+        return community
+    except Exception as exc:  # noqa: BLE001 — never block the caller
+        _LOG.exception("ensure_default_community failed coach=%s: %s", coach_id, exc)
+        return None

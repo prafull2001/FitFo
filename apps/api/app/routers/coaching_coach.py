@@ -401,6 +401,14 @@ def _maybe_publish_offers(coach_id: str, body: "CoachOnboardingRequest") -> None
     except Exception:  # noqa: BLE001 — never block onboarding save on publish sync
         _LOG.exception("offer publish sync failed for coach=%s", coach_id)
 
+    # Every published coach gets a default community (Questions/Wins/Announcements).
+    try:
+        from app.services import coaching_community
+
+        coaching_community.ensure_default_community(coach_id)
+    except Exception:  # noqa: BLE001 — never block onboarding save on community setup
+        _LOG.exception("default community setup failed for coach=%s", coach_id)
+
 
 @router.post("/me/avatar")
 async def upload_my_avatar(

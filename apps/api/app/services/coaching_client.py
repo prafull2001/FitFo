@@ -286,6 +286,22 @@ def attach_entitlement_to_profile(
         except Exception:  # noqa: BLE001 - never fail the link on a notify error
             pass
 
+        # Give the new client access to the coach's community (group layer).
+        try:
+            from app.services import coaching_community
+
+            community = coaching_community.ensure_default_community(str(coach_id))
+            if community and client_id:
+                coaching_community.add_member(
+                    str(community["id"]),
+                    client_id=str(client_id),
+                    profile_id=profile_id,
+                    role="client",
+                    status="active",
+                )
+        except Exception:  # noqa: BLE001 - never fail the link on community setup
+            pass
+
     return client_id
 
 
