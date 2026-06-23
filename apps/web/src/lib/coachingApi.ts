@@ -678,6 +678,9 @@ export interface SocialImportResult {
   name?: string | null;
   avatar_url?: string | null;
   bio?: string | null;
+  external_url?: string | null;
+  /** Public links discovered from the coach's link-in-bio page, by platform. */
+  suggested_social_links?: Record<string, string>;
 }
 
 /**

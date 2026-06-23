@@ -215,8 +215,30 @@ export function CoachOnboarding({
           ? `https://instagram.com/${cleanHandle}`
           : `https://tiktok.com/@${cleanHandle}`;
 
+      // Link-in-bio suggestions → social_links fields. Only fill empties.
+      const suggestions = res.suggested_social_links ?? {};
+      const suggestionFieldByPlatform: Record<string, keyof NonNullable<typeof state.publicProfile.social_links>> = {
+        instagram: "instagram_url",
+        tiktok: "tiktok_url",
+        youtube: "youtube_url",
+        website: "website_url",
+      };
+      const hasSuggestions = Object.keys(suggestionFieldByPlatform).some(
+        (p) => typeof suggestions[p] === "string" && suggestions[p].trim(),
+      );
+
       setState((s) => {
         const pub = s.publicProfile;
+        const socialLinks: NonNullable<typeof pub.social_links> = {
+          ...pub.social_links,
+          [socialKey]: url,
+        };
+        // Merge bio suggestions without overwriting anything already present.
+        for (const [plat, link] of Object.entries(suggestions)) {
+          const field = suggestionFieldByPlatform[plat];
+          if (!field || !link?.trim()) continue;
+          if (!socialLinks[field]?.trim()) socialLinks[field] = link;
+        }
         return {
           ...s,
           publicProfile: {
@@ -226,13 +248,18 @@ export function CoachOnboarding({
             brand_name: pub.brand_name?.trim() ? pub.brand_name : res.name || pub.brand_name,
             profile_photo_url: pub.profile_photo_url || res.avatar_url || pub.profile_photo_url,
             proof_line: pub.proof_line?.trim() ? pub.proof_line : res.bio || pub.proof_line,
-            social_links: { ...pub.social_links, [socialKey]: url },
+            social_links: socialLinks,
           },
         };
       });
 
       if (res.found) {
-        setImportMsg({ ok: true, text: `Pulled your profile from ${importPlatform}. Review below.` });
+        setImportMsg({
+          ok: true,
+          text: hasSuggestions
+            ? "We found extra links from your bio. Review them below."
+            : `Pulled your profile from ${importPlatform}. Review below.`,
+        });
       } else {
         setImportMsg({
           ok: false,
