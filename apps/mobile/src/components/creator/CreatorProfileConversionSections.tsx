@@ -112,7 +112,9 @@ function ProgramOfferCard({
   onStart: () => void;
 }) {
   const styles = createStyles(theme);
-  const canStart = Boolean(resolveProgramWorkoutId(offer, creator));
+  // A bundled workout = "Start Program" (in-app). No workout = a coaching coach,
+  // so the CTA sells the vibe here and hands off to the web checkout.
+  const hasWorkout = Boolean(resolveProgramWorkoutId(offer, creator));
 
   return (
     <View style={[styles.programCard, offer.recommended ? styles.programCardFeatured : null]}>
@@ -126,17 +128,15 @@ function ProgramOfferCard({
       <Text style={styles.programDescription}>{offer.description}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Start ${offer.title}`}
-        disabled={!canStart}
+        accessibilityLabel={hasWorkout ? `Start ${offer.title}` : `Get coaching from ${creator.name}`}
         onPress={onStart}
         style={({ pressed }) => [
           styles.programCta,
-          !canStart ? styles.programCtaDisabled : null,
-          pressed && canStart ? styles.pressed : null,
+          pressed ? styles.pressed : null,
         ]}
       >
         <Text style={styles.programCtaText}>
-          {canStart ? "Start Program" : "Coming soon"}
+          {hasWorkout ? "Start Program" : "Get coaching"}
         </Text>
       </Pressable>
     </View>

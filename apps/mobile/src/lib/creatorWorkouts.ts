@@ -496,6 +496,19 @@ export async function openCreatorProfileUrl(url: string): Promise<void> {
   }
 }
 
+// Where the web storefront + Stripe checkout live. Selling happens on the web;
+// the app is the "sell vibes" surface that hands off to it.
+const WEB_BASE_URL = (process.env.EXPO_PUBLIC_WEB_URL || "https://fitfo.app").replace(
+  /\/+$/,
+  "",
+);
+
+/** Full-page web checkout for a coach: fitfo.app/<handle>/checkout. */
+export function coachCheckoutUrl(handle: string | null | undefined): string | null {
+  const clean = (handle ?? "").replace(/^@/, "").trim();
+  return clean ? `${WEB_BASE_URL}/${clean}/checkout` : null;
+}
+
 // ─── DB-backed catalog ──────────────────────────────────────────────────────
 // Maps the public /creator-workouts API response into the same
 // CreatorWorkoutCatalog shape the screens already consume, so the UI is

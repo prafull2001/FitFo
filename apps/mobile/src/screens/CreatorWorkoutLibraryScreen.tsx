@@ -21,6 +21,7 @@ import {
   resolveProgramWorkoutId,
 } from "../lib/creatorProfileConversion";
 import {
+  coachCheckoutUrl,
   coachSpecialtyLabel,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
@@ -90,17 +91,31 @@ export function CreatorWorkoutLibraryScreen({
   const workoutCountLabel = coachWorkoutsMeta(stats.workoutCount);
   const specialtyLabel = coachSpecialtyLabel(creator.specialty);
 
+  // Selling happens on the web. Tapping a "Start program" / coaching CTA hands
+  // off to the coach's full-page Stripe checkout at fitfo.app/<handle>/checkout.
+  const goToCheckout = useCallback(() => {
+    const url = coachCheckoutUrl(creator.handle);
+    if (url) {
+      void openCreatorProfileUrl(url);
+    }
+  }, [creator.handle]);
+
+  // A startable workout means a real bundled program; otherwise this is a
+  // coaching coach and we send them to the web checkout.
   const startWorkoutById = useCallback(
     (workoutId: string | null) => {
       if (!workoutId) {
+        goToCheckout();
         return;
       }
       const index = creator.workouts.findIndex((workout) => workout.id === workoutId);
       if (index >= 0) {
         onStartSession(routines[index]);
+      } else {
+        goToCheckout();
       }
     },
-    [creator.workouts, onStartSession, routines],
+    [creator.workouts, goToCheckout, onStartSession, routines],
   );
 
   const handlePrimaryStart = useCallback(() => {
