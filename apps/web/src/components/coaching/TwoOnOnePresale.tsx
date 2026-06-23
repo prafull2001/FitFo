@@ -285,6 +285,16 @@ export function TwoOnOnePresale() {
           <span className="relative z-[1]">Sign up for presale</span>
         </button>
 
+        {/* pricing note */}
+        <p
+          className="fo-2o1-rise mt-[18px] text-[13.5px] text-[#a1a1aa]"
+          style={{ animationDelay: "0.21s" }}
+        >
+          $0 to join the presale ·{" "}
+          <span className="font-semibold text-[#ff8a4c]">$100 upon commitment</span> locks your
+          spot
+        </p>
+
         {/* stats */}
         <div className="fo-2o1-rise mt-[34px] flex items-center justify-center gap-[clamp(20px,4vw,48px)]">
           <Stat value="2:1" label="coaches per client" countTo={2} />
@@ -546,41 +556,39 @@ function PresaleModal({ onClose }: { onClose: () => void }) {
                   autoComplete="name"
                   className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                 />
-                <div className="flex items-stretch gap-2">
-                  <div className="relative shrink-0">
-                    <select
-                      value={countryCode}
-                      onChange={(e) => setCountryCode(e.target.value)}
-                      aria-label="Country"
-                      className="h-[54px] appearance-none rounded-[14px] border border-white/[0.12] bg-white/[0.03] pl-[16px] pr-[34px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
-                    >
-                      {COUNTRIES.map((c) => (
-                        <option key={c.code} value={c.code} className="bg-[#0e0b0c] text-[#f5f5f4]">
-                          {c.flag} {c.name} (+{c.dial})
-                        </option>
-                      ))}
-                    </select>
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute right-[13px] top-1/2 -translate-y-1/2 text-[10px] text-[#a1a1aa]"
-                    >
-                      ▼
-                    </span>
-                  </div>
-                  <div className="relative flex-1">
-                    <span className="pointer-events-none absolute left-[16px] top-1/2 -translate-y-1/2 text-[15px] text-[#a1a1aa]">
-                      +{country.dial}
-                    </span>
-                    <input
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      inputMode="tel"
-                      autoComplete="tel-national"
-                      placeholder="Phone number"
-                      style={{ paddingLeft: `${28 + country.dial.length * 9}px` }}
-                      className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] pr-[16px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
-                    />
-                  </div>
+                <div className="relative">
+                  <select
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    aria-label="Country"
+                    className="h-[54px] w-full appearance-none rounded-[14px] border border-white/[0.12] bg-white/[0.03] pl-[18px] pr-[40px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code} className="bg-[#0e0b0c] text-[#f5f5f4]">
+                        {c.flag} {c.name} (+{c.dial})
+                      </option>
+                    ))}
+                  </select>
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute right-[16px] top-1/2 -translate-y-1/2 text-[10px] text-[#a1a1aa]"
+                  >
+                    ▼
+                  </span>
+                </div>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-[18px] top-1/2 -translate-y-1/2 text-[15px] font-medium text-[#a1a1aa]">
+                    +{country.dial}
+                  </span>
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    placeholder="Phone number"
+                    style={{ paddingLeft: `${30 + country.dial.length * 10}px` }}
+                    className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] pr-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                  />
                 </div>
               </div>
 
@@ -607,7 +615,7 @@ function PresaleModal({ onClose }: { onClose: () => void }) {
               </button>
 
               <p className="mt-[13px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#71717a]">
-                🔒 No payment now. Just first access.
+                🔒 $0 today · $100 upon commitment locks your spot.
               </p>
             </form>
           )}
