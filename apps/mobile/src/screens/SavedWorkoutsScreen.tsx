@@ -60,6 +60,7 @@ interface SavedWorkoutsScreenProps {
   isScheduleLoading: boolean;
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
+  onOpenCoaches: () => void;
   onOpenNotifications?: () => void;
   notificationUnreadCount?: number;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
@@ -616,7 +617,7 @@ export function CreatorSpotlightCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Browse creator workouts"
+      accessibilityLabel="Discover coaches"
       onPress={onPress}
       style={({ pressed }) => [
         styles.creatorSpotlight,
@@ -634,14 +635,14 @@ export function CreatorSpotlightCard({
             style={[styles.creatorSpotlightDot, { backgroundColor: accent }]}
           />
           <Text style={[styles.creatorSpotlightEyebrow, { color: accent }]}>
-            FEATURED CREATORS
+            FEATURED
           </Text>
         </View>
         <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
           Train with Creators
         </Text>
         <Text numberOfLines={1} style={styles.creatorSpotlightSub}>
-          Coach-built programs
+          Real programs from coaches
         </Text>
       </View>
       <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
@@ -806,6 +807,7 @@ export function SavedWorkoutsScreen({
   isScheduleLoading,
   onAddWorkout,
   onBuildCustomProgram,
+  onOpenCoaches,
   onOpenNotifications,
   notificationUnreadCount = 0,
   onOpenCompletedSession,
@@ -1222,6 +1224,8 @@ export function SavedWorkoutsScreen({
         />
       ) : null}
       </View>
+
+        <CreatorSpotlightCard onPress={onOpenCoaches} theme={theme} />
 
         <View style={styles.hubLinksList}>
           <SavedLibraryBento

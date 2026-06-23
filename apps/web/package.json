@@ -10,6 +10,7 @@
     "generate:assets": "node scripts/generate-og.cjs"
   },
   "dependencies": {
+    "@fitfo/coach-profile": "workspace:*",
     "@stripe/connect-js": "^3.4.5",
     "@stripe/react-connect-js": "^3.4.3",
     "@stripe/react-stripe-js": "^6.6.0",

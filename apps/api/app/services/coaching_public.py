@@ -292,8 +292,9 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         rows = (
             supa.table("coaching_coach_onboarding")
             .select(
-                "coach_id, coach_public_profile, one_line_promise, ideal_client, "
-                "primary_result, training_specialties, best_for, testimonials"
+                "coach_id, coach_public_profile, coach_offer, offer_price_cents, "
+                "one_line_promise, ideal_client, primary_result, training_specialties, "
+                "best_for, testimonials, coach_private_profile"
             )
             .in_("coach_id", coach_ids)
             .execute()
@@ -317,6 +318,16 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             if specialties
             else _PRIMARY_RESULT_LABELS.get(primary_result or "", "")
         ) or "Coaching"
+
+        priv = onboarding.get("coach_private_profile")
+        priv = dict(priv) if isinstance(priv, dict) else {}
+        not_best_for = priv.get("not_best_for") if isinstance(priv.get("not_best_for"), list) else []
+
+        coach_offer = onboarding.get("coach_offer")
+        coach_offer = dict(coach_offer) if isinstance(coach_offer, dict) else {}
+        price_cents = coach_offer.get("price_cents") or onboarding.get("offer_price_cents")
+        pricing_model = coach_offer.get("pricing_model")
+
         out.append(
             {
                 "id": coach["id"],
@@ -329,6 +340,11 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "bio": profile.get("bio") or coach.get("bio"),
                 "social_links": profile.get("social_links") or {},
                 "onboarded": bool(coach.get("onboarded_at")),
+                # Full merged profile — same JSON the web live preview and app detail page use.
+                "public_profile": profile,
+                "not_best_for": not_best_for,
+                "coaching_price_cents": int(price_cents) if price_cents else None,
+                "pricing_model": pricing_model,
             }
         )
     return out

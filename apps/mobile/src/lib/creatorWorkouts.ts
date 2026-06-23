@@ -2,6 +2,7 @@ import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
 import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "./api";
+import type { CoachPublicProfileJson } from "@fitfo/coach-profile";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
 
@@ -32,6 +33,11 @@ export interface CreatorWorkoutCatalog {
   bio?: string;
   /** Remote avatar from the creators table when set in admin. */
   avatarUrl?: string | null;
+  /** Merged onboarding public profile from the Coaching API. */
+  publicProfile?: CoachPublicProfileJson | null;
+  notBestFor?: string[];
+  coachingPriceCents?: number | null;
+  pricingModel?: string | null;
   workouts: readonly CreatorWorkoutCatalogEntry[];
 }
 
@@ -712,6 +718,10 @@ export function buildCatalogFromCoachingCoaches(
       profileUrls: dedupeProfileUrls(urls),
       tagline: coach.tagline ?? undefined,
       bio: coach.bio ?? undefined,
+      publicProfile: (coach.public_profile as CoachPublicProfileJson | null) ?? null,
+      notBestFor: coach.not_best_for ?? [],
+      coachingPriceCents: coach.coaching_price_cents ?? null,
+      pricingModel: coach.pricing_model ?? null,
       workouts: [],
     } satisfies CreatorWorkoutCatalog;
   });

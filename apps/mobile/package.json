@@ -21,6 +21,7 @@
     "expo": "~54.0.33",
     "expo-apple-authentication": "^8.0.8",
     "expo-apple-search-ads": "workspace:*",
+    "@fitfo/coach-profile": "workspace:*",
     "expo-application": "^55.0.14",
     "expo-audio": "~1.1.1",
     "expo-blur": "~15.0.8",

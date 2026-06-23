@@ -804,6 +804,8 @@ export default function App() {
   );
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
+  const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
+    useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -5912,6 +5914,10 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
+          onOpenCoaches={() => {
+            setIsCoachingConnectionVisible(false);
+            setActiveTab("coaching");
+          }}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
@@ -6046,7 +6052,41 @@ export default function App() {
     }
 
     if (activeTab === "coaching") {
-      return currentUser ? (
+      if (!currentUser) {
+        return null;
+      }
+
+      if (selectedCreator) {
+        return (
+          <CreatorWorkoutLibraryScreen
+            creator={selectedCreator}
+            onBack={() => setSelectedCreator(null)}
+            onOpenWorkout={handleOpenSavedRoutine}
+            onStartSession={handleStartSessionWithPreview}
+            themeMode={themeMode}
+            userId={currentUser.id}
+          />
+        );
+      }
+
+      if (!coachingMe?.linked && !isCoachingConnectionVisible) {
+        return (
+          <CreatorWorkoutsScreen
+            onOpenConnection={() => setIsCoachingConnectionVisible(true)}
+            onOpenCreator={setSelectedCreator}
+            onOpenWorkout={handleOpenSavedRoutine}
+            onStartSession={handleStartSessionWithPreview}
+            themeMode={themeMode}
+            userId={currentUser.id}
+            userAvatarUrl={currentUser.avatar_url ?? null}
+            userDisplayName={currentUser.full_name ?? null}
+            availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+            variant="coaching"
+          />
+        );
+      }
+
+      return (
         <CoachingScreen
           me={coachingMe}
           loading={coachingLoading}
@@ -6058,13 +6098,11 @@ export default function App() {
           onCheckin={handleCoachingCheckin}
           onClaimCode={handleClaimCoachingCode}
           onOpenCreatorWorkouts={() => {
-            setActiveTab("saved");
-            setIsCreatorWorkoutsVisible(true);
-            setSelectedCreator(null);
+            setIsCoachingConnectionVisible(false);
           }}
           themeMode={themeMode}
         />
-      ) : null;
+      );
     }
 
     if (activeTab === "profile") {
@@ -6551,6 +6589,7 @@ export default function App() {
                     setIsCustomProgramVisible(false);
                     setIsCustomProgramBuilderVisible(false);
                     setIsSavedLibraryVisible(false);
+                    setIsCoachingConnectionVisible(false);
                     setIsCoachHubVisible(false);
                     setActiveTab(tab);
                   }}
@@ -6639,7 +6678,6 @@ export default function App() {
         autoNotifyImports={autoNotifyImports}
         autoSubmit={isShareDrivenIngest}
         error={importError}
-        hasCustomProgram={Boolean(storedCustomProgram)}
         initialUrl={sharedIngestUrl}
         isSaving={isSavingImportedWorkout}
         isScheduling={isSchedulingWorkout}
@@ -6649,23 +6687,11 @@ export default function App() {
         onClose={handleCloseAddWorkout}
         accessToken={accessToken}
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
-        onBuildCustomProgram={handleOpenCustomProgramBuilder}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
         completedWorkouts={completedWorkouts}
         userId={currentUser?.id ?? null}
-        onOpenCreatorWorkouts={() => {
-          handleCloseAddWorkout();
-          setIsActiveWorkoutVisible(false);
-          setSelectedSavedRoutine(null);
-          setSelectedCompletedWorkout(null);
-          setIsProfileVisible(false);
-          setIsSavedLibraryVisible(false);
-          setSelectedCreator(null);
-          setIsCreatorWorkoutsVisible(true);
-          setActiveTab("saved");
-        }}
         onSaveImported={handleSaveImportedWorkout}
         onScheduleImported={handleScheduleImportedWorkout}
         onStartImported={() => {

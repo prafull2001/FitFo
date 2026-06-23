@@ -26,9 +26,6 @@ import {
 } from "./ScheduleTimePicker";
 import { GenerateTodayWorkoutSection } from "./GenerateTodayWorkoutSection";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
-import { pickSpotlightCreators } from "../lib/creatorWorkouts";
-import { useCreatorWorkoutCatalog } from "../hooks/useCreatorWorkoutCatalog";
-import { StackedCreatorAvatars } from "./StackedCreatorAvatars";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
@@ -50,7 +47,6 @@ interface AddWorkoutModalProps {
   error: string | null;
   initialUrl?: string | null;
   autoSubmit?: boolean;
-  hasCustomProgram?: boolean;
   // When the user opts to "be notified when this is ready", we close the
   // modal but keep the polling alive in the background. `remember=true` means
   // the user checked "always notify me" so future slow imports still show this
@@ -67,9 +63,6 @@ interface AddWorkoutModalProps {
   onStartGeneratedToday?: (workout: GeneratedQuickStartWorkout) => void;
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   userId?: string | null;
-  onBuildCustomProgram?: () => void;
-  /** Opens the creator-workouts catalog. Surfaced as a "Creators" option. */
-  onOpenCreatorWorkouts?: () => void;
   onSaveImported: () => void;
   onScheduleImported: (
     scheduledFor: string,
@@ -183,8 +176,6 @@ export function AddWorkoutModal({
   onStartGeneratedToday,
   completedWorkouts = [],
   userId = null,
-  onBuildCustomProgram,
-  onOpenCreatorWorkouts,
   onSaveImported,
   onScheduleImported,
   onStartImported,
@@ -192,7 +183,6 @@ export function AddWorkoutModal({
   autoNotifyImports = false,
   initialUrl = null,
   autoSubmit = false,
-  hasCustomProgram = false,
   ingestionJobId = null,
   accessToken = null,
   onVoiceWorkoutDraft,
@@ -285,13 +275,6 @@ export function AddWorkoutModal({
     clipboardUrl != null;
   const clipboardUrlDisplay = clipboardUrl ? formatClipboardUrl(clipboardUrl) : "";
   const showVoiceOption = Boolean(accessToken && onVoiceWorkoutDraft);
-  const showCreatorOption = onOpenCreatorWorkouts != null;
-  const showProgramOption = onBuildCustomProgram != null;
-  const { catalog: creatorCatalog } = useCreatorWorkoutCatalog();
-  const creatorAvatars = useMemo(
-    () => pickSpotlightCreators(creatorCatalog),
-    [creatorCatalog],
-  );
   const handleImportClipboardUrl = useCallback(() => {
     if (!clipboardUrl) {
       return;
@@ -745,43 +728,6 @@ export function AddWorkoutModal({
                   </View>
                 )}
 
-                {showCreatorOption ? (
-                  <Pressable
-                    accessibilityLabel="Browse creator workouts"
-                    accessibilityRole="button"
-                    onPress={onOpenCreatorWorkouts}
-                    style={({ pressed }) => [
-                      styles.creatorBanner,
-                      pressed ? styles.creatorBannerPressed : null,
-                    ]}
-                  >
-                    <StackedCreatorAvatars
-                      avatars={creatorAvatars}
-                      size={44}
-                      borderColor={
-                        theme.mode === "dark" ? "#161616" : theme.colors.surface
-                      }
-                      backgroundColor={theme.colors.surfaceMuted}
-                    />
-                    <View style={styles.creatorBannerText}>
-                      <Text style={styles.creatorBannerEyebrow}>FEATURED</Text>
-                      <Text style={styles.creatorBannerTitle}>
-                        Train with Creators
-                      </Text>
-                      <Text style={styles.creatorBannerSubtitle}>
-                        Real programs from coaches
-                      </Text>
-                    </View>
-                    <View style={styles.creatorBannerChevron}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="chevron-forward"
-                        size={18}
-                      />
-                    </View>
-                  </Pressable>
-                ) : null}
-
                 <View style={styles.optionGrid}>
                   {showVoiceOption ? (
                     <VoiceWorkoutButton
@@ -819,49 +765,6 @@ export function AddWorkoutModal({
                     <Text style={styles.optionSubtitle}>Log live</Text>
                   </Pressable>
                 </View>
-
-                {showProgramOption ? (
-                  <Pressable
-                    accessibilityLabel={
-                      hasCustomProgram
-                        ? "View custom workout program"
-                        : "Build custom workout program"
-                    }
-                    accessibilityRole="button"
-                    onPress={onBuildCustomProgram}
-                    style={({ pressed }) => [
-                      styles.programBanner,
-                      styles.programBannerRecommended,
-                      pressed ? styles.programBannerPressed : null,
-                    ]}
-                  >
-                    <View style={styles.programBannerIcon}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="barbell-outline"
-                        size={24}
-                      />
-                    </View>
-                    <View style={styles.programBannerText}>
-                      <Text style={styles.programBannerEyebrow}>Recommended</Text>
-                      <Text style={styles.programBannerTitle}>
-                        {hasCustomProgram ? "Your program" : "Custom program"}
-                      </Text>
-                      <Text style={styles.programBannerSubtitle}>
-                        {hasCustomProgram
-                          ? "Edit, restart, or delete"
-                          : "Built around your goals and schedule"}
-                      </Text>
-                    </View>
-                    <View style={styles.programBannerChevron}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="chevron-forward"
-                        size={18}
-                      />
-                    </View>
-                  </Pressable>
-                ) : null}
 
                 {onStartGeneratedToday ? (
                   <>
@@ -1423,143 +1326,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontWeight: "800",
       letterSpacing: 1.5,
       textTransform: "uppercase",
-    },
-    creatorBanner: {
-      marginTop: 20,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 14,
-      borderRadius: 22,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.30)"
-          : "rgba(71, 88, 240, 0.20)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.07)",
-    },
-    creatorBannerPressed: {
-      opacity: 0.85,
-    },
-    creatorBannerText: {
-      flex: 1,
-      minWidth: 0,
-      gap: 3,
-    },
-    creatorBannerEyebrow: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Black",
-      fontSize: 10,
-      fontWeight: "900",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    creatorBannerTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 16,
-      lineHeight: 21,
-      fontWeight: "800",
-      letterSpacing: -0.25,
-    },
-    creatorBannerSubtitle: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: "500",
-    },
-    creatorBannerChevron: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.16)"
-          : "rgba(71, 88, 240, 0.10)",
-    },
-    programBanner: {
-      marginTop: 12,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 14,
-      borderRadius: 20,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.07)"
-          : theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark" ? "#161616" : theme.colors.surface,
-    },
-    programBannerRecommended: {
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.30)"
-          : "rgba(71, 88, 240, 0.20)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.07)",
-    },
-    programBannerPressed: {
-      opacity: 0.85,
-    },
-    programBannerIcon: {
-      width: 46,
-      height: 46,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.08)",
-    },
-    programBannerText: {
-      flex: 1,
-      minWidth: 0,
-      gap: 2,
-    },
-    programBannerEyebrow: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Black",
-      fontSize: 10,
-      fontWeight: "900",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    programBannerTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 17,
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    programBannerSubtitle: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 13,
-      fontWeight: "500",
-    },
-    programBannerChevron: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.16)"
-          : "rgba(71, 88, 240, 0.10)",
     },
     optionGrid: {
       flexDirection: "row",

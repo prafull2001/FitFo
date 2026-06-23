@@ -1313,6 +1313,10 @@ export interface CoachingCoachApi {
   bio: string | null;
   social_links: Record<string, string | null>;
   onboarded: boolean;
+  public_profile?: Record<string, unknown> | null;
+  not_best_for?: string[];
+  coaching_price_cents?: number | null;
+  pricing_model?: string | null;
 }
 
 export interface CoachingCoachesResponse {

@@ -1,3 +1,8 @@
+import {
+  buildCoachDisplayProfile,
+  type CoachPublicProfileJson,
+} from "@fitfo/coach-profile";
+
 import type { CreatorWorkoutCatalog } from "./creatorWorkouts";
 import { coachSpecialtyLabel } from "./creatorWorkouts";
 
@@ -198,9 +203,49 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
   };
 }
 
+function conversionFromPublicProfile(
+  creator: CreatorWorkoutCatalog,
+  pub: CoachPublicProfileJson,
+): CreatorConversionProfile {
+  const generic = buildGenericConversion(creator);
+  const display = buildCoachDisplayProfile({
+    publicProfile: pub,
+    handle: creator.handle,
+    notBestFor: creator.notBestFor,
+    priceCents: creator.coachingPriceCents,
+    pricingModel: creator.pricingModel,
+    workoutCount: creator.workouts.length,
+  });
+
+  const name = firstName(display.displayName);
+  const offerLabel = display.priceLabel
+    ? `Monthly coaching · ${display.priceLabel}`
+    : generic.offerLabel;
+
+  return {
+    ...generic,
+    heroPromise: display.heroPromise,
+    metaSuffix: display.metaSuffix,
+    aboutText: display.aboutText,
+    bestFor: display.bestFor,
+    notBestFor: display.notBestFor,
+    trustSignals: display.trustSignals.length > 0 ? display.trustSignals : generic.trustSignals,
+    testimonials:
+      display.testimonials.length > 0 ? display.testimonials : generic.testimonials,
+    primaryCta: display.primaryCta,
+    offerLabel,
+    afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
+    programsSectionTitle: `Start with ${name}'s recommended program`,
+  };
+}
+
 export function buildCreatorConversionProfile(
   creator: CreatorWorkoutCatalog,
 ): CreatorConversionProfile {
+  if (creator.publicProfile && Object.keys(creator.publicProfile).length > 0) {
+    return conversionFromPublicProfile(creator, creator.publicProfile);
+  }
+
   const generic = buildGenericConversion(creator);
   const key = creatorKey(creator);
 
