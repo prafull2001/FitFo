@@ -125,7 +125,38 @@ def billing_config() -> Dict[str, Any]:
     pk = stripe_billing.publishable_key()
     if not stripe_billing.is_configured() or not pk:
         raise HTTPException(status_code=503, detail="billing_unavailable")
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise HTTPException(status_code=503, detail=mismatch)
     return {"publishable_key": pk}
+
+
+@router.get("/billing/diagnostics")
+def billing_diagnostics() -> Dict[str, Any]:
+    """Debug helper: reveals (without leaking secrets) what Stripe config the
+    RUNNING server actually uses, so live/test and cross-account key mismatches
+    are obvious. `account_id` is the account the SECRET key belongs to — the
+    publishable key (shown by last4) must come from this SAME account, or
+    Stripe.js fails with 'No such checkout.session'."""
+
+    def _mask(key: Optional[str]) -> Optional[str]:
+        if not key:
+            return None
+        return f"…{key[-4:]}"
+
+    sk = stripe_billing.secret_key()
+    pk = stripe_billing.publishable_key()
+    return {
+        "configured": stripe_billing.is_configured(),
+        "secret_mode": stripe_billing._key_mode(sk),
+        "publishable_mode": stripe_billing._key_mode(pk),
+        "publishable_last4": _mask(pk),
+        "secret_last4": _mask(sk),
+        "mode_mismatch": stripe_billing.key_mode_mismatch(),
+        "stripe_account_id": stripe_billing.account_id(),
+        "api_version": "2025-03-31.basil",
+        "public_web_url": stripe_billing.public_web_url(),
+    }
 
 
 @router.post("/checkout")
@@ -141,6 +172,9 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     pk = stripe_billing.publishable_key()
     if not pk:
         raise HTTPException(status_code=503, detail="billing_unavailable")
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise HTTPException(status_code=503, detail=mismatch)
 
     try:
         supa = get_coaching_supabase()
@@ -225,6 +259,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     pk = stripe_billing.publishable_key()
     if not pk:
         raise HTTPException(status_code=503, detail="billing_unavailable")
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise HTTPException(status_code=503, detail=mismatch)
     if not body.handle and not body.coach_id:
         raise HTTPException(status_code=422, detail="coach_required")
 

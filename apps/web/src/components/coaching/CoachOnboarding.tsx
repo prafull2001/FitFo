@@ -5,6 +5,7 @@ import { Camera } from "lucide-react";
 
 import {
   fetchCoachOnboarding,
+  importSocialProfile,
   saveCoachOnboarding,
   updateCoachPassword,
   updateCoachProfile,
@@ -137,6 +138,12 @@ export function CoachOnboarding({
   const [acctPassword, setAcctPassword] = useState("");
   const [acctConfirm, setAcctConfirm] = useState("");
 
+  // Step 0 social autofill: drop an IG/TikTok handle, prefill name/photo/bio.
+  const [importPlatform, setImportPlatform] = useState<"instagram" | "tiktok">("instagram");
+  const [importHandle, setImportHandle] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     let cancelled = false;
     void fetchCoachOnboarding()
@@ -192,6 +199,55 @@ export function CoachOnboarding({
     },
     [state],
   );
+
+  const runSocialImport = async () => {
+    const handle = importHandle.trim();
+    if (!handle || importing) return;
+    setImporting(true);
+    setImportMsg(null);
+    try {
+      const res = await importSocialProfile(importPlatform, handle);
+      // Always record the social link the coach typed.
+      const socialKey = importPlatform === "instagram" ? "instagram_url" : "tiktok_url";
+      const cleanHandle = handle.replace(/^@/, "").replace(/\/$/, "");
+      const url =
+        importPlatform === "instagram"
+          ? `https://instagram.com/${cleanHandle}`
+          : `https://tiktok.com/@${cleanHandle}`;
+
+      setState((s) => {
+        const pub = s.publicProfile;
+        return {
+          ...s,
+          publicProfile: {
+            ...pub,
+            // Only fill empty fields so we never clobber edits the coach made.
+            display_name: pub.display_name?.trim() ? pub.display_name : res.name || pub.display_name,
+            brand_name: pub.brand_name?.trim() ? pub.brand_name : res.name || pub.brand_name,
+            profile_photo_url: pub.profile_photo_url || res.avatar_url || pub.profile_photo_url,
+            proof_line: pub.proof_line?.trim() ? pub.proof_line : res.bio || pub.proof_line,
+            social_links: { ...pub.social_links, [socialKey]: url },
+          },
+        };
+      });
+
+      if (res.found) {
+        setImportMsg({ ok: true, text: `Pulled your profile from ${importPlatform}. Review below.` });
+      } else {
+        setImportMsg({
+          ok: false,
+          text:
+            importPlatform === "instagram"
+              ? "Couldn't auto-pull from Instagram (it often blocks this). Add your details below."
+              : "Couldn't find that TikTok. Add your details below.",
+        });
+      }
+    } catch {
+      setImportMsg({ ok: false, text: "Import failed — just fill in your details below." });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -400,6 +456,65 @@ export function CoachOnboarding({
 
             {step === 0 ? (
               <StepShell title="" subtitle="">
+                <div className="rounded-2xl border border-primary/25 bg-primary-soft/40 p-4">
+                  <p className="text-[14px] font-semibold text-text-primary">
+                    Start with your socials
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] text-text-muted">
+                    Drop your handle and we&apos;ll pull your name, photo, and bio.
+                  </p>
+                  <div className="mt-3 flex gap-1.5">
+                    {(["instagram", "tiktok"] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setImportPlatform(p)}
+                        className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold capitalize transition ${
+                          importPlatform === p
+                            ? "bg-primary text-black"
+                            : "border border-border-soft bg-surface text-text-secondary hover:text-text-primary"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2.5 flex gap-2">
+                    <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                      <span className="flex items-center px-3 text-text-muted">@</span>
+                      <input
+                        value={importHandle}
+                        onChange={(e) => setImportHandle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void runSocialImport();
+                          }
+                        }}
+                        className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 text-[15px] text-text-primary outline-none placeholder:text-text-muted/70"
+                        placeholder="yourhandle"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runSocialImport()}
+                      disabled={importing || !importHandle.trim()}
+                      className="shrink-0 rounded-xl bg-primary px-4 text-[14px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {importing ? "Pulling…" : "Autofill"}
+                    </button>
+                  </div>
+                  {importMsg ? (
+                    <p
+                      className={`mt-2 text-[12.5px] ${
+                        importMsg.ok ? "text-primary-soft-text" : "text-text-muted"
+                      }`}
+                    >
+                      {importMsg.text}
+                    </p>
+                  ) : null}
+                </div>
+
                 <div className="flex items-center gap-4">
                   <div className="relative">
                     <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">

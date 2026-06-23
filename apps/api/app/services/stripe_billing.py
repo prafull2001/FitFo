@@ -63,9 +63,60 @@ def is_configured() -> bool:
     return bool(_env("COACHING_STRIPE_SECRET_KEY", "STRIPE_SECRET_KEY"))
 
 
+def secret_key() -> Optional[str]:
+    return _env("COACHING_STRIPE_SECRET_KEY", "STRIPE_SECRET_KEY")
+
+
 def publishable_key() -> Optional[str]:
     """Platform publishable key for the embedded checkout UI."""
     return _env("COACHING_STRIPE_PUBLISHABLE_KEY", "STRIPE_PUBLISHABLE_KEY")
+
+
+def _key_mode(key: Optional[str]) -> Optional[str]:
+    """'live' / 'test' inferred from a Stripe key, or None if indeterminate."""
+    if not key:
+        return None
+    if "_live_" in key:
+        return "live"
+    if "_test_" in key:
+        return "test"
+    return None
+
+
+def account_id() -> Optional[str]:
+    """The Stripe account id (acct_...) the secret key belongs to, or None.
+
+    Lets us verify the publishable key the browser uses comes from the SAME
+    account (the usual hidden cause of 'No such checkout.session' when both keys
+    are the same mode but issued by different accounts)."""
+    try:
+        stripe = _stripe()
+        acct = stripe.Account.retrieve()
+        return getattr(acct, "id", None)
+    except Exception:
+        return None
+
+
+def key_mode_mismatch() -> Optional[str]:
+    """If the secret and publishable keys are in different modes (live vs test),
+    return a clear, actionable message; else None.
+
+    A mismatch is the usual cause of Stripe.js failing with
+    "No such checkout.session": the session is created by the secret key's
+    account/mode, but the browser loads it with a publishable key from a
+    different mode/account, so Stripe can't find it.
+    """
+    sk = secret_key()
+    pk = publishable_key()
+    sm = _key_mode(sk)
+    pm = _key_mode(pk)
+    if sk and pk and sm and pm and sm != pm:
+        return (
+            f"stripe_key_mode_mismatch: secret key is {sm} mode but publishable "
+            f"key is {pm} mode. Set COACHING_STRIPE_PUBLISHABLE_KEY to a {sm}-mode "
+            f"pk_ key from the SAME Stripe account as COACHING_STRIPE_SECRET_KEY."
+        )
+    return None
 
 
 def default_coaching_price_cents() -> int:

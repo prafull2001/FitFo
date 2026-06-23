@@ -671,6 +671,30 @@ export function saveCoachOnboarding(
   );
 }
 
+export interface SocialImportResult {
+  found: boolean;
+  platform: string;
+  handle: string;
+  name?: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
+}
+
+/**
+ * Best-effort: pull a coach's name/photo/bio from their Instagram or TikTok
+ * handle to prefill onboarding. Returns `found: false` when the lookup misses.
+ */
+export function importSocialProfile(
+  platform: "instagram" | "tiktok",
+  handle: string,
+): Promise<SocialImportResult> {
+  return request<SocialImportResult>("/onboarding/social-import", {
+    auth: "coach",
+    method: "POST",
+    body: { platform, handle },
+  });
+}
+
 /** Sign a coach in with email + password; stores the session token. */
 export async function coachLogin(
   email: string,

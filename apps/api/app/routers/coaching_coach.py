@@ -53,6 +53,11 @@ class NotificationsReadRequest(BaseModel):
     ids: Optional[List[str]] = None
 
 
+class SocialImportRequest(BaseModel):
+    platform: str = Field(..., min_length=1, max_length=20)
+    handle: str = Field(..., min_length=1, max_length=200)
+
+
 class LinkClientRequest(BaseModel):
     username: Optional[str] = Field(default=None, max_length=40)
     profile_id: Optional[str] = None
@@ -489,6 +494,33 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
         "notified": sum(1 for r in leads if r.get("notified_at")),
         "leads": leads,
     }
+
+
+@router.post("/onboarding/social-import")
+async def import_social_profile(
+    body: SocialImportRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Best-effort: pull a coach's name/photo/bio from their Instagram/TikTok
+    handle so onboarding can prefill it. Always returns a stable shape; misses
+    come back as ``found: false`` (e.g. Instagram blocking, no APIFY_TOKEN)."""
+    from app.services import coaching_social
+
+    platform = body.platform.strip().lower()
+    if platform not in ("instagram", "tiktok"):
+        raise HTTPException(status_code=422, detail="unsupported_platform")
+    try:
+        return await coaching_social.fetch_creator_profile(platform, body.handle)
+    except Exception as exc:  # noqa: BLE001 - never hard-fail onboarding
+        return {
+            "found": False,
+            "platform": platform,
+            "handle": body.handle,
+            "name": None,
+            "avatar_url": None,
+            "bio": None,
+            "error": str(exc)[:120],
+        }
 
 
 @router.get("/me/notifications")
