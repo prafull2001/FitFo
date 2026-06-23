@@ -274,7 +274,7 @@ export function CoachSignup() {
               type="button"
               disabled={!canClaim}
               onClick={() => void claim()}
-              className="mt-5 inline-flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] text-[16px] font-extrabold text-[#1a0a02] shadow-[0_12px_32px_-10px_rgba(255,90,20,.6)] transition active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
+              className="mt-5 inline-flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-primary text-[16px] font-bold text-black transition hover:opacity-90 active:scale-[0.99] disabled:opacity-40"
             >
               {claiming ? (
                 <>

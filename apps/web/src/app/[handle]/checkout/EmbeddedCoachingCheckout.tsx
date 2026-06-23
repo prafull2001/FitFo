@@ -161,8 +161,8 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
           </div>
           {lookup.status === "found" ? (
             <p className="mt-1.5 text-[12.5px] text-emerald-300">
-              {lookup.name ? `Found you, ${lookup.name}!` : "Account found."} We&apos;ll add coaching
-              to your app automatically.
+              {lookup.name ? `Found you, ${lookup.name}!` : "Account found."}{" "}
+              We&apos;ll add coaching to your app automatically.
             </p>
           ) : lookup.status === "notfound" ? (
             <p className="mt-1.5 text-[12.5px] text-amber-400">

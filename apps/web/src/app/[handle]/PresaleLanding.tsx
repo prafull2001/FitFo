@@ -30,15 +30,15 @@ export type PresaleLandingProps = {
 const STEPS = [
   {
     title: "We text you at launch",
-    body: "First access the moment coaching opens — before anyone else.",
+    body: "Get first access before anyone else.",
   },
   {
-    title: "Check out & create your account",
-    body: "Lock in your founding rate and open the FitFo app.",
+    title: "Check out & join",
+    body: "Lock in your rate and open the app.",
   },
   {
     title: "Start training",
-    body: "Get your program, log workouts, submit check-ins, and message your coach.",
+    body: "Get your program and train.",
   },
 ];
 
@@ -114,8 +114,6 @@ export function PresaleLanding({
         certification={certification}
         profilePhotoUrl={profilePhotoUrl}
         socialLinks={socialLinks}
-        badgeLabel="Launching soon"
-        badgeTone="primary"
       />
 
       <CoachRightPanel>
@@ -138,10 +136,7 @@ export function PresaleLanding({
               Get early access
             </h2>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              Drop your number and we&apos;ll text you the second {brandName} opens —{" "}
-              <span className="font-semibold text-text-primary">
-                first access, best pricing.
-              </span>
+              Leave your number and we&apos;ll text you when {brandName} opens.
             </p>
 
             <div className="mt-5 grid gap-3">
@@ -179,20 +174,15 @@ export function PresaleLanding({
               )}
             </button>
             <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
-              <Lock size={13} /> No payment now. You only pay when coaching goes live.
+              <Lock size={13} /> No payment now.
             </p>
 
             {/* Founding-rate pricing card */}
             {founding ? (
               <div className="mt-9">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                    Pricing
-                  </p>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-primary">
-                    <span aria-hidden>★</span> Founding rate
-                  </span>
-                </div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+                  Pricing
+                </p>
 
                 <div className="mt-4 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/8 to-transparent p-5">
                   <div className="flex items-start justify-between gap-3">
@@ -232,7 +222,7 @@ export function PresaleLanding({
                   </div>
                 </div>
                 <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-text-muted">
-                  <Lock size={12} /> Founding members lock in this rate for life.
+                  <Lock size={12} /> Lock in this rate for life.
                 </p>
               </div>
             ) : null}
@@ -297,10 +287,7 @@ function Confirmation({
         You&apos;re on the list.
       </h2>
       <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-        We&apos;ll text you the second {brandName} opens —{" "}
-        <span className="font-semibold text-text-primary">
-          you&apos;re first in line, before the public.
-        </span>
+        We&apos;ll text you when {brandName} opens. You&apos;re first in line.
       </p>
 
       {founding ? (
@@ -313,7 +300,7 @@ function Confirmation({
           </span>
           <div>
             <p className="text-[14px] font-semibold text-text-primary">
-              Founding rate locked — {founding}
+              Founding rate locked · {founding}
             </p>
             <p className="text-[12.5px] text-text-secondary">
               Your early price is reserved for life.

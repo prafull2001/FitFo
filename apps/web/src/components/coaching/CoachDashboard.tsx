@@ -440,6 +440,7 @@ export function CoachDashboard() {
               <ProgramsPanel clients={overview.clients} />
             ) : (
               <div className="space-y-6">
+                <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
                 <CoachSettingsPanel
                   coach={overview.coach}
                   clientCount={overview.clients.length}
@@ -458,7 +459,6 @@ export function CoachDashboard() {
                     )
                   }
                 />
-                <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
               </div>
             )}
           </div>

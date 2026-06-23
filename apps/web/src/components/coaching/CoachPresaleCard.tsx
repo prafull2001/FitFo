@@ -104,19 +104,19 @@ export function CoachPresaleCard({ handle }: { handle?: string | null }) {
 
       {error ? <p className="mt-3 text-[13px] text-red-300">{error}</p> : null}
 
-      {enabled && handle ? (
-        <p className="mt-4 text-[12.5px] text-text-muted">
-          Share your presale link:{" "}
-          <span className="font-medium text-text-secondary">fitfo.app/{handle}</span>
-        </p>
-      ) : null}
-
       {loading ? (
         <p className="mt-4 flex items-center gap-2 text-[13px] text-text-muted">
           <Loader2 className="animate-spin" size={14} /> Loading…
         </p>
-      ) : data ? (
+      ) : data && (enabled || data.total > 0) ? (
         <>
+          {enabled && handle ? (
+            <p className="mt-4 text-[12.5px] text-text-muted">
+              Share your presale link:{" "}
+              <span className="font-medium text-text-secondary">fitfo.app/{handle}</span>
+            </p>
+          ) : null}
+
           <div className="mt-5 flex flex-wrap items-center gap-6">
             <div>
               <p className="text-2xl font-bold text-text-primary">{data.total}</p>
