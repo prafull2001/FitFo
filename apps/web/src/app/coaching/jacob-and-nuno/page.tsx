@@ -3,12 +3,12 @@ import type { Metadata } from "next";
 import { TwoOnOnePresale } from "@/components/coaching/TwoOnOnePresale";
 
 export const metadata: Metadata = {
-  title: "2:1 Coaching — Presale",
+  title: "Coaching with Jacob & Nuno — Presale",
   description:
-    "Two elite coaches. One mission: you. Join the presale for FitFo 2:1 Coaching and lock in founding-member access before launch.",
+    "Two elite coaches. One mission: you. Join the presale to train with Jacob and Nuno and lock in founding-member access before launch.",
   robots: { index: false, follow: false },
 };
 
-export default function TwoOnOnePresalePage() {
+export default function JacobAndNunoPresalePage() {
   return <TwoOnOnePresale />;
 }

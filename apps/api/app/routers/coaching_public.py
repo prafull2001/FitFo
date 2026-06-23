@@ -176,7 +176,7 @@ class TwoOnOnePresaleRequest(BaseModel):
 @router.post("/2on1-presale")
 def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
     """Capture a pre-launch signup (name + phone, no payment) for the platform
-    2:1 coaching offer promoted at fitfo.app/coaching/2-on-1."""
+    2:1 coaching offer promoted at fitfo.app/coaching/jacob-and-nuno."""
     try:
         result = coaching_public.capture_2on1_presale_lead(
             name=body.name,

@@ -1,6 +1,6 @@
 -- 2:1 coaching presale / waitlist — standalone, not tied to a creator.
 --
--- The marketing page at fitfo.app/coaching/2-on-1 promotes the founder-run 2:1
+-- The marketing page at fitfo.app/coaching/jacob-and-nuno promotes the founder-run 2:1
 -- coaching offer before it launches. It collects a name + phone (no payment) so
 -- we can text the cohort a checkout link on launch day. Unlike
 -- coaching_presale_leads (one row per *coach*), these leads belong to the

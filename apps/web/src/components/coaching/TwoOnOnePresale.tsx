@@ -39,6 +39,68 @@ const COACHES = [
   },
 ] as const;
 
+// What the 2:1 program includes, shown as a quick value list on the hero.
+const INCLUDED = [
+  "Weekly 1:1 video calls",
+  "Daily check-ins",
+  "Fully custom programming",
+  "Form reviews on every lift",
+] as const;
+
+// Country dialing codes for the presale phone field. We submit E.164
+// (+<dial><number>) so SMS works for international signups, not just US.
+type Country = { code: string; name: string; dial: string; flag: string };
+const COUNTRIES: Country[] = [
+  { code: "US", name: "United States", dial: "1", flag: "🇺🇸" },
+  { code: "CA", name: "Canada", dial: "1", flag: "🇨🇦" },
+  { code: "GB", name: "United Kingdom", dial: "44", flag: "🇬🇧" },
+  { code: "AU", name: "Australia", dial: "61", flag: "🇦🇺" },
+  { code: "IE", name: "Ireland", dial: "353", flag: "🇮🇪" },
+  { code: "NZ", name: "New Zealand", dial: "64", flag: "🇳🇿" },
+  { code: "DE", name: "Germany", dial: "49", flag: "🇩🇪" },
+  { code: "FR", name: "France", dial: "33", flag: "🇫🇷" },
+  { code: "ES", name: "Spain", dial: "34", flag: "🇪🇸" },
+  { code: "PT", name: "Portugal", dial: "351", flag: "🇵🇹" },
+  { code: "IT", name: "Italy", dial: "39", flag: "🇮🇹" },
+  { code: "NL", name: "Netherlands", dial: "31", flag: "🇳🇱" },
+  { code: "BE", name: "Belgium", dial: "32", flag: "🇧🇪" },
+  { code: "CH", name: "Switzerland", dial: "41", flag: "🇨🇭" },
+  { code: "AT", name: "Austria", dial: "43", flag: "🇦🇹" },
+  { code: "SE", name: "Sweden", dial: "46", flag: "🇸🇪" },
+  { code: "NO", name: "Norway", dial: "47", flag: "🇳🇴" },
+  { code: "DK", name: "Denmark", dial: "45", flag: "🇩🇰" },
+  { code: "FI", name: "Finland", dial: "358", flag: "🇫🇮" },
+  { code: "PL", name: "Poland", dial: "48", flag: "🇵🇱" },
+  { code: "CZ", name: "Czechia", dial: "420", flag: "🇨🇿" },
+  { code: "GR", name: "Greece", dial: "30", flag: "🇬🇷" },
+  { code: "RO", name: "Romania", dial: "40", flag: "🇷🇴" },
+  { code: "MX", name: "Mexico", dial: "52", flag: "🇲🇽" },
+  { code: "BR", name: "Brazil", dial: "55", flag: "🇧🇷" },
+  { code: "AR", name: "Argentina", dial: "54", flag: "🇦🇷" },
+  { code: "CL", name: "Chile", dial: "56", flag: "🇨🇱" },
+  { code: "CO", name: "Colombia", dial: "57", flag: "🇨🇴" },
+  { code: "PE", name: "Peru", dial: "51", flag: "🇵🇪" },
+  { code: "AE", name: "United Arab Emirates", dial: "971", flag: "🇦🇪" },
+  { code: "SA", name: "Saudi Arabia", dial: "966", flag: "🇸🇦" },
+  { code: "IL", name: "Israel", dial: "972", flag: "🇮🇱" },
+  { code: "TR", name: "Turkey", dial: "90", flag: "🇹🇷" },
+  { code: "ZA", name: "South Africa", dial: "27", flag: "🇿🇦" },
+  { code: "NG", name: "Nigeria", dial: "234", flag: "🇳🇬" },
+  { code: "EG", name: "Egypt", dial: "20", flag: "🇪🇬" },
+  { code: "IN", name: "India", dial: "91", flag: "🇮🇳" },
+  { code: "PK", name: "Pakistan", dial: "92", flag: "🇵🇰" },
+  { code: "PH", name: "Philippines", dial: "63", flag: "🇵🇭" },
+  { code: "ID", name: "Indonesia", dial: "62", flag: "🇮🇩" },
+  { code: "MY", name: "Malaysia", dial: "60", flag: "🇲🇾" },
+  { code: "SG", name: "Singapore", dial: "65", flag: "🇸🇬" },
+  { code: "HK", name: "Hong Kong", dial: "852", flag: "🇭🇰" },
+  { code: "JP", name: "Japan", dial: "81", flag: "🇯🇵" },
+  { code: "KR", name: "South Korea", dial: "82", flag: "🇰🇷" },
+  { code: "CN", name: "China", dial: "86", flag: "🇨🇳" },
+  { code: "TH", name: "Thailand", dial: "66", flag: "🇹🇭" },
+  { code: "VN", name: "Vietnam", dial: "84", flag: "🇻🇳" },
+];
+
 export function TwoOnOnePresale() {
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -231,6 +293,28 @@ export function TwoOnOnePresale() {
           <span className="h-8 w-px bg-white/10" />
           <Stat value="$0" label="to join presale" />
         </div>
+
+        {/* what's included */}
+        <ul
+          className="fo-2o1-rise mt-[30px] flex max-w-[640px] flex-wrap items-center justify-center gap-x-[clamp(16px,3vw,26px)] gap-y-2.5"
+          style={{ animationDelay: "0.24s" }}
+        >
+          {INCLUDED.map((item) => (
+            <li
+              key={item}
+              className="flex items-center gap-2 text-[13.5px] font-medium text-[#c4c4c8]"
+            >
+              <span
+                aria-hidden
+                className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-black text-[#0a0604]"
+                style={{ background: "#ff5a14" }}
+              >
+                ✓
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
       </main>
 
       {modalOpen ? <PresaleModal onClose={closeModal} /> : null}
@@ -359,22 +443,30 @@ function Stat({
 
 function PresaleModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
+  const [countryCode, setCountryCode] = useState("US");
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
 
+  const country =
+    COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (phone.replace(/\D/g, "").length < 7) {
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 7) {
       setError("Enter a valid phone number.");
       return;
     }
+    // Combine the selected country's dial code with the typed number into
+    // E.164 so the launch-day SMS reaches international signups too.
+    const e164 = `+${country.dial}${digits}`;
     setStatus("loading");
     setError(null);
     try {
       await join2on1Presale({
         name: name.trim() || undefined,
-        phone: phone.trim(),
+        phone: e164,
         source: "2on1-presale",
       });
       setStatus("done");
@@ -454,15 +546,42 @@ function PresaleModal({ onClose }: { onClose: () => void }) {
                   autoComplete="name"
                   className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                 />
-                <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="Phone number"
-                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
-                />
-              </div>
+                <div className="flex items-stretch gap-2">
+                  <div className="relative shrink-0">
+                    <select
+                      value={countryCode}
+                      onChange={(e) => setCountryCode(e.target.value)}
+                      aria-label="Country"
+                      className="h-[54px] appearance-none rounded-[14px] border border-white/[0.12] bg-white/[0.03] pl-[16px] pr-[34px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                    >
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code} className="bg-[#0e0b0c] text-[#f5f5f4]">
+                          {c.flag} {c.name} (+{c.dial})
+                        </option>
+                      ))}
+                    </select>
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute right-[13px] top-1/2 -translate-y-1/2 text-[10px] text-[#a1a1aa]"
+                    >
+                      ▼
+                    </span>
+                  </div>
+                  <div className="relative flex-1">
+                    <span className="pointer-events-none absolute left-[16px] top-1/2 -translate-y-1/2 text-[15px] text-[#a1a1aa]">
+                      +{country.dial}
+                    </span>
+                    <input
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      inputMode="tel"
+                      autoComplete="tel-national"
+                      placeholder="Phone number"
+                      style={{ paddingLeft: `${28 + country.dial.length * 9}px` }}
+                      className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] pr-[16px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                    />
+                  </div>
+                </div>
 
               {error ? (
                 <p className="mt-[11px] text-[13px] text-red-400">{error}</p>

@@ -1,6 +1,6 @@
 """Launch-day SMS blast for the 2:1 coaching presale list.
 
-Texts everyone who signed up at fitfo.app/coaching/2-on-1 (the
+Texts everyone who signed up at fitfo.app/coaching/jacob-and-nuno (the
 ``coaching_2on1_presale_leads`` table) that the program is live. Sends via
 Twilio (see ``twilio_sms``) and stamps ``notified_at`` per lead so re-runs can
 skip people already texted.
