@@ -238,7 +238,7 @@ export function CoachOnboarding({
           ok: false,
           text:
             importPlatform === "instagram"
-              ? "Couldn't auto-pull from Instagram (it often blocks this). Add your details below."
+              ? "Instagram autofill did not work this time. You can still continue manually."
               : "Couldn't find that TikTok. Add your details below.",
         });
       }
