@@ -25,6 +25,38 @@ class CoachLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=256)
 
 
+class CoachSignupRequest(BaseModel):
+    handle: str = Field(..., min_length=1, max_length=60)
+
+
+@router.get("/handle-available")
+def handle_available(handle: str = Query(..., max_length=60)) -> Dict[str, Any]:
+    """Is this coach username free to claim? Returns the normalized handle too."""
+    try:
+        return coaching_public.handle_availability(handle)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/coach-signup")
+def coach_signup(body: CoachSignupRequest) -> Dict[str, Any]:
+    """Claim a username + create a coach shell; return a session token to start
+    onboarding. Email + password are set at the end of the wizard."""
+    try:
+        result = coaching_public.create_coach_signup(body.handle)
+    except ValueError as exc:
+        reason = str(exc)
+        status = 409 if reason in {"taken", "reserved"} else 400
+        raise HTTPException(status_code=status, detail=reason)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    coach = result["coach"]
+    return {
+        "token": coaching_auth.mint_coach_token(coach["id"]),
+        "coach": coach,
+    }
+
+
 @router.post("/coach-login")
 def coach_login(body: CoachLoginRequest) -> Dict[str, Any]:
     """Authenticate a coach by email + password; return a session token + profile."""

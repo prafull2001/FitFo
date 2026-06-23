@@ -451,3 +451,92 @@ def list_legal_docs() -> Dict[str, Any]:
             if d.get("required_at_intake")
         ],
     }
+
+
+# ─── Coach self-signup (claim username → start onboarding) ───────────────────
+
+# Handles we never let a coach claim (collide with routes / the legacy seed).
+_RESERVED_HANDLES = {
+    "coach", "admin", "api", "app", "fitfo", "support", "help", "login",
+    "signup", "join", "dashboard", "settings", "billing", "checkout",
+    "success", "demo", "me", "new", "about", "pricing", "terms", "privacy",
+}
+
+
+def normalize_handle(raw: str) -> str:
+    """Lowercase, strip a leading @, collapse spaces to dashes; storefront-safe."""
+    h = (raw or "").strip().lower().lstrip("@")
+    h = re.sub(r"\s+", "-", h)
+    h = re.sub(r"[^a-z0-9_-]", "", h)
+    return h
+
+
+def handle_availability(raw: str) -> Dict[str, Any]:
+    """Whether a username can be claimed, plus the normalized form + a reason."""
+    handle = normalize_handle(raw)
+    if len(handle) < 3:
+        return {"handle": handle, "available": False, "reason": "too_short"}
+    if len(handle) > 40:
+        return {"handle": handle, "available": False, "reason": "too_long"}
+    if not _HANDLE_RE.match(handle):
+        return {"handle": handle, "available": False, "reason": "invalid"}
+    if handle in _RESERVED_HANDLES:
+        return {"handle": handle, "available": False, "reason": "reserved"}
+    try:
+        existing = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("handle", handle)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        # On a read failure, don't claim availability we can't prove.
+        return {"handle": handle, "available": False, "reason": "unavailable"}
+    return {"handle": handle, "available": not existing, "reason": None if not existing else "taken"}
+
+
+def create_coach_signup(raw_handle: str) -> Dict[str, Any]:
+    """Claim a username and create a brand-new coach shell (no email/password yet).
+
+    Returns ``{"coach": {...}, "handle": ...}``. Email + password are collected at
+    the end of onboarding (PATCH /coaching/me + POST /coaching/me/password). A
+    placeholder email keeps the NOT NULL/unique constraint happy until then.
+    """
+    avail = handle_availability(raw_handle)
+    if not avail["available"]:
+        raise ValueError(avail["reason"] or "unavailable")
+    handle = avail["handle"]
+
+    payload: Dict[str, Any] = {
+        "handle": handle,
+        "name": handle,
+        "email": f"pending+{handle}@signup.fitfo.app",
+        "active": True,
+    }
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .insert(payload)
+            .execute()
+        )
+    except Exception as exc:
+        # Most likely a race on the unique handle/email.
+        raise ValueError("taken") from exc
+    row = _first_row(res)
+    if not row:
+        raise ValueError("create_failed")
+    return {
+        "coach": {
+            "id": row.get("id"),
+            "handle": row.get("handle"),
+            "name": row.get("name"),
+            "email": None,
+            "brand_name": row.get("brand_name"),
+        },
+        "handle": handle,
+    }

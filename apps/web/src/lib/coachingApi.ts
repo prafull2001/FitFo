@@ -662,6 +662,34 @@ export async function coachLogin(
   return res.coach;
 }
 
+// ─── Coach self-signup (claim username → onboard → set password) ─────────
+
+export interface HandleAvailability {
+  handle: string;
+  available: boolean;
+  reason: string | null;
+}
+
+/** Check whether a coach username is free to claim (debounced from the UI). */
+export function checkHandleAvailability(handle: string): Promise<HandleAvailability> {
+  return request<HandleAvailability>(
+    `/handle-available?handle=${encodeURIComponent(handle)}`,
+  );
+}
+
+/** Claim a username, create the coach shell, and store the session token so the
+ * onboarding wizard's authed saves work immediately. */
+export async function coachSignup(
+  handle: string,
+): Promise<{ coach: CoachProfile; handle: string }> {
+  const res = await request<{ token: string; coach: CoachProfile }>("/coach-signup", {
+    method: "POST",
+    body: { handle },
+  });
+  setCoachToken(res.token);
+  return { coach: res.coach, handle: res.coach.handle ?? handle };
+}
+
 // ─── Coach dashboard (me-cohort, token-gated) ───────────────────────────
 
 export interface CohortAdherence {

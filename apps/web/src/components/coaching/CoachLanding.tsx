@@ -93,10 +93,10 @@ export function CoachLanding() {
 
           <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
             <Link
-              href="/coaching/dashboard"
+              href="/coaching/join"
               className="inline-flex min-h-[48px] items-center justify-center rounded-lg bg-primary px-5 text-[15px] font-bold text-black transition hover:bg-primary-bright"
             >
-              Launch your first program
+              Claim your username
             </Link>
             <Link
               href="/#team"

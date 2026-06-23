@@ -6,6 +6,7 @@ import { Camera } from "lucide-react";
 import {
   fetchCoachOnboarding,
   saveCoachOnboarding,
+  updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
   type CoachProfile,
@@ -77,7 +78,11 @@ function toggleMulti(
   );
 }
 
-function validateStep(step: number, state: CoachOnboardingWizardState): string | null {
+function validateStep(
+  step: number,
+  state: CoachOnboardingWizardState,
+  mode: OnboardingMode = "admin",
+): string | null {
   const pub = state.publicProfile;
   const priv = state.privateProfile;
   const offer = state.offer;
@@ -85,8 +90,12 @@ function validateStep(step: number, state: CoachOnboardingWizardState): string |
   switch (step) {
     case 0:
       if (!pub.display_name.trim()) return "Display name is required.";
-      if (!pub.handle.trim()) return "Handle is required.";
-      if (!priv.contact_email?.trim()) return "Contact email is required.";
+      // In signup mode the handle is already claimed and the contact email is
+      // collected with the password on the final step.
+      if (mode === "admin") {
+        if (!pub.handle.trim()) return "Handle is required.";
+        if (!priv.contact_email?.trim()) return "Contact email is required.";
+      }
       return null;
     case 3:
       if (!pub.one_line_promise?.trim()) return "Add your one-line promise.";
@@ -119,13 +128,18 @@ function validateStep(step: number, state: CoachOnboardingWizardState): string |
   }
 }
 
+export type OnboardingMode = "admin" | "signup";
+
 export function CoachOnboarding({
   coach,
   onComplete,
+  mode = "admin",
 }: {
   coach: Partial<CoachProfile> & { id: string };
   onComplete: () => void;
+  mode?: OnboardingMode;
 }) {
+  const isSignup = mode === "signup";
   const [state, setState] = useState<CoachOnboardingWizardState>(() => defaultWizardState(coach));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -133,6 +147,10 @@ export function CoachOnboarding({
   const [error, setError] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [published, setPublished] = useState(false);
+  // Signup-only: email + password captured on the final step.
+  const [acctEmail, setAcctEmail] = useState("");
+  const [acctPassword, setAcctPassword] = useState("");
+  const [acctConfirm, setAcctConfirm] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -215,7 +233,7 @@ export function CoachOnboarding({
 
   const goNext = async () => {
     setError(null);
-    const msg = validateStep(step, state);
+    const msg = validateStep(step, state, mode);
     if (msg) {
       setError(msg);
       return;
@@ -251,7 +269,7 @@ export function CoachOnboarding({
 
   const finish = async (publishStatus: "draft" | "published") => {
     setError(null);
-    const msg = validateStep(9, state);
+    const msg = validateStep(9, state, mode);
     if (msg) {
       setError(msg);
       return;
@@ -266,6 +284,42 @@ export function CoachOnboarding({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not finish setup.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Signup finish: set the real email + password, then publish and celebrate.
+  const finishSignup = async () => {
+    setError(null);
+    const email = acctEmail.trim();
+    if (!email || !/.+@.+\..+/.test(email)) {
+      setError("Enter a valid email so you can sign back in.");
+      return;
+    }
+    if (acctPassword.length < 8) {
+      setError("Use a password with at least 8 characters.");
+      return;
+    }
+    if (acctPassword !== acctConfirm) {
+      setError("Passwords don't match.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const nextState: CoachOnboardingWizardState = {
+        ...state,
+        step: ONBOARDING_STEP_COUNT - 1,
+        privateProfile: { ...state.privateProfile, contact_email: email },
+        offer: { ...state.offer, publish_status: "published" },
+      };
+      await updateCoachProfile({ ...syncCoachProfilePayload(nextState), email });
+      await updateCoachPassword(acctPassword);
+      await saveCoachOnboarding(buildOnboardingSavePayload(nextState, { complete: true }));
+      setState(nextState);
+      setPublished(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create your account.");
     } finally {
       setSaving(false);
     }
@@ -395,17 +449,33 @@ export function CoachOnboarding({
                     placeholder="Alex Kim"
                   />
                 </Field>
-                <Field label="Handle" required>
-                  <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
-                    <span className="px-3 py-3 text-text-muted">@</span>
-                    <input
-                      value={pub.handle}
-                      onChange={(e) => setPublic({ handle: e.target.value.replace(/^@/, "") })}
-                      className="min-w-0 flex-1 bg-transparent py-3 pr-4 outline-none"
-                      placeholder="alex-coaching"
-                    />
-                  </div>
-                </Field>
+                {isSignup ? (
+                  <Field label="Your claimed username">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary-soft px-4 py-3">
+                      <span className="truncate text-[15px] font-semibold text-text-primary">
+                        fitfo.app/{pub.handle}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-[12.5px] font-semibold text-primary-soft-text">
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] text-black">
+                          ✓
+                        </span>
+                        Claimed
+                      </span>
+                    </div>
+                  </Field>
+                ) : (
+                  <Field label="Handle" required>
+                    <div className="flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                      <span className="px-3 py-3 text-text-muted">@</span>
+                      <input
+                        value={pub.handle}
+                        onChange={(e) => setPublic({ handle: e.target.value.replace(/^@/, "") })}
+                        className="min-w-0 flex-1 bg-transparent py-3 pr-4 outline-none"
+                        placeholder="alex-coaching"
+                      />
+                    </div>
+                  </Field>
+                )}
                 <Field label="Brand name" hint="Optional, public">
                   <input
                     value={pub.brand_name || ""}
@@ -414,15 +484,17 @@ export function CoachOnboarding({
                     placeholder="AK Coaching"
                   />
                 </Field>
-                <Field label="Contact email" required hint="Private -- not shown on your public page">
-                  <input
-                    type="email"
-                    value={priv.contact_email || ""}
-                    onChange={(e) => setPrivate({ contact_email: e.target.value })}
-                    className={inputCls}
-                    placeholder="you@example.com"
-                  />
-                </Field>
+                {isSignup ? null : (
+                  <Field label="Contact email" required hint="Private -- not shown on your public page">
+                    <input
+                      type="email"
+                      value={priv.contact_email || ""}
+                      onChange={(e) => setPrivate({ contact_email: e.target.value })}
+                      className={inputCls}
+                      placeholder="you@example.com"
+                    />
+                  </Field>
+                )}
                 <Field label="Legal name" hint="Optional, private">
                   <input
                     value={priv.legal_name || ""}
@@ -807,6 +879,54 @@ export function CoachOnboarding({
               </StepShell>
             ) : null}
 
+            {isFinal && isSignup ? (
+              <StepShell title="" subtitle="">
+                <div className="rounded-[16px] border border-[rgba(255,90,20,.25)] bg-[rgba(255,90,20,.06)] p-5">
+                  <p className="text-[15px] font-bold text-text-primary">
+                    Create your login
+                  </p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
+                    This is how you&apos;ll sign back into your coaching dashboard. We&apos;ll
+                    keep everything you just set up.
+                  </p>
+                  <div className="mt-4 space-y-3">
+                    <Field label="Email" required>
+                      <input
+                        type="email"
+                        autoComplete="email"
+                        value={acctEmail}
+                        onChange={(e) => setAcctEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className={inputCls}
+                      />
+                    </Field>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field label="Password" required hint="8+ characters">
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          value={acctPassword}
+                          onChange={(e) => setAcctPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className={inputCls}
+                        />
+                      </Field>
+                      <Field label="Confirm password" required>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          value={acctConfirm}
+                          onChange={(e) => setAcctConfirm(e.target.value)}
+                          placeholder="••••••••"
+                          className={inputCls}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                </div>
+              </StepShell>
+            ) : null}
+
             {/* -- Navigation ----------------------------------------------- */}
             <div className="mt-9 flex items-center justify-between gap-3">
               {step > 0 ? (
@@ -821,7 +941,16 @@ export function CoachOnboarding({
                 <span />
               )}
 
-              {isFinal ? (
+              {isFinal && isSignup ? (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void finishSignup()}
+                  className="inline-flex items-center gap-2 rounded-[14px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-7 py-[13px] text-[15px] font-extrabold text-[#1a0a02] shadow-[0_8px_24px_-8px_rgba(255,90,20,.55)] disabled:opacity-50"
+                >
+                  {saving ? "Going live…" : "Go live & enter FitFo →"}
+                </button>
+              ) : isFinal ? (
                 <div className="flex flex-wrap justify-end gap-2.5">
                   <button
                     type="button"
