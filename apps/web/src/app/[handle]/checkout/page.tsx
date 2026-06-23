@@ -115,7 +115,7 @@ export default async function CheckoutPage({
 
       {/* Right — payment (fills its half; content hugs center, vertically centered) */}
       <section className="flex flex-1 flex-col justify-center px-5 py-10 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-16">
-        <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-md">
+        <div className="mx-auto w-full max-w-md">
           <h1 className="text-[24px] font-bold tracking-[-0.02em] text-text-primary">
             Complete your purchase
           </h1>

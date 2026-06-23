@@ -5,16 +5,16 @@ import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from 
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 
 const BENEFITS = [
-  "Personalized programming built for your goals",
-  "Regular check-ins and progress tracking",
-  "Direct messaging with your coach",
-  "Everything delivered inside the FitFo app",
+  "Custom programming",
+  "Weekly check-ins",
+  "Direct messaging",
+  "All in the FitFo app",
 ];
 
 const STEPS = [
-  "Choose a plan and check out securely.",
-  "Create your account and open the FitFo app.",
-  "Get your program, log workouts, submit check-ins, and message your coach.",
+  "Check out securely.",
+  "Open the FitFo app.",
+  "Get your program and train.",
 ];
 
 export function StorefrontLanding({
@@ -74,8 +74,7 @@ export function StorefrontLanding({
             Train with {firstName}.
           </h2>
           <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-            Personalized programming, weekly accountability, and direct access to your
-            coach — all inside the FitFo app.
+            Custom programming and direct coaching, inside the FitFo app.
           </p>
 
           <div className="mt-7 flex items-baseline gap-2">
@@ -102,25 +101,27 @@ export function StorefrontLanding({
             ))}
           </ul>
 
-          {checkoutEnabled ? (
-            <Link
-              href={`/${handle}/checkout`}
-              className="mt-7 flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_36px_-8px_rgba(255,90,20,0.75)] transition hover:opacity-90"
-            >
-              Get coaching
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="mt-7 flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black opacity-40"
-            >
-              Checkout coming soon
-            </button>
-          )}
-          <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
-            <span aria-hidden>🔒</span> Secure checkout powered by Stripe
-          </p>
+          <div className="sticky bottom-0 z-10 mt-7 -mx-5 bg-bg/80 px-5 pb-5 pt-4 backdrop-blur-sm sm:-mx-10 sm:px-10 lg:-mx-14 lg:px-14">
+            {checkoutEnabled ? (
+              <Link
+                href={`/${handle}/checkout`}
+                className="flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_36px_-8px_rgba(255,90,20,0.75)] transition hover:opacity-90"
+              >
+                Get coaching
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex h-[56px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black opacity-40"
+              >
+                Checkout coming soon
+              </button>
+            )}
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
+              <span aria-hidden>🔒</span> Secure checkout powered by Stripe
+            </p>
+          </div>
 
           <div className="mt-9 border-t border-border-soft pt-7">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">

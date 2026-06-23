@@ -85,10 +85,13 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
     return (
       <div className="min-h-[420px]">
         {mode === "have" ? (
-          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-[13px] text-emerald-300">
-            <Check size={15} strokeWidth={3} />
-            Linking to <span className="font-semibold">@{username.trim().replace(/^@/, "")}</span> —
-            coaching unlocks in your app after payment.
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-emerald-300">
+            <Check size={15} strokeWidth={3} className="mt-0.5 shrink-0" />
+            <span>
+              Linking to{" "}
+              <span className="font-semibold">@{username.trim().replace(/^@/, "")}</span> — coaching
+              unlocks in your app after payment.
+            </span>
           </div>
         ) : null}
         <CoachingCheckoutForm
