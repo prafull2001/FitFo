@@ -21,6 +21,19 @@ const satoshi = localFont({
   display: "swap",
 });
 
+// Clash Display is the geometric display face used on the 2:1 coaching presale
+// landing. Exposed as its own variable (not the site-wide --font-display, which
+// stays Satoshi) so only pages that opt in via var(--font-clash) pick it up.
+const clashDisplay = localFont({
+  src: [
+    { path: "./fonts/ClashDisplay-Medium.ttf", weight: "500", style: "normal" },
+    { path: "./fonts/ClashDisplay-Semibold.ttf", weight: "600", style: "normal" },
+    { path: "./fonts/ClashDisplay-Bold.ttf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-clash",
+  display: "swap",
+});
+
 const LOGO_URL_PATH = SITE_LOGO_SRC;
 const OG_IMAGE_PATH = "/og-image.png";
 const DESCRIPTION =
@@ -193,7 +206,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${satoshi.variable} h-full antialiased`}
+      className={`${satoshi.variable} ${clashDisplay.variable} h-full antialiased`}
     >
       <body className="min-h-full font-sans text-text-primary">
         <script

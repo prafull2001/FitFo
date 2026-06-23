@@ -963,11 +963,53 @@ body {
   animation: fo-2o1-pulse 2.4s ease-out infinite;
 }
 
+/* Gentle bob for each coach card in the hero duo. Per-card rotation is held
+ * through the keyframe via --r so the tilt isn't flattened mid-float. */
+@keyframes fo-2o1-float {
+  0%,
+  100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50%  { transform: translateY(-12px) rotate(var(--r, 0deg)); }
+}
+.fo-2o1-float {
+  animation: fo-2o1-float 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Spinning × badge ring between the two coaches. */
+@keyframes fo-2o1-badge-spin {
+  to { transform: rotate(360deg); }
+}
+.fo-2o1-badge-spin {
+  animation: fo-2o1-badge-spin 8s linear infinite;
+}
+
+/* Slow conic glow that orbits behind the presale modal. Keeps the centering
+ * translate so it stays pinned while it rotates. */
+@keyframes fo-2o1-spin-slow {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.fo-2o1-spin-slow {
+  animation: fo-2o1-spin-slow 18s linear infinite;
+}
+
+/* Modal entrance. */
+@keyframes fo-2o1-modal-in {
+  from { transform: translateY(16px) scale(0.96); }
+  to   { transform: translateY(0) scale(1); }
+}
+.fo-2o1-modal-in {
+  animation: fo-2o1-modal-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fo-2o1-gradient-text,
   .fo-2o1-orb,
   .fo-2o1-ring,
-  .fo-2o1-pulse {
+  .fo-2o1-pulse,
+  .fo-2o1-float,
+  .fo-2o1-badge-spin,
+  .fo-2o1-spin-slow,
+  .fo-2o1-modal-in {
     animation: none;
   }
   .fo-2o1-rise {

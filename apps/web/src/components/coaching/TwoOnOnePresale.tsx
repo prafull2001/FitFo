@@ -2,53 +2,362 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
 import {
-  ArrowRight,
-  Check,
-  Dumbbell,
-  Lock,
-  MessageCircle,
-  Sparkles,
-  Star,
-  Users,
-  Video,
-  Zap,
-} from "lucide-react";
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import { join2on1Presale } from "@/lib/coachingApi";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
-const BENEFITS = [
-  {
-    icon: Users,
-    title: "Two coaches in your corner",
-    body: "A head coach and a specialist working your plan together — double the eyes, zero blind spots.",
-  },
-  {
-    icon: Dumbbell,
-    title: "A program built around you",
-    body: "Custom training and nutrition mapped to your body, your schedule, and your goal.",
-  },
-  {
-    icon: Video,
-    title: "Form reviews on your lifts",
-    body: "Send a clip, get it broken down. Fix what's holding your numbers back.",
-  },
-  {
-    icon: MessageCircle,
-    title: "Direct line, every day",
-    body: "Message your coaches whenever. Real answers, real accountability — not a chatbot.",
-  },
-] as const;
+const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
-const STEPS = [
-  { title: "Join the presale", body: "Drop your name and number — takes 10 seconds, no payment." },
-  { title: "We text you first", body: "You get first access and a founding rate before public launch." },
-  { title: "Start training", body: "Lock in, meet your coaches, and get your plan in the FitFo app." },
+const COACHES = [
+  {
+    name: "Jacob",
+    handle: "@jacoboestreichercoaching",
+    src: "/assets/team/jacob1.jpeg",
+    alt: "Jacob, competitive physique coach",
+    tilt: "-4deg",
+    objectPosition: "center 12%",
+    align: "left" as const,
+    delay: "0s",
+  },
+  {
+    name: "Nuno",
+    handle: "@nunoliftz",
+    src: "/assets/team/nuno1.jpeg",
+    alt: "Nuno, hypertrophy & physique coach",
+    tilt: "4deg",
+    objectPosition: "center 20%",
+    align: "right" as const,
+    delay: "-4.5s",
+  },
 ] as const;
 
 export function TwoOnOnePresale() {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const openModal = useCallback(() => setModalOpen(true), []);
+  const closeModal = useCallback(() => setModalOpen(false), []);
+
+  // Esc closes the modal; lock background scroll while it's open.
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [modalOpen]);
+
+  return (
+    <div
+      className="relative min-h-screen w-full overflow-hidden text-[#f5f5f4]"
+      style={{ background: "#050406" }}
+    >
+      {/* background mesh + static glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse 80% 55% at 50% -10%, rgba(255,110,50,.26) 0%, rgba(255,90,20,.07) 44%, transparent 72%), radial-gradient(ellipse 90% 70% at 50% 120%, rgba(120,45,30,.20) 0%, transparent 60%), linear-gradient(180deg,#0b0708 0%,#050406 60%,#000 100%)",
+          backgroundSize: "100% 100%",
+          backgroundRepeat: "no-repeat",
+        }}
+      />
+      {/* faint grid, masked to the center */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-0 opacity-40"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px)",
+          backgroundSize: "60px 60px",
+          maskImage:
+            "radial-gradient(ellipse 80% 75% at 50% 38%,#000 22%,transparent 78%)",
+          WebkitMaskImage:
+            "radial-gradient(ellipse 80% 75% at 50% 38%,#000 22%,transparent 78%)",
+        }}
+      />
+
+      {/* NAV: centered logo */}
+      <header className="absolute inset-x-0 top-0 z-30">
+        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-8 py-6">
+          <Link
+            href="/coaching"
+            aria-label="FitFo coaching home"
+            className="flex items-center gap-2.5 no-underline transition-opacity hover:opacity-90"
+          >
+            <Image
+              src={SITE_LOGO_SRC}
+              alt=""
+              width={28}
+              height={28}
+              className="h-7 w-7 object-contain"
+              style={{ filter: "drop-shadow(0 4px 14px rgba(255,90,20,.5))" }}
+            />
+            <span className="flex flex-col leading-none">
+              <span
+                className="text-base font-bold tracking-[-0.01em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                FitFo
+              </span>
+              <span className="mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.2em] text-[#ff6a2c]">
+                Coaching
+              </span>
+            </span>
+          </Link>
+        </div>
+      </header>
+
+      {/* HERO */}
+      <main className="relative z-10 mx-auto flex min-h-screen max-w-[1080px] flex-col items-center justify-center px-6 pb-12 pt-[104px] text-center">
+        <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
+          <span
+            className="h-2 w-2 rounded-full bg-[#ff6a2c]"
+            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+          />
+          Presale now open
+        </span>
+
+        <h1
+          className="fo-2o1-rise mt-5 text-[clamp(2.4rem,6.2vw,4.6rem)] font-bold leading-[0.94] tracking-[-0.04em] text-[#f7f6f5]"
+          style={{ fontFamily: DISPLAY_FONT, animationDelay: "0.06s" }}
+        >
+          <span className="block">Two coaches.</span>
+          <span className="fo-2o1-gradient-text block">One mission: you.</span>
+        </h1>
+
+        <p
+          className="fo-2o1-rise mt-5 max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
+          style={{ animationDelay: "0.12s", textWrap: "pretty" }}
+        >
+          <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
+          <strong className="font-bold text-[#e7e5e4]">Nuno</strong> in your
+          corner, building your plan, breaking down every lift, and holding you
+          to it. Every single day.
+        </p>
+
+        {/* duo composition */}
+        <div
+          className="fo-2o1-rise relative mt-[34px] flex items-center justify-center gap-[clamp(12px,2vw,28px)]"
+          style={{ animationDelay: "0.18s" }}
+        >
+          <span
+            aria-hidden
+            className="absolute left-1/2 top-1/2 z-0 h-[130%] w-[118%] -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(255,90,20,.26), transparent 66%)",
+              filter: "blur(40px)",
+            }}
+          />
+
+          {COACHES.map((coach, i) => (
+            <CoachCard key={coach.name} coach={coach} priority={i === 0} />
+          ))}
+
+          {/* × badge sits between the two cards via absolute centering */}
+          <div
+            className="absolute left-1/2 top-1/2 z-[3] flex h-[clamp(46px,6vw,62px)] w-[clamp(46px,6vw,62px)] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full backdrop-blur-md"
+            style={{
+              background: "rgba(10,6,5,.72)",
+              border: "1px solid rgba(255,138,76,.4)",
+              boxShadow: "0 12px 40px -10px rgba(255,90,20,.7)",
+            }}
+          >
+            <span
+              aria-hidden
+              className="fo-2o1-badge-spin absolute -inset-0.5 rounded-full"
+              style={{
+                background:
+                  "conic-gradient(from 0deg, transparent, rgba(255,90,20,.8), transparent 50%, rgba(255,138,76,.6), transparent) border-box",
+                WebkitMask:
+                  "linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0)",
+                WebkitMaskComposite: "xor",
+                maskComposite: "exclude",
+                border: "1.5px solid transparent",
+              }}
+            />
+            <span
+              className="text-[clamp(20px,3vw,30px)] font-bold text-transparent"
+              style={{
+                fontFamily: DISPLAY_FONT,
+                background: "linear-gradient(135deg,#ffd9c2,#ff6a2c)",
+                WebkitBackgroundClip: "text",
+                backgroundClip: "text",
+              }}
+            >
+              ×
+            </span>
+          </div>
+        </div>
+
+        {/* CTA */}
+        <button
+          type="button"
+          onClick={openModal}
+          className="cta-lift group relative mt-[42px] inline-flex h-[88px] items-center justify-center overflow-hidden rounded-full px-[clamp(48px,8vw,84px)] text-[clamp(22px,2.6vw,28px)] font-semibold tracking-[-0.01em] text-[#0a0604] transition hover:-translate-y-[3px]"
+          style={{
+            fontFamily: DISPLAY_FONT,
+            background: "#ff5a14",
+            boxShadow: "0 24px 64px -14px rgba(255,90,20,.95)",
+          }}
+        >
+          <span
+            aria-hidden
+            className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+          />
+          <span className="relative z-[1]">Sign up for presale</span>
+        </button>
+
+        {/* stats */}
+        <div className="fo-2o1-rise mt-[34px] flex items-center justify-center gap-[clamp(20px,4vw,48px)]">
+          <Stat value="2:1" label="coaches per client" countTo={2} />
+          <span className="h-8 w-px bg-white/10" />
+          <Stat value="24/7" label="direct access" />
+          <span className="h-8 w-px bg-white/10" />
+          <Stat value="$0" label="to join presale" />
+        </div>
+      </main>
+
+      {modalOpen ? <PresaleModal onClose={closeModal} /> : null}
+    </div>
+  );
+}
+
+function CoachCard({
+  coach,
+  priority,
+}: {
+  coach: (typeof COACHES)[number];
+  priority: boolean;
+}) {
+  const innerRef = useRef<HTMLDivElement>(null);
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const el = innerRef.current;
+    if (!el) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transform = `perspective(800px) rotateY(${(px * 10).toFixed(
+      2,
+    )}deg) rotateX(${(-py * 10).toFixed(2)}deg) scale(1.03)`;
+  };
+
+  const onPointerLeave = () => {
+    const el = innerRef.current;
+    if (el) el.style.transform = "perspective(800px) rotateY(0) rotateX(0) scale(1)";
+  };
+
+  return (
+    <figure
+      className="fo-2o1-float relative z-[1] w-[clamp(150px,20vw,196px)]"
+      style={{ ["--r" as string]: coach.tilt, animationDelay: coach.delay }}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
+    >
+      <div
+        ref={innerRef}
+        className="relative aspect-[4/5] overflow-hidden rounded-[20px] transition-transform duration-200"
+        style={{
+          border: "1px solid rgba(255,255,255,.14)",
+          boxShadow:
+            "0 28px 70px -28px rgba(0,0,0,.9), 0 0 0 1px rgba(255,90,20,.1)",
+        }}
+      >
+        <Image
+          src={coach.src}
+          alt={coach.alt}
+          fill
+          priority={priority}
+          sizes="(max-width: 768px) 45vw, 196px"
+          className="object-cover"
+          style={{ objectPosition: coach.objectPosition }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg,transparent 46%,rgba(5,4,6,.9) 100%)",
+          }}
+        />
+        <figcaption
+          className={`absolute bottom-3 ${
+            coach.align === "left" ? "left-[13px] text-left" : "right-[13px] text-right"
+          }`}
+        >
+          <div
+            className="text-[clamp(16px,2vw,21px)] font-bold leading-none tracking-[-0.01em] text-white"
+            style={{ fontFamily: DISPLAY_FONT }}
+          >
+            {coach.name}
+          </div>
+          <div className="mt-1 text-[clamp(8.5px,1vw,10.5px)] font-semibold text-[#ff8a4c]">
+            {coach.handle}
+          </div>
+        </figcaption>
+      </div>
+    </figure>
+  );
+}
+
+function Stat({
+  value,
+  label,
+  countTo,
+}: {
+  value: string;
+  label: string;
+  countTo?: number;
+}) {
+  // For "2:1" we count the leading number up on mount; everything else is static.
+  const [display, setDisplay] = useState(countTo != null ? "0" : value);
+
+  useEffect(() => {
+    if (countTo == null) return;
+    const dur = 1000;
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(value.replace(/^\d+/, String(Math.round(countTo * eased))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [countTo, value]);
+
+  return (
+    <div>
+      <div
+        className="text-[clamp(26px,3vw,34px)] font-bold tracking-[-0.02em] text-[#f5f5f4]"
+        style={{ fontFamily: DISPLAY_FONT }}
+      >
+        {display}
+      </div>
+      <div className="mt-[5px] text-[11.5px] font-medium text-[#71717a]">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function PresaleModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
@@ -76,280 +385,156 @@ export function TwoOnOnePresale() {
   }
 
   return (
-    <main className="relative flex min-h-screen w-full flex-col overflow-x-clip">
-      {/* Aurora orbs behind everything */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <span className="fo-2o1-orb absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/30" />
-        <span
-          className="fo-2o1-orb absolute -right-20 top-1/3 h-80 w-80 rounded-full bg-[#ff8a4c]/20"
-          style={{ animationDelay: "3s" }}
-        />
-        <span
-          className="fo-2o1-orb absolute bottom-10 left-1/3 h-72 w-72 rounded-full bg-[#7a3cff]/15"
-          style={{ animationDelay: "6s" }}
-        />
-      </div>
-
-      {/* Minimal top bar */}
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
-        <Link
-          href="/coaching"
-          aria-label="FitFo coaching home"
-          className="flex items-center gap-2.5 transition-opacity hover:opacity-90"
-        >
-          <Image
-            src={SITE_LOGO_SRC}
-            alt=""
-            width={30}
-            height={30}
-            className="h-7 w-7 object-contain"
-          />
-          <span className="flex flex-col leading-none">
-            <span className="text-sm font-bold text-text-primary" style={{ fontFamily: "var(--font-display)" }}>
-              FitFo
-            </span>
-            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
-              Coaching
-            </span>
-          </span>
-        </Link>
-        <span className="hidden items-center gap-2 rounded-full border border-border-soft bg-white/[0.03] px-3.5 py-1.5 text-[12px] font-medium text-text-secondary backdrop-blur-md sm:flex">
-          <Star size={13} className="fill-primary text-primary" />
-          Founding-member presale
-        </span>
-      </header>
-
-      <div className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-12 px-5 pb-20 pt-6 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-10">
-        {/* ── Left: pitch ─────────────────────────────────────────────── */}
-        <section className="flex flex-col">
-          <span className="fo-2o1-rise fo-2o1-pulse inline-flex w-fit items-center gap-2 rounded-full border border-primary/35 bg-primary/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-[0.14em] text-primary">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/70" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-            </span>
-            Presale now open
-          </span>
-
-          <h1
-            className="fo-2o1-rise mt-6 text-[2.65rem] font-black leading-[0.98] tracking-[-0.045em] text-text-primary sm:text-[3.75rem]"
-            style={{ fontFamily: "var(--font-display)", animationDelay: "0.06s" }}
-          >
-            2:1 Coaching.
-            <br />
-            <span className="fo-2o1-gradient-text">Two coaches. One you.</span>
-          </h1>
-
-          <p
-            className="fo-2o1-rise mt-6 max-w-xl text-[16px] leading-relaxed text-text-secondary sm:text-[17px]"
-            style={{ animationDelay: "0.12s" }}
-          >
-            The most hands-on coaching FitFo has ever offered. Two expert coaches
-            build your plan, watch your lifts, and keep you accountable every
-            single day. Spots are limited — get in before launch.
-          </p>
-
-          {/* trust stats */}
-          <div
-            className="fo-2o1-rise mt-9 flex flex-wrap items-center gap-x-8 gap-y-4"
-            style={{ animationDelay: "0.18s" }}
-          >
-            <Stat value="2x" label="coaches per client" />
-            <span className="hidden h-8 w-px bg-border-soft sm:block" />
-            <Stat value="24/7" label="direct message access" />
-            <span className="hidden h-8 w-px bg-border-soft sm:block" />
-            <Stat value="$0" label="to join the presale" />
-          </div>
-
-          {/* benefits */}
-          <ul className="mt-10 grid gap-4 sm:grid-cols-2">
-            {BENEFITS.map((b, i) => (
-              <li
-                key={b.title}
-                className="fo-2o1-rise group flex gap-3.5 rounded-2xl border border-border-soft bg-white/[0.02] p-4 transition hover:border-primary/30 hover:bg-white/[0.04]"
-                style={{ animationDelay: `${0.24 + i * 0.07}s` }}
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary transition group-hover:bg-primary/20">
-                  <b.icon size={19} />
-                </span>
-                <div>
-                  <p className="text-[14.5px] font-semibold text-text-primary">{b.title}</p>
-                  <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">{b.body}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {/* ── Right: signup card ──────────────────────────────────────── */}
-        <section className="relative">
-          {/* rotating conic glow ring */}
-          <div
-            aria-hidden
-            className="fo-2o1-ring pointer-events-none absolute -inset-px rounded-[28px] opacity-60"
-            style={{
-              background:
-                "conic-gradient(from 0deg, transparent 0deg, rgba(255,90,20,0.55) 60deg, transparent 140deg, transparent 220deg, rgba(255,138,76,0.4) 300deg, transparent 360deg)",
-              maskImage:
-                "radial-gradient(closest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px))",
-              WebkitMaskImage:
-                "radial-gradient(closest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px))",
-            }}
-          />
-
-          <div className="fo-2o1-rise glass-card relative overflow-hidden rounded-[28px] p-6 sm:p-8" style={{ animationDelay: "0.1s" }}>
-            {status === "done" ? (
-              <Confirmation />
-            ) : (
-              <form onSubmit={onSubmit}>
-                <div className="flex items-center gap-2 text-primary">
-                  <Sparkles size={16} />
-                  <span className="text-[12px] font-bold uppercase tracking-[0.16em]">
-                    Reserve your spot
-                  </span>
-                </div>
-                <h2
-                  className="mt-3 text-[27px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[30px]"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  Join the 2:1 presale
-                </h2>
-                <p className="mt-2.5 text-[14px] leading-relaxed text-text-secondary">
-                  Leave your name and number. We&apos;ll text you the moment doors
-                  open — and you&apos;ll lock in the founding rate.
-                </p>
-
-                <div className="mt-6 grid gap-3">
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Your name"
-                    autoComplete="name"
-                    className="h-[52px] w-full rounded-xl border border-border-soft bg-white/[0.03] px-4 text-[15px] text-text-primary outline-none transition focus:border-primary focus:bg-white/[0.05] placeholder:text-text-muted/70"
-                  />
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="Phone number"
-                    className="h-[52px] w-full rounded-xl border border-border-soft bg-white/[0.03] px-4 text-[15px] text-text-primary outline-none transition focus:border-primary focus:bg-white/[0.05] placeholder:text-text-muted/70"
-                  />
-                </div>
-
-                {error ? <p className="mt-3 text-[13px] text-red-400">{error}</p> : null}
-
-                <button
-                  type="submit"
-                  disabled={status === "loading"}
-                  className="cta-lift group relative mt-5 flex h-[56px] w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-primary px-6 text-[15.5px] font-bold text-black shadow-[0_12px_40px_-10px_rgba(255,90,20,0.8)] transition hover:bg-primary-bright disabled:opacity-60"
-                >
-                  {/* sheen sweep */}
-                  <span
-                    aria-hidden
-                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 bg-white/35"
-                  />
-                  {status === "loading" ? (
-                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
-                  ) : (
-                    <>
-                      <Zap size={17} className="fill-black" />
-                      Reserve my spot
-                      <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
-                    </>
-                  )}
-                </button>
-
-                <p className="mt-3.5 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
-                  <Lock size={13} /> No payment now. Just first access.
-                </p>
-
-                <div className="mt-7 border-t border-border-soft pt-6">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                    How it works
-                  </p>
-                  <ol className="mt-4 grid gap-4">
-                    {STEPS.map((step, i) => (
-                      <li key={step.title} className="flex gap-3.5">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[12px] font-bold text-primary">
-                          {i + 1}
-                        </span>
-                        <div>
-                          <p className="text-[14px] font-semibold text-text-primary">{step.title}</p>
-                          <p className="mt-0.5 text-[13px] leading-relaxed text-text-secondary">
-                            {step.body}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </form>
-            )}
-          </div>
-        </section>
-      </div>
-    </main>
-  );
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <div>
-      <p
-        className="text-[28px] font-black leading-none tracking-tight text-text-primary"
-        style={{ fontFamily: "var(--font-display)" }}
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-6 backdrop-blur-md"
+      style={{ background: "rgba(3,2,4,.8)" }}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-[460px]"
       >
-        {value}
-      </p>
-      <p className="mt-1.5 text-[12px] font-medium text-text-muted">{label}</p>
+        {/* orbiting conic glow */}
+        <div
+          aria-hidden
+          className="fo-2o1-spin-slow pointer-events-none absolute left-1/2 top-1/2 z-0 h-[135%] w-[135%] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-50"
+          style={{
+            background:
+              "conic-gradient(from 0deg, transparent 0deg, rgba(255,90,20,.5) 60deg, transparent 140deg, transparent 230deg, rgba(255,138,76,.35) 300deg, transparent 360deg)",
+            filter: "blur(46px)",
+          }}
+        />
+
+        <div
+          className="fo-2o1-modal-in relative z-[1] overflow-hidden rounded-[26px] p-[clamp(26px,5vw,38px)] backdrop-blur-[28px]"
+          style={{
+            border: "1px solid rgba(255,255,255,.13)",
+            background: "rgba(14,11,12,.95)",
+            boxShadow: "0 50px 110px -34px rgba(0,0,0,.9)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="absolute right-4 top-4 flex h-[34px] w-[34px] items-center justify-center rounded-full text-base text-[#a1a1aa] transition hover:bg-white/[0.12] hover:text-white"
+            style={{ background: "rgba(255,255,255,.06)" }}
+          >
+            ✕
+          </button>
+
+          {status === "done" ? (
+            <Confirmation onDone={onClose} />
+          ) : (
+            <form onSubmit={onSubmit} className="text-center">
+              <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
+                <span className="text-sm">✦</span>
+                <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
+                  Reserve your spot
+                </span>
+              </div>
+              <h2
+                className="mt-[11px] text-[clamp(24px,6vw,31px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Join the 2:1 presale
+              </h2>
+              <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
+                Drop your name and number. We&apos;ll text you the moment doors
+                open, and you lock in the founding rate.
+              </p>
+
+              <div className="mt-[22px] grid gap-3">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name"
+                  autoComplete="name"
+                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                />
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Phone number"
+                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                />
+              </div>
+
+              {error ? (
+                <p className="mt-[11px] text-[13px] text-red-400">{error}</p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={status === "loading"}
+                className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-[#0a0604] transition hover:-translate-y-0.5 disabled:opacity-70"
+                style={{
+                  background: "#ff5a14",
+                  boxShadow: "0 16px 44px -12px rgba(255,90,20,.85)",
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                />
+                <span className="relative z-[1]">
+                  {status === "loading" ? "Reserving…" : "Reserve my spot"}
+                </span>
+              </button>
+
+              <p className="mt-[13px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#71717a]">
+                🔒 No payment now. Just first access.
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function Confirmation() {
+function Confirmation({ onDone }: { onDone: () => void }) {
   return (
-    <div className="fo-presale-rise text-center">
-      <div className="relative mx-auto mb-7 inline-flex">
-        <span className="pointer-events-none absolute -inset-3 rounded-full bg-primary/30 blur-2xl fo-join-glow" />
-        <span className="fo-check-pop relative flex h-16 w-16 items-center justify-center rounded-full bg-primary text-black shadow-[0_8px_30px_-6px_rgba(255,90,20,0.8)]">
-          <Check size={30} strokeWidth={3} />
+    <div className="text-center">
+      <div className="relative mb-5 inline-flex">
+        <span
+          className="absolute -inset-3 rounded-full"
+          style={{ background: "rgba(255,90,20,.32)", filter: "blur(22px)" }}
+        />
+        <span
+          className="fo-check-pop relative flex h-[62px] w-[62px] items-center justify-center rounded-full text-[28px] font-black text-[#0a0604]"
+          style={{
+            background: "#ff5a14",
+            boxShadow: "0 10px 34px -8px rgba(255,90,20,.85)",
+          }}
+        >
+          ✓
         </span>
       </div>
-
-      <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+      <p className="text-[11.5px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
         You&apos;re in
       </p>
       <h2
-        className="mt-2 text-[32px] font-bold leading-[1.02] tracking-[-0.02em] text-text-primary sm:text-[38px]"
-        style={{ fontFamily: "var(--font-display)" }}
+        className="mt-2.5 text-[clamp(26px,6vw,34px)] font-bold leading-[1.04] tracking-[-0.02em] text-[#f5f5f4]"
+        style={{ fontFamily: DISPLAY_FONT }}
       >
         You&apos;re on the list.
       </h2>
-      <p className="mx-auto mt-3 max-w-sm text-[14.5px] leading-relaxed text-text-secondary">
-        We&apos;ll text you the second 2:1 Coaching opens — you&apos;re first in
+      <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
+        We&apos;ll text you the second 2:1 Coaching opens. You&apos;re first in
         line for the founding rate.
       </p>
-
-      <div
-        className="fo-presale-rise mx-auto mt-7 flex max-w-sm items-center gap-3.5 rounded-2xl border border-primary/25 bg-primary/10 p-4 text-left"
-        style={{ animationDelay: "0.1s" }}
+      <button
+        type="button"
+        onClick={onDone}
+        className="mt-6 h-[50px] rounded-full border border-white/[0.16] bg-white/[0.04] px-7 text-[14.5px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.08]"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <Lock size={18} />
-        </span>
-        <div>
-          <p className="text-[14px] font-semibold text-text-primary">Founding spot reserved</p>
-          <p className="text-[12.5px] text-text-secondary">No payment until you say go.</p>
-        </div>
-      </div>
-
-      <Link
-        href="/coaching"
-        className="mt-7 inline-flex items-center gap-1.5 text-[13px] font-medium text-text-secondary underline-offset-4 transition hover:text-text-primary hover:underline"
-      >
-        Explore FitFo coaching
-        <ArrowRight size={14} />
-      </Link>
+        Done
+      </button>
     </div>
   );
 }
