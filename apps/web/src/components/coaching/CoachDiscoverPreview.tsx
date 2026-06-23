@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowLeft, Check, Play, Plus } from "lucide-react";
+import { ArrowLeft, Check, Play } from "lucide-react";
 
 import {
   buildCoachDisplayProfile,
-  formatCoachHandle,
   splitMottoPromise,
   type CoachDisplayInput,
   type CoachDisplayProfile,
@@ -122,12 +121,21 @@ function DiscoverProfileBody({
               {display.specialtyLabel} coach
             </span>
           </div>
-          <p
-            className="mt-2 truncate text-[46px] font-black leading-[48px] tracking-[-1.6px] text-white"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {heroName}
-          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <p
+              className="truncate text-[46px] font-black leading-[48px] tracking-[-1.6px] text-white"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {heroName}
+            </p>
+            <span
+              className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full"
+              style={{ backgroundColor: MOBILE.primary }}
+              aria-label="Verified"
+            >
+              <Check size={17} className="text-white" strokeWidth={3.2} />
+            </span>
+          </div>
           {(() => {
             const motto = isDraft && !hasPromise ? null : splitMottoPromise(promiseText);
             if (motto) {
@@ -156,16 +164,10 @@ function DiscoverProfileBody({
       </div>
 
       <div className="px-5 pb-8 pt-[18px]">
-        <p className="truncate text-[13px] font-bold" style={{ color: MOBILE.textMuted }}>
-          {formatCoachHandle(display.handle)}
-          {"  ·  "}
-          {display.metaSuffix}
-        </p>
-
         <button
           type="button"
           disabled
-          className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full text-[16px] font-extrabold text-white"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full text-[16px] font-extrabold text-white"
           style={{ backgroundColor: MOBILE.primary }}
         >
           <Play size={18} className="fill-white text-white" />
@@ -173,20 +175,6 @@ function DiscoverProfileBody({
         </button>
 
         <div className="mt-3 flex items-center gap-3">
-          <button
-            type="button"
-            disabled
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full border px-[18px] text-[15px] font-extrabold"
-            style={{
-              backgroundColor: MOBILE.surface,
-              borderColor: MOBILE.borderSoft,
-              color: MOBILE.textPrimary,
-            }}
-          >
-            <Plus size={16} strokeWidth={2.8} />
-            Follow
-          </button>
-
           {display.social.tiktok ? (
             <button
               type="button"
@@ -227,65 +215,56 @@ function DiscoverProfileBody({
           >
             About
           </p>
-          <p
-            className={`mt-2 text-[15px] leading-[22px] ${
-              isDraft && aboutText === display.aboutPlaceholder ? "text-white/35" : ""
-            }`}
-            style={{ color: isDraft && aboutText === display.aboutPlaceholder ? undefined : MOBILE.textSecondary }}
-          >
-            {aboutText}
-          </p>
-        </div>
-
-        <div
-          className={`mt-6 grid gap-x-4 gap-y-2 ${
-            display.trustSignals.length > 0 ? "grid-cols-2" : "grid-cols-1"
-          }`}
-        >
-          <div>
-            <p
-              className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
-              style={{ color: MOBILE.textMuted }}
-            >
-              Best for
-            </p>
-            <div className="mt-2 flex flex-col gap-2">
-              {display.bestFor.map((item) => (
-                <div key={item} className="flex items-start gap-2">
-                  <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
-                  <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
-                    {item}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {display.trustSignals.length > 0 ? (
-            <div>
-              <p
-                className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
-                style={{ color: MOBILE.textMuted }}
-              >
-                Specialties
+          {display.aboutTraits.length > 0 ? (
+            <div className="mt-2.5">
+              <p className="text-[13px]" style={{ color: MOBILE.textMuted }}>
+                Perfect if you&apos;re…
               </p>
-              <div className="mt-2 flex flex-col items-start gap-2">
-                {display.trustSignals.map((signal) => (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {display.aboutTraits.map((trait) => (
                   <span
-                    key={signal}
-                    className="max-w-full break-words rounded-[12px] border px-3 py-1.5 text-left text-[12px] font-bold leading-snug"
+                    key={trait}
+                    className="rounded-full border px-3 py-1.5 text-[13px] font-bold"
                     style={{
-                      backgroundColor: MOBILE.surfaceMuted,
-                      borderColor: MOBILE.borderSoft,
-                      color: MOBILE.textSecondary,
+                      backgroundColor: `${MOBILE.primary}1A`,
+                      borderColor: `${MOBILE.primary}55`,
+                      color: MOBILE.primary,
                     }}
                   >
-                    {signal}
+                    {trait}
                   </span>
                 ))}
               </div>
             </div>
-          ) : null}
+          ) : (
+            <p
+              className={`mt-2 text-[15px] leading-[22px] ${
+                isDraft && aboutText === display.aboutPlaceholder ? "text-white/35" : ""
+              }`}
+              style={{ color: isDraft && aboutText === display.aboutPlaceholder ? undefined : MOBILE.textSecondary }}
+            >
+              {aboutText}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-6">
+          <p
+            className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
+            style={{ color: MOBILE.textMuted }}
+          >
+            Best for
+          </p>
+          <div className="mt-2 flex flex-col gap-2">
+            {display.bestFor.map((item) => (
+              <div key={item} className="flex items-start gap-2">
+                <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
+                <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
+                  {item}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
 
         {display.showNotBestFor && display.notBestFor.length > 0 ? (
@@ -304,6 +283,25 @@ function DiscoverProfileBody({
                 </div>
               ))}
             </div>
+          </div>
+        ) : null}
+
+        {display.trustSignals.length > 0 ? (
+          <div className="mt-6 grid grid-cols-3 gap-3">
+            {display.trustSignals.map((signal) => (
+              <div
+                key={signal}
+                className="rounded-[14px] px-2 py-3 text-center"
+                style={{ backgroundColor: MOBILE.surfaceMuted }}
+              >
+                <span
+                  className="text-[13px] font-extrabold leading-snug"
+                  style={{ color: MOBILE.primary }}
+                >
+                  {signal}
+                </span>
+              </div>
+            ))}
           </div>
         ) : null}
 

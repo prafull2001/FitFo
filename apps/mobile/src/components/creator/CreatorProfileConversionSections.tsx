@@ -56,8 +56,8 @@ export function CreatorProfileConversionSections({
         <Text style={styles.sectionLabel}>Why trust {creator.name.split(" ")[0]}</Text>
         <View style={styles.trustRow}>
           {conversion.trustSignals.map((signal) => (
-            <View key={signal} style={styles.trustChip}>
-              <Text style={styles.trustChipText}>{signal}</Text>
+            <View key={signal} style={styles.trustCol}>
+              <Text style={styles.trustColText}>{signal}</Text>
             </View>
           ))}
         </View>
@@ -234,21 +234,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     trustRow: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 8,
+      gap: 10,
     },
-    trustChip: {
-      borderRadius: 999,
+    trustCol: {
+      width: "31%",
+      borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 12,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    trustChipText: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
+    trustColText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      lineHeight: 17,
+      textAlign: "center",
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontWeight: "800",
     },
     testimonialList: {
       gap: 10,

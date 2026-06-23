@@ -20,6 +20,8 @@ export interface CoachPublicProfileJson {
   one_line_promise?: string;
   primary_result?: string;
   ideal_client?: string;
+  /** Clickable "who I help" traits the coach selects; drives the About bubbles. */
+  ideal_client_traits?: string[];
   client_requirements?: string;
   proof_line?: string;
   years_training?: number | null;
@@ -58,6 +60,8 @@ export interface CoachDisplayProfile {
   metaSuffix: string;
   aboutText: string;
   aboutPlaceholder: string;
+  /** "Who I help" traits, rendered as bubbles in the About section. */
+  aboutTraits: string[];
   bestFor: string[];
   notBestFor: string[];
   trustSignals: string[];
@@ -130,9 +134,10 @@ function firstName(name: string): string {
 
 function buildTrustSignals(pub: CoachPublicProfileJson): string[] {
   const signals: string[] = [];
-  const specialty = coachSpecialtyFromProfile(pub).toLowerCase();
-  if (specialty && specialty !== "coaching") {
-    signals.push(`Specializes in ${specialty}`);
+  // Certifications first — they're the credentials the coach explicitly entered.
+  for (const cert of pub.certifications ?? []) {
+    const trimmed = cert.trim();
+    if (trimmed) signals.push(trimmed);
   }
   if (pub.years_coaching && pub.years_coaching > 0) {
     signals.push(`${pub.years_coaching}+ years coaching experience`);
@@ -140,17 +145,25 @@ function buildTrustSignals(pub: CoachPublicProfileJson): string[] {
   if (pub.clients_helped && pub.clients_helped > 0) {
     signals.push(`${pub.clients_helped}+ clients coached`);
   }
-  if (pub.years_training && pub.years_training > 0 && signals.length < 4) {
+  if (pub.years_training && pub.years_training > 0) {
     signals.push(`${pub.years_training}+ years training`);
   }
-  for (const cert of pub.certifications ?? []) {
-    const trimmed = cert.trim();
-    if (trimmed && signals.length < 4) signals.push(trimmed);
-  }
-  if (pub.proof_line?.trim() && signals.length < 4) {
+  if (pub.proof_line?.trim()) {
     signals.push(pub.proof_line.trim());
   }
-  return signals;
+  return signals.slice(0, 6);
+}
+
+/** Turn selected "who I help" traits into a friendly About sentence. */
+export function composeIdealClientSentence(traits: string[]): string {
+  const items = traits
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => t.charAt(0).toLowerCase() + t.slice(1));
+  if (items.length === 0) return "";
+  if (items.length === 1) return `Perfect if you're ${items[0]}.`;
+  const last = items[items.length - 1];
+  return `Perfect if you're ${items.slice(0, -1).join(", ")}, or ${last}.`;
 }
 
 function defaultBestFor(specialty: string): string[] {
@@ -186,18 +199,24 @@ export function buildCoachDisplayProfile(input: CoachDisplayInput): CoachDisplay
     `${specialtyLabel} coaching with structured training, clear progression, and workouts you can log in Fitfo.`;
 
   const metaSuffix = priceLabel
-    ? `${specialtyLabel} programs · ${priceLabel}`
+    ? `Programs · ${priceLabel}`
     : workoutCount > 0
-      ? `${specialtyLabel} programs · ${workoutCount} ${workoutCount === 1 ? "workout" : "workouts"}`
-      : `${specialtyLabel} programs · Monthly coaching`;
+      ? `${workoutCount} ${workoutCount === 1 ? "workout" : "workouts"}`
+      : `Monthly coaching`;
+
+  const aboutTraits = (pub.ideal_client_traits ?? [])
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 8);
 
   const aboutText =
     pub.ideal_client?.trim() ||
+    composeIdealClientSentence(aboutTraits) ||
     pub.bio?.trim() ||
     `${firstName(displayName)} helps athletes train with structure, smart volume, and coaching details that move the needle.`;
 
   const aboutPlaceholder =
-    "Your ideal client description will appear here as you type it.";
+    "Pick a few traits and your ideal client will show up here.";
 
   const bestFor =
     pub.best_for?.length && pub.best_for.some((item) => item.trim())
@@ -227,6 +246,7 @@ export function buildCoachDisplayProfile(input: CoachDisplayInput): CoachDisplay
     metaSuffix,
     aboutText,
     aboutPlaceholder,
+    aboutTraits,
     bestFor,
     notBestFor,
     trustSignals: buildTrustSignals(pub),

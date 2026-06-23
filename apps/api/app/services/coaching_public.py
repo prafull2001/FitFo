@@ -498,6 +498,7 @@ def _build_public_profile(
         ),
         "primary_result": _first_nonempty(pub.get("primary_result"), onboarding.get("primary_result")),
         "ideal_client": _first_nonempty(pub.get("ideal_client"), onboarding.get("ideal_client")),
+        "ideal_client_traits": _first_nonempty(pub.get("ideal_client_traits")) or [],
         "client_requirements": _first_nonempty(
             pub.get("client_requirements"), onboarding.get("client_requirements")
         ),

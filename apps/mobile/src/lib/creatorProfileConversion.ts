@@ -25,6 +25,7 @@ export interface CreatorConversionProfile {
   heroPromise: string;
   metaSuffix: string;
   aboutText: string;
+  aboutTraits: string[];
   bestFor: string[];
   notBestFor: string[];
   includes: string[];
@@ -167,6 +168,7 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
     aboutText:
       creator.bio?.trim() ||
       `${name} helps athletes train with structure, smart volume, and coaching details that actually move the needle.`,
+    aboutTraits: [],
     bestFor: [
       `${lowerSpecialty} goals`,
       "People with gym access",
@@ -227,6 +229,7 @@ function conversionFromPublicProfile(
     heroPromise: display.heroPromise,
     metaSuffix: display.metaSuffix,
     aboutText: display.aboutText,
+    aboutTraits: display.aboutTraits,
     bestFor: display.bestFor,
     notBestFor: display.notBestFor,
     trustSignals: display.trustSignals.length > 0 ? display.trustSignals : generic.trustSignals,

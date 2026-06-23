@@ -32,7 +32,7 @@ import {
   mottoWordFromPromise,
   normalizeMottoWord,
   promiseFromMottoWord,
-  TRAINING_SPECIALTIES,
+  IDEAL_CLIENT_TRAITS,
   buildOnboardingSavePayload,
   defaultWizardState,
   formatPrice,
@@ -99,7 +99,6 @@ function validateStep(
     case 3:
       if (!mottoWordFromPromise(pub.one_line_promise))
         return "Pick one word to finish your motto.";
-      if (!pub.training_specialties?.length) return "Pick at least one specialty.";
       return null;
     case 4:
       if (!pub.best_for?.length) return "Select at least one best-fit option.";
@@ -252,13 +251,22 @@ export function CoachOnboarding({
           if (!field || !link?.trim()) continue;
           if (!socialLinks[field]?.trim()) socialLinks[field] = link;
         }
+        // Signup seeds display/brand name with the claimed handle, so treat a
+        // value equal to the handle as "not really set" and let autofill win.
+        const fitfoHandle = (pub.handle || "").trim().toLowerCase().replace(/^@/, "");
+        const isPlaceholderName = (val?: string) => {
+          const v = (val || "").trim().toLowerCase();
+          return !v || v === fitfoHandle;
+        };
         return {
           ...s,
           publicProfile: {
             ...pub,
-            // Only fill empty fields so we never clobber edits the coach made.
-            display_name: pub.display_name?.trim() ? pub.display_name : res.name || pub.display_name,
-            brand_name: pub.brand_name?.trim() ? pub.brand_name : res.name || pub.brand_name,
+            // Only fill empty/placeholder fields so we never clobber real edits.
+            display_name:
+              res.name && isPlaceholderName(pub.display_name) ? res.name : pub.display_name,
+            brand_name:
+              res.name && isPlaceholderName(pub.brand_name) ? res.name : pub.brand_name,
             profile_photo_url: pub.profile_photo_url || res.avatar_url || pub.profile_photo_url,
             proof_line: pub.proof_line?.trim() ? pub.proof_line : res.bio || pub.proof_line,
             social_links: socialLinks,
@@ -290,8 +298,10 @@ export function CoachOnboarding({
   };
 
   const runLinkInBioImport = async () => {
-    const url = bioLinkUrl.trim();
-    if (!url || bioLinkBusy) return;
+    const raw = bioLinkUrl.trim();
+    if (!raw || bioLinkBusy) return;
+    // People paste "linktr.ee/name" without a scheme — make it a real URL.
+    const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`;
     setBioLinkBusy(true);
     setBioLinkMsg(null);
     try {
@@ -891,18 +901,6 @@ export function CoachOnboarding({
                     onPick={(v) => setPublic({ primary_result: v })}
                   />
                 </Field>
-                <Field label="Training specialties" required hint={`${pub.training_specialties?.length ?? 0} / 4`}>
-                  <MultiChip
-                    options={TRAINING_SPECIALTIES}
-                    selected={pub.training_specialties || []}
-                    max={4}
-                    onToggle={(v) =>
-                      toggleMulti(v, pub.training_specialties || [], (training_specialties) =>
-                        setPublic({ training_specialties }),
-                      4)
-                    }
-                  />
-                </Field>
               </StepShell>
             ) : null}
 
@@ -914,6 +912,17 @@ export function CoachOnboarding({
                     selected={pub.best_for || []}
                     onToggle={(v) =>
                       toggleMulti(v, pub.best_for || [], (best_for) => setPublic({ best_for }))
+                    }
+                  />
+                </Field>
+                <Field label="Your ideal client" hint="Tap a few — shows in your About">
+                  <MultiChip
+                    options={IDEAL_CLIENT_TRAITS}
+                    selected={pub.ideal_client_traits || []}
+                    onToggle={(v) =>
+                      toggleMulti(v, pub.ideal_client_traits || [], (ideal_client_traits) =>
+                        setPublic({ ideal_client_traits }),
+                      )
                     }
                   />
                 </Field>

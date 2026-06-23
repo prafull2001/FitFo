@@ -418,6 +418,17 @@ def _domain_matches(host: str, domain: str) -> bool:
     return host == domain or host.endswith("." + domain)
 
 
+def _normalize_input_url(url: str) -> str:
+    """Coaches paste links like ``linktr.ee/name`` without a scheme — assume https
+    so the bare host still resolves to a fetchable, valid public URL."""
+    candidate = (url or "").strip()
+    if not candidate:
+        return ""
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", candidate, flags=re.I):
+        candidate = "https://" + candidate.lstrip("/")
+    return candidate
+
+
 def _is_valid_public_url(url: str) -> bool:
     """Allow only http(s) URLs to public hosts (blocks localhost / private IPs)."""
     try:
@@ -589,6 +600,7 @@ async def fetch_link_in_bio_links(url: str) -> Dict[str, str]:
     Best-effort and bounded: one HTTP GET, ~10s timeout, no recursion. Returns an
     empty dict on any failure so onboarding is never blocked.
     """
+    url = _normalize_input_url(url)
     if not _is_valid_public_url(url):
         return {}
 

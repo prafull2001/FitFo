@@ -91,6 +91,12 @@ export const TRAINING_SPECIALTIES = [
   "General fitness", "Lifestyle coaching", "Nutrition",
 ] as const;
 
+export const IDEAL_CLIENT_TRAITS = [
+  "New to training", "Getting back into it", "Busy with work", "A parent",
+  "A student", "Over 40", "An athlete", "Plateaued", "Short on time",
+  "Training from home", "In a commercial gym", "Prepping for a stage",
+] as const;
+
 export const BEST_FOR = [
   "Beginners", "Intermediate lifters", "Advanced lifters", "Full gym access",
   "Home workouts", "Dumbbells only", "Muscle growth", "Fat loss", "Strength",
@@ -215,6 +221,7 @@ export interface CoachPublicProfile {
   transformation_images?: string[];
   one_line_promise?: string;
   ideal_client?: string;
+  ideal_client_traits?: string[];
   primary_result?: string;
   training_specialties?: string[];
   best_for?: string[];
@@ -299,6 +306,7 @@ export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardi
       transformation_images: [],
       one_line_promise: coach?.pitch || "",
       ideal_client: coach?.ideal_client || "",
+      ideal_client_traits: [],
       primary_result: "build_muscle",
       training_specialties: [],
       best_for: [],

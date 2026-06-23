@@ -26,13 +26,11 @@ import {
   coachSpecialtyLabel,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
-  formatCreatorHandle,
   getCreatorSocialLinks,
   getCreatorStats,
   openCreatorProfileUrl,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
-import { useFollowedCreators } from "../hooks/useFollowedCreators";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
@@ -67,7 +65,6 @@ export function CreatorWorkoutLibraryScreen({
   onOpenWorkout,
   onStartSession,
   themeMode = "dark",
-  userId = null,
 }: CreatorWorkoutLibraryScreenProps) {
   const theme = getTheme(themeMode);
   const accent = creator.accent ?? theme.colors.primary;
@@ -75,8 +72,6 @@ export function CreatorWorkoutLibraryScreen({
   const { width: screenWidth } = useWindowDimensions();
   const heroHeight = Math.min(Math.round(screenWidth * 1.02), 460);
   const styles = createStyles(theme);
-  const { isFollowing, toggleFollowing } = useFollowedCreators(userId);
-  const following = isFollowing(creator);
 
   const conversion = useCreatorConversionProfile(creator);
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
@@ -182,9 +177,14 @@ export function CreatorWorkoutLibraryScreen({
             </View>
             <Text style={styles.verifiedLabel}>{specialtyLabel} coach</Text>
           </View>
-          <Text numberOfLines={1} style={styles.heroName}>
-            {creator.name}
-          </Text>
+          <View style={styles.heroNameRow}>
+            <Text numberOfLines={1} style={styles.heroName}>
+              {creator.name}
+            </Text>
+            <View style={[styles.heroVerifiedBadge, { backgroundColor: accent }]}>
+              <Ionicons color="#FFFFFF" name="checkmark" size={17} />
+            </View>
+          </View>
           {(() => {
             const motto = splitMottoPromise(conversion.heroPromise);
             if (motto) {
@@ -206,12 +206,6 @@ export function CreatorWorkoutLibraryScreen({
       </View>
 
       <View style={styles.body}>
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.metaLine}>
-          {formatCreatorHandle(creator.handle)}
-          {"  ·  "}
-          {conversion.metaSuffix}
-        </Text>
-
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={conversion.primaryCta}
@@ -226,33 +220,6 @@ export function CreatorWorkoutLibraryScreen({
         </Pressable>
 
         <View style={styles.actionRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              following ? `Following ${creator.name}` : `Follow ${creator.name}`
-            }
-            onPress={() => void toggleFollowing(creator)}
-            style={({ pressed }) => [
-              styles.followButton,
-              following ? styles.followingButton : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Ionicons
-              color={theme.colors.textPrimary}
-              name={following ? "checkmark" : "add"}
-              size={16}
-            />
-            <Text
-              style={[
-                styles.followText,
-                following ? styles.followingText : null,
-              ]}
-            >
-              {following ? "Following" : "Follow"}
-            </Text>
-          </Pressable>
-
           {social.tiktok ? (
             <Pressable
               accessibilityRole="button"
@@ -294,7 +261,20 @@ export function CreatorWorkoutLibraryScreen({
 
         <View style={styles.aboutBlock}>
           <Text style={styles.sectionLabel}>About</Text>
-          <Text style={styles.aboutText}>{conversion.aboutText}</Text>
+          {conversion.aboutTraits.length > 0 ? (
+            <>
+              <Text style={styles.aboutLeadIn}>Perfect if you&apos;re…</Text>
+              <View style={styles.aboutTraitRow}>
+                {conversion.aboutTraits.map((trait) => (
+                  <View key={trait} style={styles.aboutTraitChip}>
+                    <Text style={styles.aboutTraitText}>{trait}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : (
+            <Text style={styles.aboutText}>{conversion.aboutText}</Text>
+          )}
         </View>
 
         <CreatorProfileConversionSections
@@ -403,13 +383,26 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       letterSpacing: 0.6,
       textTransform: "capitalize",
     },
+    heroNameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
     heroName: {
+      flexShrink: 1,
       color: "#FFFFFF",
       fontSize: 46,
       lineHeight: 48,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -1.6,
+    },
+    heroVerifiedBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
     },
     heroTagline: {
       color: "rgba(255,255,255,0.86)",
@@ -430,13 +423,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     body: {
       paddingHorizontal: 20,
       paddingTop: 18,
-    },
-    metaLine: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      lineHeight: 18,
     },
     primaryCta: {
       marginTop: 16,
@@ -460,30 +446,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       gap: 12,
       marginTop: 12,
     },
-    followButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      paddingHorizontal: 18,
-      height: 44,
-      borderRadius: 999,
-      borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-    },
-    followingButton: {
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    followText: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    followingText: {
-      color: theme.colors.textPrimary,
-    },
     socialButton: {
       width: 44,
       height: 44,
@@ -504,6 +466,32 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       lineHeight: 22,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    aboutLeadIn: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    aboutTraitRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      marginTop: 2,
+    },
+    aboutTraitChip: {
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      backgroundColor: `${theme.colors.primary}1A`,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: `${theme.colors.primary}55`,
+    },
+    aboutTraitText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     sectionLabel: {
       color: theme.colors.textMuted,
