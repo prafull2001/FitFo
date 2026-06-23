@@ -89,7 +89,7 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
             <Check size={15} strokeWidth={3} className="mt-0.5 shrink-0" />
             <span>
               Linking to{" "}
-              <span className="font-semibold">@{username.trim().replace(/^@/, "")}</span> — coaching
+              <span className="font-semibold">@{username.trim().replace(/^@/, "")}</span>. Coaching
               unlocks in your app after payment.
             </span>
           </div>
@@ -170,7 +170,7 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
             </p>
           ) : lookup.status === "error" ? (
             <p className="mt-1.5 text-[12.5px] text-red-300">
-              Couldn&apos;t check that right now — try again.
+              Couldn&apos;t check that right now. Try again.
             </p>
           ) : (
             <p className="mt-1.5 text-[12.5px] text-text-muted">
@@ -182,7 +182,7 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
 
       {mode === "new" ? (
         <p className="mt-4 text-[13px] leading-relaxed text-text-secondary">
-          No problem — after you pay we&apos;ll show a one-time access code. Download FitFo, create
+          No problem. After you pay we&apos;ll show a one-time access code. Download FitFo, create
           your account, and enter the code to unlock coaching.
         </p>
       ) : null}

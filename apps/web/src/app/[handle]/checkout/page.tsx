@@ -15,7 +15,7 @@ async function load(handle: string): Promise<CoachStorefront | null> {
 }
 
 export const metadata: Metadata = {
-  title: "Checkout — FitFo Coaching",
+  title: "Checkout · FitFo Coaching",
   robots: { index: false },
 };
 
@@ -120,7 +120,7 @@ export default async function CheckoutPage({
             Complete your purchase
           </h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-text-secondary">
-            Tell us if you already use FitFo, then pay securely — coaching unlocks in the app.
+            Tell us if you already use FitFo, then pay securely. Coaching unlocks in the app.
           </p>
 
           <div className="mt-7">

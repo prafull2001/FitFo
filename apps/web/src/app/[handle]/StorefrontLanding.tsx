@@ -105,7 +105,7 @@ export function StorefrontLanding({
   const benefits = buildBenefits({ firstName, specialties, bestFor, primaryResult });
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg pb-24 lg:flex-row">
+    <main className="flex min-h-screen w-full flex-col bg-bg pb-24 lg:flex-row lg:pb-0">
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
