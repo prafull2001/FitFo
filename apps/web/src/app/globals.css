@@ -901,3 +901,77 @@ body {
     animation: none;
   }
 }
+
+/* ── 2:1 coaching presale landing ────────────────────────────────────────── */
+
+/* Animated gradient wordmark for the hero highlight. */
+@keyframes fo-2o1-text-pan {
+  0%,
+  100% { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+}
+.fo-2o1-gradient-text {
+  background: linear-gradient(
+    100deg,
+    #ffd9c2 0%,
+    var(--primary-bright) 28%,
+    #ff8a4c 50%,
+    var(--primary-bright) 72%,
+    #ffd9c2 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: fo-2o1-text-pan 6s ease-in-out infinite;
+}
+
+/* Slow-drifting aurora orbs behind the hero. */
+@keyframes fo-2o1-orb {
+  0%,
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(4%, -3%, 0) scale(1.12); }
+}
+.fo-2o1-orb {
+  filter: blur(60px);
+  animation: fo-2o1-orb 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Conic ring that slowly rotates around the signup card. */
+@keyframes fo-2o1-ring-spin {
+  to { transform: rotate(360deg); }
+}
+.fo-2o1-ring {
+  animation: fo-2o1-ring-spin 14s linear infinite;
+  will-change: transform;
+}
+
+/* Staggered entrance for hero blocks. */
+.fo-2o1-rise {
+  opacity: 0;
+  animation: fo-join-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Soft pulse for the "spots left" pill. */
+@keyframes fo-2o1-pulse {
+  0%,
+  100% { box-shadow: 0 0 0 0 rgba(255, 106, 44, 0.4); }
+  70%  { box-shadow: 0 0 0 10px rgba(255, 106, 44, 0); }
+}
+.fo-2o1-pulse {
+  animation: fo-2o1-pulse 2.4s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fo-2o1-gradient-text,
+  .fo-2o1-orb,
+  .fo-2o1-ring,
+  .fo-2o1-pulse {
+    animation: none;
+  }
+  .fo-2o1-rise {
+    opacity: 1;
+    animation: none;
+  }
+}

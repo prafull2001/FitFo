@@ -401,6 +401,34 @@ def capture_presale_lead(
     return {"ok": True, "coach_id": resolved_coach_id}
 
 
+def capture_2on1_presale_lead(
+    *,
+    name: Optional[str] = None,
+    phone: str,
+    source: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record a pre-launch interest signup for the platform 2:1 coaching offer.
+
+    Standalone (no coach), phone-first, no payment. Upserts on phone so a
+    resubmit from the same number updates rather than duplicates.
+    """
+    supa = get_coaching_supabase()
+
+    cleaned_phone = (phone or "").strip()
+    if len(cleaned_phone) < 7:
+        raise ValueError("invalid_phone")
+
+    payload = {
+        "name": (name or "").strip() or None,
+        "phone": cleaned_phone,
+        "source": (source or "").strip() or "2on1-presale",
+    }
+    supa.table("coaching_2on1_presale_leads").upsert(
+        payload, on_conflict="phone"
+    ).execute()
+    return {"ok": True}
+
+
 def _resolve_coaching_price(
     offers: list[Dict[str, Any]], onboarding: Mapping[str, Any]
 ) -> tuple[int, str]:
