@@ -40,6 +40,7 @@ interface CoachingScreenProps {
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
   onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
+  onCoachingImmersiveChange?: (immersive: boolean) => void;
   themeMode?: ThemeMode;
 }
 
@@ -55,6 +56,7 @@ export function CoachingScreen({
   onClaimCode,
   onOpenCreatorWorkouts,
   onOpenCoachProfile,
+  onCoachingImmersiveChange,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -177,6 +179,7 @@ export function CoachingScreen({
         accessToken={accessToken}
         entitlements={hubEntitlements}
         themeMode={themeMode}
+        onImmersiveChange={onCoachingImmersiveChange}
         onRefresh={() => {
           refetchHub();
           onRefresh();

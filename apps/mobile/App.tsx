@@ -926,6 +926,7 @@ export default function App() {
   const [coachingMe, setCoachingMe] = useState<CoachingClientMe | null>(null);
   const [coachingLoading, setCoachingLoading] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
+  const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
   const [isSavingPost, setIsSavingPost] = useState(false);
   const [composerVisible, setComposerVisible] = useState(false);
   const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
@@ -2358,6 +2359,12 @@ export default function App() {
     }
     void loadCoachingMe(accessToken);
   }, [activeTab, accessToken, currentUser, loadCoachingMe]);
+
+  useEffect(() => {
+    if (activeTab !== "coaching") {
+      setCoachingHubImmersive(false);
+    }
+  }, [activeTab]);
 
   const refreshHubWorkoutData = useCallback(async () => {
     if (!accessToken) {
@@ -6178,6 +6185,7 @@ export default function App() {
           onClaimCode={handleClaimCoachingCode}
           onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+          onCoachingImmersiveChange={setCoachingHubImmersive}
           themeMode={themeMode}
         />
       );
@@ -6653,7 +6661,8 @@ export default function App() {
               !isCustomProgramBuilderVisible &&
               !(activeSession && isActiveWorkoutVisible) &&
               !workoutPreviewRoutine &&
-              !workoutCelebration ? (
+              !workoutCelebration &&
+              !coachingHubImmersive ? (
                 <BottomNav
                   activeTab={activeTab}
                   onChangeTab={(tab) => {
