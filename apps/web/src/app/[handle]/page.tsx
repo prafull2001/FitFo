@@ -150,6 +150,7 @@ export default async function CoachStorefrontPage({
             src={profile.profile_photo_url}
             alt={store.brand_name}
             className="h-20 w-20 rounded-full object-cover ring-1 ring-border-soft"
+            referrerPolicy="no-referrer"
           />
         ) : null}
 

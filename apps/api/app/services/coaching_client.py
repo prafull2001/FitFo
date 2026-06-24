@@ -8,15 +8,15 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
-from app.services import coaching_programs
+from app.services import coaching_plan_delivery, coaching_programs
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
-    "created_at"
+    "baseline, schedule, intake_completed_at, created_at"
 )
 
 
@@ -110,8 +110,10 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
             "preferred_name": client.get("preferred_name"),
             "status": client.get("status"),
             "tier": client.get("tier"),
+            "intake_completed_at": client.get("intake_completed_at"),
         },
         "program": program,
+        "plan_delivery": coaching_plan_delivery.get_plan_delivery(cid),
         "current_week": _current_week(program),
         "recent_sessions": sessions,
         "recent_checkins": checkins,
@@ -140,6 +142,123 @@ def complete_workout(
     if not res.data:
         raise RuntimeError("Failed to record workout")
     return res.data[0]
+
+
+def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist a client's first-program brief and mirror the useful highlights
+    onto their cohort row so the coach can scan them without opening the full
+    intake response."""
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    def clean_list(value: Any, *, limit: int) -> List[str]:
+        if not isinstance(value, list):
+            return []
+        values: List[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                continue
+            clean = item.strip()
+            if clean and clean not in values:
+                values.append(clean[:120])
+            if len(values) >= limit:
+                break
+        return values
+
+    primary_goal = str(body.get("primary_goal") or "").strip()[:120]
+    goal_detail = str(body.get("goal_detail") or "").strip()[:2000]
+    goal_timeframe = str(body.get("goal_timeframe") or "").strip()[:120]
+    experience_level = str(body.get("experience_level") or "").strip()[:80]
+    nutrition_support = str(body.get("nutrition_support") or "").strip()[:120]
+    training_days = clean_list(body.get("training_days"), limit=7)
+    equipment = clean_list(body.get("equipment"), limit=20)
+    food_restrictions = str(body.get("food_restrictions") or "").strip()[:1000]
+    injuries = str(body.get("injuries") or "").strip()[:2000]
+    extra_notes = str(body.get("extra_notes") or "").strip()[:2000]
+    try:
+        time_per_session = int(body.get("time_per_session"))
+    except (TypeError, ValueError):
+        time_per_session = 0
+
+    if not all(
+        (
+            primary_goal,
+            goal_detail,
+            goal_timeframe,
+            experience_level,
+            nutrition_support,
+            15 <= time_per_session <= 240,
+        )
+    ):
+        raise ValueError("invalid_intake")
+
+    now = datetime.now(timezone.utc).isoformat()
+    response = {
+        "client_id": client["id"],
+        "goals": [primary_goal],
+        "primary_goal": primary_goal,
+        "equipment": equipment,
+        "time_per_session": time_per_session,
+        "sessions_per_week": len(training_days) or None,
+        "experience_level": experience_level,
+        "injuries": injuries or None,
+        "food_restrictions": [food_restrictions] if food_restrictions else [],
+        "food_dislikes": None,
+        "schedule_notes": None,
+        "motivation": goal_detail,
+        "extra": {
+            "goal_detail": goal_detail,
+            "goal_timeframe": goal_timeframe,
+            "nutrition_support": nutrition_support,
+            "training_days": training_days,
+            "food_restrictions": food_restrictions,
+            "extra_notes": extra_notes,
+        },
+    }
+    intake_result = (
+        get_coaching_supabase().table("coaching_intake_responses").insert(response).execute()
+    )
+    if not intake_result.data:
+        raise RuntimeError("Failed to save coaching intake")
+    stored_intake = intake_result.data[0]
+
+    existing_baseline = client.get("baseline")
+    baseline = dict(existing_baseline) if isinstance(existing_baseline, dict) else {}
+    baseline.update(
+        {
+            "experience_level": experience_level,
+            "equipment": equipment,
+            "time_per_session": time_per_session,
+            "injuries": injuries,
+            "nutrition_support": nutrition_support,
+        }
+    )
+    existing_schedule = client.get("schedule")
+    schedule = dict(existing_schedule) if isinstance(existing_schedule, dict) else {}
+    schedule.update({"training_days": training_days})
+
+    get_coaching_supabase().table("coaching_clients").update(
+        {
+            "goal_statement": goal_detail,
+            "baseline": baseline,
+            "schedule": schedule,
+            "training_days": training_days,
+            "intake_completed_at": now,
+            "source": "intake",
+        }
+    ).eq("id", client["id"]).execute()
+
+    delivery = coaching_plan_delivery.queue_plan(
+        profile_id=profile_id,
+        client=client,
+        intake=stored_intake,
+    )
+    return {
+        "intake_completed": True,
+        "plan_delivery": coaching_plan_delivery.get_plan_delivery(client["id"])
+        or {"status": delivery.get("status"), "deliver_at": delivery.get("deliver_at")},
+    }
 
 
 def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:

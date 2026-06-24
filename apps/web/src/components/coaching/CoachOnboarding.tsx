@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Camera } from "lucide-react";
+import { ArrowLeft, BarChart3, Camera, Check, Heart, Sparkles, User, Users } from "lucide-react";
+
+import { wizardStateToPublicProfile } from "@fitfo/coach-profile";
 
 import {
   fetchCoachOnboarding,
@@ -52,6 +54,7 @@ import {
   ToggleField,
   inputCls,
 } from "./coachOnboardingUi";
+import { CoachDiscoverPreview } from "./CoachDiscoverPreview";
 import { CoachOnboardingPreview } from "./CoachOnboardingPreview";
 
 function initials(name: string): string {
@@ -129,8 +132,10 @@ export function CoachOnboarding({
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showPreview, setShowPreview] = useState(false);
   const [published, setPublished] = useState(false);
+  // Top-bar toggle: flip between the setup wizard and a full-screen preview of
+  // the live client page (exactly what clients see in Discover).
+  const [view, setView] = useState<"onboarding" | "client">("onboarding");
   // Signup-only: email + password captured on the final step.
   const [acctEmail, setAcctEmail] = useState("");
   const [acctPassword, setAcctPassword] = useState("");
@@ -266,7 +271,6 @@ export function CoachOnboarding({
             brand_name:
               res.name && isPlaceholderName(pub.brand_name) ? res.name : pub.brand_name,
             profile_photo_url: pub.profile_photo_url || res.avatar_url || pub.profile_photo_url,
-            proof_line: pub.proof_line?.trim() ? pub.proof_line : res.bio || pub.proof_line,
             social_links: socialLinks,
           },
         };
@@ -472,46 +476,102 @@ export function CoachOnboarding({
   const pub = state.publicProfile;
   const priv = state.privateProfile;
   const offer = state.offer;
+  // Full (non-draft) client-page preview shown by the "Client page" toggle.
+  const previewInput = {
+    publicProfile: wizardStateToPublicProfile({ publicProfile: pub, handle: pub.handle }),
+    handle: pub.handle,
+    notBestFor: priv.not_best_for,
+    priceCents: offer.price_cents,
+    pricingModel: offer.pricing_model,
+    workoutCount: 0,
+  };
   const isFinal = step === ONBOARDING_STEP_COUNT - 1;
   const isPaid =
     offer.pricing_model !== "free" && offer.pricing_model !== "application";
-  const firstName = pub.display_name.trim().split(/\s+/)[0] || "Coach";
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-bg text-text-primary">
       {/* -- Top bar ---------------------------------------------------------- */}
       <div className="flex h-[58px] shrink-0 items-center justify-between border-b border-white/[0.07] bg-[rgba(8,8,10,.6)] px-[22px] backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/vector-no-bg.png" alt="FitFo" className="h-[30px] w-[30px]" />
-          <span className="text-[14.5px] font-bold tracking-[-0.2px]">FitFo</span>
+        <div className="flex items-center gap-[11px]">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden>
+            <path d="M5 21 L13 13 L18 18 L27 8" stroke="#FF6A2C" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M21 8 L27 8 L27 14" stroke="#FF6A2C" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="text-[15px] font-extrabold tracking-[-0.2px]">FitFo</span>
           <span className="text-[#3f3f46]">/</span>
           <span className="text-[13.5px] font-medium text-text-muted">Coach setup</span>
         </div>
-        <div className="flex items-center gap-3.5">
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] leading-none text-[#71717a]">
+        <div className="flex items-center gap-2">
+          {/* Setup / Client page toggle */}
+          <div className="mr-1.5 flex rounded-[11px] border border-white/[0.08] bg-[#141414] p-[3px]">
+            <button
+              type="button"
+              onClick={() => setView("onboarding")}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-bold transition ${
+                view === "onboarding" ? "bg-primary-bright text-white" : "bg-transparent text-text-muted hover:text-text-primary"
+              }`}
+            >
+              Setup
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("client")}
+              className={`rounded-[9px] px-4 py-2 text-[13px] font-bold transition ${
+                view === "client" ? "bg-primary-bright text-white" : "bg-transparent text-text-muted hover:text-text-primary"
+              }`}
+            >
+              Client page
+            </button>
+          </div>
+          <span className="mr-1.5 inline-flex items-center gap-1.5 text-[12.5px] leading-none text-[#71717a]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34d399]" />
             {saving ? "Saving…" : "Saved"}
           </span>
           <button
             type="button"
-            onClick={() => setShowPreview(true)}
-            className="text-[13px] font-medium text-text-muted hover:text-text-primary lg:hidden"
-          >
-            Preview
-          </button>
-          <button
-            type="button"
             onClick={() => void exit()}
-            className="text-[13px] font-medium text-text-muted hover:text-text-primary"
+            className="text-[13px] font-semibold text-text-muted hover:text-text-primary"
           >
             Exit
           </button>
         </div>
       </div>
 
+      {/* -- Full-screen client page preview ---------------------------------- */}
+      {view === "client" ? (
+        <div className="fo-scroll flex min-h-0 flex-1 flex-col items-center overflow-y-auto bg-[radial-gradient(120%_60%_at_50%_0%,#16100c_0%,#050505_60%)] px-5 pb-16 pt-9">
+          <div className="relative w-full max-w-[420px] rounded-[46px] bg-[#0a0a0a] p-[9px] shadow-[0_50px_130px_-40px_rgba(0,0,0,.95),0_0_0_1px_rgba(255,255,255,.05)]">
+            <div className="fo-scroll max-h-[min(820px,80vh)] overflow-y-auto overflow-x-hidden rounded-[38px] bg-[#080808]">
+              <CoachDiscoverPreview input={previewInput} chromeless />
+            </div>
+            {/* Bottom app nav, decorative — mirrors the in-app client experience */}
+            <div className="absolute bottom-[22px] left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[rgba(28,28,30,.82)] px-3.5 py-2.5 backdrop-blur-md">
+              {[Sparkles, BarChart3, Heart, Users, User].map((Icon, i) => (
+                <span
+                  key={i}
+                  className={`flex h-[38px] items-center justify-center ${
+                    i === 3 ? "w-[46px] rounded-xl bg-white/10 text-text-primary" : "w-[42px] text-text-muted"
+                  }`}
+                >
+                  <Icon size={i === 3 ? 22 : 21} strokeWidth={2} />
+                </span>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setView("onboarding")}
+            className="mt-6 inline-flex items-center gap-2 rounded-[13px] border border-white/[0.12] bg-[#141414] px-5 py-[11px] text-[13.5px] font-semibold text-text-secondary hover:text-text-primary"
+          >
+            <ArrowLeft size={15} strokeWidth={2.4} />
+            Back to setup
+          </button>
+        </div>
+      ) : null}
+
       {/* -- Two-panel body --------------------------------------------------- */}
-      <div className="flex min-h-0 flex-1">
+      <div className={`min-h-0 flex-1 ${view === "client" ? "hidden" : "flex"}`}>
         {/* Left: scrollable form */}
         <div className="fo-scroll flex-[0_0_100%] overflow-y-auto lg:flex-[0_0_55%]">
           <div className="mx-auto max-w-[600px] px-8 py-[46px] pb-20 sm:px-14">
@@ -622,7 +682,7 @@ export function CoachOnboarding({
                     <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
                       {pub.profile_photo_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={pub.profile_photo_url} alt="" className="h-full w-full object-cover" />
+                        <img src={pub.profile_photo_url} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                       ) : (
                         initials(pub.display_name || "Coach")
                       )}
@@ -632,7 +692,7 @@ export function CoachOnboarding({
                       <input type="file" accept="image/*" onChange={onPickAvatar} className="hidden" />
                     </label>
                   </div>
-                  <p className="text-sm text-text-muted">Profile photo (optional, public)</p>
+                  <p className="text-sm text-text-muted">Profile photo (public)</p>
                 </div>
                 <Field label="Display name" required>
                   <input
@@ -667,7 +727,7 @@ export function CoachOnboarding({
                     />
                   </Field>
                 )}
-                <Field label="Legal name" hint="Optional, private">
+                <Field label="Legal name" hint="Private">
                   <input
                     value={priv.legal_name || ""}
                     onChange={(e) => setPrivate({ legal_name: e.target.value })}
@@ -772,7 +832,7 @@ export function CoachOnboarding({
                     placeholder="https://yoursite.com"
                   />
                 </Field>
-                <Field label="Total following size" hint="Optional, internal only -- across all platforms">
+                <Field label="Total following size" hint="Internal only — across all platforms">
                   <ChipRow
                     options={AUDIENCE_SIZES.map((s) => ({ value: s, label: s }))}
                     value={priv.rough_following_size || ""}
@@ -826,14 +886,6 @@ export function CoachOnboarding({
                     />
                   </div>
                 </div>
-                <Field label="Proof line" hint="Public">
-                  <input
-                    value={pub.proof_line || ""}
-                    onChange={(e) => setPublic({ proof_line: e.target.value })}
-                    placeholder="5+ years training, hypertrophy-focused, helped 100+ lifters build muscle."
-                    className={inputCls}
-                  />
-                </Field>
                 <Field label="Certifications" hint="Public">
                   <TagInput
                     items={pub.certifications || []}
@@ -941,7 +993,30 @@ export function CoachOnboarding({
               </StepShell>
             ) : null}
 
-            {isFinal && isSignup ? (
+            {isFinal && published ? (
+              <div className="mt-[30px] rounded-[18px] border border-[rgba(255,106,44,.3)] bg-[rgba(255,106,44,.07)] p-7 text-center">
+                <div className="fo-check-pop mx-auto mb-4 flex h-[62px] w-[62px] items-center justify-center rounded-full bg-primary-bright shadow-[0_12px_34px_-8px_rgba(255,106,44,.7)]">
+                  <Check size={30} className="text-white" strokeWidth={3} />
+                </div>
+                <h2 className="text-[24px] font-black tracking-[-0.5px]">You&apos;re live.</h2>
+                <p className="mx-auto mt-2 max-w-[320px] text-sm text-text-muted">
+                  Your coaching page is published. This is exactly what clients see.
+                </p>
+                <p className="mx-auto mt-3 max-w-[340px] truncate text-[12.5px] text-text-secondary">
+                  {SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}/
+                  {pub.handle.replace(/^@/, "") || "yourname"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setView("client")}
+                  className="mt-[18px] rounded-[13px] bg-primary-bright px-6 py-[13px] text-[14.5px] font-extrabold text-white transition hover:brightness-110"
+                >
+                  View client page →
+                </button>
+              </div>
+            ) : null}
+
+            {isFinal && isSignup && !published ? (
               <StepShell title="" subtitle="">
                 <div className="rounded-[16px] border border-[rgba(255,90,20,.25)] bg-[rgba(255,90,20,.06)] p-5">
                   <p className="text-[15px] font-bold text-text-primary">
@@ -990,6 +1065,7 @@ export function CoachOnboarding({
             ) : null}
 
             {/* -- Navigation ----------------------------------------------- */}
+            {published ? null : (
             <div className="mt-9 flex items-center justify-between gap-3">
               {step > 0 ? (
                 <button
@@ -1008,7 +1084,7 @@ export function CoachOnboarding({
                   type="button"
                   disabled={saving}
                   onClick={() => void finishSignup()}
-                  className="inline-flex items-center gap-2 rounded-[14px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-7 py-[13px] text-[15px] font-extrabold text-[#1a0a02] shadow-[0_8px_24px_-8px_rgba(255,90,20,.55)] disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-[14px] bg-primary-bright px-7 py-[14px] text-[15px] font-extrabold text-white shadow-[0_12px_30px_-10px_rgba(255,106,44,.6)] transition hover:brightness-110 disabled:opacity-50"
                 >
                   {saving ? "Going live…" : "Go live & enter FitFo →"}
                 </button>
@@ -1018,7 +1094,7 @@ export function CoachOnboarding({
                     type="button"
                     disabled={saving}
                     onClick={() => void finish("draft")}
-                    className="rounded-[12px] border border-border-soft px-5 py-3 text-sm font-medium text-text-primary transition hover:border-primary/40 disabled:opacity-50"
+                    className="rounded-[14px] border border-white/[0.1] px-5 py-3 text-sm font-semibold text-text-muted transition hover:border-white/[0.22] hover:text-text-primary disabled:opacity-50"
                   >
                     Save draft
                   </button>
@@ -1026,9 +1102,9 @@ export function CoachOnboarding({
                     type="button"
                     disabled={saving}
                     onClick={() => void finish("published")}
-                    className="rounded-[12px] bg-primary px-6 py-3 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-[14px] bg-primary-bright px-7 py-[14px] text-[15px] font-extrabold text-white shadow-[0_12px_30px_-10px_rgba(255,106,44,.6)] transition hover:brightness-110 disabled:opacity-50"
                   >
-                    {saving ? "Publishing…" : "Publish coach page"}
+                    {saving ? "Publishing…" : "Publish page"}
                   </button>
                 </div>
               ) : (
@@ -1036,12 +1112,13 @@ export function CoachOnboarding({
                   type="button"
                   disabled={saving}
                   onClick={() => void goNext()}
-                  className="inline-flex items-center gap-2 rounded-[14px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-7 py-[13px] text-[15px] font-extrabold text-[#1a0a02] shadow-[0_8px_24px_-8px_rgba(255,90,20,.55)] disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-[14px] bg-primary-bright px-7 py-[14px] text-[15px] font-extrabold text-white shadow-[0_12px_30px_-10px_rgba(255,106,44,.6)] transition hover:brightness-110 disabled:opacity-50"
                 >
                   {saving ? "Saving..." : "Continue →"}
                 </button>
               )}
             </div>
+            )}
           </div>
         </div>
 
@@ -1051,64 +1128,6 @@ export function CoachOnboarding({
         </div>
       </div>
 
-      {/* Mobile preview modal */}
-      {showPreview ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border-soft bg-bg p-5">
-            <CoachOnboardingPreview state={state} />
-            <button
-              type="button"
-              onClick={() => setShowPreview(false)}
-              className="mt-4 w-full rounded-xl border border-border-soft py-3 text-sm font-medium"
-            >
-              Close preview
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {published ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.82] backdrop-blur-[8px]">
-          <div className="max-w-[380px] px-6 text-center">
-            <div className="relative mx-auto mb-[22px] h-24 w-24">
-              <div
-                className="absolute inset-[-10px] rounded-full border-2 border-[rgba(255,90,20,.3)] border-t-primary"
-                style={{ animation: "fo-ring-spin 1.4s linear infinite" }}
-              />
-              <div
-                className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] text-[44px] text-[#1a0a02] shadow-[0_16px_50px_-10px_rgba(255,90,20,.6)]"
-                style={{ animation: "fo-check-pop 0.6s cubic-bezier(.22,1,.36,1) both" }}
-              >
-                ✓
-              </div>
-            </div>
-            <h2 className="text-[28px] font-black tracking-[-0.5px]">
-              You&apos;re live, {firstName}!
-            </h2>
-            <p className="mx-auto mt-3 max-w-[300px] text-[14.5px] leading-relaxed text-text-muted">
-              Your coach page is published. Copy your link, then head to your
-              profile.
-            </p>
-            <p className="mx-auto mt-3 truncate rounded-[10px] border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[13px] text-text-secondary">
-              {SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}/
-              {state.publicProfile.handle.replace(/^@/, "")}
-            </p>
-            <div className="mt-6 flex justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  const url = `${SITE_URL.replace(/\/$/, "")}/${state.publicProfile.handle.replace(/^@/, "")}`;
-                  void navigator.clipboard.writeText(url).catch(() => undefined);
-                  onComplete();
-                }}
-                className="rounded-[13px] bg-gradient-to-br from-[#ff7a3c] to-[#ff5a14] px-7 py-3 text-sm font-extrabold text-[#1a0a02]"
-              >
-                Copy link &amp; go to profile
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

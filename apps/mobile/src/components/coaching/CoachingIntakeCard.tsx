@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Text } from "../LocalizedText";
 import type { CoachingIntakeSubmission } from "../../types";
@@ -70,6 +71,7 @@ const NUTRITION: Choice[] = [
 ];
 
 interface CoachingIntakeCardProps {
+  clientId?: string | null;
   coachName: string;
   completed: boolean;
   onSubmit: (submission: CoachingIntakeSubmission) => Promise<void>;
@@ -194,6 +196,7 @@ function Field({
 }
 
 export function CoachingIntakeCard({
+  clientId = null,
   coachName,
   completed,
   onSubmit,
@@ -206,6 +209,27 @@ export function CoachingIntakeCard({
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [locallyCompleted, setLocallyCompleted] = useState(false);
+
+  const completionKey = clientId ? `fitfo.coaching-intake-complete:${clientId}` : null;
+
+  useEffect(() => {
+    let active = true;
+    setLocallyCompleted(false);
+    if (!completionKey) {
+      return () => {
+        active = false;
+      };
+    }
+    void AsyncStorage.getItem(completionKey).then((value) => {
+      if (active && value === "true") {
+        setLocallyCompleted(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [completionKey]);
 
   const updateForm = <Key extends keyof IntakeForm>(key: Key, value: IntakeForm[Key]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -268,6 +292,10 @@ export function CoachingIntakeCard({
         injuries: form.injuries.trim() || undefined,
         extra_notes: form.extraNotes.trim() || undefined,
       });
+      setLocallyCompleted(true);
+      if (completionKey) {
+        void AsyncStorage.setItem(completionKey, "true");
+      }
       setIsOpen(false);
     } catch (submissionError) {
       setError(
@@ -388,7 +416,7 @@ export function CoachingIntakeCard({
     );
   })();
 
-  if (completed) {
+  if (completed || locallyCompleted) {
     return (
       <LinearGradient
         colors={
@@ -403,9 +431,9 @@ export function CoachingIntakeCard({
         </View>
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>BRIEF RECEIVED</Text>
-          <Text style={styles.completeTitle}>Your coach has what they need</Text>
+          <Text style={styles.completeTitle}>Your plan is being prepared</Text>
           <Text style={styles.completeBody}>
-            {coachName} can now use your answers to shape your program.
+            {coachName} has your answers. Your workouts and nutrition plan usually arrive within 24–48 hours.
           </Text>
         </View>
       </LinearGradient>

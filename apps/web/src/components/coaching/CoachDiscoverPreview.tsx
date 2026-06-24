@@ -54,6 +54,8 @@ type CoachDiscoverPreviewProps = {
   headerLabel?: string;
   headerUrl?: string;
   framed?: boolean;
+  /** Render only the card body — no header label, caption, or frame. */
+  chromeless?: boolean;
 };
 
 function DiscoverProfileBody({
@@ -80,7 +82,7 @@ function DiscoverProfileBody({
       <div className="relative h-[360px] overflow-hidden rounded-b-[28px] bg-[#1E1E1E]">
         {display.photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={display.photoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={display.photoUrl} alt="" className="absolute inset-0 h-full w-full object-cover" referrerPolicy="no-referrer" />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-[#1E1E1E]">
             <span className="text-5xl font-black text-white/10">{initialsFrom(heroName)}</span>
@@ -248,24 +250,26 @@ function DiscoverProfileBody({
           )}
         </div>
 
-        <div className="mt-6">
-          <p
-            className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
-            style={{ color: MOBILE.textMuted }}
-          >
-            Best for
-          </p>
-          <div className="mt-2 flex flex-col gap-2">
-            {display.bestFor.map((item) => (
-              <div key={item} className="flex items-start gap-2">
-                <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
-                <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
-                  {item}
-                </span>
-              </div>
-            ))}
+        {display.bestFor.length > 0 ? (
+          <div className="mt-6">
+            <p
+              className="text-[11px] font-extrabold uppercase tracking-[1.4px]"
+              style={{ color: MOBILE.textMuted }}
+            >
+              Best for
+            </p>
+            <div className="mt-2 flex flex-col gap-2">
+              {display.bestFor.map((item) => (
+                <div key={item} className="flex items-start gap-2">
+                  <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.success }} strokeWidth={3} />
+                  <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
+                    {item}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         {display.showNotBestFor && display.notBestFor.length > 0 ? (
           <div className="mt-5">
@@ -286,18 +290,45 @@ function DiscoverProfileBody({
           </div>
         ) : null}
 
+        {display.trustStats.length > 0 ? (
+          <div
+            className="mt-6 overflow-hidden rounded-[14px]"
+            style={{ backgroundColor: MOBILE.surfaceMuted }}
+          >
+            <table className="w-full border-collapse">
+              <tbody>
+                {display.trustStats.map((row, index) => (
+                  <tr
+                    key={row.label}
+                    style={{
+                      borderTop: index > 0 ? `1px solid ${MOBILE.borderSoft}` : undefined,
+                    }}
+                  >
+                    <td
+                      className="px-4 py-3 text-[13px] leading-snug"
+                      style={{ color: MOBILE.textSecondary }}
+                    >
+                      {row.label}
+                    </td>
+                    <td
+                      className="px-4 py-3 text-right text-[13px] font-extrabold leading-snug"
+                      style={{ color: MOBILE.primary }}
+                    >
+                      {row.value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
         {display.trustSignals.length > 0 ? (
-          <div className="mt-6 grid grid-cols-3 gap-3">
+          <div className="mt-4 flex flex-col gap-2">
             {display.trustSignals.map((signal) => (
-              <div
-                key={signal}
-                className="rounded-[14px] px-2 py-3 text-center"
-                style={{ backgroundColor: MOBILE.surfaceMuted }}
-              >
-                <span
-                  className="text-[13px] font-extrabold leading-snug"
-                  style={{ color: MOBILE.primary }}
-                >
+              <div key={signal} className="flex items-start gap-2">
+                <Check size={14} className="mt-0.5 shrink-0" style={{ color: MOBILE.primary }} strokeWidth={3} />
+                <span className="text-[14px] leading-5" style={{ color: MOBILE.textSecondary }}>
                   {signal}
                 </span>
               </div>
@@ -358,12 +389,15 @@ export function CoachDiscoverPreview({
   headerLabel = "Live preview",
   headerUrl,
   framed = true,
+  chromeless = false,
 }: CoachDiscoverPreviewProps) {
   const display = buildCoachDisplayProfile(input);
 
   const inner = (
     <DiscoverProfileBody display={display} input={input} isDraft={isDraft} />
   );
+
+  if (chromeless) return inner;
 
   return (
     <div className="w-full max-w-[390px]">

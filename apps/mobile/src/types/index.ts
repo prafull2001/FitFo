@@ -222,6 +222,23 @@ export interface CoachingProgram {
   status: string;
   weeks: CoachingProgramWeek[];
 }
+export interface CoachingPlanDelivery {
+  id?: string | null;
+  status: "queued" | "generating" | "ready" | "failed" | string;
+  kind?: "initial" | "revision" | string | null;
+  deliver_at?: string | null;
+  delivered_at?: string | null;
+  nutrition_plan?: {
+    calories?: number | null;
+    protein_g?: number | null;
+    carbs_g?: number | null;
+    fat_g?: number | null;
+    water_oz?: number | null;
+  } | null;
+  nutrition_markdown?: string | null;
+  change_pending?: boolean;
+  change_request?: string | null;
+}
 export interface CoachingClientMe {
   linked: boolean;
   my_username?: string | null;
@@ -242,6 +259,7 @@ export interface CoachingClientMe {
     intake_completed_at?: string | null;
   } | null;
   program?: CoachingProgram | null;
+  plan_delivery?: CoachingPlanDelivery | null;
   current_week?: number | null;
   recent_sessions?: { id: string; day?: number | null; completed_at: string | null }[];
   recent_checkins?: {

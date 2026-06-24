@@ -44,11 +44,18 @@ export interface CoachDisplayInput {
   priceCents?: number | null;
   pricingModel?: string | null;
   workoutCount?: number;
+  /** When true, omit generic best-for fallbacks (onboarding live preview). */
+  skipDefaultBestFor?: boolean;
 }
 
 export interface CoachDisplayTestimonial {
   quote: string;
   author: string;
+}
+
+export interface CoachTrustStat {
+  label: string;
+  value: string;
 }
 
 export interface CoachDisplayProfile {
@@ -64,6 +71,9 @@ export interface CoachDisplayProfile {
   aboutTraits: string[];
   bestFor: string[];
   notBestFor: string[];
+  /** Structured coaching stats (years, clients) for table rendering. */
+  trustStats: CoachTrustStat[];
+  /** Free-form trust chips (certifications, proof line). */
   trustSignals: string[];
   testimonials: CoachDisplayTestimonial[];
   primaryCta: string;
@@ -132,24 +142,35 @@ function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || "Coach";
 }
 
+function buildTrustStats(pub: CoachPublicProfileJson): CoachTrustStat[] {
+  const stats: CoachTrustStat[] = [];
+  if (pub.years_coaching && pub.years_coaching > 0) {
+    stats.push({
+      label: "Coaching experience",
+      value: `${pub.years_coaching}+ years`,
+    });
+  }
+  if (pub.clients_helped && pub.clients_helped > 0) {
+    stats.push({
+      label: "Clients coached",
+      value: `${pub.clients_helped}+`,
+    });
+  }
+  if (pub.years_training && pub.years_training > 0) {
+    stats.push({
+      label: "Training",
+      value: `${pub.years_training}+ years`,
+    });
+  }
+  return stats;
+}
+
 function buildTrustSignals(pub: CoachPublicProfileJson): string[] {
   const signals: string[] = [];
-  // Certifications first — they're the credentials the coach explicitly entered.
+  // Certifications — credentials the coach explicitly entered.
   for (const cert of pub.certifications ?? []) {
     const trimmed = cert.trim();
     if (trimmed) signals.push(trimmed);
-  }
-  if (pub.years_coaching && pub.years_coaching > 0) {
-    signals.push(`${pub.years_coaching}+ years coaching experience`);
-  }
-  if (pub.clients_helped && pub.clients_helped > 0) {
-    signals.push(`${pub.clients_helped}+ clients coached`);
-  }
-  if (pub.years_training && pub.years_training > 0) {
-    signals.push(`${pub.years_training}+ years training`);
-  }
-  if (pub.proof_line?.trim()) {
-    signals.push(pub.proof_line.trim());
   }
   return signals.slice(0, 6);
 }
@@ -221,7 +242,9 @@ export function buildCoachDisplayProfile(input: CoachDisplayInput): CoachDisplay
   const bestFor =
     pub.best_for?.length && pub.best_for.some((item) => item.trim())
       ? pub.best_for.filter((item) => item.trim()).slice(0, 6)
-      : defaultBestFor(specialtyLabel);
+      : input.skipDefaultBestFor
+        ? []
+        : defaultBestFor(specialtyLabel);
 
   const showNotBestFor = Boolean(pub.show_not_best_for_publicly);
   const notBestFor = showNotBestFor
@@ -249,6 +272,7 @@ export function buildCoachDisplayProfile(input: CoachDisplayInput): CoachDisplay
     aboutTraits,
     bestFor,
     notBestFor,
+    trustStats: buildTrustStats(pub),
     trustSignals: buildTrustSignals(pub),
     testimonials: parseTestimonials(pub.testimonials),
     primaryCta,

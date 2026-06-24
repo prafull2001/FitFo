@@ -24,6 +24,7 @@ export function CoachOnboardingPreview({ state }: { state: CoachOnboardingWizard
         priceCents: state.offer.price_cents,
         pricingModel: state.offer.pricing_model,
         workoutCount: 0,
+        skipDefaultBestFor: true,
       }}
     />
   );
