@@ -8,6 +8,7 @@ these; this module is the only place that joins Whop ids to coach/client ids.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -18,7 +19,8 @@ _LOG = logging.getLogger(__name__)
 
 _ROOM_SELECT = (
     "id, coach_id, client_id, name, room_type, whop_channel_type, "
-    "whop_experience_id, whop_channel_id, archived_at, created_at, updated_at"
+    "whop_experience_id, whop_channel_id, whop_community_user_id, "
+    "archived_at, created_at, updated_at"
 )
 
 
@@ -73,7 +75,52 @@ def list_rooms(coach_id: str) -> List[Dict[str, Any]]:
         .order("created_at", desc=True)
         .execute()
     )
-    return res.data or []
+    rooms = res.data or []
+    # Heal legacy experience-backed rooms so the embedded ChatElement can load.
+    return [_ensure_room_accessible(room) for room in rooms]
+
+
+def _coach_room_member(coach_id: str, *, slug: str) -> str:
+    """Mint a silent placeholder member so a coach room is a loadable Whop DM.
+
+    Whop Chat *experiences* are only readable by users with access to the product
+    that contains them — which we never grant — so the embedded ChatElement hangs
+    on its loading skeleton forever. A DM is member-gated and loads, but Whop keys
+    a DM by its exact participant set and requires at least two members. We mint
+    one unique placeholder per room (``slug``) so the coach is a real member and
+    each room stays a distinct channel.
+    """
+    coach = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("email")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    coach_email = str(coach[0].get("email") or "") if coach else ""
+    local, separator, domain = coach_email.partition("@")
+    if not local or not separator or not domain:
+        raise whop_chat.WhopChatError("coach_email_missing_for_room")
+    return whop_chat.ensure_whop_user(
+        email=f"{local}+room-{slug}@{domain}",
+        name="FitFo Room",
+        fitfo_id=f"room:{coach_id}:{slug}",
+    )
+
+
+def _provision_room_channel(coach_id: str, *, name: str) -> Dict[str, str]:
+    """Create a member-accessible Whop DM channel owned by the coach."""
+    coach_user_id = ensure_coach_whop_user(coach_id)
+    slug = uuid.uuid4().hex[:12]
+    placeholder_id = _coach_room_member(coach_id, slug=slug)
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, placeholder_id],
+        name=(name or "Chat").strip(),
+    )
+    return {"channel_id": channel_id, "placeholder_id": placeholder_id}
 
 
 def create_room(
@@ -83,23 +130,63 @@ def create_room(
     room_type: str = "group",
     client_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Create a Whop Chat channel and persist it as a room for this coach."""
-    created = whop_chat.create_chat_channel(name=name)
+    """Create a member-accessible Whop DM room the coach can actually open."""
+    created = _provision_room_channel(coach_id, name=name)
 
     supa = get_coaching_supabase()
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
         "name": (name or "Chat").strip(),
         "room_type": room_type,
-        "whop_channel_type": "channel",
-        "whop_experience_id": created["experience_id"],
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
         "whop_channel_id": created["channel_id"],
+        "whop_community_user_id": created["placeholder_id"],
         "client_id": client_id,
         "updated_at": _now(),
     }
     res = supa.table("coaching_chat_rooms").insert(payload).execute()
     rows = res.data or []
     return rows[0] if rows else payload
+
+
+def _ensure_room_accessible(room: Dict[str, Any]) -> Dict[str, Any]:
+    """Upgrade a legacy experience-backed room to a member DM, once.
+
+    Rooms created before the DM switch point at a Whop Chat *experience* the coach
+    can't read, so they never load. Re-provision them as a coach-owned DM and
+    persist the new channel. Best-effort: if Whop is unreachable we return the row
+    untouched so listing still succeeds.
+    """
+    if room.get("whop_channel_type") not in (None, "", "channel"):
+        return room
+    coach_id = str(room.get("coach_id") or "")
+    room_id = room.get("id")
+    if not coach_id or not room_id:
+        return room
+    try:
+        created = _provision_room_channel(coach_id, name=str(room.get("name") or "Chat"))
+    except Exception as exc:  # noqa: BLE001 — keep listing resilient
+        _LOG.warning("chat_room_upgrade_failed room=%s: %s", room_id, exc)
+        return room
+
+    updates = {
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
+        "whop_channel_id": created["channel_id"],
+        "whop_community_user_id": created["placeholder_id"],
+        "updated_at": _now(),
+    }
+    res = (
+        get_coaching_supabase()
+        .table("coaching_chat_rooms")
+        .update(updates)
+        .eq("id", room_id)
+        .eq("coach_id", coach_id)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else {**room, **updates}
 
 
 def archive_room(coach_id: str, room_id: str) -> bool:
