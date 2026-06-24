@@ -45,16 +45,24 @@ def list_client_programs(client_id: str) -> List[Dict[str, Any]]:
 
 
 def list_templates(coach_id: str) -> List[Dict[str, Any]]:
+    """Templates a coach can start from: their own plus the global starter library.
+
+    Global starters (``coach_id IS NULL``) are seeded by migration so a brand-new
+    coach always has ready-made plans to assign or customize. They surface first.
+    """
     res = (
         get_coaching_supabase()
         .table("coaching_programs")
         .select(PROGRAM_COLS)
-        .eq("coach_id", coach_id)
         .eq("is_template", True)
+        .or_(f"coach_id.eq.{coach_id},coach_id.is.null")
         .order("created_at", desc=True)
         .execute()
     )
-    return list(res.data or [])
+    rows = list(res.data or [])
+    # Global starters (coach_id None) first, then the coach's own templates.
+    rows.sort(key=lambda r: (r.get("coach_id") is not None, r.get("created_at") or ""))
+    return rows
 
 
 def get_program(program_id: str) -> Optional[Dict[str, Any]]:
@@ -134,8 +142,10 @@ def assign_template_to_client(
     template = get_program(template_id)
     if template is None or not template.get("is_template"):
         raise LookupError("template_not_found")
-    if str(template.get("coach_id")) != str(coach_id):
-        # A coach may only assign their own templates.
+    template_coach = template.get("coach_id")
+    if template_coach is not None and str(template_coach) != str(coach_id):
+        # A coach may assign their own templates or the global starter library
+        # (coach_id is null), but never another coach's private templates.
         raise PermissionError("not_your_template")
 
     weeks = template.get("weeks") or []

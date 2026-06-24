@@ -40,6 +40,9 @@ class _Query:
     def eq(self, *_a, **_k):
         return self
 
+    def or_(self, *_a, **_k):
+        return self
+
     def order(self, *_a, **_k):
         return self
 
@@ -123,6 +126,17 @@ class CoachingProgramsTests(unittest.TestCase):
         resp = self.client.get("/coaching/programs?templates=1")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.json()["templates"]), 1)
+
+    def test_list_templates_surfaces_global_starters_first(self):
+        # Global starters (coach_id None) should sort ahead of the coach's own.
+        self.store["rows"] = [
+            {"id": "own", "name": "My PPL", "is_template": True, "coach_id": "coach-1"},
+            {"id": "global", "name": "Mass 4-Day", "is_template": True, "coach_id": None},
+        ]
+        resp = self.client.get("/coaching/programs?templates=1")
+        self.assertEqual(resp.status_code, 200)
+        templates = resp.json()["templates"]
+        self.assertEqual(templates[0]["id"], "global")
 
 
 if __name__ == "__main__":

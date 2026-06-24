@@ -6,17 +6,21 @@ import {
   ArrowRight,
   Check,
   CircleCheck,
+  LayoutTemplate,
   Plus,
   Search,
   Trash2,
   Users,
+  Wand2,
   X,
 } from "lucide-react";
 
 import {
+  assignTemplate,
   createProgram,
   fetchClientDeepDive,
   fetchClientPrograms,
+  fetchTemplates,
   updateProgram,
   type ClientDeepDive,
   type CoachProgram,
@@ -97,6 +101,18 @@ function titleCase(s: string): string {
   return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
+function templateMeta(t: CoachProgram): string {
+  const weeks = t.weeks?.length ?? 0;
+  const days = t.weeks?.[0]?.workouts?.length ?? 0;
+  if (!weeks) return "Template";
+  return `${weeks} week${weeks === 1 ? "" : "s"} · ${days} day${days === 1 ? "" : "s"}/wk`;
+}
+
+/** Global starter templates (coach_id null) are the seeded library everyone gets. */
+function isStarter(t: CoachProgram): boolean {
+  return !t.coach_id;
+}
+
 function scaffold(weeks: number, daysPerWeek: number): DraftWeek[] {
   return Array.from({ length: Math.max(1, weeks) }, (_, wi) => ({
     label: `Week ${wi + 1}`,
@@ -171,9 +187,23 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const diveCache = useRef<Map<string, ClientDeepDive>>(new Map());
   const [draft, setDraft] = useState<Draft>({ id: null, name: "", description: "", weeks: [] });
   const [activeWeek, setActiveWeek] = useState(0);
+  const [templates, setTemplates] = useState<CoachProgram[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Templates (global starter library + the coach's own) power the template-led path.
+  useEffect(() => {
+    let cancelled = false;
+    fetchTemplates()
+      .then((r) => {
+        if (!cancelled) setTemplates(r.templates);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!clientId) {
@@ -242,6 +272,54 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       name: "",
       description: "",
       weeks: scaffold(weeksCount, daysPerWeek),
+    });
+    setActiveWeek(0);
+    setStep("build");
+  };
+
+  // Template-led, one tap: clone a starter into the client's active program.
+  const assignStarter = async (template: CoachProgram) => {
+    if (saving) return;
+    if (!clientId) {
+      setError("Pick a client first.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await assignTemplate({ template_id: template.id, client_id: clientId });
+      setDraft({
+        id: created.id,
+        name: created.name,
+        description: created.description ?? "",
+        weeks: programToWeeks(created),
+      });
+      try {
+        const r = await fetchClientPrograms(clientId);
+        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
+      } catch {
+        // Non-blocking.
+      }
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to send program.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Template-led, then tweak: load the starter into the editor as a fresh draft.
+  const customizeStarter = (template: CoachProgram) => {
+    setError(null);
+    if (!clientId) {
+      setError("Pick a client first.");
+      return;
+    }
+    setDraft({
+      id: null,
+      name: template.name,
+      description: template.description ?? "",
+      weeks: programToWeeks(template),
     });
     setActiveWeek(0);
     setStep("build");
@@ -355,8 +433,12 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           existingActive={existingActive}
           clientDive={clientDive}
           diveLoading={diveLoading}
+          templates={templates}
+          saving={saving}
           onEditExisting={editExisting}
           onBegin={beginBuild}
+          onAssignStarter={(t) => void assignStarter(t)}
+          onCustomizeStarter={customizeStarter}
         />
       ) : step === "build" ? (
         <BuildStep
@@ -444,6 +526,8 @@ function Stepper({ step }: { step: Step }) {
   );
 }
 
+type Approach = "" | "custom" | "template";
+
 function StartStep(props: {
   clients: CohortClient[];
   clientId: string;
@@ -455,8 +539,12 @@ function StartStep(props: {
   existingActive: CoachProgram | null;
   clientDive: ClientDeepDive | null;
   diveLoading: boolean;
+  templates: CoachProgram[];
+  saving: boolean;
   onEditExisting: () => void;
   onBegin: () => void;
+  onAssignStarter: (t: CoachProgram) => void;
+  onCustomizeStarter: (t: CoachProgram) => void;
 }) {
   const {
     clients,
@@ -469,10 +557,15 @@ function StartStep(props: {
     existingActive,
     clientDive,
     diveLoading,
+    templates,
+    saving,
     onEditExisting,
     onBegin,
+    onAssignStarter,
+    onCustomizeStarter,
   } = props;
 
+  const [approach, setApproach] = useState<Approach>("");
   const [clientQuery, setClientQuery] = useState("");
   const noClients = clients.length === 0;
   const filteredClients = useMemo(() => {
@@ -486,19 +579,52 @@ function StartStep(props: {
   const selectedClient = clients.find((c) => c.id === clientId) ?? null;
   // Client-first: a plan only takes shape once we know who it's for.
   const showBuildOptions = Boolean(clientId);
+  const clientName = selectedClient ? clientLabel(selectedClient) : "your client";
 
-  const planLengthSection = (
+  const changeApproach = (
+    <button
+      type="button"
+      onClick={() => setApproach("")}
+      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-text-muted transition hover:text-text-primary"
+    >
+      <ArrowLeft size={14} /> Change approach
+    </button>
+  );
+
+  // Step 2: how do they want to build it? Custom when they know, template when they don't.
+  const approachChooser = (
+    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      <ApproachCard
+        icon={<Wand2 size={20} strokeWidth={1.8} />}
+        title="Personalized protocol"
+        subtitle={`Build ${clientName}'s plan from scratch around their data.`}
+        onClick={() => setApproach("custom")}
+      />
+      <ApproachCard
+        icon={<LayoutTemplate size={20} strokeWidth={1.8} />}
+        title="Starter template"
+        subtitle="Pick a ready-made plan. Send as-is or tweak it first."
+        onClick={() => setApproach("template")}
+      />
+    </div>
+  );
+
+  const customSection = (
     <div className={panelCard}>
-      <h3
-        className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        Plan length
-      </h3>
-      <p className="mt-1 text-[13.5px] text-text-muted">
-        Set the shape of {selectedClient ? `${clientLabel(selectedClient)}'s` : "the"} plan. You&apos;ll
-        edit every week and day next.
-      </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3
+            className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Plan length
+          </h3>
+          <p className="mt-1 text-[13.5px] text-text-muted">
+            Set the shape of {clientName}&apos;s plan. You&apos;ll edit every week and day next.
+          </p>
+        </div>
+        {changeApproach}
+      </div>
 
       <div className="mt-6 flex flex-wrap items-end gap-5">
         <NumberStepper label="Weeks" max={24} min={1} onChange={setWeeksCount} value={weeksCount} />
@@ -518,6 +644,85 @@ function StartStep(props: {
           . Edit everything next.
         </p>
       </div>
+
+      <div className="mt-6 flex justify-end">
+        <button type="button" onClick={onBegin} className={primaryBtn}>
+          Start building
+          <ArrowRight size={18} strokeWidth={2.2} />
+        </button>
+      </div>
+    </div>
+  );
+
+  const templateSection = (
+    <div className={panelCard}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3
+            className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Starter templates
+          </h3>
+          <p className="mt-1 text-[13.5px] text-text-muted">
+            Send one straight to {clientName}, or customize it first.
+          </p>
+        </div>
+        {changeApproach}
+      </div>
+
+      {templates.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-dashed border-border-soft px-5 py-6 text-center text-[13.5px] text-text-muted">
+          No templates yet. Use a personalized protocol instead.
+        </p>
+      ) : (
+        <div className="mt-4 flex flex-col gap-2.5">
+          {templates.map((t) => (
+            <div
+              key={t.id}
+              className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft bg-bg px-3.5 py-3"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-surface-muted text-text-muted">
+                <LayoutTemplate size={17} strokeWidth={1.7} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[14.5px] font-semibold text-text-primary">
+                    {t.name}
+                  </span>
+                  {isStarter(t) ? (
+                    <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-primary-bright">
+                      Starter
+                    </span>
+                  ) : null}
+                </span>
+                <span className="block truncate text-[12.5px] text-text-muted">
+                  {templateMeta(t)}
+                </span>
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCustomizeStarter(t)}
+                  disabled={saving}
+                  className="rounded-[10px] border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-50"
+                >
+                  Customize
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAssignStarter(t)}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-1.5 text-[13px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? "Sending…" : "Send"}
+                  {!saving ? <ArrowRight size={15} strokeWidth={2.4} /> : null}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -639,17 +844,47 @@ function StartStep(props: {
         </>
       )}
 
-      {showBuildOptions ? planLengthSection : null}
-
       {showBuildOptions ? (
-        <div className="flex flex-wrap items-center justify-end gap-3 pb-2">
-          <button type="button" onClick={onBegin} className={primaryBtn}>
-            Start building
-            <ArrowRight size={18} strokeWidth={2.2} />
-          </button>
+        <div className="pb-2">
+          {approach === "" ? approachChooser : approach === "custom" ? customSection : templateSection}
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ApproachCard(props: {
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      className="group flex flex-col gap-3 rounded-3xl border border-border-soft bg-surface p-6 text-left transition hover:border-primary/40 hover:bg-primary/4"
+    >
+      <span className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-secondary transition group-hover:bg-primary/15 group-hover:text-primary-bright">
+        {props.icon}
+      </span>
+      <span>
+        <span
+          className="flex items-center gap-1.5 text-[17px] font-semibold text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {props.title}
+          <ArrowRight
+            size={17}
+            strokeWidth={2.2}
+            className="text-text-muted transition group-hover:translate-x-0.5 group-hover:text-primary-bright"
+          />
+        </span>
+        <span className="mt-1 block text-[13.5px] leading-relaxed text-text-muted">
+          {props.subtitle}
+        </span>
+      </span>
+    </button>
   );
 }
 
