@@ -37,6 +37,7 @@ import {
   getCoachToken,
   linkClientProfile,
   markCoachNotificationsRead,
+  saveCoachOnboarding,
   searchFitfoProfiles,
   unlinkClientProfile,
   updateCoachPassword,
@@ -47,6 +48,8 @@ import {
   type ClientMobileProfile,
   type CoachNotification,
   type CoachOnboarding as CoachOnboardingData,
+  type CoachOnboardingUpdate,
+  type CoachPublicProfileData,
   type CoachProfile,
   type CohortClient,
   type ProfileSearchResult,
@@ -57,6 +60,7 @@ import { CoachPresaleCard } from "./CoachPresaleCard";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { CoachShareLink } from "./CoachShareLink";
+import { Field, TagInput, TextList, ToggleField, inputCls } from "./coachOnboardingUi";
 
 type View = "overview" | "clients" | "messages" | "calls" | "settings";
 
@@ -167,7 +171,7 @@ export function CoachDashboard() {
       <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
         <form
           onSubmit={submitLogin}
-          className="w-full max-w-sm rounded-2xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
+          className="w-full max-w-sm rounded-xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
         >
           <div className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -416,7 +420,7 @@ export function CoachDashboard() {
           </div>
         </header>
 
-        <main className="flex-1 px-5 py-7 sm:px-8">
+        <main className="flex-1 px-3 py-5 sm:px-5">
           <div className="mx-auto max-w-6xl">
             {selected ? (
               <ClientProfileScreen
@@ -456,7 +460,7 @@ export function CoachDashboard() {
                 }
               />
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
                 <CoachSettingsPanel
                   coach={overview.coach}
@@ -550,7 +554,7 @@ function NotificationsBell({
         ) : null}
       </button>
       {open ? (
-        <div className="absolute right-0 top-11 z-30 w-80 overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-2xl">
+        <div className="absolute right-0 top-11 z-30 w-80 overflow-hidden rounded-xl border border-border-soft bg-surface shadow-2xl">
           <div className="border-b border-border-soft px-4 py-3">
             <p className="text-sm font-bold text-text-primary">Notifications</p>
           </div>
@@ -606,7 +610,7 @@ function ClientsTable({
   onPick: (c: CohortClient) => void;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="text-text-muted">
@@ -819,7 +823,7 @@ function ClientProfileScreen({
 
 function ProfileCard({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface p-5">
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
       {title ? (
         <h3 className="mb-3 text-sm font-semibold text-text-primary">{title}</h3>
       ) : null}
@@ -1666,27 +1670,15 @@ function CoachCallsPanel({
       {loading ? (
         <p className="text-text-muted">Loading…</p>
       ) : (
-        <form onSubmit={submit} className="space-y-6">
-          <section className="rounded-2xl border border-border-soft bg-surface p-6">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-                className="mt-0.5 h-5 w-5 accent-primary"
-              />
-              <span>
-                <span className="block text-sm font-semibold text-text-primary">
-                  Offer calls to clients
-                </span>
-                <span className="mt-0.5 block text-xs text-text-muted">
-                  When on, your booking link and note are ready to show clients.
-                </span>
-              </span>
-            </label>
-          </section>
+        <form onSubmit={submit} className="space-y-4">
+          <ToggleField
+            label="Offer calls to clients"
+            hint="When on, your booking link and note are ready to show clients."
+            checked={enabled}
+            onChange={setEnabled}
+          />
 
-          <section className="rounded-2xl border border-border-soft bg-surface p-6">
+          <section className="rounded-xl border border-border-soft bg-surface p-5">
             <label className="block text-xs font-medium text-text-secondary">
               Booking link
               <input
@@ -1870,12 +1862,12 @@ function CoachSettingsPanel({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       {/* Editor */}
-      <form onSubmit={submit} className="space-y-6">
+      <form onSubmit={submit} className="space-y-4">
         {/* Shareable link-in-bio storefront URL */}
         <CoachShareLink handle={coachField(coach.handle)} />
 
         {/* Avatar + stats */}
-        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <section className="rounded-xl border border-border-soft bg-surface p-5">
           <div className="flex items-center gap-5">
             <div className="relative">
               <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
@@ -1907,7 +1899,7 @@ function CoachSettingsPanel({
           </div>
         </section>
 
-        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <section className="rounded-xl border border-border-soft bg-surface p-5">
           <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
           <p className="mt-1 text-sm text-text-muted">
             This is how you show up to clients in the app.
@@ -1982,10 +1974,14 @@ function CoachSettingsPanel({
         </section>
 
         {onboarding ? (
-          <OnboardingSummary handle={coachField(coach.handle)} onboarding={onboarding} />
+          <OnboardingSummary
+            handle={coachField(coach.handle)}
+            onboarding={onboarding}
+            onChange={setOnboarding}
+          />
         ) : null}
 
-        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+        <section className="rounded-xl border border-border-soft bg-surface p-5">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
           <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
 
@@ -2052,94 +2048,150 @@ function ProfileStat({ label, value }: { label: string; value: number }) {
   );
 }
 
-function fmtPriceCents(cents?: number | null): string | null {
-  if (!cents || cents <= 0) return null;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
-  }).format(cents / 100);
-}
-
-function Pill({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded-full border border-border-soft bg-surface-muted px-2.5 py-1 text-[12px] text-text-secondary">
-      {children}
-    </span>
-  );
-}
-
-function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
-      <div className="mt-1 text-sm text-text-secondary">{children}</div>
-    </div>
-  );
-}
-
 /**
- * Read-only recap of everything captured during onboarding so a coach can
- * confirm what clients see on their public page (fitfo.app/<handle>). Edit the
- * deeper fields by re-running onboarding; the basics above save inline.
+ * Editable version of the public sales-page fields captured during onboarding.
+ * Coaches can change price, promise, who-it's-for, experience badges, etc.
+ * inline here (saved via /me/onboarding) instead of re-running the wizard.
  */
 function OnboardingSummary({
   handle,
   onboarding,
+  onChange,
 }: {
   handle: string;
   onboarding: CoachOnboardingData;
+  onChange: (next: CoachOnboardingData) => void;
 }) {
   const pub = onboarding.coach_public_profile ?? undefined;
-
   const offers =
     onboarding.offers && onboarding.offers.length
       ? onboarding.offers
       : onboarding.coach_offer
         ? [onboarding.coach_offer]
         : [];
-
-  const specialties =
-    pub?.training_specialties?.filter(Boolean) ?? onboarding.specialties?.filter(Boolean) ?? [];
-  const bestFor = pub?.best_for?.filter(Boolean) ?? [];
-  const certifications = pub?.certifications?.filter(Boolean) ?? [];
-  const testimonials = pub?.testimonials?.filter(Boolean) ?? [];
-  const promise = pub?.one_line_promise || onboarding.one_line_promise || undefined;
-  const idealClient = pub?.ideal_client || onboarding.who_you_help || undefined;
-  const proofLine = pub?.proof_line || undefined;
-
-  const stats = [
-    pub?.years_coaching ? `${pub.years_coaching}+ yrs coaching` : null,
-    pub?.years_training ? `${pub.years_training}+ yrs training` : null,
-    pub?.clients_helped ? `${pub.clients_helped}+ clients helped` : null,
-  ].filter(Boolean) as string[];
-
   const social = pub?.social_links ?? {};
-  const socialLinks = [
-    social.instagram_url && { label: "Instagram", href: social.instagram_url },
-    social.tiktok_url && { label: "TikTok", href: social.tiktok_url },
-    social.youtube_url && { label: "YouTube", href: social.youtube_url },
-    social.website_url && { label: "Website", href: social.website_url },
-  ].filter(Boolean) as { label: string; href: string }[];
 
-  const hasAnything =
-    offers.length > 0 ||
-    specialties.length > 0 ||
-    bestFor.length > 0 ||
-    certifications.length > 0 ||
-    testimonials.length > 0 ||
-    socialLinks.length > 0 ||
-    stats.length > 0 ||
-    Boolean(promise || idealClient || proofLine);
+  const [price, setPrice] = useState(() => {
+    const cents = offers[0]?.price_cents;
+    return cents && cents > 0 ? String(Math.round(cents / 100)) : "";
+  });
+  const [promise, setPromise] = useState(
+    pub?.one_line_promise || onboarding.one_line_promise || "",
+  );
+  const [idealClient, setIdealClient] = useState(
+    pub?.ideal_client || onboarding.who_you_help || "",
+  );
+  const [proofLine, setProofLine] = useState(pub?.proof_line || "");
+  const [specialties, setSpecialties] = useState<string[]>(
+    pub?.training_specialties?.filter(Boolean) ??
+      onboarding.specialties?.filter(Boolean) ??
+      [],
+  );
+  const [bestFor, setBestFor] = useState<string[]>(pub?.best_for?.filter(Boolean) ?? []);
+  const [certifications, setCertifications] = useState<string[]>(
+    pub?.certifications?.filter(Boolean) ?? [],
+  );
+  const [testimonials, setTestimonials] = useState<string[]>(
+    pub?.testimonials?.filter(Boolean) ?? [],
+  );
+  const [yearsCoaching, setYearsCoaching] = useState(
+    pub?.years_coaching != null ? String(pub.years_coaching) : "",
+  );
+  const [yearsTraining, setYearsTraining] = useState(
+    pub?.years_training != null ? String(pub.years_training) : "",
+  );
+  const [clientsHelped, setClientsHelped] = useState(
+    pub?.clients_helped != null ? String(pub.clients_helped) : "",
+  );
+  const [instagram, setInstagram] = useState(social.instagram_url ?? "");
+  const [tiktok, setTiktok] = useState(social.tiktok_url ?? "");
+  const [youtube, setYoutube] = useState(social.youtube_url ?? "");
+  const [website, setWebsite] = useState(social.website_url ?? "");
 
-  if (!hasAnything) return null;
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const cleanHandle = handle.replace(/^@/, "").trim();
 
+  const numOrNull = (v: string): number | null => {
+    const trimmed = v.trim();
+    const n = Number(trimmed);
+    return trimmed && Number.isFinite(n) ? n : null;
+  };
+  const trimOrUndef = (v: string) => (v.trim() ? v.trim() : undefined);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const socialLinks: NonNullable<CoachPublicProfileData["social_links"]> = {};
+      if (instagram.trim()) socialLinks.instagram_url = instagram.trim();
+      if (tiktok.trim()) socialLinks.tiktok_url = tiktok.trim();
+      if (youtube.trim()) socialLinks.youtube_url = youtube.trim();
+      if (website.trim()) socialLinks.website_url = website.trim();
+
+      const cleanSpecialties = specialties.map((s) => s.trim()).filter(Boolean);
+      const cleanBestFor = bestFor.map((s) => s.trim()).filter(Boolean);
+      const cleanCerts = certifications.map((s) => s.trim()).filter(Boolean);
+      const cleanTestimonials = testimonials.map((s) => s.trim()).filter(Boolean);
+
+      const nextPub: CoachPublicProfileData = {
+        ...(pub ?? {}),
+        one_line_promise: trimOrUndef(promise),
+        ideal_client: trimOrUndef(idealClient),
+        proof_line: trimOrUndef(proofLine),
+        training_specialties: cleanSpecialties,
+        best_for: cleanBestFor,
+        certifications: cleanCerts,
+        testimonials: cleanTestimonials,
+        years_coaching: numOrNull(yearsCoaching),
+        years_training: numOrNull(yearsTraining),
+        clients_helped: numOrNull(clientsHelped),
+        social_links: socialLinks,
+      };
+
+      const patch: CoachOnboardingUpdate = {
+        coach_public_profile: nextPub,
+        one_line_promise: trimOrUndef(promise),
+        ideal_client: trimOrUndef(idealClient),
+        specialties: cleanSpecialties,
+        best_for: cleanBestFor,
+        testimonials: cleanTestimonials,
+      };
+
+      const dollars = numOrNull(price);
+      if (dollars != null && dollars > 0) {
+        const priceCents = Math.round(dollars * 100);
+        if (offers.length) {
+          patch.offers = offers.map((o, i) =>
+            i === 0 ? { ...o, price_cents: priceCents } : o,
+          );
+        } else {
+          patch.coach_offer = {
+            ...(onboarding.coach_offer ?? {}),
+            price_cents: priceCents,
+          };
+        }
+      }
+
+      const res = await saveCoachOnboarding(patch);
+      onChange(res.onboarding);
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your sales page.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface p-6">
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">From your onboarding</h2>
+        <h2 className="text-sm font-semibold text-text-primary">Your sales page</h2>
         {cleanHandle ? (
           <a
             href={`/${cleanHandle}`}
@@ -2152,103 +2204,162 @@ function OnboardingSummary({
         ) : null}
       </div>
       <p className="mt-1 text-sm text-text-muted">
-        This is what clients see on your sales page. Re-run onboarding to change it.
+        This is what clients see on your public page. Edits save here — no need to
+        re-run onboarding.
       </p>
 
-      <div className="mt-5 space-y-5">
-        {(() => {
-          const topOffer = offers[0];
-          const price = topOffer ? fmtPriceCents(topOffer.price_cents) : null;
-          return (
-            <SummaryRow label="Coaching price">
-              {price ? (
-                <span className="text-lg font-bold text-text-primary">{price}<span className="text-sm font-normal text-text-muted"> / month</span></span>
-              ) : (
-                <span className="text-sm text-amber-500">No price set — update in onboarding</span>
-              )}
-            </SummaryRow>
-          );
-        })()}
+      <div className="mt-5 flex flex-col gap-5">
+        <Field label="Coaching price" hint="Per month, USD">
+          <div className="flex items-center gap-2">
+            <span className="text-text-muted">$</span>
+            <input
+              value={price}
+              onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+              inputMode="decimal"
+              placeholder="200"
+              className={`${inputCls} max-w-[160px]`}
+            />
+            <span className="text-sm text-text-muted">/ month</span>
+          </div>
+        </Field>
 
-        {promise ? <SummaryRow label="One-line promise">{promise}</SummaryRow> : null}
-        {proofLine ? <SummaryRow label="Proof">{proofLine}</SummaryRow> : null}
-        {idealClient ? <SummaryRow label="Who it's for">{idealClient}</SummaryRow> : null}
+        <Field label="One-line promise" hint="The headline result">
+          <input
+            value={promise}
+            onChange={(e) => setPromise(e.target.value)}
+            placeholder="I'm going to get you fit."
+            maxLength={120}
+            className={inputCls}
+          />
+        </Field>
 
-        {specialties.length > 0 ? (
-          <SummaryRow label="Specialties">
-            <div className="flex flex-wrap gap-1.5">
-              {specialties.map((s) => (
-                <Pill key={s}>{s}</Pill>
-              ))}
-            </div>
-          </SummaryRow>
-        ) : null}
+        <Field label="Who it's for">
+          <input
+            value={idealClient}
+            onChange={(e) => setIdealClient(e.target.value)}
+            placeholder="Intermediate lifters who want to add size."
+            className={inputCls}
+          />
+        </Field>
 
-        {bestFor.length > 0 ? (
-          <SummaryRow label="Best for">
-            <ul className="space-y-1">
-              {bestFor.map((b) => (
-                <li key={b} className="flex items-start gap-2">
-                  <span className="mt-[2px] text-primary">✓</span>
-                  <span>{b}</span>
-                </li>
-              ))}
-            </ul>
-          </SummaryRow>
-        ) : null}
+        <Field label="Proof" hint="One credibility line">
+          <input
+            value={proofLine}
+            onChange={(e) => setProofLine(e.target.value)}
+            placeholder="Helped 50+ lifters add 20lbs to their bench."
+            className={inputCls}
+          />
+        </Field>
 
-        {stats.length > 0 ? (
-          <SummaryRow label="Experience">
-            <div className="flex flex-wrap gap-1.5">
-              {stats.map((s) => (
-                <Pill key={s}>{s}</Pill>
-              ))}
-            </div>
-          </SummaryRow>
-        ) : null}
+        <Field label="Best for" hint="Who thrives with you">
+          <TagInput
+            items={bestFor}
+            onChange={setBestFor}
+            placeholder="Intermediate lifters"
+          />
+        </Field>
 
-        {certifications.length > 0 ? (
-          <SummaryRow label="Certifications">
-            <div className="flex flex-wrap gap-1.5">
-              {certifications.map((c) => (
-                <Pill key={c}>{c}</Pill>
-              ))}
-            </div>
-          </SummaryRow>
-        ) : null}
+        <Field label="Specialties">
+          <TagInput
+            items={specialties}
+            onChange={setSpecialties}
+            placeholder="Hypertrophy"
+          />
+        </Field>
 
-        {testimonials.length > 0 ? (
-          <SummaryRow label="Testimonials">
-            <div className="space-y-2">
-              {testimonials.map((t, i) => (
-                <blockquote
-                  key={i}
-                  className="rounded-xl border border-border-soft bg-surface-muted/40 px-4 py-3 text-sm italic text-text-secondary"
-                >
-                  “{t}”
-                </blockquote>
-              ))}
-            </div>
-          </SummaryRow>
-        ) : null}
+        <Field label="Experience" hint="Shown as badges">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <label className="text-[12px] text-text-muted">
+              Years coaching
+              <input
+                value={yearsCoaching}
+                onChange={(e) => setYearsCoaching(e.target.value.replace(/[^0-9]/g, ""))}
+                inputMode="numeric"
+                placeholder="2"
+                className={`${inputCls} mt-1`}
+              />
+            </label>
+            <label className="text-[12px] text-text-muted">
+              Years training
+              <input
+                value={yearsTraining}
+                onChange={(e) => setYearsTraining(e.target.value.replace(/[^0-9]/g, ""))}
+                inputMode="numeric"
+                placeholder="10"
+                className={`${inputCls} mt-1`}
+              />
+            </label>
+            <label className="text-[12px] text-text-muted">
+              Clients helped
+              <input
+                value={clientsHelped}
+                onChange={(e) => setClientsHelped(e.target.value.replace(/[^0-9]/g, ""))}
+                inputMode="numeric"
+                placeholder="25"
+                className={`${inputCls} mt-1`}
+              />
+            </label>
+          </div>
+        </Field>
 
-        {socialLinks.length > 0 ? (
-          <SummaryRow label="Links">
-            <div className="flex flex-wrap gap-1.5">
-              {socialLinks.map((l) => (
-                <a
-                  key={l.label}
-                  href={l.href}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="rounded-full border border-border-soft bg-surface-muted px-2.5 py-1 text-[12px] text-text-secondary hover:text-text-primary"
-                >
-                  {l.label}
-                </a>
-              ))}
-            </div>
-          </SummaryRow>
-        ) : null}
+        <Field label="Certifications">
+          <TagInput
+            items={certifications}
+            onChange={setCertifications}
+            placeholder="NASM CPT"
+          />
+        </Field>
+
+        <Field label="Testimonials" hint="One quote per line">
+          <TextList
+            items={testimonials}
+            onChange={setTestimonials}
+            placeholder="“Best coach I've ever had.”"
+          />
+        </Field>
+
+        <Field label="Links">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              value={instagram}
+              onChange={(e) => setInstagram(e.target.value)}
+              placeholder="Instagram URL"
+              className={inputCls}
+            />
+            <input
+              value={tiktok}
+              onChange={(e) => setTiktok(e.target.value)}
+              placeholder="TikTok URL"
+              className={inputCls}
+            />
+            <input
+              value={youtube}
+              onChange={(e) => setYoutube(e.target.value)}
+              placeholder="YouTube URL"
+              className={inputCls}
+            />
+            <input
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              placeholder="Website URL"
+              className={inputCls}
+            />
+          </div>
+        </Field>
+
+        {error ? <p className="text-sm text-red-400">{error}</p> : null}
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving}
+            className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save sales page"}
+          </button>
+          {saved ? <span className="text-sm text-primary">Saved</span> : null}
+        </div>
       </div>
     </section>
   );

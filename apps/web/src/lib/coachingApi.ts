@@ -1101,6 +1101,10 @@ export interface ProgramExercise {
   sets?: string;
   reps?: string;
   notes?: string;
+  /** Links to a row in the shared app exercise catalog (`/exercises`). */
+  exercise_id?: string;
+  /** Cached demo poster URL so clients can show a thumbnail without re-resolving. */
+  poster_url?: string;
 }
 
 export interface ProgramWorkout {

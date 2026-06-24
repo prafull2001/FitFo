@@ -26,6 +26,7 @@ import {
   type CohortClient,
   type ProgramWeek,
 } from "@/lib/coachingApi";
+import { ExerciseCombobox } from "./ExerciseCombobox";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -33,6 +34,10 @@ interface DraftExercise {
   sets: string;
   reps: string;
   notes: string;
+  /** Set when the row is linked to a shared catalog exercise. */
+  exerciseId?: string;
+  /** Demo poster URL for the linked catalog exercise (preview thumbnail). */
+  posterUrl?: string;
 }
 interface DraftWorkout {
   name: string;
@@ -125,6 +130,8 @@ function programToWeeks(p: CoachProgram): DraftWeek[] {
         sets: e.sets ?? "",
         reps: e.reps ?? "",
         notes: e.notes ?? "",
+        exerciseId: e.exercise_id ?? undefined,
+        posterUrl: e.poster_url ?? undefined,
       })),
     })),
   }));
@@ -144,6 +151,8 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
           sets: e.sets.trim(),
           reps: e.reps.trim(),
           notes: e.notes.trim(),
+          ...(e.exerciseId ? { exercise_id: e.exerciseId } : {}),
+          ...(e.posterUrl ? { poster_url: e.posterUrl } : {}),
         })),
     })),
   }));
@@ -1176,16 +1185,28 @@ function BuildStep(props: {
                         key={ei}
                         className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
                       >
-                        <input
+                        <ExerciseCombobox
                           value={ex.name}
-                          onChange={(e) =>
-                            mutate(
-                              (d) =>
-                                void (d.weeks[wi].workouts[di].exercises[ei].name = e.target.value),
-                            )
-                          }
-                          placeholder="Exercise name"
+                          posterUrl={ex.posterUrl}
                           className={fieldInput}
+                          onChangeText={(name) =>
+                            mutate((d) => {
+                              const target = d.weeks[wi].workouts[di].exercises[ei];
+                              target.name = name;
+                              target.exerciseId = undefined;
+                              target.posterUrl = undefined;
+                            })
+                          }
+                          onSelectExercise={(found) =>
+                            mutate((d) => {
+                              const target = d.weeks[wi].workouts[di].exercises[ei];
+                              target.name = found.name;
+                              target.exerciseId = found.id;
+                              target.posterUrl = found.poster_url ?? undefined;
+                              if (!target.sets.trim()) target.sets = String(found.default_sets);
+                              if (!target.reps.trim()) target.reps = String(found.default_reps);
+                            })
+                          }
                         />
                         <input
                           value={ex.sets}

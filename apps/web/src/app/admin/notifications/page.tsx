@@ -107,47 +107,47 @@ export default function AdminNotificationsPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
-      <div className="shrink-0 flex flex-col gap-6 border-b border-border-soft pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-start gap-4">
-          <Image
-            src={SITE_LOGO_SRC}
-            alt=""
-            width={48}
-            height={48}
-            className="mt-0.5 rounded-xl"
-          />
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-              Internal
-            </p>
+      <header className="shrink-0 flex flex-col gap-4 border-b border-border-soft pb-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
+            <Image src={SITE_LOGO_SRC} alt="" width={26} height={26} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+                Internal
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-400">
+                Sends are final
+              </span>
+            </div>
             <h1
-              className="mt-1 text-3xl font-bold text-text-primary sm:text-4xl"
+              className="mt-1 text-2xl font-bold tracking-tight text-text-primary sm:text-[28px]"
               style={{ fontFamily: "var(--font-display)" }}
             >
               Push notifications
             </h1>
-            <p className="mt-2 max-w-3xl text-sm text-text-secondary">
-              Pick a user segment, write a custom message, and preview the
-              audience before sending. Preview never delivers; Send delivers
-              immediately and cannot be undone.
+            <p className="mt-1 max-w-xl text-sm text-text-secondary">
+              Pick a segment, write a message, and preview the audience before
+              sending.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <nav className="flex items-center gap-1 self-start rounded-full border border-border-soft bg-surface-muted p-1 sm:self-center">
           <Link
             href="/admin/users"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
+            className="rounded-full px-3.5 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface hover:text-text-primary"
           >
             Users
           </Link>
           <Link
             href="/admin/dashboard"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:border-border hover:text-text-primary"
+            className="rounded-full px-3.5 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface hover:text-text-primary"
           >
             Dashboard
           </Link>
-        </div>
-      </div>
+        </nav>
+      </header>
 
       <form
         className="mt-6 flex min-h-0 flex-1 flex-col gap-5"

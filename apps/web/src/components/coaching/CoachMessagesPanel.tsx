@@ -117,7 +117,7 @@ export function CoachMessagesPanel() {
 
   if (config && !config.enabled) {
     return (
-      <div className="rounded-2xl border border-border-soft bg-surface p-8 text-center">
+      <div className="rounded-xl border border-border-soft bg-surface p-8 text-center">
         <MessageSquarePlus className="mx-auto text-text-muted" size={28} />
         <h3 className="mt-3 text-[16px] font-semibold text-text-primary">Chat isn&apos;t set up yet</h3>
         <p className="mx-auto mt-2 max-w-md text-[14px] leading-relaxed text-text-secondary">
@@ -131,7 +131,7 @@ export function CoachMessagesPanel() {
   return (
     <div className="flex h-[calc(100vh-9rem)] gap-4">
       {/* Rooms rail */}
-      <aside className="flex w-60 shrink-0 flex-col rounded-2xl border border-border-soft bg-surface">
+      <aside className="flex w-60 shrink-0 flex-col rounded-xl border border-border-soft bg-surface">
         <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
           <span className="text-[13px] font-semibold text-text-primary">Chats</span>
           <button
@@ -186,7 +186,7 @@ export function CoachMessagesPanel() {
       </aside>
 
       {/* Chat surface */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-soft bg-surface">
         {error ? (
           <div className="border-b border-red-500/30 bg-red-500/10 px-4 py-2.5 text-[13px] text-red-300">
             {error}
@@ -254,7 +254,7 @@ function CreateChatModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-3xl border border-border-soft bg-bg p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-border-soft bg-bg p-6 shadow-2xl">
         <h2 className="text-[18px] font-semibold text-text-primary">New chat</h2>
         <p className="mt-1 text-[13px] text-text-secondary">
           Create a room your clients can join and message you in.

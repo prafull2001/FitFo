@@ -35,12 +35,12 @@ export function CoachShareLink({ handle }: { handle: string }) {
 
   if (!clean) {
     return (
-      <section className="rounded-2xl border border-border-soft bg-surface p-6">
-        <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-          <Link2 size={16} className="text-primary" />
-          Your coaching link
-        </div>
-        <p className="mt-2 text-sm text-text-muted">
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
+      <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+        <Link2 size={16} className="text-primary" />
+        Your coaching link
+      </div>
+      <p className="mt-2 text-sm text-text-muted">
           Set a handle below and save to get your shareable link
           (e.g. <span className="text-text-secondary">{prettyHost()}/your-handle</span>).
         </p>
@@ -49,7 +49,7 @@ export function CoachShareLink({ handle }: { handle: string }) {
   }
 
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface p-6">
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
       <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
         <Link2 size={16} className="text-primary" />
         Your coaching link
