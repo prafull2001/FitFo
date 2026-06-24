@@ -80,21 +80,27 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
 
 
 def _fetch_leads(
-    *, only_pending: bool, limit: Optional[int]
+    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
 ) -> List[Mapping[str, Any]]:
     supa = get_coaching_supabase()
     query = supa.table(_TABLE).select("id, name, phone, notified_at")
     if only_pending:
         query = query.is_("notified_at", "null")
+    if source:
+        # Scope to a single offer (e.g. "jacob-and-nuno") so the coach pairs can
+        # be texted independently once there are several 2:1 pages.
+        query = query.eq("source", source)
     query = query.order("created_at", desc=False)
     if limit:
         query = query.limit(limit)
     return query.execute().data or []
 
 
-def count_candidates(*, only_pending: bool, limit: Optional[int]) -> int:
+def count_candidates(
+    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
+) -> int:
     """Audience size for the given filters (used by the dry-run preview)."""
-    return len(_fetch_leads(only_pending=only_pending, limit=limit))
+    return len(_fetch_leads(only_pending=only_pending, limit=limit, source=source))
 
 
 def _personalize(message: str, name: Optional[str]) -> str:
@@ -105,13 +111,19 @@ def _personalize(message: str, name: Optional[str]) -> str:
     return message.replace("{name}", first or "there")
 
 
-def run_blast(*, message: str, only_pending: bool, limit: Optional[int]) -> int:
+def run_blast(
+    *,
+    message: str,
+    only_pending: bool,
+    limit: Optional[int],
+    source: Optional[str] = None,
+) -> int:
     """Text every targeted lead and stamp ``notified_at``. Best-effort.
 
     Sends sequentially and never raises so one bad number can't abort the run.
     Returns the count successfully sent.
     """
-    leads = _fetch_leads(only_pending=only_pending, limit=limit)
+    leads = _fetch_leads(only_pending=only_pending, limit=limit, source=source)
     if not leads:
         _LOG.info("2on1-blast: no leads to text")
         return 0

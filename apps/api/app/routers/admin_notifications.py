@@ -234,6 +234,12 @@ class TwoOnOneBlastRequest(BaseModel):
         le=50_000,
         description="Optional cap for a staged send.",
     )
+    source: Optional[str] = Field(
+        default=None,
+        max_length=100,
+        description="Limit to one offer/coach pair (e.g. 'jacob-and-nuno'). "
+        "Omit to text everyone across all 2:1 offers.",
+    )
 
 
 @router.post("/2on1-presale", dependencies=[Depends(require_admin_users_access)])
@@ -251,7 +257,10 @@ def send_2on1_presale(
     if not message:
         raise HTTPException(status_code=400, detail="Message is required.")
 
-    candidates = count_candidates(only_pending=body.only_pending, limit=body.limit)
+    source = (body.source or "").strip() or None
+    candidates = count_candidates(
+        only_pending=body.only_pending, limit=body.limit, source=source
+    )
 
     if body.dry_run:
         return presale_blast_result_to_dict(
@@ -278,6 +287,7 @@ def send_2on1_presale(
         message=message,
         only_pending=body.only_pending,
         limit=body.limit,
+        source=source,
     )
     return presale_blast_result_to_dict(
         PresaleBlastResult(

@@ -101,7 +101,13 @@ const COUNTRIES: Country[] = [
   { code: "VN", name: "Vietnam", dial: "84", flag: "🇻🇳" },
 ];
 
-export function TwoOnOnePresale() {
+export function TwoOnOnePresale({
+  source = "jacob-and-nuno",
+}: {
+  /** Identifies which 2:1 offer this page is, so admin can tell signups apart
+   *  (and filter) once there are multiple coach pairs. */
+  source?: string;
+} = {}) {
   const [modalOpen, setModalOpen] = useState(false);
 
   const openModal = useCallback(() => setModalOpen(true), []);
@@ -336,7 +342,7 @@ export function TwoOnOnePresale() {
         </ul>
       </main>
 
-      {modalOpen ? <PresaleModal onClose={closeModal} /> : null}
+      {modalOpen ? <PresaleModal onClose={closeModal} source={source} /> : null}
     </div>
   );
 }
@@ -460,7 +466,7 @@ function Stat({
   );
 }
 
-function PresaleModal({ onClose }: { onClose: () => void }) {
+function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
   const [name, setName] = useState("");
   const [countryCode, setCountryCode] = useState("US");
   const [phone, setPhone] = useState("");
@@ -486,7 +492,7 @@ function PresaleModal({ onClose }: { onClose: () => void }) {
       await join2on1Presale({
         name: name.trim() || undefined,
         phone: e164,
-        source: "2on1-presale",
+        source,
       });
       setStatus("done");
     } catch {

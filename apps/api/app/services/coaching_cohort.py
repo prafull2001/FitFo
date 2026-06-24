@@ -312,12 +312,18 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         .execute()
     )
 
+    cycles = by_client("coaching_client_cycles", "*", "cycle_number", 30)
+    workouts = by_client("coaching_workout_sessions", "*", "day", 90)
+
     return {
         "client": client,
-        "cycles": by_client("coaching_client_cycles", "*", "cycle_number", 30),
+        "cycles": cycles,
         "adherence": by_client("coaching_client_adherence", "*", "start_date", 30),
         "checkins": by_client("coaching_daily_checkins", "*", "date", 60),
-        "workouts": by_client("coaching_workout_sessions", "*", "day", 90),
+        "workouts": workouts,
+        # Set-by-set logs across recent sessions so the coach can drill into the
+        # full training history (grouped by session_id on the client).
+        "workout_logs": by_client("coaching_workout_logs", "*", "created_at", 600),
         "nutrition": by_client("coaching_nutrition_daily", "*", "date", 60),
         "weight": by_client("coaching_weight_trend", "*", "date", 180),
         "measurements": by_client("coaching_body_measurements", "*", "date", 20),
@@ -326,10 +332,42 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
             "coaching_weekly_check_ins", "*", "week_start", 12
         ),
         "consents": by_client("coaching_client_consents", "*", "consented_at", 50),
+        # Habit + adherence tracking: definitions, recent completions, streaks.
+        "habits": _safe_rows(
+            lambda: supa.table("coaching_habits")
+            .select("*")
+            .eq("client_id", client_id)
+            .order("is_active", desc=True)
+            .order("created_at", desc=True)
+            .limit(50)
+            .execute()
+        ),
+        "habit_logs": by_client("coaching_habit_logs", "*", "date", 400),
+        "habit_streaks": by_client("coaching_habit_streaks", "*", "habit_id", 50),
+        # The current program (from the latest cycle's program_id), including its
+        # full week-by-week structure so the coach sees what the client is running.
+        "program": _current_program(supa, cycles),
         # The client's linked FitFo app account (goals, training history, weight,
         # lifts) so the coach hub shows one unified profile. Null if not linked.
         "mobile": _linked_mobile_profile(client.get("profile_id")),
     }
+
+
+def _current_program(supa: Any, cycles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The program tied to the client's most recent cycle (with its weeks)."""
+    program_id = next(
+        (c.get("program_id") for c in cycles if c.get("program_id")), None
+    )
+    if not program_id:
+        return None
+    rows = _safe_rows(
+        lambda: supa.table("coaching_programs")
+        .select("*")
+        .eq("id", program_id)
+        .limit(1)
+        .execute()
+    )
+    return rows[0] if rows else None
 
 
 def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]]:

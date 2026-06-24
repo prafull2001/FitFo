@@ -85,6 +85,10 @@ class CoachSelfUpdateRequest(BaseModel):
     website_url: Optional[str] = Field(default=None, max_length=500)
     legal_name: Optional[str] = Field(default=None, max_length=200)
     presale_enabled: Optional[bool] = None
+    # Calls setup: coach pastes any booking link + a short cadence note.
+    calls_enabled: Optional[bool] = None
+    calls_booking_url: Optional[str] = Field(default=None, max_length=500)
+    calls_note: Optional[str] = Field(default=None, max_length=280)
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -165,6 +169,7 @@ _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
     "years_training, years_coaching, clients_helped, ideal_client, presale_enabled, "
+    "calls_enabled, calls_booking_url, calls_note, "
     "onboarded_at, created_at"
 )
 
@@ -292,6 +297,13 @@ def update_me(
         patch["website_url"] = str(patch["website_url"]).strip() or None
     if "legal_name" in patch:
         patch["legal_name"] = str(patch["legal_name"]).strip() or None
+    if "calls_booking_url" in patch:
+        url = str(patch["calls_booking_url"]).strip()
+        if url and not url.lower().startswith(("http://", "https://")):
+            url = f"https://{url}"
+        patch["calls_booking_url"] = url or None
+    if "calls_note" in patch:
+        patch["calls_note"] = str(patch["calls_note"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:

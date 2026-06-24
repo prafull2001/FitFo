@@ -21,6 +21,7 @@ import {
   Search,
   UserRound,
   Users,
+  Video,
   X,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ import {
   coachLogin,
   fetchClientDeepDive,
   fetchCoachOnboarding,
+  fetchCoachProfile,
   fetchCohort,
   getCoachToken,
   linkClientProfile,
@@ -43,6 +45,7 @@ import {
   uploadCoachAvatar,
   type ClientDeepDive,
   type ClientMobileProfile,
+  type CoachProgramSummary,
   type CoachNotification,
   type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
@@ -57,7 +60,7 @@ import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { CoachShareLink } from "./CoachShareLink";
 
-type View = "overview" | "clients" | "messages" | "programs" | "settings";
+type View = "overview" | "clients" | "messages" | "programs" | "calls" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -78,8 +81,6 @@ function adherencePct(c: CohortClient): string {
   const v = c.adherence?.workout_adherence_pct;
   return v == null ? "—" : `${Math.round(v)}%`;
 }
-
-const str = (v: unknown): string => (v == null ? "—" : String(v));
 
 function coachField(v: unknown): string {
   if (v == null) return "";
@@ -264,6 +265,7 @@ export function CoachDashboard() {
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "programs", label: "Programs", icon: Dumbbell },
+    { key: "calls", label: "Calls", icon: Video },
     { key: "settings", label: "Profile", icon: UserRound },
   ];
 
@@ -272,6 +274,7 @@ export function CoachDashboard() {
     clients: "Clients",
     messages: "Messages",
     programs: "Programs",
+    calls: "Calls",
     settings: "Profile",
   };
 
@@ -418,7 +421,12 @@ export function CoachDashboard() {
 
         <main className="flex-1 px-5 py-7 sm:px-8">
           <div className="mx-auto max-w-6xl">
-            {loading && !overview ? (
+            {selected ? (
+              <ClientProfileScreen
+                client={selected}
+                onBack={() => setSelected(null)}
+              />
+            ) : loading && !overview ? (
               <p className="text-text-muted">Loading cohort…</p>
             ) : error ? (
               <p className="text-red-400">{error}</p>
@@ -438,6 +446,23 @@ export function CoachDashboard() {
               <CoachMessagesPanel />
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
+            ) : view === "calls" ? (
+              <CoachCallsPanel
+                coach={overview.coach}
+                onSaved={(updated) =>
+                  setOverview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          coach: {
+                            ...prev.coach,
+                            ...updated,
+                          } as CohortOverview["coach"],
+                        }
+                      : prev,
+                  )
+                }
+              />
             ) : (
               <div className="space-y-6">
                 <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
@@ -465,9 +490,6 @@ export function CoachDashboard() {
         </main>
       </div>
 
-      {selected ? (
-        <ClientDrawer client={selected} onClose={() => setSelected(null)} />
-      ) : null}
     </div>
   );
 }
@@ -651,29 +673,59 @@ function ClientsTable({
   );
 }
 
-function StatTile({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-2xl border border-border-soft bg-surface p-4">
-      <p className="text-2xl font-bold text-text-primary">{value}</p>
-      <p className="mt-0.5 text-xs font-medium text-text-muted">{label}</p>
-    </div>
-  );
+type ProfileTab = "overview" | "program" | "logs" | "checkins" | "body" | "habits";
+
+const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "program", label: "Program" },
+  { key: "logs", label: "Logs" },
+  { key: "checkins", label: "Check-ins" },
+  { key: "body", label: "Body" },
+  { key: "habits", label: "Habits" },
+];
+
+function gv(row: unknown, key: string): unknown {
+  return row && typeof row === "object" ? (row as Record<string, unknown>)[key] : undefined;
+}
+function gstr(row: unknown, key: string): string {
+  const v = gv(row, key);
+  return v == null ? "" : String(v);
+}
+function gnum(row: unknown, key: string): number | null {
+  const v = gv(row, key);
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function fmtDate(v: unknown): string {
+  const s = v == null ? "" : String(v);
+  if (!s) return "—";
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+function pctLabel(v: number | null): string {
+  return v == null ? "—" : `${Math.round(v)}%`;
 }
 
-function ClientDrawer({
+/** Full-screen, all-in-one coach view of a single client. */
+function ClientProfileScreen({
   client,
-  onClose,
+  onBack,
 }: {
   client: CohortClient;
-  onClose: () => void;
+  onBack: () => void;
 }) {
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<ProfileTab>("overview");
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     fetchClientDeepDive(client.id)
       .then((d) => {
         if (!cancelled) setData(d);
@@ -689,83 +741,579 @@ function ClientDrawer({
     };
   }, [client.id]);
 
-  const latestWeight = data?.weight?.[0]?.weight_lbs;
+  const latestWeight = data?.weight?.[0]?.weight_lbs ?? null;
+  const adherencePctVal =
+    gnum(data?.adherence?.[0], "workout_adherence_pct") ??
+    client.adherence?.workout_adherence_pct ??
+    null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button aria-label="Close" onClick={onClose} className="flex-1 bg-black/60" />
-      <aside className="h-full w-full max-w-md overflow-y-auto border-l border-border-soft bg-surface p-6">
-        <div className="flex items-start justify-between">
+    <div>
+      <button
+        onClick={onBack}
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+      >
+        ← Back to clients
+      </button>
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary-soft-text">
+            {initialsFrom(clientLabel(client))}
+          </div>
           <div>
-            <h2
+            <h1
               className="text-2xl font-bold text-text-primary"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {clientLabel(client)}
-            </h2>
+            </h1>
             <p className="text-sm text-text-secondary">
-              {client.tier ?? "—"} · {client.status ?? "—"}
+              {prettify(client.tier ?? "—")} · {prettify(client.status ?? "—")}
+              {client.last_activity_at
+                ? ` · active ${relativeTime(client.last_activity_at)}`
+                : ""}
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-border-soft px-2.5 py-1 text-sm text-text-secondary hover:text-text-primary"
-          >
-            Close
-          </button>
         </div>
-
-        <div className="mt-5 grid grid-cols-3 gap-3">
-          <StatTile label="Workouts/wk" value={client.workouts_this_week} />
-          <StatTile
+        <div className="grid grid-cols-4 gap-2.5">
+          <MiniStat label="Workouts/wk" value={String(client.workouts_this_week)} />
+          <MiniStat label="Adherence" value={pctLabel(adherencePctVal)} />
+          <MiniStat
             label="Weight (lb)"
-            value={latestWeight != null ? Math.round(latestWeight) : 0}
+            value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
           />
-          <StatTile label="Flags" value={client.review_flags.length} />
+          <MiniStat label="Flags" value={String(client.review_flags.length)} />
         </div>
+      </div>
 
+      <nav className="mt-6 flex gap-1 overflow-x-auto border-b border-border-soft">
+        {PROFILE_TABS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`shrink-0 border-b-2 px-3.5 py-2.5 text-sm font-medium transition ${
+              tab === t.key
+                ? "border-primary text-text-primary"
+                : "border-transparent text-text-muted hover:text-text-secondary"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="mt-6">
         {loading ? (
-          <p className="mt-6 text-text-muted">Loading client…</p>
+          <p className="text-text-muted">Loading client…</p>
         ) : error ? (
-          <p className="mt-6 text-red-400">{error}</p>
+          <p className="text-red-400">{error}</p>
         ) : data ? (
-          <div className="mt-6 space-y-5">
-            <DrawerSection title="FitFo app account">
-              <LinkFitfoAccount
-                clientId={client.id}
-                initialLinked={Boolean((data.client as { profile_id?: string }).profile_id)}
-              />
-            </DrawerSection>
+          tab === "overview" ? (
+            <OverviewTab client={client} data={data} />
+          ) : tab === "program" ? (
+            <ProgramTab program={data.program ?? null} />
+          ) : tab === "logs" ? (
+            <LogsTab data={data} />
+          ) : tab === "checkins" ? (
+            <CheckinsTab data={data} />
+          ) : tab === "body" ? (
+            <BodyTab data={data} />
+          ) : (
+            <HabitsTab data={data} />
+          )
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
-            {data.mobile ? <MobileProfilePanel mobile={data.mobile} /> : null}
+function ProfileCard({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-border-soft bg-surface p-5">
+      {title ? (
+        <h3 className="mb-3 text-sm font-semibold text-text-primary">{title}</h3>
+      ) : null}
+      {children}
+    </section>
+  );
+}
 
-            <DrawerSection title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
+function EmptyNote({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-text-muted">{children}</p>;
+}
+
+function OverviewTab({ client, data }: { client: CohortClient; data: ClientDeepDive }) {
+  const cycle = data.cycles?.[0];
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <ProfileCard title="FitFo app account">
+        <LinkFitfoAccount
+          clientId={client.id}
+          initialLinked={Boolean((data.client as { profile_id?: string }).profile_id)}
+        />
+      </ProfileCard>
+
+      <ProfileCard title="Current cycle">
+        {cycle ? (
+          <div className="space-y-1.5 text-sm text-text-secondary">
+            <p>
+              <span className="text-text-primary">Cycle {gstr(cycle, "cycle_number") || "—"}</span>{" "}
+              · {fmtDate(gv(cycle, "start_date"))} → {fmtDate(gv(cycle, "end_date"))}
+            </p>
+            <p>
+              {data.workouts.length} sessions logged · {data.prs.length} PRs ·{" "}
+              {data.measurements.length} measurements
+            </p>
+          </div>
+        ) : (
+          <EmptyNote>No active cycle.</EmptyNote>
+        )}
+      </ProfileCard>
+
+      {data.mobile ? (
+        <div className="lg:col-span-2">
+          <ProfileCard>
+            <MobileProfilePanel mobile={data.mobile} />
+          </ProfileCard>
+        </div>
+      ) : null}
+
+      <div className="lg:col-span-2">
+        <ProfileCard title={`Recent weekly check-ins (${data.weekly_check_ins.length})`}>
+          {data.weekly_check_ins.length ? (
+            <div className="space-y-2">
               {data.weekly_check_ins.slice(0, 4).map((w, i) => (
                 <div
                   key={i}
                   className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-secondary"
                 >
-                  <span className="text-text-primary">
-                    {str((w as { week_start?: string }).week_start)}
-                  </span>{" "}
-                  · workout {str((w as { adherence_workout_pct?: number }).adherence_workout_pct)}% ·
-                  nutrition {str((w as { adherence_nutrition_pct?: number }).adherence_nutrition_pct)}%
+                  <span className="text-text-primary">{fmtDate(gv(w, "week_start"))}</span> · workout{" "}
+                  {pctLabel(gnum(w, "adherence_workout_pct"))} · nutrition{" "}
+                  {pctLabel(gnum(w, "adherence_nutrition_pct"))}
                 </div>
               ))}
-              {data.weekly_check_ins.length === 0 ? (
-                <p className="text-sm text-text-muted">No weekly check-ins.</p>
-              ) : null}
-            </DrawerSection>
+            </div>
+          ) : (
+            <EmptyNote>No weekly check-ins yet.</EmptyNote>
+          )}
+        </ProfileCard>
+      </div>
+    </div>
+  );
+}
 
-            <DrawerSection title="Snapshot">
-              <p className="text-sm text-text-secondary">
-                {data.cycles.length} cycle(s) · {data.workouts.length} sessions ·{" "}
-                {data.prs.length} PRs · {data.measurements.length} measurements
-              </p>
-            </DrawerSection>
-          </div>
+function ProgramTab({ program }: { program: CoachProgramSummary | null }) {
+  if (!program) {
+    return (
+      <ProfileCard>
+        <EmptyNote>No program assigned to this client yet.</EmptyNote>
+      </ProfileCard>
+    );
+  }
+  const weeks = Array.isArray(program.weeks) ? program.weeks : [];
+  const meta = [
+    program.program_type ? prettify(program.program_type) : null,
+    program.sessions_per_week ? `${program.sessions_per_week}x / week` : null,
+    program.time_per_session ? `${program.time_per_session} min` : null,
+    program.equipment ? prettify(program.equipment) : null,
+  ].filter(Boolean);
+
+  return (
+    <div className="space-y-5">
+      <ProfileCard>
+        <h3 className="text-base font-semibold text-text-primary">
+          {program.name || "Program"}
+        </h3>
+        {meta.length ? (
+          <p className="mt-1 text-sm text-text-secondary">{meta.join(" · ")}</p>
         ) : null}
-      </aside>
+        {program.nutrition_approach ? (
+          <p className="mt-2 text-sm text-text-muted">
+            Nutrition: {String(program.nutrition_approach)}
+          </p>
+        ) : null}
+      </ProfileCard>
+
+      {weeks.length ? (
+        weeks.map((week, wi) => {
+          const workouts = Array.isArray(gv(week, "workouts")) ? (gv(week, "workouts") as unknown[]) : [];
+          return (
+            <ProfileCard key={wi} title={`Week ${gstr(week, "week") || wi + 1}${gv(week, "theme") ? ` · ${gstr(week, "theme")}` : ""}`}>
+              {gv(week, "milestone") ? (
+                <p className="mb-3 text-sm text-text-muted">{gstr(week, "milestone")}</p>
+              ) : null}
+              <div className="space-y-3">
+                {workouts.map((wk, di) => {
+                  const exercises = Array.isArray(gv(wk, "exercises"))
+                    ? (gv(wk, "exercises") as unknown[])
+                    : [];
+                  return (
+                    <div key={di} className="rounded-lg border border-border-soft bg-surface-muted p-3">
+                      <p className="text-sm font-semibold text-text-primary">
+                        Day {gstr(wk, "day") || di + 1}
+                        {gv(wk, "name") ? ` · ${gstr(wk, "name")}` : ""}
+                        {gv(wk, "duration") ? (
+                          <span className="font-normal text-text-muted"> · {gstr(wk, "duration")} min</span>
+                        ) : null}
+                      </p>
+                      {exercises.length ? (
+                        <ul className="mt-2 space-y-1">
+                          {exercises.map((ex, ei) => (
+                            <li key={ei} className="text-sm text-text-secondary">
+                              <span className="text-text-primary">{gstr(ex, "name")}</span>
+                              {gv(ex, "sets") || gv(ex, "reps") ? (
+                                <span> — {gstr(ex, "sets")}×{gstr(ex, "reps")}</span>
+                              ) : null}
+                              {gv(ex, "notes") ? (
+                                <span className="text-text-muted"> ({gstr(ex, "notes")})</span>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {workouts.length === 0 ? <EmptyNote>No workouts in this week.</EmptyNote> : null}
+              </div>
+            </ProfileCard>
+          );
+        })
+      ) : (
+        <ProfileCard>
+          <EmptyNote>This program has no week-by-week structure saved.</EmptyNote>
+        </ProfileCard>
+      )}
+    </div>
+  );
+}
+
+function LogsTab({ data }: { data: ClientDeepDive }) {
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const logsBySession = useMemo(() => {
+    const map = new Map<string, Record<string, unknown>[]>();
+    for (const log of data.workout_logs ?? []) {
+      const sid = gstr(log, "session_id");
+      if (!sid) continue;
+      const arr = map.get(sid) ?? [];
+      arr.push(log);
+      map.set(sid, arr);
+    }
+    return map;
+  }, [data.workout_logs]);
+
+  const sessions = useMemo(() => {
+    return [...data.workouts].sort((a, b) => {
+      const ta = new Date(gstr(a, "completed_at") || gstr(a, "scheduled_for") || 0).getTime();
+      const tb = new Date(gstr(b, "completed_at") || gstr(b, "scheduled_for") || 0).getTime();
+      return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+    });
+  }, [data.workouts]);
+
+  if (!sessions.length) {
+    return (
+      <ProfileCard>
+        <EmptyNote>No workout sessions logged yet.</EmptyNote>
+      </ProfileCard>
+    );
+  }
+
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="space-y-2.5">
+      {sessions.map((s, i) => {
+        const sid = gstr(s, "id");
+        const sets = logsBySession.get(sid) ?? [];
+        const isOpen = expanded.has(sid);
+        const when = gv(s, "completed_at") || gv(s, "scheduled_for");
+        const completed = Boolean(gv(s, "completed_at"));
+        return (
+          <div key={sid || i} className="rounded-xl border border-border-soft bg-surface">
+            <button
+              onClick={() => sid && toggle(sid)}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  {fmtDate(when)}
+                  {gv(s, "day") ? <span className="text-text-muted"> · Day {gstr(s, "day")}</span> : null}
+                </p>
+                <p className="text-xs text-text-muted">
+                  {completed ? "Completed" : "Scheduled"}
+                  {gv(s, "duration_min") ? ` · ${gstr(s, "duration_min")} min` : ""}
+                  {gv(s, "rating") ? ` · rated ${gstr(s, "rating")}/5` : ""}
+                  {sets.length ? ` · ${sets.length} sets` : ""}
+                </p>
+              </div>
+              <span className="shrink-0 text-xs text-text-muted">{isOpen ? "Hide" : "View sets"}</span>
+            </button>
+            {isOpen ? (
+              <div className="border-t border-border-soft px-4 py-3">
+                {gv(s, "notes") ? (
+                  <p className="mb-2 text-sm text-text-secondary">{gstr(s, "notes")}</p>
+                ) : null}
+                {sets.length ? (
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="text-[11px] uppercase tracking-wide text-text-muted">
+                        <th className="py-1 pr-3 font-semibold">Exercise</th>
+                        <th className="py-1 pr-3 font-semibold">Set</th>
+                        <th className="py-1 pr-3 font-semibold">Reps</th>
+                        <th className="py-1 pr-3 font-semibold">Weight</th>
+                        <th className="py-1 font-semibold">RPE</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...sets]
+                        .sort((a, b) => (gnum(a, "set_number") ?? 0) - (gnum(b, "set_number") ?? 0))
+                        .map((log, li) => (
+                          <tr key={li} className="border-t border-border-soft/60">
+                            <td className="py-1.5 pr-3 text-text-primary">{gstr(log, "exercise_name")}</td>
+                            <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "set_number") || "—"}</td>
+                            <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "reps") || "—"}</td>
+                            <td className="py-1.5 pr-3 text-text-secondary">
+                              {gnum(log, "weight_lbs") != null ? `${gstr(log, "weight_lbs")} lb` : "—"}
+                            </td>
+                            <td className="py-1.5 text-text-secondary">{gstr(log, "rpe") || "—"}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <EmptyNote>No set-by-set logs recorded for this session.</EmptyNote>
+                )}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CheckinsTab({ data }: { data: ClientDeepDive }) {
+  return (
+    <div className="space-y-5">
+      <ProfileCard title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
+        {data.weekly_check_ins.length ? (
+          <div className="space-y-3">
+            {data.weekly_check_ins.map((w, i) => (
+              <div key={i} className="rounded-lg border border-border-soft bg-surface-muted p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-text-primary">{fmtDate(gv(w, "week_start"))}</p>
+                  <p className="text-xs text-text-muted">
+                    workout {pctLabel(gnum(w, "adherence_workout_pct"))} · nutrition{" "}
+                    {pctLabel(gnum(w, "adherence_nutrition_pct"))}
+                    {gnum(w, "weight_lbs") != null ? ` · ${Math.round(gnum(w, "weight_lbs")!)} lb` : ""}
+                  </p>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+                  {gnum(w, "energy_level") != null ? <span>Energy {gstr(w, "energy_level")}/5</span> : null}
+                  {gnum(w, "sleep_quality") != null ? <span>Sleep {gstr(w, "sleep_quality")}/5</span> : null}
+                  {gnum(w, "stress_level") != null ? <span>Stress {gstr(w, "stress_level")}/5</span> : null}
+                  {gnum(w, "hunger_level") != null ? <span>Hunger {gstr(w, "hunger_level")}/5</span> : null}
+                </div>
+                {gv(w, "what_worked") ? (
+                  <p className="mt-2 text-sm text-text-secondary">
+                    <span className="text-text-muted">Worked:</span> {gstr(w, "what_worked")}
+                  </p>
+                ) : null}
+                {gv(w, "what_did_not") ? (
+                  <p className="mt-1 text-sm text-text-secondary">
+                    <span className="text-text-muted">Struggled:</span> {gstr(w, "what_did_not")}
+                  </p>
+                ) : null}
+                {gv(w, "next_week_focus") ? (
+                  <p className="mt-1 text-sm text-text-secondary">
+                    <span className="text-text-muted">Next:</span> {gstr(w, "next_week_focus")}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyNote>No weekly check-ins yet.</EmptyNote>
+        )}
+      </ProfileCard>
+
+      <ProfileCard title={`Daily check-ins (${data.checkins.length})`}>
+        {data.checkins.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wide text-text-muted">
+                  <th className="py-1.5 pr-3 font-semibold">Date</th>
+                  <th className="py-1.5 pr-3 font-semibold">Workout</th>
+                  <th className="py-1.5 pr-3 font-semibold">Nutrition</th>
+                  <th className="py-1.5 pr-3 font-semibold">Weight</th>
+                  <th className="py-1.5 pr-3 font-semibold">Mood</th>
+                  <th className="py-1.5 font-semibold">Sleep</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.checkins.slice(0, 30).map((c, i) => (
+                  <tr key={i} className="border-t border-border-soft/60">
+                    <td className="py-1.5 pr-3 text-text-primary">{fmtDate(gv(c, "date"))}</td>
+                    <td className="py-1.5 pr-3 text-text-secondary">{prettify(gstr(c, "workout_completed")) || "—"}</td>
+                    <td className="py-1.5 pr-3 text-text-secondary">{prettify(gstr(c, "nutrition_on_plan")) || "—"}</td>
+                    <td className="py-1.5 pr-3 text-text-secondary">
+                      {gnum(c, "weight") != null ? `${gstr(c, "weight")} lb` : "—"}
+                    </td>
+                    <td className="py-1.5 pr-3 text-text-secondary">{gstr(c, "mood") || "—"}</td>
+                    <td className="py-1.5 text-text-secondary">
+                      {gnum(c, "sleep_hours") != null ? `${gstr(c, "sleep_hours")}h` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyNote>No daily check-ins yet.</EmptyNote>
+        )}
+      </ProfileCard>
+    </div>
+  );
+}
+
+function BodyTab({ data }: { data: ClientDeepDive }) {
+  const measureCols: { key: string; label: string }[] = [
+    { key: "waist_in", label: "Waist" },
+    { key: "hips_in", label: "Hips" },
+    { key: "chest_in", label: "Chest" },
+    { key: "arm_in", label: "Arm" },
+    { key: "thigh_in", label: "Thigh" },
+    { key: "neck_in", label: "Neck" },
+    { key: "bf_pct", label: "BF%" },
+  ];
+  return (
+    <div className="space-y-5">
+      <ProfileCard title={`Weight trend (${data.weight.length})`}>
+        {data.weight.length ? (
+          <div className="space-y-1.5">
+            {data.weight.slice(0, 20).map((w, i) => (
+              <div key={i} className="flex items-center justify-between text-sm">
+                <span className="text-text-secondary">{fmtDate(w.date)}</span>
+                <span className="text-text-primary">
+                  {w.weight_lbs != null ? `${w.weight_lbs} lb` : "—"}
+                  {gnum(w, "rolling_7day_lbs") != null ? (
+                    <span className="text-text-muted"> · 7d {Math.round(gnum(w, "rolling_7day_lbs")!)}</span>
+                  ) : null}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyNote>No weight entries yet.</EmptyNote>
+        )}
+      </ProfileCard>
+
+      <ProfileCard title={`Body measurements (${data.measurements.length})`}>
+        {data.measurements.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wide text-text-muted">
+                  <th className="py-1.5 pr-3 font-semibold">Date</th>
+                  {measureCols.map((c) => (
+                    <th key={c.key} className="py-1.5 pr-3 font-semibold">{c.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.measurements.map((m, i) => (
+                  <tr key={i} className="border-t border-border-soft/60">
+                    <td className="py-1.5 pr-3 text-text-primary">{fmtDate(gv(m, "date"))}</td>
+                    {measureCols.map((c) => (
+                      <td key={c.key} className="py-1.5 pr-3 text-text-secondary">
+                        {gnum(m, c.key) != null ? gstr(m, c.key) : "—"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyNote>No body measurements yet.</EmptyNote>
+        )}
+      </ProfileCard>
+    </div>
+  );
+}
+
+function HabitsTab({ data }: { data: ClientDeepDive }) {
+  const habits = data.habits ?? [];
+  const streakByHabit = useMemo(() => {
+    const map = new Map<string, Record<string, unknown>>();
+    for (const s of data.habit_streaks ?? []) {
+      const id = gstr(s, "habit_id");
+      if (id) map.set(id, s);
+    }
+    return map;
+  }, [data.habit_streaks]);
+
+  const logsByHabit = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of data.habit_logs ?? []) {
+      if (gv(l, "completed") === false) continue;
+      const id = gstr(l, "habit_id");
+      if (id) map.set(id, (map.get(id) ?? 0) + 1);
+    }
+    return map;
+  }, [data.habit_logs]);
+
+  if (!habits.length) {
+    return (
+      <ProfileCard>
+        <EmptyNote>No habits set up for this client yet.</EmptyNote>
+      </ProfileCard>
+    );
+  }
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {habits.map((h, i) => {
+        const id = gstr(h, "id");
+        const streak = streakByHabit.get(id);
+        const active = gv(h, "is_active") !== false;
+        return (
+          <ProfileCard key={id || i}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  {gv(h, "icon") ? `${gstr(h, "icon")} ` : ""}
+                  {gstr(h, "name") || "Habit"}
+                </p>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  {prettify(gstr(h, "cadence")) || "Daily"}
+                  {gnum(h, "target_per_week") != null ? ` · ${gstr(h, "target_per_week")}x / week` : ""}
+                  {active ? "" : " · inactive"}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <MiniStat label="Current" value={String(gnum(streak, "current_streak") ?? 0)} />
+              <MiniStat label="Longest" value={String(gnum(streak, "longest_streak") ?? 0)} />
+              <MiniStat label="Logged" value={String(logsByHabit.get(id) ?? 0)} />
+            </div>
+            {streak && gv(streak, "last_completed") ? (
+              <p className="mt-2 text-xs text-text-muted">
+                Last done {fmtDate(gv(streak, "last_completed"))}
+              </p>
+            ) : null}
+          </ProfileCard>
+        );
+      })}
     </div>
   );
 }
@@ -986,6 +1534,175 @@ function initialsFrom(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   return (name.slice(0, 2) || "?").toUpperCase();
+}
+
+function CoachCallsPanel({
+  coach,
+  onSaved,
+}: {
+  coach: { id: string };
+  onSaved: (updated: CoachProfile) => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [enabled, setEnabled] = useState(false);
+  const [bookingUrl, setBookingUrl] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCoachProfile()
+      .then((p) => {
+        if (cancelled) return;
+        setEnabled(!!p.calls_enabled);
+        setBookingUrl(p.calls_booking_url ?? "");
+        setNote(p.calls_note ?? "");
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coach.id]);
+
+  const trimmedUrl = bookingUrl.trim();
+  const missingUrl = enabled && trimmedUrl.length === 0;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const updated = await updateCoachProfile({
+        calls_enabled: enabled,
+        calls_booking_url: trimmedUrl,
+        calls_note: note.trim(),
+      });
+      onSaved(updated);
+      setBookingUrl(updated.calls_booking_url ?? "");
+      setNote(updated.calls_note ?? "");
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save calls setup.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl">
+      <div className="mb-6">
+        <h1
+          className="text-2xl font-bold text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Calls
+        </h1>
+        <p className="mt-1 text-sm text-text-secondary">
+          Drop in your booking link and clients can schedule calls with you. Use any tool
+          you already have — Calendly, Cal.com, Zoom, Google Meet, etc.
+        </p>
+      </div>
+
+      {loading ? (
+        <p className="text-text-muted">Loading…</p>
+      ) : (
+        <form onSubmit={submit} className="space-y-6">
+          <section className="rounded-2xl border border-border-soft bg-surface p-6">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                className="mt-0.5 h-5 w-5 accent-primary"
+              />
+              <span>
+                <span className="block text-sm font-semibold text-text-primary">
+                  Offer calls to clients
+                </span>
+                <span className="mt-0.5 block text-xs text-text-muted">
+                  When on, your booking link and note are ready to show clients.
+                </span>
+              </span>
+            </label>
+          </section>
+
+          <section className="rounded-2xl border border-border-soft bg-surface p-6">
+            <label className="block text-xs font-medium text-text-secondary">
+              Booking link
+              <input
+                value={bookingUrl}
+                onChange={(e) => setBookingUrl(e.target.value)}
+                inputMode="url"
+                autoComplete="off"
+                placeholder="calendly.com/yourname/30min"
+                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+              />
+            </label>
+            {missingUrl ? (
+              <p className="mt-2 text-xs text-amber-400">
+                Add a booking link so clients have somewhere to schedule.
+              </p>
+            ) : trimmedUrl ? (
+              <a
+                href={trimmedUrl.startsWith("http") ? trimmedUrl : `https://${trimmedUrl}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              >
+                Test link →
+              </a>
+            ) : (
+              <p className="mt-2 text-xs text-text-muted">
+                Paste any scheduling or meeting link. We&apos;ll add{" "}
+                <code className="font-mono">https://</code> if you leave it off.
+              </p>
+            )}
+
+            <label className="mt-5 block text-xs font-medium text-text-secondary">
+              Cadence / note
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={280}
+                placeholder="Weekly 30-min check-in call"
+                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+              />
+            </label>
+            <p className="mt-1.5 text-xs text-text-muted">
+              A short line clients see next to the link, e.g. how often you meet.
+            </p>
+          </section>
+
+          {error ? (
+            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {saved ? (
+              <span className="text-sm font-medium text-primary">Saved ✓</span>
+            ) : null}
+          </div>
+        </form>
+      )}
+    </div>
+  );
 }
 
 type CoachSettingsCoach = {

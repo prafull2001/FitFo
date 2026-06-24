@@ -433,6 +433,9 @@ export interface CoachProfile {
   website_url?: string | null;
   legal_name?: string | null;
   presale_enabled?: boolean | null;
+  calls_enabled?: boolean | null;
+  calls_booking_url?: string | null;
+  calls_note?: string | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -455,6 +458,9 @@ export interface CoachProfileUpdate {
   website_url?: string;
   legal_name?: string;
   presale_enabled?: boolean;
+  calls_enabled?: boolean;
+  calls_booking_url?: string;
+  calls_note?: string;
 }
 
 // ─── Coach presale (self-serve, from the coach dashboard) ────────────────
@@ -929,18 +935,38 @@ export interface ClientMobileProfile {
   lifts: Record<string, unknown>[];
 }
 
+export interface CoachProgramSummary {
+  id?: string;
+  name?: string | null;
+  program_type?: string | null;
+  sessions_per_week?: number | null;
+  time_per_session?: number | null;
+  equipment?: string | null;
+  nutrition_approach?: string | null;
+  weeks?: Record<string, unknown>[] | null;
+  [key: string]: unknown;
+}
+
 export interface ClientDeepDive {
   client: Record<string, unknown> & { id: string; name?: string; preferred_name?: string };
   cycles: Record<string, unknown>[];
   adherence: Record<string, unknown>[];
   checkins: Record<string, unknown>[];
   workouts: Record<string, unknown>[];
+  /** Set-by-set workout logs (grouped by session_id client-side). */
+  workout_logs?: Record<string, unknown>[];
   nutrition: Record<string, unknown>[];
   weight: { date: string; weight_lbs: number | null }[];
   measurements: Record<string, unknown>[];
   prs: Record<string, unknown>[];
   weekly_check_ins: Record<string, unknown>[];
   consents: Record<string, unknown>[];
+  /** Habit definitions, recent completion logs, and streaks. */
+  habits?: Record<string, unknown>[];
+  habit_logs?: Record<string, unknown>[];
+  habit_streaks?: Record<string, unknown>[];
+  /** Current program (from the latest cycle) with its week-by-week structure. */
+  program?: CoachProgramSummary | null;
   /** Linked FitFo app account data (goals, training history, weight, lifts). */
   mobile?: ClientMobileProfile | null;
 }

@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function JacobAndNunoPresalePage() {
-  return <TwoOnOnePresale />;
+  return <TwoOnOnePresale source="jacob-and-nuno" />;
 }

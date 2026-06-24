@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const API = "/api/admin/notifications/2on1-presale";
 
@@ -42,6 +42,15 @@ function formatPhone(raw: string | null): string {
   return m ? `+1 (${m[1]}) ${m[2]}-${m[3]}` : v;
 }
 
+/** "jacob-and-nuno" -> "Jacob And Nuno"; "2on1-presale" -> "2on1 Presale". */
+function formatSource(raw: string | null): string {
+  const v = (raw || "").trim();
+  if (!v) return "Unknown";
+  return v
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function formatDate(raw: string | null): string {
   if (!raw) return "—";
   const d = new Date(raw);
@@ -72,6 +81,7 @@ export function TwoOnOnePresaleBlast() {
   const [loadingAudience, setLoadingAudience] = useState(true);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
+  const [sourceFilter, setSourceFilter] = useState("all");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,12 +110,45 @@ export function TwoOnOnePresaleBlast() {
     void loadAudience();
   }, [loadAudience]);
 
+  const leads = useMemo(() => audience?.leads ?? [], [audience]);
+
+  // Distinct offers (e.g. "jacob-and-nuno") with a per-offer count for the picker.
+  const sources = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const lead of leads) {
+      const key = (lead.source || "").trim() || "unknown";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [leads]);
+
+  const filteredLeads = useMemo(() => {
+    if (sourceFilter === "all") return leads;
+    return leads.filter((l) => ((l.source || "").trim() || "unknown") === sourceFilter);
+  }, [leads, sourceFilter]);
+
+  // Counts scoped to the chosen offer, so the stats + send target line up.
+  const scoped = useMemo(() => {
+    const total = filteredLeads.length;
+    const notified = filteredLeads.filter((l) => l.notified_at).length;
+    return { total, notified, pending: total - notified };
+  }, [filteredLeads]);
+
+  // Only pass a real source to the API. "unknown" rows have no source value,
+  // so they can't be scope-sent — fall back to all (and we surface a hint).
+  const sendSource =
+    sourceFilter === "all" || sourceFilter === "unknown" ? undefined : sourceFilter;
+  const offerLabel =
+    sourceFilter === "all"
+      ? "all offers"
+      : formatSource(sourceFilter === "unknown" ? null : sourceFilter);
+
   const submit = useCallback(
     async (dryRun: boolean) => {
       if (!dryRun) {
-        const target = onlyPending ? audience?.pending : audience?.total;
+        const target = onlyPending ? scoped.pending : scoped.total;
         const ok = window.confirm(
-          `Send this SMS to ${target ?? "the"} 2:1 presale signups now? This delivers immediately and cannot be undone.`,
+          `Send this SMS to ${target} signup${target === 1 ? "" : "s"} for ${offerLabel} now? This delivers immediately and cannot be undone.`,
         );
         if (!ok) return;
       }
@@ -120,6 +163,7 @@ export function TwoOnOnePresaleBlast() {
             message: message.trim(),
             only_pending: onlyPending,
             dry_run: dryRun,
+            source: sendSource,
           }),
         });
         const json = (await res.json()) as BlastResult & { detail?: string };
@@ -134,7 +178,7 @@ export function TwoOnOnePresaleBlast() {
         setBusy(false);
       }
     },
-    [message, onlyPending, audience, loadAudience],
+    [message, onlyPending, scoped, offerLabel, sendSource, loadAudience],
   );
 
   const canSubmit = !busy && message.trim().length > 0;
@@ -154,17 +198,48 @@ export function TwoOnOnePresaleBlast() {
             2:1 Coaching presale blast
           </h2>
           <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-            Text everyone who joined the 2:1 presale that the program is live in
-            the FitFo app. Sends via Twilio. Preview never delivers.
+            Text the 2:1 presale list that the program is live in the FitFo app.
+            Sends via Twilio. Preview never delivers.
           </p>
         </div>
 
         <div className="flex gap-3">
-          <AudienceStat label="Signups" value={audience?.total} loading={loadingAudience} />
-          <AudienceStat label="Not texted" value={audience?.pending} loading={loadingAudience} highlight />
-          <AudienceStat label="Texted" value={audience?.notified} loading={loadingAudience} />
+          <AudienceStat label="Signups" value={scoped.total} loading={loadingAudience} />
+          <AudienceStat label="Not texted" value={scoped.pending} loading={loadingAudience} highlight />
+          <AudienceStat label="Texted" value={scoped.notified} loading={loadingAudience} />
         </div>
       </div>
+
+      {sources.length > 1 ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Offer
+          </span>
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            aria-label="Offer to view and send to"
+            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-sm font-semibold text-text-primary outline-none transition-colors hover:border-primary/40 focus:border-primary/50"
+          >
+            <option value="all">All offers ({leads.length})</option>
+            {sources.map(([src, count]) => (
+              <option key={src} value={src}>
+                {formatSource(src === "unknown" ? null : src)} ({count})
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-text-muted">
+            Stats &amp; sending below are scoped to this offer.
+          </span>
+        </div>
+      ) : null}
+
+      {sourceFilter === "unknown" ? (
+        <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+          These signups have no offer tag, so they can&apos;t be sent to on their own.
+          A real send here goes to everyone. (They predate per-offer tagging.)
+        </div>
+      ) : null}
 
       {audience && !audience.sms_configured ? (
         <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
@@ -261,7 +336,8 @@ export function TwoOnOnePresaleBlast() {
       ) : null}
 
       <PresaleLeadsTable
-        leads={audience?.leads ?? []}
+        leads={filteredLeads}
+        scoped={sourceFilter !== "all"}
         loading={loadingAudience}
         onRefresh={loadAudience}
       />
@@ -271,18 +347,21 @@ export function TwoOnOnePresaleBlast() {
 
 function PresaleLeadsTable({
   leads,
+  scoped,
   loading,
   onRefresh,
 }: {
   leads: PresaleLead[];
+  scoped: boolean;
   loading: boolean;
   onRefresh: () => void;
 }) {
   return (
     <div className="mt-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-text-primary">
-          Signups{leads.length ? ` (${leads.length.toLocaleString()})` : ""}
+          {scoped ? "Signups for this offer" : "Signups"}
+          {leads.length ? ` (${leads.length.toLocaleString()})` : ""}
         </h3>
         <button
           type="button"
@@ -297,7 +376,9 @@ function PresaleLeadsTable({
       {loading && leads.length === 0 ? (
         <p className="mt-4 text-sm text-text-muted">Loading signups…</p>
       ) : leads.length === 0 ? (
-        <p className="mt-4 text-sm text-text-muted">No signups yet.</p>
+        <p className="mt-4 text-sm text-text-muted">
+          {scoped ? "No signups for this offer." : "No signups yet."}
+        </p>
       ) : (
         <div className="mt-3 overflow-x-auto rounded-xl border border-border">
           <table className="w-full min-w-[640px] border-collapse text-left text-sm">
@@ -325,7 +406,11 @@ function PresaleLeadsTable({
                   <td className="px-4 py-2.5 text-text-secondary">
                     {formatDate(lead.created_at)}
                   </td>
-                  <td className="px-4 py-2.5 text-text-muted">{lead.source || "—"}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-text-secondary">
+                      {formatSource(lead.source)}
+                    </span>
+                  </td>
                   <td className="px-4 py-2.5">
                     {lead.notified_at ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
