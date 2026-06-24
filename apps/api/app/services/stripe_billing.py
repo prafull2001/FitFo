@@ -324,6 +324,27 @@ def create_checkout_session(
     return out
 
 
+def retrieve_checkout_session(session_id: str) -> Optional[Any]:
+    """Fetch a Checkout Session (platform account). None if unconfigured/missing.
+
+    Used by the success page to finalize a purchase synchronously when the
+    webhook hasn't landed yet — the returned object is dict-like and carries
+    `metadata`, `payment_status`, `customer`, `subscription`, `amount_total`,
+    etc., exactly what the webhook grant path consumes.
+    """
+    if not session_id:
+        return None
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return None
+    try:
+        return stripe.checkout.Session.retrieve(session_id)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("checkout session retrieve failed (%s): %s", session_id, exc)
+        return None
+
+
 # ─── Processing fees ─────────────────────────────────────────────────────
 
 

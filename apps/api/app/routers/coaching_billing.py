@@ -348,8 +348,28 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
         ent = coaching_client.get_entitlement_by_session(session_id)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    # Fallback fulfillment: if the webhook hasn't recorded this purchase yet,
+    # finalize it synchronously from the Stripe session so the buyer is linked
+    # to their FitFo account (when they entered a @username) and unlocked
+    # without waiting on webhook delivery. Idempotent with the webhook.
     if ent is None or not ent.get("claim_code"):
-        # Webhook may not have landed yet; tell the client to keep polling.
+        try:
+            session = stripe_billing.retrieve_checkout_session(session_id)
+            if session is not None:
+                from app.services.coaching_webhook_handlers import (
+                    fulfill_checkout_session,
+                )
+
+                fulfill_checkout_session(session)
+                ent = coaching_client.get_entitlement_by_session(session_id)
+        except SupabaseNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - never fail the poll on fulfill error
+            _LOG.info("synchronous checkout fulfillment failed (%s): %s", session_id, exc)
+
+    if ent is None or not ent.get("claim_code"):
+        # Still nothing (e.g. payment not completed yet) — keep polling.
         return {"ready": False}
     # `linked` means the purchase was auto-attached to an existing FitFo account
     # at checkout (username path) — the success page shows "open the app"

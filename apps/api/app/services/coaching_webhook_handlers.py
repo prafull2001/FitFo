@@ -224,6 +224,11 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         "updated_at": now,
     }
 
+    # First fulfillment = brand-new row, or an existing one that hadn't minted a
+    # code yet. Used to dedupe the confirmation email so the webhook AND the
+    # success-page fallback (whichever runs second) don't both email the buyer.
+    first_fulfillment = not existing or not existing[0].get("claim_code")
+
     if existing:
         # Preserve an already-minted code so a webhook retry keeps the same code.
         if not existing[0].get("claim_code"):
@@ -282,7 +287,7 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             claim_code = ent_row[0].get("claim_code") if ent_row else None
         except Exception:  # noqa: BLE001
             claim_code = None
-    if payload["email"]:
+    if payload["email"] and first_fulfillment:
         coaching_emails.send_payment_confirmation(
             buyer_email=payload["email"],
             coach_id=coach_id,
@@ -293,6 +298,19 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             is_subscription=bool(session.get("subscription")),
             session_id=session_id,
         )
+
+
+def fulfill_checkout_session(session: Mapping[str, Any]) -> None:
+    """Grant access from a paid Checkout Session, outside the webhook.
+
+    The success page calls this (via the status poll) so a buyer is linked and
+    unlocked even if Stripe's webhook is delayed or undelivered. Idempotent and
+    safe alongside the webhook: the grant upserts by session id, the transaction
+    insert is deduped by a unique index, and the receipt email only sends on the
+    first fulfillment.
+    """
+    if session.get("payment_status") in ("paid", "no_payment_required"):
+        _grant_from_session(session)
 
 
 def _update_by_subscription(

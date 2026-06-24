@@ -1006,13 +1006,22 @@ export function CoachOnboarding({
                   {SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}/
                   {pub.handle.replace(/^@/, "") || "yourname"}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setView("client")}
-                  className="mt-[18px] rounded-[13px] bg-primary-bright px-6 py-[13px] text-[14.5px] font-extrabold text-white transition hover:brightness-110"
-                >
-                  View client page →
-                </button>
+                <div className="mt-[18px] flex flex-col items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onComplete()}
+                    className="rounded-[13px] bg-primary-bright px-6 py-[13px] text-[14.5px] font-extrabold text-white transition hover:brightness-110"
+                  >
+                    Go to dashboard →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("client")}
+                    className="text-[13.5px] font-semibold text-text-secondary transition hover:text-text-primary"
+                  >
+                    View client page
+                  </button>
+                </div>
               </div>
             ) : null}
 
