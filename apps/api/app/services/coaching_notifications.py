@@ -118,6 +118,25 @@ def notify_coach_new_client(
         )
 
 
+def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
+    """Let a client know their scheduled program and nutrition plan are ready."""
+    title = "Your coaching plan is ready"
+    body = "Your workouts are on your FitFo calendar and your nutrition plan is ready to view."
+    create_notification(
+        client_id=client_id,
+        kind="plan_ready",
+        title=title,
+        body=body,
+        link_path="/coaching",
+    )
+    _push_to_profile(
+        profile_id,
+        title=title,
+        body=body,
+        data={"type": "coaching_plan_ready", "client_id": client_id},
+    )
+
+
 def list_coach_notifications(coach_id: str, *, limit: int = 20) -> Dict[str, Any]:
     """Recent notifications for a coach + unread count (for the dashboard bell)."""
     try:

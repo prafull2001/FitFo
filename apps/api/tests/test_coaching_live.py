@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routers.deps import require_profile_id
+from app.services.coaching_auth import require_coach
+from tests.coaching_fakes import FakeSupabase
+
+NOW = datetime(2026, 6, 24, 20, 0, tzinfo=timezone.utc)
+
+
+def _db(sessions=None, questions=None):
+    return FakeSupabase(
+        {
+            "coaching_entitlements": [
+                {
+                    "id": "ent-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "access_active": True,
+                }
+            ],
+            "coaching_live_sessions": sessions or [],
+            "coaching_live_questions": questions or [],
+        }
+    )
+
+
+def _patch(db):
+    return [
+        patch("app.services.coaching_live.get_coaching_supabase", return_value=db),
+        patch("app.services.coaching_entitlements.get_coaching_supabase", return_value=db),
+    ]
+
+
+def _run(db, fn):
+    ps = _patch(db)
+    for p in ps:
+        p.start()
+    try:
+        return fn()
+    finally:
+        for p in ps:
+            p.stop()
+
+
+class LiveStatusTests(unittest.TestCase):
+    def test_derive_status(self):
+        from app.services import coaching_live as svc
+
+        live = {
+            "status": "scheduled",
+            "scheduled_start_at": "2026-06-24T19:00:00Z",
+            "scheduled_end_at": "2026-06-24T21:00:00Z",
+        }
+        self.assertEqual(svc.derive_status(live, NOW), "live")
+
+        replay = {
+            "status": "ended",
+            "scheduled_end_at": "2026-06-20T21:00:00Z",
+            "replay_url": "https://r",
+        }
+        self.assertEqual(svc.derive_status(replay, NOW), "replay")
+
+        future = {"status": "scheduled", "scheduled_start_at": "2026-06-30T19:00:00Z"}
+        self.assertEqual(svc.derive_status(future, NOW), "scheduled")
+
+
+class LiveServiceTests(unittest.TestCase):
+    def test_list_excludes_cancelled_and_gates(self):
+        from app.services import coaching_live as svc
+
+        sessions = [
+            {"id": "s1", "coach_id": "coach-1", "status": "scheduled",
+             "scheduled_start_at": "2026-06-30T19:00:00Z"},
+            {"id": "s2", "coach_id": "coach-1", "status": "cancelled"},
+        ]
+        out = _run(_db(sessions), lambda: svc.list_for_member("prof-1", "coach-1", now=NOW))
+        ids = [s["id"] for s in out]
+        self.assertEqual(ids, ["s1"])
+        self.assertEqual(out[0]["status"], "scheduled")
+
+    def test_list_without_entitlement_raises(self):
+        from app.services import coaching_live as svc
+
+        db = FakeSupabase({"coaching_entitlements": [], "coaching_live_sessions": []})
+        with self.assertRaises(PermissionError):
+            _run(db, lambda: svc.list_for_member("prof-1", "coach-1", now=NOW))
+
+    def test_ask_question_inserts(self):
+        from app.services import coaching_live as svc
+
+        db = _db([{"id": "s1", "coach_id": "coach-1", "status": "scheduled"}])
+        out = _run(db, lambda: svc.ask_question("prof-1", "s1", "How to deload?"))
+        self.assertEqual(out["session_id"], "s1")
+        self.assertEqual(out["client_id"], "client-1")
+        self.assertEqual(out["body"], "How to deload?")
+
+    def test_ask_question_gated(self):
+        from app.services import coaching_live as svc
+
+        # Session belongs to coach-2, but the member has no entitlement there.
+        db = _db([{"id": "s9", "coach_id": "coach-2", "status": "scheduled"}])
+        with self.assertRaises(PermissionError):
+            _run(db, lambda: svc.ask_question("prof-1", "s9", "hi"))
+
+    def test_coach_create_session(self):
+        from app.services import coaching_live as svc
+
+        db = _db()
+        out = _run(
+            db,
+            lambda: svc.create_session(
+                "coach-1", title="Form Friday", scheduled_start_at="2026-07-01T19:00:00Z",
+                join_url="https://zoom",
+            ),
+        )
+        self.assertEqual(out["title"], "Form Friday")
+        self.assertEqual(out["coach_id"], "coach-1")
+        self.assertEqual(len(db.tables["coaching_live_sessions"]), 1)
+
+
+class LiveClientRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_profile_id] = lambda: "prof-1"
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_profile_id, None)
+
+    def test_list_endpoint(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.list_for_member",
+            return_value=[{"id": "s1", "status": "scheduled"}],
+        ):
+            resp = self.client.get("/coaching/client/live-sessions?coach_id=coach-1")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["sessions"][0]["id"], "s1")
+
+    def test_list_gated(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.list_for_member",
+            side_effect=PermissionError(),
+        ):
+            resp = self.client.get("/coaching/client/live-sessions?coach_id=coach-x")
+        self.assertEqual(resp.status_code, 403)
+
+    def test_ask_question_endpoint(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.ask_question",
+            return_value={"id": "q1", "body": "hi"},
+        ):
+            resp = self.client.post(
+                "/coaching/client/live-sessions/s1/questions", json={"body": "hi"}
+            )
+        self.assertEqual(resp.status_code, 201)
+
+    def test_questions_list_endpoint(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.list_questions",
+            return_value=[{"id": "q1"}],
+        ):
+            resp = self.client.get("/coaching/client/live-sessions/s1/questions")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["questions"][0]["id"], "q1")
+
+
+class LiveCoachRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_coach] = lambda: {"id": "coach-1", "handle": "rohan"}
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_coach, None)
+
+    def test_coach_create(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_live.create_session",
+            return_value={"id": "s1", "title": "Form Friday"},
+        ):
+            resp = self.client.post(
+                "/coaching/live-sessions",
+                json={"title": "Form Friday", "scheduled_start_at": "2026-07-01T19:00:00Z"},
+            )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.json()["title"], "Form Friday")
+
+
+if __name__ == "__main__":
+    unittest.main()

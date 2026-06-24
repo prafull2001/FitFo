@@ -13,7 +13,6 @@ import {
 import {
   Bell,
   Camera,
-  Dumbbell,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -44,8 +43,8 @@ import {
   updateCoachProfile,
   uploadCoachAvatar,
   type ClientDeepDive,
+  type ClientIntakeResponse,
   type ClientMobileProfile,
-  type CoachProgramSummary,
   type CoachNotification,
   type CoachOnboarding as CoachOnboardingData,
   type CoachProfile,
@@ -53,14 +52,13 @@ import {
   type ProfileSearchResult,
   type CohortOverview,
 } from "@/lib/coachingApi";
-import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachPresaleCard } from "./CoachPresaleCard";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { CoachShareLink } from "./CoachShareLink";
 
-type View = "overview" | "clients" | "messages" | "programs" | "calls" | "settings";
+type View = "overview" | "clients" | "messages" | "calls" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -264,7 +262,6 @@ export function CoachDashboard() {
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
     { key: "messages", label: "Messages", icon: MessageSquare },
-    { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "calls", label: "Calls", icon: Video },
     { key: "settings", label: "Profile", icon: UserRound },
   ];
@@ -273,7 +270,6 @@ export function CoachDashboard() {
     overview: "Overview",
     clients: "Clients",
     messages: "Messages",
-    programs: "Programs",
     calls: "Calls",
     settings: "Profile",
   };
@@ -407,6 +403,7 @@ export function CoachDashboard() {
                     src={coach.photo_url as string}
                     alt=""
                     className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
                   initialsFrom(coachName)
@@ -436,16 +433,11 @@ export function CoachDashboard() {
                 stats={stats}
                 onPick={setSelected}
                 onViewAllClients={() => setView("clients")}
-                showSetupTasks={justOnboarded}
-                onBuildProgram={() => setView("programs")}
-                coachHandle={(overview.coach.handle as string) ?? null}
               />
             ) : view === "clients" ? (
               <ClientsTable clients={filteredClients} onPick={setSelected} />
             ) : view === "messages" ? (
               <CoachMessagesPanel />
-            ) : view === "programs" ? (
-              <ProgramsPanel clients={overview.clients} />
             ) : view === "calls" ? (
               <CoachCallsPanel
                 coach={overview.coach}
@@ -673,11 +665,10 @@ function ClientsTable({
   );
 }
 
-type ProfileTab = "overview" | "program" | "logs" | "checkins" | "body" | "habits";
+type ProfileTab = "overview" | "logs" | "checkins" | "body" | "habits";
 
 const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
   { key: "overview", label: "Overview" },
-  { key: "program", label: "Program" },
   { key: "logs", label: "Logs" },
   { key: "checkins", label: "Check-ins" },
   { key: "body", label: "Body" },
@@ -811,8 +802,6 @@ function ClientProfileScreen({
         ) : data ? (
           tab === "overview" ? (
             <OverviewTab client={client} data={data} />
-          ) : tab === "program" ? (
-            <ProgramTab program={data.program ?? null} />
           ) : tab === "logs" ? (
             <LogsTab data={data} />
           ) : tab === "checkins" ? (
@@ -871,10 +860,10 @@ function OverviewTab({ client, data }: { client: CohortClient; data: ClientDeepD
         )}
       </ProfileCard>
 
-      {data.mobile ? (
+      {data.mobile || data.intake ? (
         <div className="lg:col-span-2">
           <ProfileCard>
-            <MobileProfilePanel mobile={data.mobile} />
+            <ClientOnboardingPanel mobile={data.mobile ?? null} intake={data.intake ?? null} />
           </ProfileCard>
         </div>
       ) : null}
@@ -899,92 +888,6 @@ function OverviewTab({ client, data }: { client: CohortClient; data: ClientDeepD
           )}
         </ProfileCard>
       </div>
-    </div>
-  );
-}
-
-function ProgramTab({ program }: { program: CoachProgramSummary | null }) {
-  if (!program) {
-    return (
-      <ProfileCard>
-        <EmptyNote>No program assigned to this client yet.</EmptyNote>
-      </ProfileCard>
-    );
-  }
-  const weeks = Array.isArray(program.weeks) ? program.weeks : [];
-  const meta = [
-    program.program_type ? prettify(program.program_type) : null,
-    program.sessions_per_week ? `${program.sessions_per_week}x / week` : null,
-    program.time_per_session ? `${program.time_per_session} min` : null,
-    program.equipment ? prettify(program.equipment) : null,
-  ].filter(Boolean);
-
-  return (
-    <div className="space-y-5">
-      <ProfileCard>
-        <h3 className="text-base font-semibold text-text-primary">
-          {program.name || "Program"}
-        </h3>
-        {meta.length ? (
-          <p className="mt-1 text-sm text-text-secondary">{meta.join(" · ")}</p>
-        ) : null}
-        {program.nutrition_approach ? (
-          <p className="mt-2 text-sm text-text-muted">
-            Nutrition: {String(program.nutrition_approach)}
-          </p>
-        ) : null}
-      </ProfileCard>
-
-      {weeks.length ? (
-        weeks.map((week, wi) => {
-          const workouts = Array.isArray(gv(week, "workouts")) ? (gv(week, "workouts") as unknown[]) : [];
-          return (
-            <ProfileCard key={wi} title={`Week ${gstr(week, "week") || wi + 1}${gv(week, "theme") ? ` · ${gstr(week, "theme")}` : ""}`}>
-              {gv(week, "milestone") ? (
-                <p className="mb-3 text-sm text-text-muted">{gstr(week, "milestone")}</p>
-              ) : null}
-              <div className="space-y-3">
-                {workouts.map((wk, di) => {
-                  const exercises = Array.isArray(gv(wk, "exercises"))
-                    ? (gv(wk, "exercises") as unknown[])
-                    : [];
-                  return (
-                    <div key={di} className="rounded-lg border border-border-soft bg-surface-muted p-3">
-                      <p className="text-sm font-semibold text-text-primary">
-                        Day {gstr(wk, "day") || di + 1}
-                        {gv(wk, "name") ? ` · ${gstr(wk, "name")}` : ""}
-                        {gv(wk, "duration") ? (
-                          <span className="font-normal text-text-muted"> · {gstr(wk, "duration")} min</span>
-                        ) : null}
-                      </p>
-                      {exercises.length ? (
-                        <ul className="mt-2 space-y-1">
-                          {exercises.map((ex, ei) => (
-                            <li key={ei} className="text-sm text-text-secondary">
-                              <span className="text-text-primary">{gstr(ex, "name")}</span>
-                              {gv(ex, "sets") || gv(ex, "reps") ? (
-                                <span> — {gstr(ex, "sets")}×{gstr(ex, "reps")}</span>
-                              ) : null}
-                              {gv(ex, "notes") ? (
-                                <span className="text-text-muted"> ({gstr(ex, "notes")})</span>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                {workouts.length === 0 ? <EmptyNote>No workouts in this week.</EmptyNote> : null}
-              </div>
-            </ProfileCard>
-          );
-        })
-      ) : (
-        <ProfileCard>
-          <EmptyNote>This program has no week-by-week structure saved.</EmptyNote>
-        </ProfileCard>
-      )}
     </div>
   );
 }
@@ -1333,67 +1236,216 @@ function prettify(value: unknown): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Live data pulled from the client's linked FitFo app account (FITFO-290). */
-function MobileProfilePanel({ mobile }: { mobile: ClientMobileProfile }) {
-  const ob = mobile.onboarding;
+/**
+ * All answers the client has shared during account and coaching onboarding.
+ * The two flows stay distinct because a client's current coaching brief may
+ * deliberately differ from their original FitFo setup.
+ */
+function ClientOnboardingPanel({
+  mobile,
+  intake,
+}: {
+  mobile: ClientMobileProfile | null;
+  intake: ClientIntakeResponse | null;
+}) {
+  const ob = mobile?.onboarding ?? null;
   const goals = Array.isArray(ob?.goals)
     ? ob.goals
     : ob?.goals
       ? [String(ob.goals)]
       : [];
-  const latestWeight = mobile.body_weight?.[0]?.weight_lbs ?? ob?.weight_lbs ?? null;
-  const sessions = mobile.completed_workouts?.length ?? 0;
-  const lastWorkoutAt = (
-    mobile.completed_workouts?.[0] as { completed_at?: string } | undefined
-  )?.completed_at;
-
-  const meta = [
-    ob?.experience_level ? prettify(ob.experience_level) : null,
-    ob?.days_per_week ? `${ob.days_per_week} days/wk` : null,
-    ob?.training_split ? prettify(ob.training_split) : null,
-    ob?.age ? `${ob.age} yrs` : null,
-    ob?.sex ? prettify(ob.sex) : null,
-  ].filter(Boolean);
+  const brief = intake?.extra ?? null;
+  const accountEquipment = listValues(ob?.available_equipment);
+  const briefEquipment = listValues(intake?.equipment);
+  const foodRestrictions = listValues(intake?.food_restrictions ?? brief?.food_restrictions);
+  const trainingDays = listValues(brief?.training_days);
+  const latestWeight = latestAppWeight(mobile?.body_weight) ?? ob?.weight_lbs ?? null;
+  const sessions = mobile?.completed_workouts?.length ?? 0;
+  const lastWorkoutAt = latestCompletedWorkoutAt(mobile?.completed_workouts);
+  const appDetails = [
+    { label: "Age", value: ob?.age ? `${ob.age} years` : null },
+    { label: "Sex", value: ob?.sex ? prettify(ob.sex) : null },
+    { label: "Birthday", value: formatCalendarDate(ob?.birth_date) },
+    { label: "Height", value: formatHeight(ob?.height_inches) },
+    { label: "Starting weight", value: pounds(ob?.weight_lbs) },
+    { label: "Current weight", value: pounds(latestWeight) },
+    { label: "Experience", value: ob?.experience_level ? prettify(ob.experience_level) : null },
+    { label: "Training split", value: ob?.training_split ? prettify(ob.training_split) : null },
+    { label: "Days per week", value: ob?.days_per_week ? `${ob.days_per_week} days` : null },
+  ];
+  const briefDetails = [
+    { label: "Primary goal", value: intake?.primary_goal ? prettify(intake.primary_goal) : null },
+    { label: "Goal timeframe", value: brief?.goal_timeframe ? prettify(brief.goal_timeframe) : null },
+    {
+      label: "Training experience",
+      value: intake?.experience_level ? prettify(intake.experience_level) : null,
+    },
+    { label: "Available days", value: trainingDays.length ? trainingDays.map(prettify).join(", ") : null },
+    {
+      label: "Training frequency",
+      value: intake?.sessions_per_week ? `${intake.sessions_per_week} days / week` : null,
+    },
+    { label: "Session length", value: intake?.time_per_session ? `${intake.time_per_session} min` : null },
+    {
+      label: "Nutrition support",
+      value: brief?.nutrition_support ? prettify(brief.nutrition_support) : null,
+    },
+  ];
 
   return (
-    <DrawerSection title="From their FitFo app">
-      <div className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-          Goals &amp; profile
-        </p>
-        {goals.length ? (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {goals.map((g, i) => (
-              <span
-                key={i}
-                className="rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text"
-              >
-                {prettify(g)}
-              </span>
-            ))}
+    <DrawerSection title="Client onboarding">
+      {mobile ? (
+        <div className="rounded-lg border border-border-soft bg-surface-muted p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            FitFo setup
+          </p>
+          {goals.length ? <AnswerPills className="mt-2" label="Goals" values={goals} /> : null}
+          <AnswerGrid className="mt-3" details={appDetails} />
+          {ob?.custom_split_notes ? <AnswerNote label="Custom split notes" value={ob.custom_split_notes} /> : null}
+          {accountEquipment.length ? (
+            <AnswerPills className="mt-3" label="Available equipment" values={accountEquipment} />
+          ) : null}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <MiniStat label="App sessions" value={String(sessions)} />
+            <MiniStat label="Lifts tracked" value={String(mobile.lifts?.length ?? 0)} />
+            <MiniStat label="Joined FitFo" value={formatMonthYear(mobile.profile.created_at)} />
           </div>
-        ) : null}
-        <p className="text-sm text-text-secondary">
-          {meta.length ? meta.join(" · ") : "No onboarding answers yet."}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <MiniStat label="App sessions" value={String(sessions)} />
-        <MiniStat
-          label="Weight (lb)"
-          value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
-        />
-        <MiniStat label="Lifts tracked" value={String(mobile.lifts?.length ?? 0)} />
-      </div>
-
-      {lastWorkoutAt ? (
-        <p className="text-xs text-text-muted">
-          Last app workout {relativeTime(lastWorkoutAt)}
-        </p>
+          {lastWorkoutAt ? (
+            <p className="mt-2 text-xs text-text-muted">Last app workout {relativeTime(lastWorkoutAt)}</p>
+          ) : null}
+        </div>
       ) : null}
+
+      {intake ? (
+        <div className="rounded-lg border border-border-soft bg-surface-muted p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Coaching brief</p>
+            {intake.completed_at ? (
+              <p className="text-xs text-text-muted">Submitted {fmtDate(intake.completed_at)}</p>
+            ) : null}
+          </div>
+          <AnswerGrid className="mt-3" details={briefDetails} />
+          {intake.motivation ? <AnswerNote label="What success looks like" value={intake.motivation} /> : null}
+          {briefEquipment.length ? (
+            <AnswerPills className="mt-3" label="Reliable equipment" values={briefEquipment} />
+          ) : null}
+          {foodRestrictions.length ? (
+            <AnswerPills className="mt-3" label="Food restrictions" values={foodRestrictions} />
+          ) : null}
+          {intake.injuries ? <AnswerNote label="Injuries or limitations" value={intake.injuries} /> : null}
+          {brief?.extra_notes ? <AnswerNote label="Additional notes" value={brief.extra_notes} /> : null}
+        </div>
+      ) : null}
+
+      {!mobile && !intake ? <EmptyNote>No onboarding answers yet.</EmptyNote> : null}
     </DrawerSection>
   );
+}
+
+function AnswerGrid({
+  className = "",
+  details,
+}: {
+  className?: string;
+  details: { label: string; value: string | null }[];
+}) {
+  const answered = details.filter((detail) => detail.value);
+  if (!answered.length) return null;
+  return (
+    <dl className={`grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 ${className}`}>
+      {answered.map((detail) => (
+        <div key={detail.label}>
+          <dt className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">{detail.label}</dt>
+          <dd className="mt-0.5 text-sm text-text-secondary">{detail.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function AnswerPills({
+  className = "",
+  label,
+  values,
+}: {
+  className?: string;
+  label?: string;
+  values: string[];
+}) {
+  return (
+    <div className={className}>
+      {label ? <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-text-muted">{label}</p> : null}
+      <div className="flex flex-wrap gap-1.5">
+        {values.map((value) => (
+          <span
+            key={value}
+            className="rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text"
+          >
+            {prettify(value)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AnswerNote({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="mt-3 border-t border-border-soft pt-3">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="mt-1 whitespace-pre-wrap text-sm text-text-secondary">{value}</p>
+    </div>
+  );
+}
+
+function listValues(value: string[] | string | null | undefined): string[] {
+  const raw = Array.isArray(value) ? value : value ? [value] : [];
+  return raw.map((item) => String(item).trim()).filter(Boolean);
+}
+
+function pounds(value: number | null | undefined): string | null {
+  return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)} lb` : null;
+}
+
+function formatHeight(value: number | null | undefined): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  return `${Math.floor(value / 12)}′ ${Math.round(value % 12)}″`;
+}
+
+function formatCalendarDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatMonthYear(value: unknown): string {
+  if (!value) return "—";
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+}
+
+function latestAppWeight(
+  weights: { weight_lbs?: number | null; recorded_at?: string | null }[] | undefined,
+): number | null {
+  if (!weights?.length) return null;
+  return weights.reduce<{ value: number; timestamp: number } | null>((latest, weight) => {
+    if (typeof weight.weight_lbs !== "number" || !Number.isFinite(weight.weight_lbs)) return latest;
+    const timestamp = weight.recorded_at ? new Date(weight.recorded_at).getTime() : 0;
+    return !latest || timestamp >= latest.timestamp ? { value: weight.weight_lbs, timestamp } : latest;
+  }, null)?.value ?? null;
+}
+
+function latestCompletedWorkoutAt(workouts: Record<string, unknown>[] | undefined): string | null {
+  const latest = workouts?.reduce<string | null>((current, workout) => {
+    const completedAt = typeof workout.completed_at === "string" ? workout.completed_at : null;
+    if (!completedAt) return current;
+    return !current || new Date(completedAt).getTime() > new Date(current).getTime() ? completedAt : current;
+  }, null);
+  return latest ?? null;
 }
 
 function MiniStat({ label, value }: { label: string; value: string }) {
@@ -1829,7 +1881,7 @@ function CoachSettingsPanel({
               <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
                 {photoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photoUrl} alt="" className="h-full w-full object-cover" />
+                  <img src={photoUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                 ) : (
                   initialsFrom(name || brandName || "Coach")
                 )}
@@ -2201,4 +2253,3 @@ function OnboardingSummary({
     </section>
   );
 }
-

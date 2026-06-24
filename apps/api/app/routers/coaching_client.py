@@ -5,14 +5,25 @@ The coach links a client to a FitFo profile from the dashboard; these endpoints
 resolve the linked coaching data and accept the client's write-backs.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import coaching_client, supabase_db
+from app.services import (
+    coaching_checkins,
+    coaching_client,
+    coaching_hub,
+    coaching_plan_delivery,
+    supabase_db,
+)
 from app.services.coaching_db import SupabaseNotConfiguredError
+
+import uuid
+
+_CHECKIN_MAX_PHOTOS = 6
 
 router = APIRouter(prefix="/coaching/client", tags=["coaching-client"])
 
@@ -37,6 +48,24 @@ class CheckinRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
+class IntakeSubmissionRequest(BaseModel):
+    primary_goal: str = Field(..., min_length=1, max_length=120)
+    goal_detail: str = Field(..., min_length=1, max_length=2000)
+    goal_timeframe: str = Field(..., min_length=1, max_length=120)
+    experience_level: str = Field(..., min_length=1, max_length=80)
+    training_days: List[str] = Field(default_factory=list, max_length=7)
+    time_per_session: int = Field(..., ge=15, le=240)
+    equipment: List[str] = Field(default_factory=list, max_length=20)
+    nutrition_support: str = Field(..., min_length=1, max_length=120)
+    food_restrictions: Optional[str] = Field(default=None, max_length=1000)
+    injuries: Optional[str] = Field(default=None, max_length=2000)
+    extra_notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PlanChangeRequest(BaseModel):
+    request: str = Field(..., min_length=3, max_length=2000)
+
+
 @router.get("/me")
 def client_me(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
     try:
@@ -49,6 +78,18 @@ def client_me(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load coaching: {exc}") from exc
+
+
+@router.get("/hub")
+def coaching_hub_payload(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
+    """One payload for the mobile Coach Hub: active entitlements + per-coach
+    check-in / live / chat-room state. Empty list when the user has no access."""
+    try:
+        return coaching_hub.get_hub(profile_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load hub: {exc}") from exc
 
 
 @router.post("/claim")
@@ -88,6 +129,70 @@ def workout_complete(
         raise HTTPException(status_code=400, detail=f"Could not record workout: {exc}") from exc
 
 
+@router.post("/intake")
+def submit_intake(
+    body: IntakeSubmissionRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Save the client's training brief before their first program is built."""
+    try:
+        return coaching_client.submit_intake(
+            profile_id,
+            body.model_dump(exclude_none=True),
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save intake: {exc}") from exc
+
+
+@router.post("/plan/change-request")
+def request_plan_change(
+    body: PlanChangeRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Queue an automated revised plan from the client's latest data."""
+    try:
+        job = coaching_plan_delivery.request_plan_change(
+            profile_id, request=body.request.strip()
+        )
+        return {"ok": True, "status": job.get("status"), "deliver_at": job.get("deliver_at")}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="intake_required")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not request plan changes: {exc}") from exc
+
+
+@router.get("/plan/nutrition-download")
+def download_nutrition_plan(
+    profile_id: str = Depends(require_profile_id),
+) -> PlainTextResponse:
+    """Download the current diet plan as a Markdown document."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        markdown = coaching_plan_delivery.nutrition_download(str(client["id"]))
+        if not markdown:
+            raise HTTPException(status_code=404, detail="nutrition_plan_not_ready")
+        return PlainTextResponse(
+            markdown,
+            headers={"Content-Disposition": 'attachment; filename="fitfo-nutrition-plan.md"'},
+        )
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not download nutrition plan: {exc}") from exc
+
+
 @router.post("/checkin")
 def checkin(
     body: CheckinRequest,
@@ -101,3 +206,78 @@ def checkin(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save check-in: {exc}") from exc
+
+
+# ── Weekly check-ins (Coach Hub) ─────────────────────────────────────────
+
+
+@router.get("/checkins/status")
+def weekly_checkin_status(
+    coach_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Current-week check-in status for the member's coach (entitlement-gated)."""
+    try:
+        return coaching_checkins.get_status(profile_id, coach_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load check-in status: {exc}") from exc
+
+
+@router.post("/checkins", status_code=201)
+async def submit_weekly_checkin(
+    coach_id: str = Form(...),
+    weight: Optional[float] = Form(default=None),
+    notes: Optional[str] = Form(default=None),
+    photos: List[UploadFile] = File(default_factory=list),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Submit this week's check-in: weight, notes, and progress photos.
+
+    Photos are uploaded to storage here; the service enforces once-per-week.
+    """
+    photo_urls: List[str] = []
+    try:
+        for index, upload in enumerate(photos[:_CHECKIN_MAX_PHOTOS]):
+            raw = await upload.read()
+            if not raw:
+                continue
+            slug = f"{index}-{uuid.uuid4().hex[:8]}"
+            url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
+            photo_urls.append(url)
+
+        return coaching_checkins.submit(
+            profile_id,
+            coach_id,
+            weight=weight,
+            notes=notes,
+            photo_urls=photo_urls,
+        )
+    except HTTPException:
+        raise
+    except coaching_checkins.AlreadySubmittedError:
+        raise HTTPException(status_code=409, detail="already_submitted")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save check-in: {exc}") from exc
+
+
+@router.get("/checkins/{checkin_id}")
+def weekly_checkin_detail(
+    checkin_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_checkins.get_detail(profile_id, checkin_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="checkin_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load check-in: {exc}") from exc

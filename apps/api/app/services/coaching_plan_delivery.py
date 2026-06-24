@@ -1,0 +1,840 @@
+"""Automated delivery of an intake-led coaching program and nutrition plan.
+
+The training side intentionally starts from FitFo's original 10-week custom
+program template (full-body, upper/lower, and PPL variants) rather than asking
+an LLM to invent exercises from scratch.  Client data tunes the template and
+the LLM is used for the nutrition plan, with a safe deterministic fallback.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import random
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+import httpx
+
+from app.services import coaching_programs, openai_retry, supabase_db
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+PROGRAM_WEEKS = 10
+MIN_DELIVERY_HOURS = 24
+MAX_DELIVERY_HOURS = 48
+DEFAULT_SCHEDULE_TIME_MINUTES = 7 * 60
+OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+DEFAULT_NUTRITION_MODEL = "gpt-4.1-mini"
+
+_DAY_NUMBERS = {
+    "mon": 0,
+    "monday": 0,
+    "tue": 1,
+    "tues": 1,
+    "tuesday": 1,
+    "wed": 2,
+    "wednesday": 2,
+    "thu": 3,
+    "thur": 3,
+    "thurs": 3,
+    "thursday": 3,
+    "fri": 4,
+    "friday": 4,
+    "sat": 5,
+    "saturday": 5,
+    "sun": 6,
+    "sunday": 6,
+}
+
+# Ported from the original mobile multi-month custom-program engine.  Keeping
+# this template on the server lets us create the exact same style of real,
+# scheduled workouts for a coached client without asking the client to build it.
+_TEMPLATES: Dict[int, List[Dict[str, Any]]] = {
+    2: [
+        {
+            "label": "Full Body 1",
+            "muscles": ["chest", "back", "shoulders", "arms", "legs"],
+            "exercises": ["Machine Shoulder Press", "Leg Extensions", "Lat Pulldown", "Pec Deck", "Hammer Curl"],
+        },
+        {
+            "label": "Full Body 2",
+            "muscles": ["chest", "back", "shoulders", "arms", "legs"],
+            "exercises": ["Hack Squat", "Incline Machine Chest Press", "T-Bar Row", "Reverse Pec Deck", "Cable Tricep Extension"],
+        },
+    ],
+    3: [
+        {
+            "label": "Full Body",
+            "muscles": ["chest", "back", "shoulders", "arms", "legs"],
+            "exercises": ["Machine Shoulder Press", "Leg Extensions", "Cable Tricep Extension", "Romanian Deadlift", "Lat Pulldown", "Pec Deck", "Reverse Pec Deck", "Hammer Curl"],
+        },
+        {
+            "label": "Upper",
+            "muscles": ["chest", "back", "shoulders", "arms"],
+            "exercises": ["Cable Lateral Raises", "Incline Machine Chest Press", "Lat Pulldown", "T-Bar Row", "Cable Tricep Extension", "Preacher Curl"],
+        },
+        {
+            "label": "Lower",
+            "muscles": ["legs"],
+            "exercises": ["Standing Calf Raises", "Leg Extensions", "Hack Squat", "Adductor Machine", "Seated Hamstring Curls"],
+        },
+    ],
+    4: [
+        {
+            "label": "Upper 1",
+            "muscles": ["chest", "back", "shoulders", "arms"],
+            "exercises": ["Cable Lateral Raises", "Pec Deck", "Wide-Grip Lat Pulldown", "T-Bar Row", "Cable Tricep Extension", "Preacher Curl", "Hammer Curl"],
+        },
+        {
+            "label": "Lower 1",
+            "muscles": ["legs"],
+            "exercises": ["Standing Calf Raises", "Leg Extensions", "Hack Squat", "Adductor Machine", "Seated Hamstring Curls"],
+        },
+        {
+            "label": "Upper 2",
+            "muscles": ["chest", "back", "shoulders", "arms"],
+            "exercises": ["Machine Shoulder Press", "Pec Deck", "Reverse Pec Deck", "JM Press", "Wide-Grip Lat Pulldown", "Cable Tricep Extension", "Preacher Curl"],
+        },
+        {
+            "label": "Lower 2",
+            "muscles": ["legs"],
+            "exercises": ["Standing Calf Raises", "Leg Extensions", "Hack Squat", "Adductor Machine", "Seated Hamstring Curls"],
+        },
+    ],
+    5: [
+        {
+            "label": "Push",
+            "muscles": ["chest", "shoulders", "arms"],
+            "exercises": ["Flat Press", "Incline Press", "Single-Arm Tricep Extension", "JM Press", "Shoulder Press", "Lateral Raises"],
+        },
+        {
+            "label": "Pull",
+            "muscles": ["back", "arms"],
+            "exercises": ["Lat Pulldown", "Lat Pullover", "T-Bar Row", "Preacher Curl", "Hammer Curl"],
+        },
+        {
+            "label": "Legs",
+            "muscles": ["legs"],
+            "exercises": ["Standing Calf Raises", "Leg Extensions", "Hack Squat", "Adductor Machine", "Seated Hamstring Curls"],
+        },
+        {
+            "label": "Upper",
+            "muscles": ["chest", "back", "shoulders", "arms"],
+            "exercises": ["Cable Lateral Raises", "Pec Deck", "Wide-Grip Lat Pulldown", "T-Bar Row", "Cable Tricep Extension", "Preacher Curl", "Hammer Curl"],
+        },
+        {
+            "label": "Lower",
+            "muscles": ["legs"],
+            "exercises": ["Standing Calf Raises", "Leg Extensions", "Hack Squat", "Adductor Machine", "Seated Hamstring Curls"],
+        },
+    ],
+    6: [],
+}
+_TEMPLATES[6] = [_TEMPLATES[5][0], _TEMPLATES[5][1], _TEMPLATES[5][2]] * 2
+
+
+def _now(now: Optional[datetime] = None) -> datetime:
+    value = now or datetime.now(timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _as_list(value: Any) -> List[str]:
+    raw = value if isinstance(value, list) else [value] if value else []
+    return [str(item).strip() for item in raw if str(item).strip()]
+
+
+def _clean_days(value: Any) -> List[int]:
+    out: List[int] = []
+    for item in _as_list(value):
+        day = _DAY_NUMBERS.get(item.lower())
+        if day is not None and day not in out:
+            out.append(day)
+    return sorted(out)
+
+
+def _latest_weight(rows: Iterable[Mapping[str, Any]]) -> Optional[float]:
+    latest: tuple[datetime, float] | None = None
+    for row in rows:
+        value = row.get("weight_lbs")
+        try:
+            weight = float(value)
+        except (TypeError, ValueError):
+            continue
+        raw_date = str(row.get("recorded_at") or row.get("created_at") or "")
+        try:
+            recorded = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            if recorded.tzinfo is None:
+                recorded = recorded.replace(tzinfo=timezone.utc)
+        except ValueError:
+            recorded = datetime.min.replace(tzinfo=timezone.utc)
+        if latest is None or recorded >= latest[0]:
+            latest = (recorded, weight)
+    return latest[1] if latest else None
+
+
+def build_context_snapshot(
+    *,
+    profile_id: str,
+    client: Mapping[str, Any],
+    intake: Mapping[str, Any],
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Collect only the training-relevant account data used by the generator."""
+    profile = supabase_db.get_profile_by_id(profile_id) or {}
+    onboarding = profile.get("onboarding")
+    if not isinstance(onboarding, dict):
+        onboarding = supabase_db.get_profile_onboarding(profile_id) or {}
+    weights = supabase_db.list_body_weight_entries(profile_id)
+    completed = supabase_db.list_completed_workouts(profile_id)
+    lifts = supabase_db.fetch_lift_set_logs_latest_snapshot(profile_id)
+    cutoff = _now(now) - timedelta(days=28)
+    recent_completed = 0
+    for row in completed:
+        raw = str(row.get("completed_at") or "")
+        try:
+            when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+            if when >= cutoff:
+                recent_completed += 1
+        except ValueError:
+            continue
+
+    public_profile = {
+        "name": profile.get("full_name"),
+        "username": profile.get("username"),
+        "age": onboarding.get("age"),
+        "birth_date": onboarding.get("birth_date"),
+        "sex": onboarding.get("sex"),
+        "height_inches": onboarding.get("height_inches"),
+        "onboarding_weight_lbs": onboarding.get("weight_lbs"),
+        "current_weight_lbs": _latest_weight(weights),
+        "goals": _as_list(onboarding.get("goals")),
+        "experience_level": onboarding.get("experience_level"),
+        "training_split": onboarding.get("training_split"),
+        "custom_split_notes": onboarding.get("custom_split_notes"),
+        "days_per_week": onboarding.get("days_per_week"),
+        "available_equipment": _as_list(onboarding.get("available_equipment")),
+    }
+    intake_extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    intake_snapshot = {
+        "primary_goal": intake.get("primary_goal"),
+        "goal_detail": intake.get("motivation") or intake_extra.get("goal_detail"),
+        "goal_timeframe": intake_extra.get("goal_timeframe"),
+        "experience_level": intake.get("experience_level"),
+        "training_days": _as_list(intake_extra.get("training_days")),
+        "time_per_session": intake.get("time_per_session"),
+        "equipment": _as_list(intake.get("equipment")),
+        "nutrition_support": intake_extra.get("nutrition_support"),
+        "food_restrictions": _as_list(intake.get("food_restrictions"))
+        or _as_list(intake_extra.get("food_restrictions")),
+        "injuries": intake.get("injuries"),
+        "extra_notes": intake_extra.get("extra_notes"),
+    }
+    return {
+        "profile": public_profile,
+        "intake": intake_snapshot,
+        "activity": {
+            "completed_workouts_last_28_days": recent_completed,
+            "total_completed_workouts": len(completed),
+            "latest_completed_at": completed[0].get("completed_at") if completed else None,
+        },
+        "lifts": [
+            {
+                "exercise_name": row.get("exercise_name"),
+                "weight_lbs": row.get("weight_lbs"),
+                "reps": row.get("reps"),
+                "performed_at": row.get("performed_at") or row.get("created_at"),
+            }
+            for row in lifts[:40]
+        ],
+        "client_constraints": {
+            "baseline": client.get("baseline") if isinstance(client.get("baseline"), dict) else {},
+            "schedule": client.get("schedule") if isinstance(client.get("schedule"), dict) else {},
+            "goal_statement": client.get("goal_statement"),
+        },
+    }
+
+
+def _delivery_at(now: datetime, random_hours: Optional[float] = None) -> datetime:
+    hours = random_hours
+    if hours is None:
+        hours = random.SystemRandom().uniform(MIN_DELIVERY_HOURS, MAX_DELIVERY_HOURS)
+    return now + timedelta(hours=max(MIN_DELIVERY_HOURS, min(MAX_DELIVERY_HOURS, hours)))
+
+
+def queue_plan(
+    *,
+    profile_id: str,
+    client: Mapping[str, Any],
+    intake: Mapping[str, Any],
+    kind: str = "initial",
+    change_request: Optional[str] = None,
+    revision_of_job_id: Optional[str] = None,
+    now: Optional[datetime] = None,
+    random_hours: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Persist a job before returning to the client. Delivery is never inline."""
+    current = _now(now)
+    snapshot = build_context_snapshot(
+        profile_id=profile_id, client=client, intake=intake, now=current
+    )
+    if change_request:
+        # It belongs in the model/template context as well as the durable job
+        # field; otherwise a revision would be indistinguishable from a retry.
+        snapshot["plan_change_request"] = change_request.strip()
+    payload: Dict[str, Any] = {
+        "client_id": client["id"],
+        "coach_id": client["coach_id"],
+        "profile_id": profile_id,
+        "intake_id": intake.get("id"),
+        "kind": kind,
+        "status": "queued",
+        "deliver_at": _delivery_at(current, random_hours).isoformat(),
+        "input_snapshot": snapshot,
+    }
+    if change_request:
+        payload["change_request"] = change_request.strip()
+    if revision_of_job_id:
+        payload["revision_of_job_id"] = revision_of_job_id
+    result = get_coaching_supabase().table("coaching_plan_jobs").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Could not queue coaching plan")
+    return result.data[0]
+
+
+def _frequency(snapshot: Mapping[str, Any]) -> int:
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    days = _clean_days(intake.get("training_days"))
+    if days:
+        return min(6, max(1, len(days)))
+    try:
+        preferred = int(profile.get("days_per_week") or 4)
+    except (TypeError, ValueError):
+        preferred = 4
+    return min(6, max(1, preferred))
+
+
+def _training_days(snapshot: Mapping[str, Any], frequency: int) -> List[int]:
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    days = _clean_days(intake.get("training_days"))
+    if len(days) >= frequency:
+        return days[:frequency]
+    defaults = {
+        1: [0],
+        2: [0, 3],
+        3: [0, 3, 5],
+        4: [0, 1, 3, 5],
+        5: [0, 1, 2, 4, 5],
+        6: [0, 1, 2, 4, 5, 6],
+    }[frequency]
+    return days or defaults
+
+
+def _templates_for_frequency(frequency: int) -> List[Dict[str, Any]]:
+    if frequency == 1:
+        return [_TEMPLATES[2][0]]
+    return _TEMPLATES[min(6, max(2, frequency))]
+
+
+def _week_style(week: int) -> tuple[int, int, str, str]:
+    if week in (4, 8):
+        return 2, 10, "Deload", "Keep effort around RPE 6 and leave plenty in reserve."
+    if week >= 9:
+        return 3, 6, "Performance", "Use the top of the safe load range while keeping clean form."
+    if week >= 5:
+        return 3, 8, "Build", "Add a rep or a small amount of weight only when all sets are controlled."
+    return 2 if week == 1 else 3, 10 if week == 1 else 8, "Foundation", "Finish each set with 1–3 quality reps in reserve."
+
+
+def _personal_note(snapshot: Mapping[str, Any]) -> str:
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    activity = snapshot.get("activity") if isinstance(snapshot.get("activity"), dict) else {}
+    notes: List[str] = []
+    injuries = str(intake.get("injuries") or "").strip()
+    if injuries:
+        notes.append(f"Respect the stated limitation: {injuries}. Use a pain-free variation and stop if symptoms increase.")
+    try:
+        completed = int(activity.get("completed_workouts_last_28_days") or 0)
+    except (TypeError, ValueError):
+        completed = 0
+    if completed < 4:
+        notes.append("Keep the first two weeks conservative while rebuilding consistency.")
+    lifts = snapshot.get("lifts") if isinstance(snapshot.get("lifts"), list) else []
+    if lifts:
+        notes.append("Use recent FitFo lift history as the starting-load reference; do not force jumps.")
+    change_request = str(snapshot.get("plan_change_request") or "").strip()
+    if change_request:
+        notes.append(f"Plan update requested: {change_request}")
+    return " ".join(notes)
+
+
+def _adapt_exercise_for_equipment(name: str, equipment: List[str]) -> str:
+    """Keep the legacy template usable when the intake says no commercial gym."""
+    available = {item.lower().replace(" ", "_") for item in equipment}
+    has_full_gym = bool(available & {"full_gym", "machine", "barbell", "cable"})
+    if has_full_gym or not available:
+        return name
+    bodyweight_only = available <= {"bodyweight", "body_weight"}
+    dumbbells = bool(available & {"dumbbells", "dumbbell", "home_gym"})
+    if bodyweight_only:
+        return {
+            "Machine Shoulder Press": "Pike Push-Up",
+            "Leg Extensions": "Tempo Bodyweight Squat",
+            "Lat Pulldown": "Prone Y-T-W Raise",
+            "Pec Deck": "Push-Up",
+            "Hack Squat": "Split Squat",
+            "Incline Machine Chest Press": "Elevated Push-Up",
+            "T-Bar Row": "Back Extension",
+            "Reverse Pec Deck": "Prone Reverse Fly",
+            "Cable Tricep Extension": "Close-Grip Push-Up",
+            "Standing Calf Raises": "Standing Calf Raise",
+            "Seated Hamstring Curls": "Hamstring Walkout",
+        }.get(name, name)
+    if dumbbells:
+        return {
+            "Machine Shoulder Press": "Dumbbell Shoulder Press",
+            "Leg Extensions": "Dumbbell Split Squat",
+            "Lat Pulldown": "Dumbbell Pullover",
+            "Pec Deck": "Dumbbell Fly",
+            "Hack Squat": "Goblet Squat",
+            "Incline Machine Chest Press": "Incline Dumbbell Press",
+            "T-Bar Row": "One-Arm Dumbbell Row",
+            "Reverse Pec Deck": "Dumbbell Reverse Fly",
+            "Cable Tricep Extension": "Dumbbell Tricep Extension",
+            "Cable Lateral Raises": "Dumbbell Lateral Raise",
+            "Wide-Grip Lat Pulldown": "Dumbbell Pullover",
+            "Preacher Curl": "Dumbbell Curl",
+        }.get(name, name)
+    return name
+
+
+def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return a program payload based on the original multi-month template."""
+    frequency = _frequency(snapshot)
+    days = _training_days(snapshot, frequency)
+    templates = _templates_for_frequency(frequency)
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    equipment = _as_list(intake.get("equipment")) or _as_list(profile.get("available_equipment"))
+    duration = intake.get("time_per_session") or 45
+    try:
+        duration = max(20, min(120, int(duration)))
+    except (TypeError, ValueError):
+        duration = 45
+    personal_note = _personal_note(snapshot)
+    low_recent_activity = int((snapshot.get("activity") or {}).get("completed_workouts_last_28_days") or 0) < 4
+    weeks: List[Dict[str, Any]] = []
+    scheduled: List[Dict[str, Any]] = []
+    for week in range(1, PROGRAM_WEEKS + 1):
+        sets, reps, label, progression_note = _week_style(week)
+        if low_recent_activity and week <= 2:
+            sets = max(2, sets - 1)
+        workouts: List[Dict[str, Any]] = []
+        for day_index in range(frequency):
+            template = templates[day_index % len(templates)]
+            adapted_exercises = [
+                _adapt_exercise_for_equipment(exercise, equipment)
+                for exercise in template["exercises"]
+            ]
+            exercise_rows = [
+                {
+                    "name": exercise,
+                    "sets": str(sets),
+                    "reps": str(reps),
+                    "notes": progression_note if index == 0 else personal_note or None,
+                }
+                for index, exercise in enumerate(adapted_exercises)
+            ]
+            workouts.append(
+                {
+                    "day": day_index + 1,
+                    "name": template["label"],
+                    "duration": duration,
+                    "weekday": days[day_index % len(days)],
+                    "exercises": exercise_rows,
+                }
+            )
+            scheduled.append(
+                {
+                    "week": week,
+                    "day": day_index + 1,
+                    "weekday": days[day_index % len(days)],
+                    "label": template["label"],
+                    "muscles": template["muscles"],
+                    "sets": sets,
+                    "reps": reps,
+                    "duration": duration,
+                    "exercises": adapted_exercises,
+                    "note": personal_note,
+                }
+            )
+        weeks.append({"week": week, "label": label, "workouts": workouts})
+    primary_goal = str(intake.get("primary_goal") or "training").replace("_", " ")
+    return {
+        "name": f"10-Week {primary_goal.title()} Plan",
+        "description": "Automatically scheduled from the client’s FitFo history and coaching intake.",
+        "weeks": weeks,
+        "scheduled_workouts": scheduled,
+        "sessions_per_week": frequency,
+        "time_per_session": duration,
+        "equipment": ", ".join(equipment) if equipment else None,
+        "metadata": {
+            "source": "automated_10_week_custom_template",
+            "training_days": days,
+            "context_summary": {
+                "goals": profile.get("goals"),
+                "intake_goal": intake.get("primary_goal"),
+                "activity": snapshot.get("activity"),
+                "injuries": intake.get("injuries"),
+            },
+        },
+    }
+
+
+def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+    profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    weight_lbs = profile.get("current_weight_lbs") or profile.get("onboarding_weight_lbs") or 170
+    height_inches = profile.get("height_inches") or 68
+    age = profile.get("age") or 30
+    try:
+        weight_kg = float(weight_lbs) / 2.20462
+        height_cm = float(height_inches) * 2.54
+        age_number = int(age)
+    except (TypeError, ValueError):
+        weight_kg, height_cm, age_number = 77.0, 173.0, 30
+    sex = str(profile.get("sex") or "").lower()
+    bmr = 10 * weight_kg + 6.25 * height_cm - 5 * age_number + (5 if sex == "male" else -161 if sex == "female" else -78)
+    activity = snapshot.get("activity") if isinstance(snapshot.get("activity"), dict) else {}
+    multiplier = 1.3 if int(activity.get("completed_workouts_last_28_days") or 0) < 8 else 1.5
+    calories = round(bmr * multiplier / 25) * 25
+    goal = str(intake.get("primary_goal") or "").lower()
+    if goal in {"fat_loss", "lose_fat", "fat"}:
+        calories -= 300
+    protein = round(max(110, weight_kg * 1.8))
+    fat = round(max(45, weight_kg * 0.7))
+    carbs = round(max(80, (calories - protein * 4 - fat * 9) / 4))
+    restrictions = ", ".join(_as_list(intake.get("food_restrictions"))) or "none noted"
+    targets = {
+        "calories": calories,
+        "protein_g": protein,
+        "carbs_g": carbs,
+        "fat_g": fat,
+        "water_oz": round(max(70, float(weight_lbs) * 0.5)),
+        "source": "fitfo_safe_fallback",
+    }
+    markdown = f"""# Your FitFo Nutrition Plan
+
+## Daily starting targets
+
+- **Calories:** about {calories} kcal
+- **Protein:** {protein} g
+- **Carbohydrates:** {carbs} g
+- **Fat:** {fat} g
+- **Water:** {targets['water_oz']} oz
+
+## Simple meal structure
+
+Build 3–4 meals around a protein source, fruit or vegetables, a carbohydrate that fits your training day, and a source of fats. Aim to split protein across meals rather than saving it all for dinner.
+
+On training days, include a carbohydrate-containing meal before or after your session. On rest days, keep protein and produce consistent, then adjust carbohydrate portions to hunger and activity.
+
+## Your notes
+
+- Food restrictions/preferences: {restrictions}
+- This is a starting plan, not medical nutrition advice. If you have a medical condition, pregnancy, a history of disordered eating, or need therapeutic nutrition, work with a qualified clinician or registered dietitian.
+"""
+    return targets, markdown
+
+
+async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    fallback_targets, _ = _nutrition_fallback(snapshot)
+    model = (os.environ.get("COACHING_NUTRITION_MODEL") or DEFAULT_NUTRITION_MODEL).strip()
+    safe_context = json.dumps(snapshot, ensure_ascii=False)[:20_000]
+    payload = {
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You write practical, non-medical fitness nutrition plans for FitFo coaching. "
+                    "Use the supplied client history and intake. Respect stated food restrictions and injuries, "
+                    "do not diagnose or prescribe treatment, do not promise outcomes, and include a short medical "
+                    "disclaimer. Return a concise Markdown plan with daily macro targets, meal structure, grocery "
+                    "ideas, training-day guidance, and adherence tips. Do not mention AI."
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Client context:\n{safe_context}\n\nStarting macro estimates: {json.dumps(fallback_targets)}",
+            },
+        ],
+        "temperature": 0.5,
+    }
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        response = await openai_retry.post_with_retries(
+            lambda: client.post(OPENAI_CHAT_URL, headers=headers, json=payload),
+            log_label="coaching_nutrition",
+            max_attempts=3,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenAI nutrition request failed ({response.status_code})")
+    choices = response.json().get("choices") or []
+    content = ((choices[0] or {}).get("message") or {}).get("content") if choices else None
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("OpenAI nutrition request returned no content")
+    targets = {**fallback_targets, "source": "openai", "model": model}
+    return targets, content.strip()
+
+
+def generate_nutrition_plan(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+    try:
+        return asyncio.run(_generate_nutrition_with_llm(snapshot))
+    except Exception as exc:  # noqa: BLE001 - a plan should never fail because LLM is unavailable
+        _LOG.info("coaching nutrition using fallback: %s", exc)
+        return _nutrition_fallback(snapshot)
+
+
+def _next_scheduled_dates(start: date, weekdays: List[int], count: int) -> List[date]:
+    dates: List[date] = []
+    cursor = start
+    allowed = set(weekdays)
+    while len(dates) < count:
+        if cursor.weekday() in allowed:
+            dates.append(cursor)
+        cursor += timedelta(days=1)
+    return dates
+
+
+def _scheduled_workout_plan(item: Mapping[str, Any], goal: str) -> Dict[str, Any]:
+    exercises = [
+        {
+            "name": name,
+            "sets": item["sets"],
+            "reps": item["reps"],
+            "duration_sec": None,
+            "rest_sec": 90,
+            "notes": item.get("note") or "Use controlled reps and progress only when form stays solid.",
+        }
+        for name in item["exercises"]
+    ]
+    return {
+        "title": f"Fitfo {item['label']}",
+        "workout_type": "hypertrophy",
+        "estimated_minutes": item["duration"],
+        "muscle_groups": item["muscles"],
+        "equipment": [],
+        "blocks": [{"name": item["label"], "exercises": exercises}],
+        "notes": f"10-week coaching plan · {goal.replace('_', ' ').title()}",
+    }
+
+
+def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    program_payload = build_ten_week_program(snapshot)
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    start = _next_scheduled_dates(now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), 1)[0]
+    program = coaching_programs.create_program(
+        str(job["coach_id"]),
+        client_id=str(job["client_id"]),
+        name=program_payload["name"],
+        weeks=program_payload["weeks"],
+        description=program_payload["description"],
+        start_date=start.isoformat(),
+        metadata=program_payload["metadata"],
+    )
+
+    # Preserve completed workouts but cancel only future sessions previously
+    # created by this automation before a revision writes the new calendar.
+    public_db = supabase_db.get_supabase()
+    public_db.table("scheduled_workouts").update({"status": "cancelled"}).eq(
+        "user_id", job["profile_id"]
+    ).eq("status", "scheduled").not_.is_("coaching_plan_job_id", "null").gte(
+        "scheduled_for", now.date().isoformat()
+    ).execute()
+
+    scheduled_items = program_payload["scheduled_workouts"]
+    dates = _next_scheduled_dates(
+        now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), len(scheduled_items)
+    )
+    for item, scheduled_for in zip(scheduled_items, dates):
+        plan = _scheduled_workout_plan(item, str(intake.get("primary_goal") or "training"))
+        supabase_db.create_scheduled_workout(
+            str(job["profile_id"]),
+            scheduled_for=scheduled_for.isoformat(),
+            scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
+            title=str(plan["title"]),
+            description=f"Week {item['week']} of {PROGRAM_WEEKS} · {item['label']}",
+            meta_left=f"{len(item['exercises'])} exercises",
+            meta_right=f"Week {item['week']} of {PROGRAM_WEEKS}",
+            badge_label="Coaching Plan",
+            workout_plan=plan,
+            coaching_plan_job_id=str(job["id"]),
+        )
+
+    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    update = {
+        "status": "ready",
+        "program_id": program["id"],
+        "nutrition_plan": nutrition_targets,
+        "nutrition_markdown": nutrition_markdown,
+        "delivered_at": now.isoformat(),
+        "error_message": None,
+    }
+    result = get_coaching_supabase().table("coaching_plan_jobs").update(update).eq(
+        "id", job["id"]
+    ).execute()
+    finished = result.data[0] if result.data else {**job, **update}
+    try:
+        from app.services import coaching_notifications
+
+        coaching_notifications.notify_client_plan_ready(
+            profile_id=str(job["profile_id"]), client_id=str(job["client_id"])
+        )
+    except Exception:  # noqa: BLE001 - plan delivery must not depend on a push token
+        pass
+    return finished
+
+
+def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) -> int:
+    """Generate every due plan. Safe to call repeatedly from the scheduler."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_plan_jobs")
+        .select("*")
+        .eq("status", "queued")
+        .lte("deliver_at", current.isoformat())
+        .order("deliver_at", desc=False)
+        .limit(max(1, min(limit, 50)))
+        .execute()
+        .data
+        or []
+    )
+    completed = 0
+    for job in rows:
+        claimed = (
+            supa.table("coaching_plan_jobs")
+            .update({"status": "generating", "started_at": current.isoformat()})
+            .eq("id", job["id"])
+            .eq("status", "queued")
+            .execute()
+            .data
+            or []
+        )
+        if not claimed:
+            continue
+        try:
+            _apply_job({**job, **claimed[0]}, now=current)
+            completed += 1
+        except Exception as exc:  # noqa: BLE001 - keep the queue moving
+            _LOG.exception("automated coaching plan failed job=%s", job.get("id"))
+            supa.table("coaching_plan_jobs").update(
+                {"status": "failed", "error_message": str(exc)[:1000]}
+            ).eq("id", job["id"]).execute()
+    return completed
+
+
+def _latest_intake(client_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_intake_responses")
+        .select("*")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
+    client_rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("*")
+        .eq("profile_id", profile_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not client_rows:
+        raise PermissionError("not_linked")
+    client = client_rows[0]
+    intake = _latest_intake(str(client["id"]))
+    if not intake:
+        raise LookupError("intake_not_found")
+    latest_ready = (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .select("id")
+        .eq("client_id", client["id"])
+        .eq("status", "ready")
+        .order("delivered_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return queue_plan(
+        profile_id=profile_id,
+        client=client,
+        intake=intake,
+        kind="revision",
+        change_request=request,
+        revision_of_job_id=latest_ready[0].get("id") if latest_ready else None,
+    )
+
+
+def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .select(
+            "id, kind, status, deliver_at, delivered_at, nutrition_plan, "
+            "nutrition_markdown, change_request, created_at"
+        )
+        .eq("client_id", client_id)
+        .order("created_at", desc=True)
+        .limit(10)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return None
+    ready = next((row for row in rows if row.get("status") == "ready"), None)
+    pending = next(
+        (row for row in rows if row.get("status") in {"queued", "generating"}), None
+    )
+    current = ready or pending or rows[0]
+    return {
+        "id": current.get("id"),
+        "status": current.get("status"),
+        "kind": current.get("kind"),
+        "deliver_at": pending.get("deliver_at") if pending else current.get("deliver_at"),
+        "delivered_at": ready.get("delivered_at") if ready else current.get("delivered_at"),
+        "nutrition_plan": ready.get("nutrition_plan") if ready else None,
+        "nutrition_markdown": ready.get("nutrition_markdown") if ready else None,
+        "change_pending": bool(pending and ready),
+        "change_request": pending.get("change_request") if pending else None,
+    }
+
+
+def nutrition_download(client_id: str) -> Optional[str]:
+    delivery = get_plan_delivery(client_id)
+    if not delivery or not delivery.get("nutrition_markdown"):
+        return None
+    return str(delivery["nutrition_markdown"])

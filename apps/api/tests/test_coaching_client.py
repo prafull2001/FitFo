@@ -98,6 +98,53 @@ class ClientApiTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
 
+    def test_submit_intake(self):
+        payload = {
+            "primary_goal": "muscle",
+            "goal_detail": "Build muscle and feel more confident in the gym.",
+            "goal_timeframe": "3_6_months",
+            "experience_level": "intermediate",
+            "training_days": ["mon", "wed", "fri"],
+            "time_per_session": 45,
+            "equipment": ["full_gym"],
+            "nutrition_support": "nutrition_plan",
+        }
+        with patch(
+            "app.routers.coaching_client.coaching_client.submit_intake",
+            return_value={"intake_completed": True},
+        ) as submit:
+            resp = self.client.post("/coaching/client/intake", json=payload)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["intake_completed"])
+        self.assertEqual(submit.call_args.args[0], "prof-1")
+        self.assertEqual(submit.call_args.args[1]["primary_goal"], "muscle")
+
+    def test_plan_change_request_queues_a_revision(self):
+        with patch(
+            "app.routers.coaching_client.coaching_plan_delivery.request_plan_change",
+            return_value={"status": "queued", "deliver_at": "2026-06-26T12:00:00+00:00"},
+        ) as queue:
+            resp = self.client.post(
+                "/coaching/client/plan/change-request",
+                json={"request": "Please swap out knee-heavy movements."},
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["ok"])
+        self.assertEqual(queue.call_args.args[0], "prof-1")
+
+    def test_nutrition_download_returns_an_attachment(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.get_client_by_profile",
+            return_value={"id": "client-1"},
+        ), patch(
+            "app.routers.coaching_client.coaching_plan_delivery.nutrition_download",
+            return_value="# Nutrition\nProtein first.",
+        ):
+            resp = self.client.get("/coaching/client/plan/nutrition-download")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("attachment", resp.headers["content-disposition"])
+        self.assertIn("Protein first", resp.text)
+
 
 # ── Coach-side link + search ────────────────────────────────────────────
 class CoachLinkTests(unittest.TestCase):

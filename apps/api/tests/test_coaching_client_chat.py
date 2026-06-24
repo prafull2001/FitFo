@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routers.deps import require_profile_id
+from tests.coaching_fakes import FakeSupabase
+
+
+def _db(clients=None, rooms=None):
+    return FakeSupabase(
+        {
+            "coaching_clients": clients
+            if clients is not None
+            else [
+                {
+                    "id": "client-1",
+                    "coach_id": "coach-1",
+                    "profile_id": "prof-1",
+                    "name": "Arjun",
+                    "email": "a@b.com",
+                    "whop_user_id": None,
+                }
+            ],
+            "coaching_chat_rooms": rooms or [],
+            "coaching_entitlements": [
+                {
+                    "id": "ent-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "access_active": True,
+                }
+            ],
+        }
+    )
+
+
+def _run(db, fn):
+    with patch(
+        "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
+    ):
+        return fn()
+
+
+class ClientChatServiceTests(unittest.TestCase):
+    def test_ensure_client_whop_user_enrolls_and_persists(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
+            return_value="whop-user-1",
+        ):
+            out = _run(db, lambda: svc.ensure_client_whop_user(db.tables["coaching_clients"][0]))
+        self.assertEqual(out, "whop-user-1")
+        self.assertEqual(db.tables["coaching_clients"][0]["whop_user_id"], "whop-user-1")
+
+    def test_ensure_client_whop_user_reuses_existing(self):
+        from app.services import coaching_client_chat as svc
+
+        client = {"id": "client-1", "whop_user_id": "already"}
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user"
+        ) as enroll:
+            out = _run(_db(), lambda: svc.ensure_client_whop_user(client))
+        self.assertEqual(out, "already")
+        enroll.assert_not_called()
+
+    def test_mint_token_requires_link(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db(clients=[])
+        with self.assertRaises(PermissionError):
+            _run(db, lambda: svc.mint_client_chat_token("prof-1"))
+
+    def test_community_room_created_when_missing(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.create_chat_channel",
+            return_value={"experience_id": "exp_1", "channel_id": "chat_feed_1"},
+        ):
+            out = _run(db, lambda: svc.get_or_create_community_room("coach-1"))
+        self.assertEqual(out["whop_channel_id"], "chat_feed_1")
+        self.assertEqual(out["room_type"], "community")
+        self.assertEqual(len(db.tables["coaching_chat_rooms"]), 1)
+
+    def test_community_room_reused(self):
+        from app.services import coaching_client_chat as svc
+
+        rooms = [
+            {
+                "id": "room-1",
+                "coach_id": "coach-1",
+                "room_type": "community",
+                "whop_channel_id": "chat_feed_existing",
+            }
+        ]
+        db = _db(rooms=rooms)
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.create_chat_channel"
+        ) as create:
+            out = _run(db, lambda: svc.get_or_create_community_room("coach-1"))
+        self.assertEqual(out["whop_channel_id"], "chat_feed_existing")
+        create.assert_not_called()
+
+    def test_direct_room_created_for_client(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.create_chat_channel",
+            return_value={"experience_id": "exp_d", "channel_id": "chat_feed_d"},
+        ):
+            out = _run(db, lambda: svc.get_or_create_direct_room("coach-1", "client-1"))
+        self.assertEqual(out["whop_channel_id"], "chat_feed_d")
+        self.assertEqual(out["room_type"], "private")
+        self.assertEqual(out["client_id"], "client-1")
+
+
+class ClientChatRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_profile_id] = lambda: "prof-1"
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_profile_id, None)
+
+    def test_config(self):
+        with patch(
+            "app.routers.coaching_client_chat.whop_chat.is_configured", return_value=True
+        ):
+            resp = self.client.get("/coaching/client/chat/config")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["enabled"])
+
+    def test_token(self):
+        with patch(
+            "app.routers.coaching_client_chat.whop_chat.is_configured", return_value=True
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_client_chat.mint_client_chat_token",
+            return_value="tok-123",
+        ):
+            resp = self.client.post("/coaching/client/chat/token")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["token"], "tok-123")
+
+    def test_community_open_gated(self):
+        with patch(
+            "app.routers.coaching_client_chat.whop_chat.is_configured", return_value=True
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_entitlements.require_entitlement",
+            side_effect=PermissionError(),
+        ):
+            resp = self.client.post(
+                "/coaching/client/chat/community/open", json={"coach_id": "coach-x"}
+            )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_community_open_returns_channel(self):
+        with patch(
+            "app.routers.coaching_client_chat.whop_chat.is_configured", return_value=True
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_entitlements.require_entitlement",
+            return_value={"id": "ent-1", "client_id": "client-1"},
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_client_chat.get_or_create_community_room",
+            return_value={"id": "room-1", "whop_channel_id": "chat_feed_1"},
+        ):
+            resp = self.client.post(
+                "/coaching/client/chat/community/open", json={"coach_id": "coach-1"}
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["whop_channel_id"], "chat_feed_1")
+
+    def test_direct_open_returns_channel(self):
+        with patch(
+            "app.routers.coaching_client_chat.whop_chat.is_configured", return_value=True
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_entitlements.require_entitlement",
+            return_value={"id": "ent-1", "client_id": "client-1"},
+        ), patch(
+            "app.routers.coaching_client_chat.coaching_client_chat.get_or_create_direct_room",
+            return_value={"id": "room-2", "whop_channel_id": "chat_feed_d"},
+        ):
+            resp = self.client.post(
+                "/coaching/client/chat/direct/open", json={"coach_id": "coach-1"}
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["whop_channel_id"], "chat_feed_d")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -245,7 +245,8 @@ PROFILE_SELECT_FIELDS = (
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
-    "height_inches, experience_level, age, completed_at, created_at, updated_at"
+    "height_inches, experience_level, age, birth_date, available_equipment, "
+    "completed_at, created_at, updated_at"
 )
 BODY_WEIGHT_ENTRY_SELECT_FIELDS = (
     "id, user_id, weight_lbs, source, recorded_at, created_at, updated_at"
@@ -947,7 +948,7 @@ def delete_saved_workout(saved_workout_id: str, *, user_id: str) -> Dict[str, An
 SCHEDULED_WORKOUT_FIELDS = (
     "id, user_id, source_workout_id, workout_id, job_id, source_url, thumbnail_url, scheduled_for, "
     "scheduled_time_minutes, status, title, description, meta_left, meta_right, badge_label, "
-    "workout_plan, created_at, updated_at"
+    "workout_plan, coaching_plan_job_id, created_at, updated_at"
 )
 
 
@@ -988,6 +989,7 @@ def create_scheduled_workout(
     meta_right: Optional[str] = None,
     badge_label: Optional[str] = None,
     workout_plan: Optional[Dict[str, Any]] = None,
+    coaching_plan_job_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     supa = get_supabase()
     payload: Dict[str, Any] = {
@@ -1011,6 +1013,8 @@ def create_scheduled_workout(
         payload["job_id"] = job_id
     if scheduled_time_minutes is not None:
         payload["scheduled_time_minutes"] = scheduled_time_minutes
+    if coaching_plan_job_id is not None:
+        payload["coaching_plan_job_id"] = coaching_plan_job_id
 
     result = supa.table("scheduled_workouts").insert(payload).execute()
     if not result.data:
@@ -1864,6 +1868,29 @@ def upload_coach_avatar_bytes(coach_id: str, data: bytes) -> str:
     content_type = detect_profile_image_payload(data)
     bucket = _avatar_bucket()
     path = coach_avatar_object_storage_path(coach_id)
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
+CHECKIN_PHOTO_MAX_BYTES = AVATAR_MAX_UPLOAD_BYTES
+
+
+def upload_checkin_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
+    """Upload one weekly check-in progress photo (validated) and return its URL.
+
+    Reuses the public avatars bucket under ``coaching/checkins/<profile>/<slug>``.
+    """
+    if len(data) > CHECKIN_PHOTO_MAX_BYTES:
+        raise ValueError("Each photo must be under 2.5 MB.")
+    content_type = detect_profile_image_payload(data)
+    bucket = _avatar_bucket()
+    path = f"coaching/checkins/{profile_id}/{slug}"
     upload_bytes_to_storage(
         path=path,
         content=data,

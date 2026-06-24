@@ -130,8 +130,8 @@ class CoachingCohortTests(unittest.TestCase):
         store = {
             "coaching_coaches": [COACH],
             "coaching_clients": [
-                {"id": "c1", "name": "Alex", "status": "active"},
-                {"id": "c2", "name": "Sam", "status": "cancelled"},
+                {"id": "c1", "coach_id": "coach-1", "name": "Alex", "status": "active"},
+                {"id": "c2", "coach_id": "coach-1", "name": "Sam", "status": "cancelled"},
             ],
         }
         with _patch(store):
@@ -152,7 +152,9 @@ class CoachingCohortTests(unittest.TestCase):
     def test_deep_dive_found(self):
         store = {
             "coaching_coaches": [COACH],
-            "coaching_clients": [{"id": "c1", "name": "Alex", "status": "active"}],
+            "coaching_clients": [
+                {"id": "c1", "coach_id": "coach-1", "name": "Alex", "status": "active"}
+            ],
         }
         with _patch(store):
             resp = self.client.get(
@@ -173,6 +175,80 @@ class CoachingCohortTests(unittest.TestCase):
                 headers={"X-Coach-Passcode": "secret"},
             )
         self.assertEqual(resp.status_code, 404)
+
+    def test_deep_dive_includes_account_and_coaching_onboarding(self):
+        store = {
+            "coaching_coaches": [COACH],
+            "coaching_clients": [
+                {
+                    "id": "c1",
+                    "coach_id": "coach-1",
+                    "profile_id": "profile-1",
+                    "name": "Alex",
+                    "status": "active",
+                }
+            ],
+            "coaching_intake_responses": [
+                {
+                    "id": "intake-1",
+                    "client_id": "c1",
+                    "primary_goal": "muscle",
+                    "equipment": ["full_gym"],
+                    "time_per_session": 45,
+                    "experience_level": "intermediate",
+                    "injuries": "Avoid deep knee flexion.",
+                    "food_restrictions": ["vegetarian"],
+                    "motivation": "Feel strong and confident.",
+                    "extra": {
+                        "goal_timeframe": "3_6_months",
+                        "training_days": ["mon", "wed", "fri"],
+                        "nutrition_support": "nutrition_plan",
+                        "extra_notes": "Prefers morning workouts.",
+                    },
+                    "completed_at": "2026-06-24T12:00:00+00:00",
+                }
+            ],
+        }
+        profile = {"id": "profile-1", "full_name": "Alex Athlete"}
+        onboarding = {
+            "user_id": "profile-1",
+            "age": 29,
+            "birth_date": "1997-01-10",
+            "goals": ["build_muscle"],
+            "available_equipment": ["barbell", "dumbbell"],
+            "height_inches": 70,
+            "weight_lbs": 180,
+        }
+        with _patch(store), patch(
+            "app.services.coaching_cohort.supabase_db.get_profile_by_id",
+            return_value=profile,
+        ), patch(
+            "app.services.coaching_cohort.supabase_db.get_profile_onboarding",
+            return_value=onboarding,
+        ), patch(
+            "app.services.coaching_cohort.supabase_db.list_body_weight_entries",
+            return_value=[],
+        ), patch(
+            "app.services.coaching_cohort.supabase_db.list_completed_workouts",
+            return_value=[],
+        ), patch(
+            "app.services.coaching_cohort.supabase_db.fetch_lift_set_logs_latest_snapshot",
+            return_value=[],
+        ):
+            resp = self.client.get(
+                "/coaching/me-cohort?client_id=c1",
+                headers={"X-Coach-Passcode": "secret"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["mobile"]["onboarding"]["age"], 29)
+        self.assertEqual(body["mobile"]["onboarding"]["birth_date"], "1997-01-10")
+        self.assertEqual(
+            body["mobile"]["onboarding"]["available_equipment"], ["barbell", "dumbbell"]
+        )
+        self.assertEqual(body["intake"]["extra"]["training_days"], ["mon", "wed", "fri"])
+        self.assertEqual(body["intake"]["injuries"], "Avoid deep knee flexion.")
 
 
 if __name__ == "__main__":

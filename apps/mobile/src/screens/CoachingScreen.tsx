@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -10,46 +10,69 @@ import {
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import * as FileSystem from "expo-file-system/legacy";
+import Share from "react-native-share";
 
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CoachingClientMe, CoachingProgramWorkout } from "../types";
+import type {
+  CoachingClientMe,
+  CoachingIntakeSubmission,
+  CoachingPlanDelivery,
+  CoachingProgramWorkout,
+} from "../types";
+import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { CoachHub } from "../components/coachhub/CoachHub";
+import { useCoachingHub } from "../hooks/useCoachingHub";
 import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
+  accessToken?: string | null;
   loading?: boolean;
   error?: string | null;
   onRefresh: () => void;
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
-  onCheckin: () => Promise<void>;
+  onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onRequestPlanChanges: (request: string) => Promise<void>;
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
+  onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
   themeMode?: ThemeMode;
 }
 
 export function CoachingScreen({
   me,
+  accessToken = null,
   loading = false,
   error = null,
   onRefresh,
   onCompleteWorkout,
-  onCheckin,
+  onSubmitIntake,
+  onRequestPlanChanges,
   onClaimCode,
   onOpenCreatorWorkouts,
+  onOpenCoachProfile,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const { hub, refetch: refetchHub } = useCoachingHub(accessToken);
 
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
-  const [checkinBusy, setCheckinBusy] = useState(false);
-  const [checkedIn, setCheckedIn] = useState(false);
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [changeFormOpen, setChangeFormOpen] = useState(false);
+  const [changeRequest, setChangeRequest] = useState("");
+  const [changeBusy, setChangeBusy] = useState(false);
+  const [changeError, setChangeError] = useState<string | null>(null);
+  const { catalog: coachingCoaches } = useCoachingCoaches();
 
   const submitClaim = async () => {
     const code = claimCode.trim();
@@ -71,6 +94,60 @@ export function CoachingScreen({
   const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
   const week = me?.program?.weeks?.[weekIndex] ?? me?.program?.weeks?.[0] ?? null;
   const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
+  const coachProfile = useMemo(() => {
+    const coachId = me?.coach?.id;
+    const coachHandle = me?.coach?.handle?.replace(/^@/, "").toLowerCase();
+    return coachingCoaches.find(
+      (coach) =>
+        coach.id === coachId ||
+        (Boolean(coachHandle) && coach.handle.replace(/^@/, "").toLowerCase() === coachHandle),
+    );
+  }, [coachingCoaches, me?.coach?.handle, me?.coach?.id]);
+  const canOpenCoachProfile = Boolean(coachProfile && onOpenCoachProfile);
+  const planDelivery = me?.plan_delivery ?? null;
+
+  const submitPlanChange = async () => {
+    const note = changeRequest.trim();
+    if (!note || changeBusy) return;
+    setChangeBusy(true);
+    setChangeError(null);
+    try {
+      await onRequestPlanChanges(note);
+      setChangeRequest("");
+      setChangeFormOpen(false);
+    } catch (requestError) {
+      setChangeError(
+        requestError instanceof Error
+          ? requestError.message
+          : "We couldn't send your change request. Please try again.",
+      );
+    } finally {
+      setChangeBusy(false);
+    }
+  };
+
+  const downloadNutritionPlan = async () => {
+    const markdown = planDelivery?.nutrition_markdown?.trim();
+    if (!markdown) return;
+    try {
+      const uri = `${FileSystem.documentDirectory ?? ""}fitfo-nutrition-plan.md`;
+      await FileSystem.writeAsStringAsync(uri, markdown, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      await Share.open({
+        url: uri,
+        type: "text/markdown",
+        title: "FitFo Nutrition Plan",
+        failOnCancel: false,
+      });
+    } catch (downloadError) {
+      setChangeError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "We couldn't download your nutrition plan. Please try again.",
+      );
+    }
+  };
 
   const markDone = async (dayIdx: number, workout: CoachingProgramWorkout) => {
     const key = `${weekIndex}-${dayIdx}`;
@@ -88,16 +165,39 @@ export function CoachingScreen({
     }
   };
 
-  const doCheckin = async () => {
-    if (checkinBusy) return;
-    setCheckinBusy(true);
-    try {
-      await onCheckin();
-      setCheckedIn(true);
-    } finally {
-      setCheckinBusy(false);
-    }
-  };
+  // Paid members land on the Coach Hub. Everyone else keeps the discovery /
+  // claim / program experience below.
+  const hubEntitlements = hub?.activeEntitlements ?? [];
+  if (accessToken && hubEntitlements.length > 0) {
+    return (
+      <CoachHub
+        accessToken={accessToken}
+        entitlements={hubEntitlements}
+        themeMode={themeMode}
+        onRefresh={() => {
+          refetchHub();
+          onRefresh();
+        }}
+        onOpenDiscover={onOpenCreatorWorkouts}
+        onViewCoachProfile={
+          onOpenCoachProfile
+            ? ({ id, handle }) => {
+                const normalized = handle?.replace(/^@/, "").toLowerCase();
+                const match = coachingCoaches.find(
+                  (coach) =>
+                    coach.id === id ||
+                    (Boolean(normalized) &&
+                      coach.handle.replace(/^@/, "").toLowerCase() === normalized),
+                );
+                if (match) {
+                  onOpenCoachProfile(match);
+                }
+              }
+            : undefined
+        }
+      />
+    );
+  }
 
   return (
     <ScrollView
@@ -113,7 +213,14 @@ export function CoachingScreen({
       </View>
 
       {onOpenCreatorWorkouts ? (
-        <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
+        <CreatorSpotlightCard
+          accessibilityLabel="Find more coaches"
+          eyebrow="DISCOVER"
+          onPress={onOpenCreatorWorkouts}
+          subtitle="Explore coaches and programs made for you"
+          theme={theme}
+          title="Find more coaches"
+        />
       ) : null}
 
       {loading && !me ? (
@@ -176,8 +283,59 @@ export function CoachingScreen({
         </View>
       ) : (
         <>
+          {!me.program && !planDelivery ? (
+            <CoachingIntakeCard
+              clientId={me.client?.id}
+              coachName={coachName}
+              completed={Boolean(me.client?.intake_completed_at)}
+              onSubmit={onSubmitIntake}
+              themeMode={themeMode}
+            />
+          ) : null}
+
+          {planDelivery ? (
+            <PlanDeliveryCard
+              changeBusy={changeBusy}
+              changeError={changeError}
+              changeFormOpen={changeFormOpen}
+              changeRequest={changeRequest}
+              onChangeRequest={setChangeRequest}
+              onDownload={downloadNutritionPlan}
+              onRefresh={onRefresh}
+              onRequestChanges={() => setChangeFormOpen((open) => !open)}
+              onSubmitChange={() => void submitPlanChange()}
+              plan={planDelivery}
+              styles={styles}
+              theme={theme}
+            />
+          ) : null}
+
           {/* Coach */}
-          <View style={styles.coachCard}>
+          <Pressable
+            accessibilityRole={canOpenCoachProfile ? "button" : undefined}
+            accessibilityLabel={
+              canOpenCoachProfile ? `View ${coachName}'s coaching profile` : undefined
+            }
+            disabled={!canOpenCoachProfile}
+            onPress={() => {
+              if (coachProfile && onOpenCoachProfile) {
+                onOpenCoachProfile(coachProfile);
+              }
+            }}
+            style={({ pressed }) => [
+              styles.coachCard,
+              pressed && canOpenCoachProfile ? styles.coachCardPressed : null,
+            ]}
+          >
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["rgba(255, 111, 34, 0.17)", "rgba(255, 111, 34, 0.0)"]
+                  : ["rgba(71, 88, 240, 0.12)", "rgba(71, 88, 240, 0.0)"]
+              }
+              pointerEvents="none"
+              style={styles.coachCardGlow}
+            />
             <View style={styles.coachAvatar}>
               {me.coach?.photo_url ? (
                 <Image
@@ -196,8 +354,23 @@ export function CoachingScreen({
                 <Text style={styles.coachHandle}>@{me.coach.handle}</Text>
               ) : null}
             </View>
-          </View>
-          {me.coach?.bio ? <Text style={styles.coachBio}>{me.coach.bio}</Text> : null}
+            {canOpenCoachProfile ? (
+              <View style={styles.coachProfileAction}>
+                <Ionicons color={theme.colors.primary} name="arrow-forward" size={18} />
+              </View>
+            ) : null}
+            {me.coach?.bio ? (
+              <Text numberOfLines={2} style={styles.coachBio}>
+                {me.coach.bio}
+              </Text>
+            ) : null}
+            {canOpenCoachProfile ? (
+              <View style={styles.coachProfileFooter}>
+                <Text style={styles.coachProfileText}>View coaching profile</Text>
+                <Ionicons color={theme.colors.primary} name="chevron-forward" size={15} />
+              </View>
+            ) : null}
+          </Pressable>
 
           {/* This week */}
           {me.program && week ? (
@@ -251,38 +424,188 @@ export function CoachingScreen({
                 })}
               </View>
             </View>
-          ) : (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyBody}>
-                {coachName} hasn&apos;t assigned a program yet. It&apos;ll show up here.
-              </Text>
-            </View>
-          )}
-
-          {/* Daily check-in */}
-          <Pressable
-            disabled={checkinBusy || checkedIn}
-            onPress={doCheckin}
-            style={[styles.checkinBtn, checkedIn ? styles.checkinBtnDone : null]}
-          >
-            {checkinBusy ? (
-              <ActivityIndicator color={theme.colors.surface} />
-            ) : (
-              <>
-                <Ionicons
-                  color={checkedIn ? theme.colors.success : theme.colors.surface}
-                  name={checkedIn ? "checkmark-circle" : "create-outline"}
-                  size={18}
-                />
-                <Text style={[styles.checkinText, checkedIn ? styles.checkinTextDone : null]}>
-                  {checkedIn ? "Checked in today" : "Log today's check-in"}
-                </Text>
-              </>
-            )}
-          </Pressable>
+          ) : null}
         </>
       )}
     </ScrollView>
+  );
+}
+
+function formatPlanDelivery(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function PlanDeliveryCard({
+  changeBusy,
+  changeError,
+  changeFormOpen,
+  changeRequest,
+  onChangeRequest,
+  onDownload,
+  onRefresh,
+  onRequestChanges,
+  onSubmitChange,
+  plan,
+  styles,
+  theme,
+}: {
+  changeBusy: boolean;
+  changeError: string | null;
+  changeFormOpen: boolean;
+  changeRequest: string;
+  onChangeRequest: (value: string) => void;
+  onDownload: () => void;
+  onRefresh: () => void;
+  onRequestChanges: () => void;
+  onSubmitChange: () => void;
+  plan: CoachingPlanDelivery;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const waiting = plan.status === "queued" || plan.status === "generating";
+  const delivery = formatPlanDelivery(plan.deliver_at);
+  const nutrition = plan.nutrition_plan;
+  const ready = Boolean(plan.nutrition_markdown);
+
+  return (
+    <View style={[styles.planCard, waiting ? styles.planCardWaiting : null]}>
+      <View style={styles.planHeaderRow}>
+        <View style={styles.planIcon}>
+          <Ionicons
+            color={theme.colors.surface}
+            name={waiting ? "hourglass-outline" : "checkmark"}
+            size={20}
+          />
+        </View>
+        <View style={styles.planHeaderCopy}>
+          <Text style={styles.planEyebrow}>
+            {waiting ? (plan.kind === "revision" ? "PLAN UPDATE REQUESTED" : "PLAN IN PROGRESS") : "YOUR COACHING PLAN"}
+          </Text>
+          <Text style={styles.planTitle}>
+            {waiting
+              ? plan.kind === "revision"
+                ? "We’re updating your plan"
+                : "We’re building your plan"
+              : "Workouts + nutrition are ready"}
+          </Text>
+        </View>
+      </View>
+
+      {waiting ? (
+        <>
+          <Text style={styles.planBody}>
+            Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
+            Our usual turnaround is 24–48 hours from your brief.
+          </Text>
+          {delivery ? <Text style={styles.planEstimate}>Expected by {delivery}</Text> : null}
+          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
+            <Ionicons color={theme.colors.primary} name="refresh" size={16} />
+            <Text style={styles.planSecondaryBtnText}>Check status</Text>
+          </Pressable>
+        </>
+      ) : ready ? (
+        <>
+          <Text style={styles.planBody}>
+            Your 10-week workouts are scheduled on your FitFo calendar. Your nutrition plan is below and can be downloaded anytime.
+          </Text>
+          {plan.change_pending ? (
+            <View style={styles.planPendingNote}>
+              <Ionicons color={theme.colors.primary} name="time-outline" size={16} />
+              <Text style={styles.planPendingText}>
+                Update requested{delivery ? ` · expected by ${delivery}` : ""}
+              </Text>
+            </View>
+          ) : null}
+          {nutrition ? (
+            <View style={styles.macroGrid}>
+              <PlanMacro label="Calories" value={nutrition.calories ? `${nutrition.calories}` : "—"} styles={styles} />
+              <PlanMacro label="Protein" value={nutrition.protein_g ? `${nutrition.protein_g}g` : "—"} styles={styles} />
+              <PlanMacro label="Carbs" value={nutrition.carbs_g ? `${nutrition.carbs_g}g` : "—"} styles={styles} />
+              <PlanMacro label="Fat" value={nutrition.fat_g ? `${nutrition.fat_g}g` : "—"} styles={styles} />
+            </View>
+          ) : null}
+          <Text numberOfLines={7} style={styles.planPreview}>
+            {plan.nutrition_markdown}
+          </Text>
+          <View style={styles.planActions}>
+            <Pressable onPress={onDownload} style={styles.planPrimaryBtn}>
+              <Ionicons color={theme.colors.surface} name="download-outline" size={17} />
+              <Text style={styles.planPrimaryBtnText}>Download diet plan</Text>
+            </Pressable>
+            <Pressable onPress={onRequestChanges} style={styles.planSecondaryBtn}>
+              <Text style={styles.planSecondaryBtnText}>
+                {changeFormOpen ? "Cancel" : "Request changes"}
+              </Text>
+            </Pressable>
+          </View>
+          {changeFormOpen ? (
+            <View style={styles.changeForm}>
+              <Text style={styles.changeLabel}>What would you like changed?</Text>
+              <TextInput
+                multiline
+                onChangeText={onChangeRequest}
+                placeholder="More training days, food preferences, an exercise to avoid…"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.changeInput}
+                textAlignVertical="top"
+                value={changeRequest}
+              />
+              {changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
+              <Pressable
+                disabled={!changeRequest.trim() || changeBusy}
+                onPress={onSubmitChange}
+                style={[
+                  styles.planPrimaryBtn,
+                  !changeRequest.trim() || changeBusy ? styles.planBtnDisabled : null,
+                ]}
+              >
+                {changeBusy ? (
+                  <ActivityIndicator color={theme.colors.surface} size="small" />
+                ) : (
+                  <Text style={styles.planPrimaryBtnText}>Send request</Text>
+                )}
+              </Pressable>
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Text style={styles.planBody}>
+            We ran into a problem preparing this plan. Your coaching team has been notified.
+          </Text>
+          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
+            <Text style={styles.planSecondaryBtnText}>Refresh</Text>
+          </Pressable>
+        </>
+      )}
+      {!changeFormOpen && changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
+    </View>
+  );
+}
+
+function PlanMacro({
+  label,
+  value,
+  styles,
+}: {
+  label: string;
+  value: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <View style={styles.macroCell}>
+      <Text style={styles.macroValue}>{value}</Text>
+      <Text style={styles.macroLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -442,18 +765,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachCard: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 14,
-      borderRadius: 22,
+      borderRadius: 24,
       backgroundColor: theme.colors.surface,
-      padding: 16,
+      padding: 17,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      overflow: "hidden",
       ...theme.shadows.card,
     },
+    coachCardPressed: { opacity: 0.88, transform: [{ scale: 0.992 }] },
+    coachCardGlow: {
+      ...StyleSheet.absoluteFillObject,
+      borderRadius: 24,
+    },
     coachAvatar: {
-      width: 48,
-      height: 48,
+      width: 54,
+      height: 54,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
@@ -466,11 +796,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachBio: {
       color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
-      fontSize: 14,
-      lineHeight: 20,
-      paddingHorizontal: 2,
-      marginTop: -6,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 13,
+      lineHeight: 18,
+      flexBasis: "100%",
+      marginTop: -4,
     },
     coachEyebrow: {
       color: theme.colors.textMuted,
@@ -491,6 +822,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+    },
+    coachProfileAction: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.16)" : "rgba(71, 88, 240, 0.10)",
+    },
+    coachProfileFooter: {
+      flexBasis: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      borderTopWidth: 1,
+      borderTopColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(18, 18, 18, 0.08)",
+      marginTop: 2,
+      paddingTop: 11,
+    },
+    coachProfileText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 13,
+      letterSpacing: -0.1,
     },
     weekCard: {
       borderRadius: 22,
@@ -564,28 +922,165 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "satoshi",
     },
-    checkinBtn: {
-      flexDirection: "row",
+    planCard: {
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 18,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    planCardWaiting: {
+      borderColor: theme.mode === "dark" ? "rgba(255, 111, 34, 0.38)" : "rgba(71, 88, 240, 0.32)",
+    },
+    planHeaderRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+    planIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
-      minHeight: 54,
-      borderRadius: 18,
       backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
     },
-    checkinBtnDone: {
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.success,
-      shadowOpacity: 0,
-      elevation: 0,
+    planHeaderCopy: { flex: 1, gap: 1 },
+    planEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.05,
     },
-    checkinText: {
-      color: theme.colors.surface,
+    planTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.35,
+    },
+    planBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    planEstimate: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planPendingNote: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 10,
+      backgroundColor: theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    planPendingText: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    macroGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    macroCell: {
+      width: "23%",
+      minWidth: 68,
+      flexGrow: 1,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 9,
+      paddingVertical: 10,
+      gap: 2,
+    },
+    macroValue: {
+      color: theme.colors.textPrimary,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    checkinTextDone: { color: theme.colors.success },
+    macroLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    planPreview: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      padding: 12,
+    },
+    planActions: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+    planPrimaryBtn: {
+      minHeight: 42,
+      borderRadius: 12,
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: "row",
+      gap: 7,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    planPrimaryBtnText: {
+      color: theme.colors.surface,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planSecondaryBtn: {
+      minHeight: 40,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      alignSelf: "flex-start",
+    },
+    planSecondaryBtnText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planBtnDisabled: { opacity: 0.45 },
+    changeForm: { gap: 8, paddingTop: 2 },
+    changeLabel: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    changeInput: {
+      minHeight: 96,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      color: theme.colors.textPrimary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    changeError: {
+      color: theme.colors.error,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
   });

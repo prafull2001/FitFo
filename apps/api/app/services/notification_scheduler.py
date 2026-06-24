@@ -20,7 +20,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
-from app.services import expo_push, subscription_state, user_activity
+from app.services import coaching_plan_delivery, expo_push, subscription_state, user_activity
 from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.supabase_db import list_expo_push_tokens_for_user
 
@@ -268,6 +268,15 @@ def start_scheduler() -> None:
         misfire_grace_time=300,
     )
     sched.add_job(
+        coaching_plan_delivery.process_due_plan_jobs,
+        trigger="interval",
+        minutes=5,
+        id="automated_coaching_plans",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
+    sched.add_job(
         fire_engagement_notifications,
         trigger="interval",
         minutes=30,
@@ -279,7 +288,7 @@ def start_scheduler() -> None:
     sched.start()
     _scheduler = sched
     _LOG.info(
-        "notification scheduler started (pre_charge=15m, converted=5m, engagement=30m)"
+        "notification scheduler started (pre_charge=15m, converted=5m, plans=5m, engagement=30m)"
     )
 
 

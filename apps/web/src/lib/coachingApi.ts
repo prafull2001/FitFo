@@ -928,6 +928,9 @@ export interface ClientMobileProfile {
         days_per_week?: number | null;
         weight_lbs?: number | null;
         height_inches?: number | null;
+        custom_split_notes?: string | null;
+        birth_date?: string | null;
+        available_equipment?: string[] | null;
       })
     | null;
   body_weight: { weight_lbs?: number | null; recorded_at?: string | null }[];
@@ -965,10 +968,34 @@ export interface ClientDeepDive {
   habits?: Record<string, unknown>[];
   habit_logs?: Record<string, unknown>[];
   habit_streaks?: Record<string, unknown>[];
+  /** Latest coaching-specific onboarding brief submitted by the client. */
+  intake?: ClientIntakeResponse | null;
   /** Current program (from the latest cycle) with its week-by-week structure. */
   program?: CoachProgramSummary | null;
   /** Linked FitFo app account data (goals, training history, weight, lifts). */
   mobile?: ClientMobileProfile | null;
+}
+
+export interface ClientIntakeResponse {
+  id?: string;
+  goals?: string[] | string | null;
+  primary_goal?: string | null;
+  equipment?: string[] | string | null;
+  time_per_session?: number | null;
+  sessions_per_week?: number | null;
+  experience_level?: string | null;
+  injuries?: string | null;
+  food_restrictions?: string[] | string | null;
+  motivation?: string | null;
+  extra?: {
+    goal_detail?: string | null;
+    goal_timeframe?: string | null;
+    nutrition_support?: string | null;
+    training_days?: string[] | null;
+    food_restrictions?: string | null;
+    extra_notes?: string | null;
+  } | null;
+  completed_at?: string | null;
 }
 
 export function fetchCoachProfile(): Promise<CoachProfile> {

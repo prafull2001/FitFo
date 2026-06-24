@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.routers.deps import require_profile_id
+from tests.coaching_fakes import FakeSupabase
+
+TODAY = date(2026, 6, 24)  # a mid-week day
+WEEK_START = TODAY - timedelta(days=TODAY.weekday())  # Monday of that week
+
+
+def _db(checkins=None):
+    return FakeSupabase(
+        {
+            "coaching_entitlements": [
+                {
+                    "id": "ent-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "offer_id": "offer-1",
+                    "client_id": "client-1",
+                    "access_active": True,
+                }
+            ],
+            "coaching_checkins": checkins or [],
+        }
+    )
+
+
+def _patch_supa(db):
+    # Both the checkins service and the shared entitlement helper resolve Supabase.
+    return [
+        patch("app.services.coaching_checkins.get_coaching_supabase", return_value=db),
+        patch("app.services.coaching_entitlements.get_coaching_supabase", return_value=db),
+    ]
+
+
+class CheckinServiceTests(unittest.TestCase):
+    def _run(self, db, fn):
+        ps = _patch_supa(db)
+        for p in ps:
+            p.start()
+        try:
+            return fn()
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_status_not_submitted(self):
+        from app.services import coaching_checkins as svc
+
+        out = self._run(_db(), lambda: svc.get_status("prof-1", "coach-1", today=TODAY))
+        self.assertFalse(out["submitted_this_week"])
+        self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
+        self.assertEqual(out["days_left"], 7 - TODAY.weekday())
+        self.assertIsNone(out["last_checkin"])
+
+    def test_status_submitted_this_week(self):
+        from app.services import coaching_checkins as svc
+
+        existing = [
+            {
+                "id": "ci-1",
+                "client_id": "client-1",
+                "coach_id": "coach-1",
+                "profile_id": "prof-1",
+                "week_start_date": WEEK_START.isoformat(),
+                "weight": 180,
+                "submitted_at": "2026-06-24T00:00:00Z",
+            }
+        ]
+        out = self._run(
+            _db(existing), lambda: svc.get_status("prof-1", "coach-1", today=TODAY)
+        )
+        self.assertTrue(out["submitted_this_week"])
+        self.assertIsNotNone(out["last_checkin"])
+
+    def test_submit_inserts_row(self):
+        from app.services import coaching_checkins as svc
+
+        db = _db()
+        out = self._run(
+            db,
+            lambda: svc.submit(
+                "prof-1",
+                "coach-1",
+                weight=181.5,
+                notes="good week",
+                photo_urls=["https://x/y.jpg"],
+                today=TODAY,
+            ),
+        )
+        self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
+        self.assertEqual(out["photo_urls"], ["https://x/y.jpg"])
+        self.assertEqual(out["client_id"], "client-1")
+        self.assertEqual(len(db.tables["coaching_checkins"]), 1)
+
+    def test_submit_twice_same_week_raises(self):
+        from app.services import coaching_checkins as svc
+
+        db = _db()
+
+        def go():
+            svc.submit("prof-1", "coach-1", weight=180, notes="", photo_urls=[], today=TODAY)
+            svc.submit("prof-1", "coach-1", weight=181, notes="", photo_urls=[], today=TODAY)
+
+        with self.assertRaises(svc.AlreadySubmittedError):
+            self._run(db, go)
+
+    def test_submit_without_entitlement_raises(self):
+        from app.services import coaching_checkins as svc
+
+        db = FakeSupabase({"coaching_entitlements": [], "coaching_checkins": []})
+        with self.assertRaises(PermissionError):
+            self._run(
+                db,
+                lambda: svc.submit(
+                    "prof-1", "coach-1", weight=1, notes="", photo_urls=[], today=TODAY
+                ),
+            )
+
+    def test_get_detail_scopes_to_profile(self):
+        from app.services import coaching_checkins as svc
+
+        rows = [
+            {"id": "ci-1", "profile_id": "prof-1", "client_id": "client-1"},
+            {"id": "ci-2", "profile_id": "other", "client_id": "client-9"},
+        ]
+        db = _db(rows)
+        out = self._run(db, lambda: svc.get_detail("prof-1", "ci-1"))
+        self.assertEqual(out["id"], "ci-1")
+        with self.assertRaises(LookupError):
+            self._run(db, lambda: svc.get_detail("prof-1", "ci-2"))
+
+
+class CheckinRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_profile_id] = lambda: "prof-1"
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_profile_id, None)
+
+    def test_status_endpoint(self):
+        with patch(
+            "app.routers.coaching_client.coaching_checkins.get_status",
+            return_value={"submitted_this_week": False, "days_left": 5},
+        ):
+            resp = self.client.get("/coaching/client/checkins/status?coach_id=coach-1")
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["submitted_this_week"])
+
+    def test_status_requires_entitlement(self):
+        with patch(
+            "app.routers.coaching_client.coaching_checkins.get_status",
+            side_effect=PermissionError("no_entitlement"),
+        ):
+            resp = self.client.get("/coaching/client/checkins/status?coach_id=coach-x")
+        self.assertEqual(resp.status_code, 403)
+
+    def test_submit_endpoint_uploads_and_creates(self):
+        with patch(
+            "app.routers.coaching_client.supabase_db.upload_checkin_photo_bytes",
+            return_value="https://cdn/p.jpg",
+        ), patch(
+            "app.routers.coaching_client.coaching_checkins.submit",
+            return_value={"id": "ci-1", "photo_urls": ["https://cdn/p.jpg"]},
+        ) as submit:
+            resp = self.client.post(
+                "/coaching/client/checkins",
+                data={"coach_id": "coach-1", "weight": "181.2", "notes": "solid"},
+                files=[("photos", ("p.jpg", b"\xff\xd8imagebytes", "image/jpeg"))],
+            )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(submit.call_args.kwargs["photo_urls"], ["https://cdn/p.jpg"])
+        self.assertEqual(submit.call_args.kwargs["weight"], 181.2)
+
+    def test_submit_conflict_returns_409(self):
+        from app.services import coaching_checkins as svc
+
+        with patch(
+            "app.routers.coaching_client.coaching_checkins.submit",
+            side_effect=svc.AlreadySubmittedError(),
+        ):
+            resp = self.client.post(
+                "/coaching/client/checkins", data={"coach_id": "coach-1", "weight": "180"}
+            )
+        self.assertEqual(resp.status_code, 409)
+
+    def test_detail_endpoint(self):
+        with patch(
+            "app.routers.coaching_client.coaching_checkins.get_detail",
+            return_value={"id": "ci-1", "weight": 180},
+        ):
+            resp = self.client.get("/coaching/client/checkins/ci-1")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["id"], "ci-1")
+
+
+if __name__ == "__main__":
+    unittest.main()

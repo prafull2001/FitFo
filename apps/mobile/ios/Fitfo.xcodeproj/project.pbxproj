@@ -7,38 +7,38 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		01064B87BC0B4980A98F5C8B /* ShareExtensionPreprocessor.js in Resources */ = {isa = PBXBuildFile; fileRef = 065F4F6FF41B430192AEFC16 /* ShareExtensionPreprocessor.js */; };
-		0E133ACE5074404BBE7F05F4 /* fitfoShare.appex in Copy Files */ = {isa = PBXBuildFile; fileRef = 2CCA1B7C211545A28E1D0A26 /* fitfoShare.appex */; };
-		0FA78CAA695541EAAE8333CA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 11400725CDE4406D8F03A274 /* PrivacyInfo.xcprivacy */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
-		33B98EDE6869B9DC4D1F3049 /* libPods-FitFo.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 871A052D9B64153E6A41F47C /* libPods-FitFo.a */; };
+		18035958F76A4B84BF926A64 /* MainInterface.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = D3AD4255A01544898E7AF86D /* MainInterface.storyboard */; };
+		1FBC69DDBFF8487895CFFE8B /* ShareExtensionPreprocessor.js in Resources */ = {isa = PBXBuildFile; fileRef = 32216388876F409486A42EA2 /* ShareExtensionPreprocessor.js */; };
+		3A8B318EBCDC4038815AC656 /* fitfoShare.appex in Copy Files */ = {isa = PBXBuildFile; fileRef = 860C476838BF49E7B4C202F7 /* fitfoShare.appex */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
-		43F51BC06CAC46F1B9F864C7 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DAEC2E639584D0FB4776DE1 /* ShareViewController.swift */; };
-		5EDB5E1A4DFF7BD57E0B46DC /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B9998A6083D92A1066DEB1 /* ExpoModulesProvider.swift */; };
-		725D949FD52D4ABB877E65D5 /* MainInterface.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = E6B0A0931F024FAB9F39F006 /* MainInterface.storyboard */; };
-		72B19733DF678ACB9A76C603 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 11400725CDE4406D8F03A274 /* PrivacyInfo.xcprivacy */; };
+		52124E1F42031D8593D04517 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A4794000605B4FA29D63D83B /* PrivacyInfo.xcprivacy */; };
+		B8414F2787914D21A5182ED6 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056A493F50B7413F86A40C80 /* ShareViewController.swift */; };
+		BA3C9714061345E49677333E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A4794000605B4FA29D63D83B /* PrivacyInfo.xcprivacy */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
+		D055C4DE8129A949921DF724 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8E6F988664B9F63FA6B5584 /* ExpoModulesProvider.swift */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		F6331ABD1E3F8CEF6B33EED6 /* libPods-FitFo.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 67FA3F6942C59F5BC3B6749D /* libPods-FitFo.a */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		17D8AF2C05BD4AC39D00008F /* PBXContainerItemProxy */ = {
+		D3A4AF9B8B3C42D59D674B0B /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 32175A8DB76741518A4A2C3A;
+			remoteGlobalIDString = AD90B7A8D396468FA0DC8CD4;
 			remoteInfo = fitfoShare;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		183F071C5F5242D18B52516E /* Copy Files */ = {
+		FF5B205AB0BC4196B3398E9F /* Copy Files */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				0E133ACE5074404BBE7F05F4 /* fitfoShare.appex in Copy Files */,
+				3A8B318EBCDC4038815AC656 /* fitfoShare.appex in Copy Files */,
 			);
 			name = "Copy Files";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -46,25 +46,25 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		065F4F6FF41B430192AEFC16 /* ShareExtensionPreprocessor.js */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtensionPreprocessor.js; sourceTree = "<group>"; };
-		0E23AFEF9372FCF3949582D0 /* Pods-FitFo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.release.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.release.xcconfig"; sourceTree = "<group>"; };
-		11400725CDE4406D8F03A274 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		056A493F50B7413F86A40C80 /* ShareViewController.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		08166F142D73B70332C243A1 /* Pods-FitFo.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.debug.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.debug.xcconfig"; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* FitFo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FitFo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = FitFo/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = FitFo/Info.plist; sourceTree = "<group>"; };
-		17249DCE35E14BA78FC7075C /* ShareExtension.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtension.entitlements; sourceTree = "<group>"; };
-		2CCA1B7C211545A28E1D0A26 /* fitfoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; fileEncoding = 9; includeInIndex = 0; path = fitfoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		2DAEC2E639584D0FB4776DE1 /* ShareViewController.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
-		4DC7E0B799B7447C99E88DF7 /* ShareExtension-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; path = "ShareExtension-Info.plist"; sourceTree = "<group>"; };
-		66089EA35E4971367A1BE875 /* Pods-FitFo.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.debug.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.debug.xcconfig"; sourceTree = "<group>"; };
-		871A052D9B64153E6A41F47C /* libPods-FitFo.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-FitFo.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		2F5A7D73C3E3522740DC2F8C /* Pods-FitFo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.release.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.release.xcconfig"; sourceTree = "<group>"; };
+		32216388876F409486A42EA2 /* ShareExtensionPreprocessor.js */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtensionPreprocessor.js; sourceTree = "<group>"; };
+		67FA3F6942C59F5BC3B6749D /* libPods-FitFo.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-FitFo.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		75F81573F4D747A3B6BC38A7 /* ShareExtension-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; path = "ShareExtension-Info.plist"; sourceTree = "<group>"; };
+		860C476838BF49E7B4C202F7 /* fitfoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; fileEncoding = 9; includeInIndex = 0; path = fitfoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A4794000605B4FA29D63D83B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = FitFo/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
-		E6B0A0931F024FAB9F39F006 /* MainInterface.storyboard */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = MainInterface.storyboard; sourceTree = "<group>"; };
-		E9B9998A6083D92A1066DEB1 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-FitFo/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
+		BFE07584E9EC477183A0DC41 /* ShareExtension.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+		D3AD4255A01544898E7AF86D /* MainInterface.storyboard */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = MainInterface.storyboard; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = FitFo/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* FitFo-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "FitFo-Bridging-Header.h"; path = "FitFo/FitFo-Bridging-Header.h"; sourceTree = "<group>"; };
+		F8E6F988664B9F63FA6B5584 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-FitFo/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -72,11 +72,11 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				33B98EDE6869B9DC4D1F3049 /* libPods-FitFo.a in Frameworks */,
+				F6331ABD1E3F8CEF6B33EED6 /* libPods-FitFo.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		5F29D1A7A3404267872A03D5 /* Frameworks */ = {
+		CD917D0EE7CC4D2CA5BFF73A /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -103,22 +103,26 @@
 			isa = PBXGroup;
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
-				871A052D9B64153E6A41F47C /* libPods-FitFo.a */,
+				67FA3F6942C59F5BC3B6749D /* libPods-FitFo.a */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		6FC8C68F29404912BECC6688 /* fitfoShare */ = {
+		3F3379683799EDDAB836953E /* FitFo */ = {
 			isa = PBXGroup;
 			children = (
-				2DAEC2E639584D0FB4776DE1 /* ShareViewController.swift */,
-				E6B0A0931F024FAB9F39F006 /* MainInterface.storyboard */,
-				065F4F6FF41B430192AEFC16 /* ShareExtensionPreprocessor.js */,
-				11400725CDE4406D8F03A274 /* PrivacyInfo.xcprivacy */,
-				4DC7E0B799B7447C99E88DF7 /* ShareExtension-Info.plist */,
-				17249DCE35E14BA78FC7075C /* ShareExtension.entitlements */,
+				F8E6F988664B9F63FA6B5584 /* ExpoModulesProvider.swift */,
 			);
-			path = fitfoShare;
+			name = FitFo;
+			sourceTree = "<group>";
+		};
+		446E85F322BBBB3D01C376C2 /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				08166F142D73B70332C243A1 /* Pods-FitFo.debug.xcconfig */,
+				2F5A7D73C3E3522740DC2F8C /* Pods-FitFo.release.xcconfig */,
+			);
+			path = Pods;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -135,9 +139,9 @@
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
-				6FC8C68F29404912BECC6688 /* fitfoShare */,
-				99EFD254B119DDE1F50690AA /* Pods */,
-				9F3D26B2E0BD43DBA73C9D98 /* ExpoModulesProviders */,
+				FFE0E7CB48FE4A31B64F8ACB /* fitfoShare */,
+				446E85F322BBBB3D01C376C2 /* Pods */,
+				BD9D1E2AD9AF920C451C974A /* ExpoModulesProviders */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -148,26 +152,9 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* FitFo.app */,
-				2CCA1B7C211545A28E1D0A26 /* fitfoShare.appex */,
+				860C476838BF49E7B4C202F7 /* fitfoShare.appex */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		99EFD254B119DDE1F50690AA /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				66089EA35E4971367A1BE875 /* Pods-FitFo.debug.xcconfig */,
-				0E23AFEF9372FCF3949582D0 /* Pods-FitFo.release.xcconfig */,
-			);
-			path = Pods;
-			sourceTree = "<group>";
-		};
-		9F3D26B2E0BD43DBA73C9D98 /* ExpoModulesProviders */ = {
-			isa = PBXGroup;
-			children = (
-				C48AE037F408EE185DA4D211 /* FitFo */,
-			);
-			name = ExpoModulesProviders;
 			sourceTree = "<group>";
 		};
 		BB2F792B24A3F905000567C9 /* Supporting */ = {
@@ -179,12 +166,25 @@
 			path = FitFo/Supporting;
 			sourceTree = "<group>";
 		};
-		C48AE037F408EE185DA4D211 /* FitFo */ = {
+		BD9D1E2AD9AF920C451C974A /* ExpoModulesProviders */ = {
 			isa = PBXGroup;
 			children = (
-				E9B9998A6083D92A1066DEB1 /* ExpoModulesProvider.swift */,
+				3F3379683799EDDAB836953E /* FitFo */,
 			);
-			name = FitFo;
+			name = ExpoModulesProviders;
+			sourceTree = "<group>";
+		};
+		FFE0E7CB48FE4A31B64F8ACB /* fitfoShare */ = {
+			isa = PBXGroup;
+			children = (
+				056A493F50B7413F86A40C80 /* ShareViewController.swift */,
+				D3AD4255A01544898E7AF86D /* MainInterface.storyboard */,
+				32216388876F409486A42EA2 /* ShareExtensionPreprocessor.js */,
+				A4794000605B4FA29D63D83B /* PrivacyInfo.xcprivacy */,
+				75F81573F4D747A3B6BC38A7 /* ShareExtension-Info.plist */,
+				BFE07584E9EC477183A0DC41 /* ShareExtension.entitlements */,
+			);
+			path = fitfoShare;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -195,32 +195,32 @@
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "FitFo" */;
 			buildPhases = (
 				08A4A3CD28434E44B6B9DE2E /* [CP] Check Pods Manifest.lock */,
-				72D134EF2A3A2D9EE9105220 /* [Expo] Configure project */,
+				218E41F507584D2AD6FD28D2 /* [Expo] Configure project */,
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
-				183F071C5F5242D18B52516E /* Copy Files */,
-				CBF0835B4705AA83CFC38BE3 /* [CP] Embed Pods Frameworks */,
+				FF5B205AB0BC4196B3398E9F /* Copy Files */,
+				3CEDB1E0D1ED16B55BB65D43 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				F668DA3E6901443EA3D77298 /* PBXTargetDependency */,
+				A4FA660F2C2C4499AA8D1C1F /* PBXTargetDependency */,
 			);
 			name = FitFo;
 			productName = FitFo;
 			productReference = 13B07F961A680F5B00A75B9A /* FitFo.app */;
 			productType = "com.apple.product-type.application";
 		};
-		32175A8DB76741518A4A2C3A /* fitfoShare */ = {
+		AD90B7A8D396468FA0DC8CD4 /* fitfoShare */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A5D8F1E9356A42D9AC3FE2A4 /* Build configuration list for PBXNativeTarget "fitfoShare" */;
+			buildConfigurationList = 382383E6D17049D3888D6AF6 /* Build configuration list for PBXNativeTarget "fitfoShare" */;
 			buildPhases = (
-				4CEF7A2D83A6415DB592DC44 /* Sources */,
-				896E16D07DCD42C2BECDBA00 /* Resources */,
-				5F29D1A7A3404267872A03D5 /* Frameworks */,
+				8D16BD85B62A4599BF5C997A /* Sources */,
+				CF16453760704FADA67B52D8 /* Resources */,
+				CD917D0EE7CC4D2CA5BFF73A /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -228,7 +228,7 @@
 			);
 			name = fitfoShare;
 			productName = fitfoShare;
-			productReference = 2CCA1B7C211545A28E1D0A26 /* fitfoShare.appex */;
+			productReference = 860C476838BF49E7B4C202F7 /* fitfoShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -258,7 +258,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* FitFo */,
-				32175A8DB76741518A4A2C3A /* fitfoShare */,
+				AD90B7A8D396468FA0DC8CD4 /* fitfoShare */,
 			);
 		};
 /* End PBXProject section */
@@ -271,17 +271,17 @@
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
-				72B19733DF678ACB9A76C603 /* PrivacyInfo.xcprivacy in Resources */,
+				52124E1F42031D8593D04517 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		896E16D07DCD42C2BECDBA00 /* Resources */ = {
+		CF16453760704FADA67B52D8 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				725D949FD52D4ABB877E65D5 /* MainInterface.storyboard in Resources */,
-				01064B87BC0B4980A98F5C8B /* ShareExtensionPreprocessor.js in Resources */,
-				0FA78CAA695541EAAE8333CA /* PrivacyInfo.xcprivacy in Resources */,
+				18035958F76A4B84BF926A64 /* MainInterface.storyboard in Resources */,
+				1FBC69DDBFF8487895CFFE8B /* ShareExtensionPreprocessor.js in Resources */,
+				BA3C9714061345E49677333E /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -327,7 +327,7 @@
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
-		72D134EF2A3A2D9EE9105220 /* [Expo] Configure project */ = {
+		218E41F507584D2AD6FD28D2 /* [Expo] Configure project */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -350,6 +350,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# This script configures Expo modules and generates the modules provider file.\nbash -l -c \"./Pods/Target\\ Support\\ Files/Pods-FitFo/expo-configure-project.sh\"\n";
+		};
+		3CEDB1E0D1ED16B55BB65D43 /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-FitFo/Pods-FitFo-frameworks.sh",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/React-Core-prebuilt/React.framework/React",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/ReactNativeDependencies/ReactNativeDependencies.framework/ReactNativeDependencies",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/hermes-engine/Pre-built/hermes.framework/hermes",
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputPaths = (
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/React.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ReactNativeDependencies.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/hermes.framework",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-FitFo/Pods-FitFo-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
 		};
 		800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -397,28 +419,6 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-FitFo/Pods-FitFo-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
-		CBF0835B4705AA83CFC38BE3 /* [CP] Embed Pods Frameworks */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-FitFo/Pods-FitFo-frameworks.sh",
-				"${PODS_XCFRAMEWORKS_BUILD_DIR}/React-Core-prebuilt/React.framework/React",
-				"${PODS_XCFRAMEWORKS_BUILD_DIR}/ReactNativeDependencies/ReactNativeDependencies.framework/ReactNativeDependencies",
-				"${PODS_XCFRAMEWORKS_BUILD_DIR}/hermes-engine/Pre-built/hermes.framework/hermes",
-			);
-			name = "[CP] Embed Pods Frameworks";
-			outputPaths = (
-				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/React.framework",
-				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ReactNativeDependencies.framework",
-				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/hermes.framework",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-FitFo/Pods-FitFo-frameworks.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -427,32 +427,32 @@
 			buildActionMask = 2147483647;
 			files = (
 				F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */,
-				5EDB5E1A4DFF7BD57E0B46DC /* ExpoModulesProvider.swift in Sources */,
+				D055C4DE8129A949921DF724 /* ExpoModulesProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		4CEF7A2D83A6415DB592DC44 /* Sources */ = {
+		8D16BD85B62A4599BF5C997A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				43F51BC06CAC46F1B9F864C7 /* ShareViewController.swift in Sources */,
+				B8414F2787914D21A5182ED6 /* ShareViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		F668DA3E6901443EA3D77298 /* PBXTargetDependency */ = {
+		A4FA660F2C2C4499AA8D1C1F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 32175A8DB76741518A4A2C3A /* fitfoShare */;
-			targetProxy = 17D8AF2C05BD4AC39D00008F /* PBXContainerItemProxy */;
+			target = AD90B7A8D396468FA0DC8CD4 /* fitfoShare */;
+			targetProxy = D3A4AF9B8B3C42D59D674B0B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 66089EA35E4971367A1BE875 /* Pods-FitFo.debug.xcconfig */;
+			baseConfigurationReference = 08166F142D73B70332C243A1 /* Pods-FitFo.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -489,7 +489,7 @@
 		};
 		13B07F951A680F5B00A75B9A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 0E23AFEF9372FCF3949582D0 /* Pods-FitFo.release.xcconfig */;
+			baseConfigurationReference = 2F5A7D73C3E3522740DC2F8C /* Pods-FitFo.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -518,38 +518,7 @@
 			};
 			name = Release;
 		};
-		3CC807553302488BA1CF6B96 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = fitfoShare/ShareExtension.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 55;
-				DEVELOPMENT_TEAM = 533W5X82G7;
-				EXECUTABLE_NAME = fitfoShare;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					"DEBUG=1",
-					"$(inherited)",
-				);
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = "fitfoShare/ShareExtension-Info.plist";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 2.0.2;
-				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.fitfoShare;
-				PRODUCT_NAME = fitfoShare;
-				SKIP_INSTALL = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		82DD0977649449BC9FDADD42 /* Release */ = {
+		2C9CE8D5BA8D44A4A9CAD55B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
@@ -694,6 +663,37 @@
 			};
 			name = Release;
 		};
+		AC89805EF23D43CBAF028102 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = fitfoShare/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 55;
+				DEVELOPMENT_TEAM = 533W5X82G7;
+				EXECUTABLE_NAME = fitfoShare;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "fitfoShare/ShareExtension-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0.2;
+				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.fitfoShare;
+				PRODUCT_NAME = fitfoShare;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -706,20 +706,20 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		382383E6D17049D3888D6AF6 /* Build configuration list for PBXNativeTarget "fitfoShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC89805EF23D43CBAF028102 /* Debug */,
+				2C9CE8D5BA8D44A4A9CAD55B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "FitFo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				83CBBA201A601CBA00E9B192 /* Debug */,
 				83CBBA211A601CBA00E9B192 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		A5D8F1E9356A42D9AC3FE2A4 /* Build configuration list for PBXNativeTarget "fitfoShare" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				3CC807553302488BA1CF6B96 /* Debug */,
-				82DD0977649449BC9FDADD42 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

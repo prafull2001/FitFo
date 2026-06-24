@@ -106,7 +106,9 @@ export const BEST_FOR = [
 
 export const BEST_FOR_GROUPS = [
   { label: "Experience level", items: ["Beginners", "Intermediate lifters", "Advanced lifters"] },
-  { label: "Main goal",        items: ["Muscle growth", "Fat loss", "Strength", "Consistency"] },
+  { label: "Main goal", items: ["Muscle growth", "Fat loss", "Strength", "Consistency"] },
+  { label: "Training setup", items: ["Full gym access", "Home workouts", "Dumbbells only"] },
+  { label: "Weekly commitment", items: ["3 days/week", "4–5 days/week", "6 days/week"] },
 ] as const satisfies readonly { label: string; items: readonly string[] }[];
 
 export const NOT_BEST_FOR = [

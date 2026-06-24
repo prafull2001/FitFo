@@ -635,6 +635,36 @@ async def fetch_link_in_bio_links(url: str) -> Dict[str, str]:
         return {}
 
 
+async def download_remote_image(url: str, *, max_bytes: int) -> Optional[bytes]:
+    """Best-effort: fetch a remote image server-side so we can re-host it.
+
+    Social CDN avatar URLs (``*.cdninstagram.com`` / TikTok) block cross-origin
+    hotlinking from the browser and carry expiring signatures, so the raw URL
+    can't be shown directly. Downloading them from our backend sidesteps the
+    referrer block; the caller then uploads the bytes to our own storage.
+
+    Returns ``None`` (never raises) on any failure so onboarding keeps working.
+    """
+    if not url or not url.lower().startswith(("http://", "https://")):
+        return None
+    try:
+        import httpx
+
+        timeout = httpx.Timeout(20.0, connect=10.0)
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            resp = await client.get(url)
+        if resp.status_code < 200 or resp.status_code >= 300:
+            _LOG.info("avatar re-host fetch http %s", resp.status_code)
+            return None
+        data = resp.content
+        if not data or len(data) > max_bytes:
+            return None
+        return data
+    except Exception as exc:  # noqa: BLE001 - best-effort, never block onboarding
+        _LOG.info("avatar re-host fetch failed: %s", exc)
+        return None
+
+
 async def fetch_creator_profile(platform: str, handle: str) -> Dict[str, Any]:
     """Best-effort public profile for an Instagram / TikTok handle.
 

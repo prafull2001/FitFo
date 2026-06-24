@@ -1,0 +1,59 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { getCoachingHub, type CoachingHubResponse } from "../lib/api";
+
+interface UseCoachingHubResult {
+  hub: CoachingHubResponse | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+}
+
+/**
+ * Loads the member Coach Hub payload. Returns an empty (non-error) hub when the
+ * user has no token yet so the screen can fall back to its discovery state.
+ */
+export function useCoachingHub(accessToken: string | null): UseCoachingHubResult {
+  const [hub, setHub] = useState<CoachingHubResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(Boolean(accessToken));
+  const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setHub({ activeEntitlements: [] });
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    getCoachingHub(accessToken)
+      .then((data) => {
+        if (!cancelled) {
+          setHub(data);
+        }
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setError(e instanceof Error && e.message ? e.message : "Couldn't load your coaching.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, nonce]);
+
+  return { hub, loading, error, refetch };
+}

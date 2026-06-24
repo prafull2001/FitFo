@@ -314,6 +314,23 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
 
     cycles = by_client("coaching_client_cycles", "*", "cycle_number", 30)
     workouts = by_client("coaching_workout_sessions", "*", "day", 90)
+    # The mobile coaching brief contains the client's stated goal, training
+    # availability, nutrition preferences, limitations, and free-form notes.
+    # It is deliberately loaded separately from the roster snapshot so the
+    # coach always sees the full submitted answer set, not just its shortcuts
+    # mirrored onto coaching_clients.
+    intake_rows = _safe_rows(
+        lambda: supa.table("coaching_intake_responses")
+        .select(
+            "id, goals, primary_goal, equipment, time_per_session, "
+            "sessions_per_week, experience_level, injuries, food_restrictions, "
+            "motivation, extra, completed_at"
+        )
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+    )
 
     return {
         "client": client,
@@ -344,6 +361,9 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         ),
         "habit_logs": by_client("coaching_habit_logs", "*", "date", 400),
         "habit_streaks": by_client("coaching_habit_streaks", "*", "habit_id", 50),
+        # Latest submitted coaching brief. `extra` holds the form's goal
+        # timeframe, training days, nutrition preference, and additional note.
+        "intake": intake_rows[0] if intake_rows else None,
         # The current program (from the latest cycle's program_id), including its
         # full week-by-week structure so the coach sees what the client is running.
         "program": _current_program(supa, cycles),
