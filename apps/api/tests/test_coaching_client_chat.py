@@ -117,13 +117,55 @@ class ClientChatServiceTests(unittest.TestCase):
 
         db = _db()
         with patch(
-            "app.services.coaching_client_chat.whop_chat.create_chat_channel",
-            return_value={"experience_id": "exp_d", "channel_id": "chat_feed_d"},
+            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
+            return_value="user_coach",
+        ), patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
+            return_value="user_client",
+        ), patch(
+            "app.services.coaching_client_chat.whop_chat.create_dm_channel",
+            return_value="dms_feed_d",
         ):
             out = _run(db, lambda: svc.get_or_create_direct_room("coach-1", "client-1"))
-        self.assertEqual(out["whop_channel_id"], "chat_feed_d")
+        self.assertEqual(out["whop_channel_id"], "dms_feed_d")
         self.assertEqual(out["room_type"], "private")
+        self.assertEqual(out["whop_channel_type"], "dm")
         self.assertEqual(out["client_id"], "client-1")
+
+    def test_existing_direct_room_is_migrated_to_a_dm(self):
+        from app.services import coaching_client_chat as svc
+
+        rooms = [
+            {
+                "id": "room-1",
+                "coach_id": "coach-1",
+                "client_id": "client-1",
+                "name": "Coach Chat",
+                "room_type": "private",
+                "whop_channel_type": "channel",
+                "whop_experience_id": "exp_old",
+                "whop_channel_id": "chat_feed_old",
+            }
+        ]
+        db = _db(rooms=rooms)
+        with patch(
+            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
+            return_value="user_coach",
+        ), patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
+            return_value="user_client",
+        ), patch(
+            "app.services.coaching_client_chat.whop_chat.create_dm_channel",
+            return_value="dms_feed_new",
+        ) as create_dm:
+            out = _run(db, lambda: svc.get_or_create_direct_room("coach-1", "client-1"))
+
+        self.assertEqual(out["whop_channel_id"], "dms_feed_new")
+        self.assertEqual(out["whop_channel_type"], "dm")
+        self.assertIsNone(out["whop_experience_id"])
+        create_dm.assert_called_once_with(
+            user_ids=["user_coach", "user_client"], name="Coach Chat"
+        )
 
 
 class ClientChatRouterTests(unittest.TestCase):

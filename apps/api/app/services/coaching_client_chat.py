@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from app.services import whop_chat
+from app.services import coaching_chat, whop_chat
 from app.services.coaching_db import get_coaching_supabase
 
 _ROOM_SELECT = (
@@ -37,6 +37,19 @@ def _get_client(profile_id: str) -> Optional[Dict[str, Any]]:
         .table("coaching_clients")
         .select(_CLIENT_COLS)
         .eq("profile_id", profile_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def _get_client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select(_CLIENT_COLS)
+        .eq("id", client_id)
         .limit(1)
         .execute()
     )
@@ -107,6 +120,33 @@ def _create_room(
     return rows[0] if rows else payload
 
 
+def _create_direct_room(coach_id: str, client_id: str, *, name: str) -> Dict[str, Any]:
+    """Create a real Whop DM, whose members can read and send in the room."""
+    client = _get_client_by_id(client_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    client_user_id = ensure_client_whop_user(client)
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, client_user_id],
+        name=name,
+    )
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "name": name,
+        "room_type": "private",
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
+        "whop_channel_id": channel_id,
+        "client_id": client_id,
+        "updated_at": _now(),
+    }
+    res = get_coaching_supabase().table("coaching_chat_rooms").insert(payload).execute()
+    rows = res.data or []
+    return rows[0] if rows else payload
+
+
 def find_community_room(coach_id: str) -> Optional[Dict[str, Any]]:
     """Existing community room for a coach, or None (no Whop calls)."""
     return _find_room(coach_id, room_type="community", client_id=None)
@@ -132,13 +172,51 @@ def get_or_create_direct_room(
 ) -> Dict[str, Any]:
     existing = _find_room(coach_id, room_type="private", client_id=client_id)
     if existing:
-        _configure_existing_room(existing)
-        return existing
-    return _create_room(coach_id, name=name, room_type="private", client_id=client_id)
+        return _upgrade_direct_room(existing)
+    return _create_direct_room(coach_id, client_id, name=name)
 
 
 def _configure_existing_room(room: Dict[str, Any]) -> None:
     """Apply the embedded-chat defaults to rooms created before this setting."""
+    if room.get("whop_channel_type") not in (None, "", "channel"):
+        return
     channel_id = (room.get("whop_channel_id") or "").strip()
     if channel_id:
         whop_chat.configure_chat_channel(channel_id)
+
+
+def _upgrade_direct_room(room: Dict[str, Any]) -> Dict[str, Any]:
+    """Migrate legacy private Chat experiences to a member-accessible Whop DM."""
+    if room.get("whop_channel_type") == "dm":
+        return room
+
+    coach_id = str(room.get("coach_id") or "")
+    client_id = str(room.get("client_id") or "")
+    if not coach_id or not client_id:
+        raise PermissionError("not_linked")
+
+    client = _get_client_by_id(client_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    client_user_id = ensure_client_whop_user(client)
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, client_user_id],
+        name=str(room.get("name") or "Coach Chat"),
+    )
+    updates = {
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
+        "whop_channel_id": channel_id,
+        "updated_at": _now(),
+    }
+    res = (
+        get_coaching_supabase()
+        .table("coaching_chat_rooms")
+        .update(updates)
+        .eq("id", room["id"])
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else {**room, **updates}

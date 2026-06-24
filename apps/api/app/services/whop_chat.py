@@ -228,6 +228,28 @@ def configure_chat_channel(channel_id: str) -> None:
     )
 
 
+def create_dm_channel(*, user_ids: List[str], name: Optional[str] = None) -> str:
+    """Create or retrieve a Whop DM containing exactly the supplied users."""
+    participants = list(
+        dict.fromkeys(user_id.strip() for user_id in user_ids if user_id.strip())
+    )
+    if len(participants) < 2:
+        raise WhopChatError("whop_dm_requires_two_users")
+
+    payload: Dict[str, Any] = {
+        "with_user_ids": participants,
+        "company_id": company_id(),
+    }
+    if name and name.strip():
+        payload["custom_name"] = name.strip()
+
+    data = _request("POST", "/dm_channels", json=payload)
+    channel_id = data.get("id") or data.get("channel_id")
+    if not channel_id:
+        raise WhopChatError(f"whop_dm_channel_missing: {str(data)[:200]}")
+    return str(channel_id)
+
+
 def _resolve_channel_id(experience_or_channel_id: str) -> str:
     """Resolve a chat_feed_ channel id from a Chat experience (or channel) id."""
     data = _request("GET", f"/chat_channels/{experience_or_channel_id}")

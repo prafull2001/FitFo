@@ -32,6 +32,26 @@ class WhopChatTests(unittest.TestCase):
             },
         )
 
+    def test_create_dm_channel_includes_both_participants(self):
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request", return_value={"id": "dms_feed_1"}
+        ) as request:
+            channel_id = whop_chat.create_dm_channel(
+                user_ids=["user_coach", "user_client", "user_coach"],
+                name="Coach Chat",
+            )
+
+        self.assertEqual(channel_id, "dms_feed_1")
+        request.assert_called_once_with(
+            "POST",
+            "/dm_channels",
+            json={
+                "with_user_ids": ["user_coach", "user_client"],
+                "company_id": "biz_1",
+                "custom_name": "Coach Chat",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
