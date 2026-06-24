@@ -600,11 +600,19 @@ function formatCalendarSubtitle(date: Date): string {
 }
 
 export function CreatorSpotlightCard({
+  accessibilityLabel = "Discover coaches",
+  eyebrow = "FEATURED",
   onPress,
+  subtitle = "Real programs from coaches",
   theme,
+  title = "Train with Creators",
 }: {
+  accessibilityLabel?: string;
+  eyebrow?: string;
   onPress: () => void;
+  subtitle?: string;
   theme: ReturnType<typeof getTheme>;
+  title?: string;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -617,7 +625,7 @@ export function CreatorSpotlightCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Discover coaches"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => [
         styles.creatorSpotlight,
@@ -635,14 +643,14 @@ export function CreatorSpotlightCard({
             style={[styles.creatorSpotlightDot, { backgroundColor: accent }]}
           />
           <Text style={[styles.creatorSpotlightEyebrow, { color: accent }]}>
-            FEATURED
+            {eyebrow}
           </Text>
         </View>
         <Text numberOfLines={1} style={styles.creatorSpotlightTitle}>
-          Train with Creators
+          {title}
         </Text>
         <Text numberOfLines={1} style={styles.creatorSpotlightSub}>
-          Real programs from coaches
+          {subtitle}
         </Text>
       </View>
       <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>

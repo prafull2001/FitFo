@@ -1,6 +1,7 @@
 import {
   buildCoachDisplayProfile,
   type CoachPublicProfileJson,
+  type CoachTrustStat,
 } from "@fitfo/coach-profile";
 
 import type { CreatorWorkoutCatalog } from "./creatorWorkouts";
@@ -29,6 +30,7 @@ export interface CreatorConversionProfile {
   bestFor: string[];
   notBestFor: string[];
   includes: string[];
+  trustStats: CoachTrustStat[];
   trustSignals: string[];
   testimonials: CreatorTestimonial[];
   programOffers: CreatorProgramOffer[];
@@ -181,6 +183,7 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
       "Sport-specific peaking only",
     ],
     includes: DEFAULT_INCLUDES,
+    trustStats: [],
     trustSignals: [
       `Specializes in ${lowerSpecialty}`,
       "Structured weekly programming",
@@ -232,6 +235,7 @@ function conversionFromPublicProfile(
     aboutTraits: display.aboutTraits,
     bestFor: display.bestFor,
     notBestFor: display.notBestFor,
+    trustStats: display.trustStats,
     trustSignals: display.trustSignals.length > 0 ? display.trustSignals : generic.trustSignals,
     testimonials:
       display.testimonials.length > 0 ? display.testimonials : generic.testimonials,

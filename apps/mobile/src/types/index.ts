@@ -239,6 +239,7 @@ export interface CoachingClientMe {
     preferred_name?: string | null;
     status?: string | null;
     tier?: string | null;
+    intake_completed_at?: string | null;
   } | null;
   program?: CoachingProgram | null;
   current_week?: number | null;
@@ -250,6 +251,20 @@ export interface CoachingClientMe {
     weight?: number | null;
     mood?: number | null;
   }[];
+}
+
+export interface CoachingIntakeSubmission {
+  primary_goal: string;
+  goal_detail: string;
+  goal_timeframe: string;
+  experience_level: string;
+  training_days: string[];
+  time_per_session: number;
+  equipment: string[];
+  nutrition_support: string;
+  food_restrictions?: string;
+  injuries?: string;
+  extra_notes?: string;
 }
 
 import type { ChatCitation } from "../lib/chat";

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -10,10 +10,18 @@ import {
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CoachingClientMe, CoachingProgramWorkout } from "../types";
+import type {
+  CoachingClientMe,
+  CoachingIntakeSubmission,
+  CoachingProgramWorkout,
+} from "../types";
+import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
@@ -22,9 +30,10 @@ interface CoachingScreenProps {
   error?: string | null;
   onRefresh: () => void;
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
-  onCheckin: () => Promise<void>;
+  onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
+  onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
   themeMode?: ThemeMode;
 }
 
@@ -34,9 +43,10 @@ export function CoachingScreen({
   error = null,
   onRefresh,
   onCompleteWorkout,
-  onCheckin,
+  onSubmitIntake,
   onClaimCode,
   onOpenCreatorWorkouts,
+  onOpenCoachProfile,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -45,11 +55,10 @@ export function CoachingScreen({
 
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
-  const [checkinBusy, setCheckinBusy] = useState(false);
-  const [checkedIn, setCheckedIn] = useState(false);
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const { catalog: coachingCoaches } = useCoachingCoaches();
 
   const submitClaim = async () => {
     const code = claimCode.trim();
@@ -71,6 +80,16 @@ export function CoachingScreen({
   const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
   const week = me?.program?.weeks?.[weekIndex] ?? me?.program?.weeks?.[0] ?? null;
   const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
+  const coachProfile = useMemo(() => {
+    const coachId = me?.coach?.id;
+    const coachHandle = me?.coach?.handle?.replace(/^@/, "").toLowerCase();
+    return coachingCoaches.find(
+      (coach) =>
+        coach.id === coachId ||
+        (Boolean(coachHandle) && coach.handle.replace(/^@/, "").toLowerCase() === coachHandle),
+    );
+  }, [coachingCoaches, me?.coach?.handle, me?.coach?.id]);
+  const canOpenCoachProfile = Boolean(coachProfile && onOpenCoachProfile);
 
   const markDone = async (dayIdx: number, workout: CoachingProgramWorkout) => {
     const key = `${weekIndex}-${dayIdx}`;
@@ -88,17 +107,6 @@ export function CoachingScreen({
     }
   };
 
-  const doCheckin = async () => {
-    if (checkinBusy) return;
-    setCheckinBusy(true);
-    try {
-      await onCheckin();
-      setCheckedIn(true);
-    } finally {
-      setCheckinBusy(false);
-    }
-  };
-
   return (
     <ScrollView
       style={styles.container}
@@ -113,7 +121,14 @@ export function CoachingScreen({
       </View>
 
       {onOpenCreatorWorkouts ? (
-        <CreatorSpotlightCard onPress={onOpenCreatorWorkouts} theme={theme} />
+        <CreatorSpotlightCard
+          accessibilityLabel="Find more coaches"
+          eyebrow="DISCOVER"
+          onPress={onOpenCreatorWorkouts}
+          subtitle="Explore coaches and programs made for you"
+          theme={theme}
+          title="Find more coaches"
+        />
       ) : null}
 
       {loading && !me ? (
@@ -176,8 +191,41 @@ export function CoachingScreen({
         </View>
       ) : (
         <>
+          {!me.program || !week ? (
+            <CoachingIntakeCard
+              coachName={coachName}
+              completed={Boolean(me.client?.intake_completed_at)}
+              onSubmit={onSubmitIntake}
+              themeMode={themeMode}
+            />
+          ) : null}
+
           {/* Coach */}
-          <View style={styles.coachCard}>
+          <Pressable
+            accessibilityRole={canOpenCoachProfile ? "button" : undefined}
+            accessibilityLabel={
+              canOpenCoachProfile ? `View ${coachName}'s coaching profile` : undefined
+            }
+            disabled={!canOpenCoachProfile}
+            onPress={() => {
+              if (coachProfile && onOpenCoachProfile) {
+                onOpenCoachProfile(coachProfile);
+              }
+            }}
+            style={({ pressed }) => [
+              styles.coachCard,
+              pressed && canOpenCoachProfile ? styles.coachCardPressed : null,
+            ]}
+          >
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["rgba(255, 111, 34, 0.17)", "rgba(255, 111, 34, 0.0)"]
+                  : ["rgba(71, 88, 240, 0.12)", "rgba(71, 88, 240, 0.0)"]
+              }
+              pointerEvents="none"
+              style={styles.coachCardGlow}
+            />
             <View style={styles.coachAvatar}>
               {me.coach?.photo_url ? (
                 <Image
@@ -196,8 +244,23 @@ export function CoachingScreen({
                 <Text style={styles.coachHandle}>@{me.coach.handle}</Text>
               ) : null}
             </View>
-          </View>
-          {me.coach?.bio ? <Text style={styles.coachBio}>{me.coach.bio}</Text> : null}
+            {canOpenCoachProfile ? (
+              <View style={styles.coachProfileAction}>
+                <Ionicons color={theme.colors.primary} name="arrow-forward" size={18} />
+              </View>
+            ) : null}
+            {me.coach?.bio ? (
+              <Text numberOfLines={2} style={styles.coachBio}>
+                {me.coach.bio}
+              </Text>
+            ) : null}
+            {canOpenCoachProfile ? (
+              <View style={styles.coachProfileFooter}>
+                <Text style={styles.coachProfileText}>View coaching profile</Text>
+                <Ionicons color={theme.colors.primary} name="chevron-forward" size={15} />
+              </View>
+            ) : null}
+          </Pressable>
 
           {/* This week */}
           {me.program && week ? (
@@ -251,35 +314,7 @@ export function CoachingScreen({
                 })}
               </View>
             </View>
-          ) : (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyBody}>
-                {coachName} hasn&apos;t assigned a program yet. It&apos;ll show up here.
-              </Text>
-            </View>
-          )}
-
-          {/* Daily check-in */}
-          <Pressable
-            disabled={checkinBusy || checkedIn}
-            onPress={doCheckin}
-            style={[styles.checkinBtn, checkedIn ? styles.checkinBtnDone : null]}
-          >
-            {checkinBusy ? (
-              <ActivityIndicator color={theme.colors.surface} />
-            ) : (
-              <>
-                <Ionicons
-                  color={checkedIn ? theme.colors.success : theme.colors.surface}
-                  name={checkedIn ? "checkmark-circle" : "create-outline"}
-                  size={18}
-                />
-                <Text style={[styles.checkinText, checkedIn ? styles.checkinTextDone : null]}>
-                  {checkedIn ? "Checked in today" : "Log today's check-in"}
-                </Text>
-              </>
-            )}
-          </Pressable>
+          ) : null}
         </>
       )}
     </ScrollView>
@@ -442,18 +477,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachCard: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 14,
-      borderRadius: 22,
+      borderRadius: 24,
       backgroundColor: theme.colors.surface,
-      padding: 16,
+      padding: 17,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      overflow: "hidden",
       ...theme.shadows.card,
     },
+    coachCardPressed: { opacity: 0.88, transform: [{ scale: 0.992 }] },
+    coachCardGlow: {
+      ...StyleSheet.absoluteFillObject,
+      borderRadius: 24,
+    },
     coachAvatar: {
-      width: 48,
-      height: 48,
+      width: 54,
+      height: 54,
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
@@ -466,11 +508,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachBio: {
       color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
-      fontSize: 14,
-      lineHeight: 20,
-      paddingHorizontal: 2,
-      marginTop: -6,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 13,
+      lineHeight: 18,
+      flexBasis: "100%",
+      marginTop: -4,
     },
     coachEyebrow: {
       color: theme.colors.textMuted,
@@ -491,6 +534,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+    },
+    coachProfileAction: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.16)" : "rgba(71, 88, 240, 0.10)",
+    },
+    coachProfileFooter: {
+      flexBasis: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      borderTopWidth: 1,
+      borderTopColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(18, 18, 18, 0.08)",
+      marginTop: 2,
+      paddingTop: 11,
+    },
+    coachProfileText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 13,
+      letterSpacing: -0.1,
     },
     weekCard: {
       borderRadius: 22,
@@ -564,28 +634,4 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "satoshi",
     },
-    checkinBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      minHeight: 54,
-      borderRadius: 18,
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    checkinBtnDone: {
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.success,
-      shadowOpacity: 0,
-      elevation: 0,
-    },
-    checkinText: {
-      color: theme.colors.surface,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    checkinTextDone: { color: theme.colors.success },
   });

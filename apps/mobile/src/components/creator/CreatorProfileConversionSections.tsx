@@ -54,13 +54,29 @@ export function CreatorProfileConversionSections({
 
       <View style={styles.card}>
         <Text style={styles.sectionLabel}>Why trust {creator.name.split(" ")[0]}</Text>
-        <View style={styles.trustRow}>
-          {conversion.trustSignals.map((signal) => (
-            <View key={signal} style={styles.trustCol}>
-              <Text style={styles.trustColText}>{signal}</Text>
-            </View>
-          ))}
-        </View>
+        {conversion.trustStats.length > 0 ? (
+          <View style={styles.trustTable}>
+            {conversion.trustStats.map((row, index) => (
+              <View
+                key={row.label}
+                style={[styles.trustTableRow, index > 0 ? styles.trustTableRowBorder : null]}
+              >
+                <Text style={styles.trustTableLabel}>{row.label}</Text>
+                <Text style={styles.trustTableValue}>{row.value}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {conversion.trustSignals.length > 0 ? (
+          <View style={styles.trustSignalList}>
+            {conversion.trustSignals.map((signal) => (
+              <View key={signal} style={styles.trustSignalRow}>
+                <Ionicons color={theme.colors.primary} name="checkmark-circle" size={16} />
+                <Text style={styles.trustSignalText}>{signal}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.testimonialList}>
           {conversion.testimonials.map((item) => (
             <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
@@ -231,27 +247,54 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    trustRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 10,
-    },
-    trustCol: {
-      width: "31%",
+    trustTable: {
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 8,
-      paddingVertical: 12,
-      alignItems: "center",
-      justifyContent: "center",
+      overflow: "hidden",
     },
-    trustColText: {
+    trustTableRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    trustTableRowBorder: {
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.borderSoft,
+    },
+    trustTableLabel: {
+      flex: 1,
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    trustTableValue: {
       color: theme.colors.primary,
       fontSize: 13,
       lineHeight: 17,
-      textAlign: "center",
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      textAlign: "right",
+    },
+    trustSignalList: {
+      marginTop: 12,
+      gap: 8,
+    },
+    trustSignalRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+    },
+    trustSignalText: {
+      flex: 1,
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     testimonialList: {
       gap: 10,

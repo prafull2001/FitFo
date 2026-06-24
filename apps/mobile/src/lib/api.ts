@@ -43,6 +43,7 @@ import type {
   WorkoutPostCreateRequest,
   WorkoutRow,
   CoachingClientMe,
+  CoachingIntakeSubmission,
 } from "../types";
 
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
@@ -1138,6 +1139,17 @@ export async function completeCoachingWorkout(
   body: { week?: number; day?: number; name?: string },
 ): Promise<unknown> {
   return request<unknown>("/coaching/client/workout-complete", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function submitCoachingIntake(
+  accessToken: string,
+  body: CoachingIntakeSubmission,
+): Promise<{ intake_completed: boolean }> {
+  return request<{ intake_completed: boolean }>("/coaching/client/intake", {
     method: "POST",
     accessToken,
     body: JSON.stringify(body),

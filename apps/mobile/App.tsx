@@ -119,7 +119,6 @@ import {
   createScheduledWorkout,
   createWorkoutPost,
   fetchCoachingClientMe,
-  submitCoachingCheckin,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
@@ -141,6 +140,7 @@ import {
   saveUsername,
   saveWorkoutForLater,
   sendOtp,
+  submitCoachingIntake,
   syncRevenueCatUser,
   logRevenueCatSyncError,
   updateSavedWorkout,
@@ -348,6 +348,7 @@ import type {
   WorkoutPost,
   WorkoutPostStats,
   CoachingClientMe,
+  CoachingIntakeSubmission,
 } from "./src/types";
 
 // Fabric: skipped inside `fonts.ts`; Paper legacy may patch Text/TextInput.
@@ -805,6 +806,8 @@ export default function App() {
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
+    useState(false);
+  const [isCoachingDiscoveryVisible, setIsCoachingDiscoveryVisible] =
     useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
@@ -1999,13 +2002,16 @@ export default function App() {
     [accessToken, loadCoachingMe],
   );
 
-  const handleCoachingCheckin = useCallback(async () => {
-    if (!accessToken) {
-      return;
-    }
-    await submitCoachingCheckin(accessToken, { workout_completed: "yes" });
-    void loadCoachingMe(accessToken);
-  }, [accessToken, loadCoachingMe]);
+  const handleSubmitCoachingIntake = useCallback(
+    async (submission: CoachingIntakeSubmission) => {
+      if (!accessToken) {
+        throw new Error("Please sign in again to send your coaching brief.");
+      }
+      await submitCoachingIntake(accessToken, submission);
+      await loadCoachingMe(accessToken);
+    },
+    [accessToken, loadCoachingMe],
+  );
 
   const handleClaimCoachingCode = useCallback(
     async (code: string) => {
@@ -6069,10 +6075,22 @@ export default function App() {
         );
       }
 
-      if (!coachingMe?.linked && !isCoachingConnectionVisible) {
+      const shouldShowCoachingDiscovery =
+        isCoachingDiscoveryVisible ||
+        (!coachingMe?.linked && !isCoachingConnectionVisible);
+
+      if (shouldShowCoachingDiscovery) {
         return (
           <CreatorWorkoutsScreen
-            onOpenConnection={() => setIsCoachingConnectionVisible(true)}
+            onBack={
+              coachingMe?.linked
+                ? () => setIsCoachingDiscoveryVisible(false)
+                : undefined
+            }
+            onOpenConnection={() => {
+              setIsCoachingDiscoveryVisible(false);
+              setIsCoachingConnectionVisible(true);
+            }}
             onOpenCreator={setSelectedCreator}
             onOpenWorkout={handleOpenSavedRoutine}
             onStartSession={handleStartSessionWithPreview}
@@ -6095,11 +6113,10 @@ export default function App() {
             if (accessToken) void loadCoachingMe(accessToken);
           }}
           onCompleteWorkout={handleCompleteCoachingWorkout}
-          onCheckin={handleCoachingCheckin}
+          onSubmitIntake={handleSubmitCoachingIntake}
           onClaimCode={handleClaimCoachingCode}
-          onOpenCreatorWorkouts={() => {
-            setIsCoachingConnectionVisible(false);
-          }}
+          onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
+          onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
           themeMode={themeMode}
         />
       );

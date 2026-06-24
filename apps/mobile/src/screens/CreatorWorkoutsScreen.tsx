@@ -519,11 +519,27 @@ export function CreatorWorkoutsScreen({
     >
       {isCoachingTab ? (
         <View style={styles.coachingHeader}>
-          <Text style={styles.coachingEyebrow}>Get help</Text>
-          <Text style={styles.coachingTitle}>Discover coaches</Text>
-          <Text style={styles.coachingSubtitle}>
-            Find a coach and a plan built around your goals.
-          </Text>
+          {onBack ? (
+            <Pressable
+              accessibilityLabel="Back to coaching"
+              accessibilityRole="button"
+              hitSlop={12}
+              onPress={onBack}
+              style={({ pressed }) => [
+                styles.coachingBackButton,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={22} />
+            </Pressable>
+          ) : null}
+          <View style={styles.coachingHeaderCopy}>
+            <Text style={styles.coachingEyebrow}>Get help</Text>
+            <Text style={styles.coachingTitle}>Discover coaches</Text>
+            <Text style={styles.coachingSubtitle}>
+              Find a coach and a plan built around your goals.
+            </Text>
+          </View>
         </View>
       ) : (
         <View style={styles.headerRow}>
@@ -682,10 +698,24 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       letterSpacing: -0.8,
     },
     coachingHeader: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
       paddingHorizontal: 2,
       paddingTop: 8,
       paddingBottom: 6,
+    },
+    coachingHeaderCopy: {
+      flex: 1,
       gap: 4,
+    },
+    coachingBackButton: {
+      width: 32,
+      height: 32,
+      alignItems: "center",
+      justifyContent: "center",
+      marginLeft: -4,
+      marginTop: 2,
     },
     coachingEyebrow: {
       color: accent,
