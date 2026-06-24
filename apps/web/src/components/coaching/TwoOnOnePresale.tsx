@@ -655,14 +655,23 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const digits = phone.replace(/\D/g, "");
-    if (digits.length < 7) {
-      setError("Enter a valid phone number.");
+    const raw = phone.trim();
+    // Build E.164. If the user typed their own international prefix ("+" or
+    // "00"), respect it so people whose country isn't in our list can still
+    // sign up. Otherwise prepend the selected country's dial code.
+    let e164: string;
+    if (raw.startsWith("+")) {
+      e164 = `+${raw.slice(1).replace(/\D/g, "")}`;
+    } else if (/^00\d/.test(raw.replace(/[\s-]/g, ""))) {
+      e164 = `+${raw.replace(/\D/g, "").replace(/^00/, "")}`;
+    } else {
+      e164 = `+${country.dial}${raw.replace(/\D/g, "")}`;
+    }
+    const totalDigits = e164.replace(/\D/g, "");
+    if (totalDigits.length < 8 || totalDigits.length > 15) {
+      setError("Enter a valid phone number with area code.");
       return;
     }
-    // Combine the selected country's dial code with the typed number into
-    // E.164 so the launch-day SMS reaches international signups too.
-    const e164 = `+${country.dial}${digits}`;
     setStatus("loading");
     setError(null);
     try {
@@ -752,32 +761,29 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   autoComplete="name"
                   className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setCountryOpen(true)}
-                  aria-haspopup="dialog"
-                  aria-label={`Country: ${country.name}`}
-                  className="flex h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary"
-                >
-                  <span className="text-[17px] leading-none">{country.flag}</span>
-                  <span className="truncate">{country.name}</span>
-                  <span className="text-[#a1a1aa]">(+{country.dial})</span>
-                  <span aria-hidden className="ml-0.5 text-[9px] text-[#a1a1aa]">
-                    ▼
-                  </span>
-                </button>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-[18px] top-1/2 -translate-y-1/2 text-[15px] font-medium text-[#a1a1aa]">
-                    +{country.dial}
-                  </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCountryOpen(true)}
+                    aria-haspopup="dialog"
+                    aria-label={`Country: ${country.name} (+${country.dial})`}
+                    className="flex h-[54px] shrink-0 items-center gap-1.5 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[14px] text-[15px] text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary"
+                  >
+                    <span className="text-[17px] leading-none">
+                      {country.flag}
+                    </span>
+                    <span className="font-medium">+{country.dial}</span>
+                    <span aria-hidden className="text-[9px] text-[#a1a1aa]">
+                      ▼
+                    </span>
+                  </button>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     inputMode="tel"
-                    autoComplete="tel-national"
+                    autoComplete="tel"
                     placeholder="Phone number"
-                    style={{ paddingLeft: `${30 + country.dial.length * 10}px` }}
-                    className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] pr-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                    className="h-[54px] w-full flex-1 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                   />
                 </div>
               </div>
