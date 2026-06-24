@@ -15,6 +15,7 @@ assumes the caller is already authorized.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any, Dict, List, Optional
 
 from app.services import coaching_chat, whop_chat
@@ -22,7 +23,8 @@ from app.services.coaching_db import get_coaching_supabase
 
 _ROOM_SELECT = (
     "id, coach_id, client_id, name, room_type, whop_channel_type, "
-    "whop_experience_id, whop_channel_id, archived_at, created_at, updated_at"
+    "whop_experience_id, whop_channel_id, whop_community_user_id, "
+    "archived_at, created_at, updated_at"
 )
 _CLIENT_COLS = "id, coach_id, profile_id, name, email, whop_user_id"
 
@@ -158,13 +160,16 @@ def find_direct_room(coach_id: str, client_id: str) -> Optional[Dict[str, Any]]:
 
 
 def get_or_create_community_room(
-    coach_id: str, offer_id: Optional[str] = None, *, name: str = "Member Community"
+    coach_id: str,
+    client_id: str,
+    offer_id: Optional[str] = None,
+    *,
+    name: str = "Member Community",
 ) -> Dict[str, Any]:
     existing = _find_room(coach_id, room_type="community", client_id=None)
     if existing:
-        _configure_existing_room(existing)
-        return existing
-    return _create_room(coach_id, name=name, room_type="community")
+        return _upgrade_community_room(existing, client_id)
+    return _create_community_room(coach_id, client_id, name=name)
 
 
 def get_or_create_direct_room(
@@ -183,6 +188,162 @@ def _configure_existing_room(room: Dict[str, Any]) -> None:
     channel_id = (room.get("whop_channel_id") or "").strip()
     if channel_id:
         whop_chat.configure_chat_channel(channel_id)
+
+
+def _create_community_room(coach_id: str, client_id: str, *, name: str) -> Dict[str, Any]:
+    """Create a group DM so every opened community has an actual member."""
+    client = _get_client_by_id(client_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    client_user_id = ensure_client_whop_user(client)
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    community_user_id = _community_user_id(coach_id, name)
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, client_user_id, community_user_id],
+        name=name,
+    )
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "name": name,
+        "room_type": "community",
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
+        "whop_channel_id": channel_id,
+        "whop_community_user_id": community_user_id,
+        "client_id": None,
+        "updated_at": _now(),
+    }
+    res = get_coaching_supabase().table("coaching_chat_rooms").insert(payload).execute()
+    rows = res.data or []
+    return rows[0] if rows else payload
+
+
+def _upgrade_community_room(room: Dict[str, Any], client_id: str) -> Dict[str, Any]:
+    """Migrate legacy community experiences to a group DM and add this member."""
+    client = _get_client_by_id(client_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    client_user_id = ensure_client_whop_user(client)
+    if room.get("whop_channel_type") == "dm":
+        channel_id = str(room.get("whop_channel_id") or "")
+        if channel_id:
+            whop_chat.add_dm_member(channel_id=channel_id, user_id=client_user_id)
+        return room
+
+    coach_id = str(room.get("coach_id") or "")
+    if not coach_id:
+        raise PermissionError("not_linked")
+
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    community_user_id = _community_user_id(
+        coach_id,
+        str(room.get("name") or "Member Community"),
+        existing_id=room.get("whop_community_user_id"),
+    )
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, client_user_id, community_user_id],
+        name=str(room.get("name") or "Member Community"),
+    )
+    updates = {
+        "whop_channel_type": "dm",
+        "whop_experience_id": None,
+        "whop_channel_id": channel_id,
+        "whop_community_user_id": community_user_id,
+        "updated_at": _now(),
+    }
+    res = (
+        get_coaching_supabase()
+        .table("coaching_chat_rooms")
+        .update(updates)
+        .eq("id", room["id"])
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else {**room, **updates}
+
+
+def _community_user_id(
+    coach_id: str, name: str, *, existing_id: Optional[str] = None
+) -> str:
+    """Return the persistent silent third member that makes a community a group."""
+    if existing_id and existing_id.startswith("user_"):
+        return existing_id
+    safe_coach_id = re.sub(r"[^a-z0-9]", "", coach_id.lower())[:48]
+    coach = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("email")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    coach_email = str(coach[0].get("email") or "") if coach else ""
+    local, separator, domain = coach_email.partition("@")
+    if not local or not separator or not domain:
+        raise whop_chat.WhopChatError("coach_email_missing_for_community")
+    return whop_chat.ensure_whop_user(
+        email=f"{local}+community-{safe_coach_id}@{domain}",
+        name=f"{name.strip() or 'Member'} Community",
+        fitfo_id=f"community:{coach_id}",
+    )
+
+
+def get_messages_for_client(
+    profile_id: str, coach_id: str, *, kind: str
+) -> Dict[str, Any]:
+    """Load the current member's authorized direct or community thread."""
+    client = _get_client(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    if kind == "community":
+        room = get_or_create_community_room(coach_id, str(client["id"]))
+    elif kind == "direct":
+        room = get_or_create_direct_room(coach_id, str(client["id"]))
+    else:
+        raise ValueError("invalid_chat_kind")
+
+    user_id = ensure_client_whop_user(client)
+    channel_id = str(room.get("whop_channel_id") or "")
+    if not channel_id:
+        raise whop_chat.WhopChatError("chat_channel_missing")
+    return {
+        "room": room,
+        "current_user_id": user_id,
+        "messages": whop_chat.list_messages_as_user(
+            user_id=user_id, channel_id=channel_id
+        ),
+    }
+
+
+def send_message_for_client(
+    profile_id: str, coach_id: str, *, kind: str, content: str
+) -> Dict[str, Any]:
+    """Post a native-chat message using the member's Whop identity."""
+    client = _get_client(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    if kind == "community":
+        room = get_or_create_community_room(coach_id, str(client["id"]))
+    elif kind == "direct":
+        room = get_or_create_direct_room(coach_id, str(client["id"]))
+    else:
+        raise ValueError("invalid_chat_kind")
+
+    channel_id = str(room.get("whop_channel_id") or "")
+    if not channel_id:
+        raise whop_chat.WhopChatError("chat_channel_missing")
+    user_id = ensure_client_whop_user(client)
+    return whop_chat.create_message_as_user(
+        user_id=user_id,
+        channel_id=channel_id,
+        content=content.strip(),
+    )
 
 
 def _upgrade_direct_room(room: Dict[str, Any]) -> Dict[str, Any]:

@@ -13,7 +13,8 @@ import { HubActionCard, type HubBadgeTone } from "./HubActionCard";
 import { CoachProfileMiniCard } from "./CoachProfileMiniCard";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
-import { CoachChatScreen, type ChatKind } from "./CoachChatScreen";
+import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
+import type { CoachingChatKind } from "../../lib/api";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 
 interface CoachHubProps {
@@ -31,7 +32,7 @@ type SubView =
   | { name: "hub" }
   | { name: "checkin" }
   | { name: "live" }
-  | { name: "chat"; kind: ChatKind }
+  | { name: "chat"; kind: CoachingChatKind }
   | { name: "manage" };
 
 export function CoachHub({
@@ -79,7 +80,7 @@ export function CoachHub({
   const coachName = active.coach.name ?? "Your coach";
   const coachId = active.coach.id;
 
-  const openChat = (kind: ChatKind) => {
+  const openChat = (kind: CoachingChatKind) => {
     if (chatEnabled === false) {
       Alert.alert(
         "Messaging unavailable",
@@ -117,7 +118,7 @@ export function CoachHub({
   }
   if (view.name === "chat") {
     return (
-      <CoachChatScreen
+      <NativeCoachChatScreen
         accessToken={accessToken}
         coachId={coachId}
         coachName={coachName}
