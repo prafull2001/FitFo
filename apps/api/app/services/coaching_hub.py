@@ -1,0 +1,84 @@
+"""Coach Hub aggregator.
+
+One read for the mobile Coach Hub: every active entitlement the member holds,
+each with its coach, optional offer, weekly check-in status, live summary, and
+(if already created) community + direct chat room ids. Output is camelCase to
+match the mobile client contract.
+
+Rooms are reported only when they already exist — actual create happens lazily
+when the member first opens chat, to avoid an N-Whop-call fan-out on hub load.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from app.services import (
+    coaching_checkins,
+    coaching_client_chat,
+    coaching_entitlements,
+    coaching_live,
+)
+
+
+def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
+    if not client_id:
+        return {
+            "submittedThisWeek": False,
+            "dueAt": None,
+            "nextOpensAt": None,
+            "lastSubmittedAt": None,
+            "daysLeft": None,
+        }
+    status = coaching_checkins.status_for_client(client_id, today=today)
+    last = status.get("last_checkin") or {}
+    return {
+        "submittedThisWeek": status["submitted_this_week"],
+        "dueAt": status["due_at"],
+        "nextOpensAt": status["next_opens_at"],
+        "lastSubmittedAt": last.get("submitted_at"),
+        "daysLeft": status["days_left"],
+    }
+
+
+def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    today = now.date()
+
+    entitlements = coaching_entitlements.get_active_entitlements(profile_id)
+    out: List[Dict[str, Any]] = []
+
+    for ent in entitlements:
+        coach = ent.get("coach") or {}
+        coach_id = coach.get("id")
+        client_id = ent.get("client_id")
+        offer = ent.get("offer")
+
+        community = coaching_client_chat.find_community_room(coach_id) if coach_id else None
+        direct = (
+            coaching_client_chat.find_direct_room(coach_id, client_id)
+            if coach_id and client_id
+            else None
+        )
+
+        out.append(
+            {
+                "id": ent["id"],
+                "coach": {
+                    "id": coach_id,
+                    "name": coach.get("name"),
+                    "handle": coach.get("handle"),
+                    "avatarUrl": coach.get("photo_url"),
+                },
+                "offer": (
+                    {"id": offer["id"], "title": offer.get("name")} if offer else None
+                ),
+                "checkIn": _checkin_block(client_id, today),
+                "communityRoom": {"id": community["id"]} if community else {},
+                "directRoom": {"id": direct["id"]} if direct else {},
+                "live": coaching_live.summary_for_coach(coach_id, now=now) if coach_id else {"status": "none"},
+            }
+        )
+
+    return {"activeEntitlements": out}

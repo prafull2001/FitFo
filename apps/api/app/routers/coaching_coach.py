@@ -12,7 +12,13 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.services import coaching_client, coaching_cohort, coaching_programs, supabase_db
+from app.services import (
+    coaching_client,
+    coaching_cohort,
+    coaching_live,
+    coaching_programs,
+    supabase_db,
+)
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -534,7 +540,24 @@ async def import_social_profile(
     if platform not in ("instagram", "tiktok"):
         raise HTTPException(status_code=422, detail="unsupported_platform")
     try:
-        return await coaching_social.fetch_creator_profile(platform, body.handle)
+        result = await coaching_social.fetch_creator_profile(platform, body.handle)
+        # Re-host the avatar on our own storage: the raw social CDN URL blocks
+        # cross-origin hotlinking (broken <img>) and its signature expires, so we
+        # download it server-side and swap in a permanent FitFo URL. Best-effort —
+        # on any failure we keep the original URL.
+        avatar_url = result.get("avatar_url")
+        if result.get("found") and isinstance(avatar_url, str) and avatar_url:
+            try:
+                data = await coaching_social.download_remote_image(
+                    avatar_url, max_bytes=supabase_db.AVATAR_MAX_UPLOAD_BYTES
+                )
+                if data:
+                    result["avatar_url"] = supabase_db.upload_coach_avatar_bytes(
+                        coach["id"], data
+                    )
+            except Exception as exc:  # noqa: BLE001 - keep original url on failure
+                _LOG.info("avatar re-host failed for coach %s: %s", coach.get("id"), exc)
+        return result
     except Exception as exc:  # noqa: BLE001 - never hard-fail onboarding
         return {
             "found": False,
@@ -761,3 +784,74 @@ def unlink_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not unlink: {exc}") from exc
+
+
+# ── Live coaching calls (coach side) ─────────────────────────────────────
+
+
+class LiveSessionRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    offer_id: Optional[str] = None
+    scheduled_start_at: Optional[str] = None
+    scheduled_end_at: Optional[str] = None
+    status: Optional[str] = Field(default=None, max_length=20)
+    join_url: Optional[str] = Field(default=None, max_length=1000)
+    replay_url: Optional[str] = Field(default=None, max_length=1000)
+
+
+class LiveSessionUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    scheduled_start_at: Optional[str] = None
+    scheduled_end_at: Optional[str] = None
+    status: Optional[str] = Field(default=None, max_length=20)
+    join_url: Optional[str] = Field(default=None, max_length=1000)
+    replay_url: Optional[str] = Field(default=None, max_length=1000)
+
+
+@router.post("/live-sessions", status_code=201)
+def create_live_session(
+    body: LiveSessionRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.create_session(str(coach["id"]), **body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not create live: {exc}") from exc
+
+
+@router.get("/live-sessions")
+def list_live_sessions_coach(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"sessions": coaching_live.list_coach_sessions(str(coach["id"]))}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not list lives: {exc}") from exc
+
+
+@router.patch("/live-sessions/{session_id}")
+def update_live_session(
+    session_id: str,
+    body: LiveSessionUpdate,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.update_session(
+            str(coach["id"]), session_id, **body.model_dump(exclude_none=True)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update live: {exc}") from exc

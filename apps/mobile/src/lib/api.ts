@@ -1145,15 +1145,68 @@ export async function completeCoachingWorkout(
   });
 }
 
+function intakeCompatibilityNote(submission: CoachingIntakeSubmission): string {
+  const label = (value: string) =>
+    value
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (character) => character.toUpperCase());
+  const lines = [
+    "COACHING BRIEF",
+    `Goal: ${label(submission.primary_goal)}`,
+    `Success looks like: ${submission.goal_detail.trim()}`,
+    `Timeframe: ${label(submission.goal_timeframe)}`,
+    `Experience: ${label(submission.experience_level)}`,
+    `Training days: ${submission.training_days.map(label).join(", ")}`,
+    `Session length: ${submission.time_per_session} min`,
+    `Equipment: ${submission.equipment.map(label).join(", ")}`,
+    `Nutrition: ${label(submission.nutrition_support)}`,
+    submission.food_restrictions?.trim()
+      ? `Food restrictions: ${submission.food_restrictions.trim()}`
+      : null,
+    submission.injuries?.trim() ? `Injuries or limitations: ${submission.injuries.trim()}` : null,
+    submission.extra_notes?.trim() ? `Additional notes: ${submission.extra_notes.trim()}` : null,
+  ].filter((line): line is string => Boolean(line));
+
+  // The legacy check-in endpoint accepts a maximum 2,000-character note.
+  return lines.join("\n").slice(0, 1900);
+}
+
 export async function submitCoachingIntake(
   accessToken: string,
   body: CoachingIntakeSubmission,
-): Promise<{ intake_completed: boolean }> {
-  return request<{ intake_completed: boolean }>("/coaching/client/intake", {
-    method: "POST",
-    accessToken,
-    body: JSON.stringify(body),
-  });
+): Promise<{ intake_completed: boolean; used_compatibility_path?: boolean }> {
+  try {
+    return await request<{ intake_completed: boolean }>("/coaching/client/intake", {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    // Older deployed APIs do not have /coaching/client/intake yet. Their
+    // check-in endpoint is authenticated and coach-visible, so preserve the
+    // complete brief there rather than trapping the client behind a 404.
+    if (!(error instanceof ApiError) || error.status !== 404) {
+      throw error;
+    }
+    await submitCoachingCheckin(accessToken, {
+      notes: intakeCompatibilityNote(body),
+    });
+    return { intake_completed: true, used_compatibility_path: true };
+  }
+}
+
+export async function requestCoachingPlanChanges(
+  accessToken: string,
+  requestNote: string,
+): Promise<{ ok: boolean; status: string; deliver_at?: string | null }> {
+  return request<{ ok: boolean; status: string; deliver_at?: string | null }>(
+    "/coaching/client/plan/change-request",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ request: requestNote }),
+    },
+  );
 }
 
 export async function submitCoachingCheckin(
@@ -1338,4 +1391,232 @@ export interface CoachingCoachesResponse {
 /** Public endpoint — every active coach from the Coaching admin. No auth. */
 export async function getCoachingCoaches(): Promise<CoachingCoachesResponse> {
   return request<CoachingCoachesResponse>("/coaching/coaches");
+}
+
+// ─── Coach Hub (member-only, entitlement-gated) ─────────────────────────────
+
+export type CoachingLiveStatus = "none" | "scheduled" | "live" | "replay" | "ended";
+
+export interface CoachingHubCoach {
+  id: string;
+  name: string | null;
+  handle: string | null;
+  avatarUrl: string | null;
+}
+
+export interface CoachingHubCheckIn {
+  submittedThisWeek: boolean;
+  dueAt: string | null;
+  nextOpensAt: string | null;
+  lastSubmittedAt: string | null;
+  daysLeft: number | null;
+}
+
+export interface CoachingHubLive {
+  status: CoachingLiveStatus;
+  id?: string;
+  title?: string | null;
+  scheduledStartAt?: string | null;
+  joinUrl?: string | null;
+  replayUrl?: string | null;
+  questionCount?: number | null;
+}
+
+export interface CoachingHubRoomRef {
+  id?: string;
+  unreadCount?: number;
+}
+
+export interface CoachingHubEntitlement {
+  id: string;
+  coach: CoachingHubCoach;
+  offer: { id: string; title: string | null } | null;
+  checkIn: CoachingHubCheckIn;
+  communityRoom: CoachingHubRoomRef;
+  directRoom: CoachingHubRoomRef;
+  live: CoachingHubLive;
+}
+
+export interface CoachingHubResponse {
+  activeEntitlements: CoachingHubEntitlement[];
+}
+
+/** One payload for the mobile Coach Hub. Empty list when the user has no access. */
+export async function getCoachingHub(accessToken: string): Promise<CoachingHubResponse> {
+  return request<CoachingHubResponse>("/coaching/client/hub", { method: "GET", accessToken });
+}
+
+export interface WeeklyCheckInRecord {
+  id: string;
+  weight: number | null;
+  notes: string | null;
+  photo_urls: string[];
+  week_start_date: string;
+  submitted_at: string | null;
+}
+
+export interface WeeklyCheckInStatus {
+  week_start_date: string;
+  submitted_this_week: boolean;
+  due_at: string;
+  next_opens_at: string;
+  days_left: number;
+  last_checkin: WeeklyCheckInRecord | null;
+}
+
+export async function getWeeklyCheckInStatus(
+  accessToken: string,
+  coachId: string,
+): Promise<WeeklyCheckInStatus> {
+  return request<WeeklyCheckInStatus>(
+    `/coaching/client/checkins/status?coach_id=${encodeURIComponent(coachId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function getWeeklyCheckInDetail(
+  accessToken: string,
+  checkinId: string,
+): Promise<WeeklyCheckInRecord> {
+  return request<WeeklyCheckInRecord>(
+    `/coaching/client/checkins/${encodeURIComponent(checkinId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
+/** Submit this week's check-in (multipart: weight, notes, progress photos). */
+export async function submitWeeklyCheckIn(
+  accessToken: string,
+  input: {
+    coachId: string;
+    weight?: number | null;
+    notes?: string | null;
+    photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
+  },
+): Promise<WeeklyCheckInRecord> {
+  const form = new FormData();
+  form.append("coach_id", input.coachId);
+  if (input.weight != null && Number.isFinite(input.weight)) {
+    form.append("weight", String(input.weight));
+  }
+  if (input.notes?.trim()) {
+    form.append("notes", input.notes.trim());
+  }
+  for (const [index, photo] of (input.photos ?? []).entries()) {
+    const name = (photo.name?.trim() || `checkin-${index}.jpg`).replace(/[^A-Za-z0-9._-]+/g, "_");
+    form.append(
+      "photos",
+      {
+        uri: photo.uri,
+        name,
+        type: photo.mimeType?.trim() || "image/jpeg",
+      } as unknown as Blob,
+    );
+  }
+
+  const response = await fetch(`${API_BASE}/coaching/client/checkins`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  if (!response.ok) {
+    throw await errorFromResponse(response);
+  }
+  return response.json() as Promise<WeeklyCheckInRecord>;
+}
+
+export interface CoachingLiveSession {
+  id: string;
+  coach_id: string;
+  title: string | null;
+  description: string | null;
+  status: CoachingLiveStatus | string;
+  scheduled_start_at: string | null;
+  scheduled_end_at: string | null;
+  join_url: string | null;
+  replay_url: string | null;
+}
+
+export interface CoachingLiveQuestion {
+  id: string;
+  body: string;
+  answer_body: string | null;
+  answered_at: string | null;
+  created_at: string;
+}
+
+export async function getCoachLiveSessions(
+  accessToken: string,
+  coachId: string,
+): Promise<CoachingLiveSession[]> {
+  const payload = await request<{ sessions: CoachingLiveSession[] }>(
+    `/coaching/client/live-sessions?coach_id=${encodeURIComponent(coachId)}`,
+    { method: "GET", accessToken },
+  );
+  return payload.sessions ?? [];
+}
+
+export async function getLiveSessionQuestions(
+  accessToken: string,
+  sessionId: string,
+): Promise<CoachingLiveQuestion[]> {
+  const payload = await request<{ questions: CoachingLiveQuestion[] }>(
+    `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/questions`,
+    { method: "GET", accessToken },
+  );
+  return payload.questions ?? [];
+}
+
+export async function askLiveQuestion(
+  accessToken: string,
+  sessionId: string,
+  body: string,
+): Promise<CoachingLiveQuestion> {
+  return request<CoachingLiveQuestion>(
+    `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/questions`,
+    { method: "POST", accessToken, body: JSON.stringify({ body }) },
+  );
+}
+
+export interface ChatRoomRef {
+  room_id: string | null;
+  whop_channel_id: string | null;
+}
+
+export async function getClientChatConfig(
+  accessToken: string,
+): Promise<{ enabled: boolean }> {
+  return request<{ enabled: boolean }>("/coaching/client/chat/config", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function getClientChatToken(accessToken: string): Promise<{ token: string }> {
+  return request<{ token: string }>("/coaching/client/chat/token", {
+    method: "POST",
+    accessToken,
+  });
+}
+
+export async function openCommunityRoom(
+  accessToken: string,
+  coachId: string,
+): Promise<ChatRoomRef> {
+  return request<ChatRoomRef>("/coaching/client/chat/community/open", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ coach_id: coachId }),
+  });
+}
+
+export async function openDirectRoom(
+  accessToken: string,
+  coachId: string,
+): Promise<ChatRoomRef> {
+  return request<ChatRoomRef>("/coaching/client/chat/direct/open", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ coach_id: coachId }),
+  });
 }

@@ -11,6 +11,8 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import * as FileSystem from "expo-file-system/legacy";
+import Share from "react-native-share";
 
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -19,18 +21,23 @@ import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
   CoachingIntakeSubmission,
+  CoachingPlanDelivery,
   CoachingProgramWorkout,
 } from "../types";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { CoachHub } from "../components/coachhub/CoachHub";
+import { useCoachingHub } from "../hooks/useCoachingHub";
 import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
+  accessToken?: string | null;
   loading?: boolean;
   error?: string | null;
   onRefresh: () => void;
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onRequestPlanChanges: (request: string) => Promise<void>;
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
   onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
@@ -39,11 +46,13 @@ interface CoachingScreenProps {
 
 export function CoachingScreen({
   me,
+  accessToken = null,
   loading = false,
   error = null,
   onRefresh,
   onCompleteWorkout,
   onSubmitIntake,
+  onRequestPlanChanges,
   onClaimCode,
   onOpenCreatorWorkouts,
   onOpenCoachProfile,
@@ -52,12 +61,17 @@ export function CoachingScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const { hub, refetch: refetchHub } = useCoachingHub(accessToken);
 
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [changeFormOpen, setChangeFormOpen] = useState(false);
+  const [changeRequest, setChangeRequest] = useState("");
+  const [changeBusy, setChangeBusy] = useState(false);
+  const [changeError, setChangeError] = useState<string | null>(null);
   const { catalog: coachingCoaches } = useCoachingCoaches();
 
   const submitClaim = async () => {
@@ -90,6 +104,50 @@ export function CoachingScreen({
     );
   }, [coachingCoaches, me?.coach?.handle, me?.coach?.id]);
   const canOpenCoachProfile = Boolean(coachProfile && onOpenCoachProfile);
+  const planDelivery = me?.plan_delivery ?? null;
+
+  const submitPlanChange = async () => {
+    const note = changeRequest.trim();
+    if (!note || changeBusy) return;
+    setChangeBusy(true);
+    setChangeError(null);
+    try {
+      await onRequestPlanChanges(note);
+      setChangeRequest("");
+      setChangeFormOpen(false);
+    } catch (requestError) {
+      setChangeError(
+        requestError instanceof Error
+          ? requestError.message
+          : "We couldn't send your change request. Please try again.",
+      );
+    } finally {
+      setChangeBusy(false);
+    }
+  };
+
+  const downloadNutritionPlan = async () => {
+    const markdown = planDelivery?.nutrition_markdown?.trim();
+    if (!markdown) return;
+    try {
+      const uri = `${FileSystem.documentDirectory ?? ""}fitfo-nutrition-plan.md`;
+      await FileSystem.writeAsStringAsync(uri, markdown, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      await Share.open({
+        url: uri,
+        type: "text/markdown",
+        title: "FitFo Nutrition Plan",
+        failOnCancel: false,
+      });
+    } catch (downloadError) {
+      setChangeError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "We couldn't download your nutrition plan. Please try again.",
+      );
+    }
+  };
 
   const markDone = async (dayIdx: number, workout: CoachingProgramWorkout) => {
     const key = `${weekIndex}-${dayIdx}`;
@@ -106,6 +164,40 @@ export function CoachingScreen({
       setBusy((b) => ({ ...b, [key]: false }));
     }
   };
+
+  // Paid members land on the Coach Hub. Everyone else keeps the discovery /
+  // claim / program experience below.
+  const hubEntitlements = hub?.activeEntitlements ?? [];
+  if (accessToken && hubEntitlements.length > 0) {
+    return (
+      <CoachHub
+        accessToken={accessToken}
+        entitlements={hubEntitlements}
+        themeMode={themeMode}
+        onRefresh={() => {
+          refetchHub();
+          onRefresh();
+        }}
+        onOpenDiscover={onOpenCreatorWorkouts}
+        onViewCoachProfile={
+          onOpenCoachProfile
+            ? ({ id, handle }) => {
+                const normalized = handle?.replace(/^@/, "").toLowerCase();
+                const match = coachingCoaches.find(
+                  (coach) =>
+                    coach.id === id ||
+                    (Boolean(normalized) &&
+                      coach.handle.replace(/^@/, "").toLowerCase() === normalized),
+                );
+                if (match) {
+                  onOpenCoachProfile(match);
+                }
+              }
+            : undefined
+        }
+      />
+    );
+  }
 
   return (
     <ScrollView
@@ -191,12 +283,30 @@ export function CoachingScreen({
         </View>
       ) : (
         <>
-          {!me.program || !week ? (
+          {!me.program && !planDelivery ? (
             <CoachingIntakeCard
+              clientId={me.client?.id}
               coachName={coachName}
               completed={Boolean(me.client?.intake_completed_at)}
               onSubmit={onSubmitIntake}
               themeMode={themeMode}
+            />
+          ) : null}
+
+          {planDelivery ? (
+            <PlanDeliveryCard
+              changeBusy={changeBusy}
+              changeError={changeError}
+              changeFormOpen={changeFormOpen}
+              changeRequest={changeRequest}
+              onChangeRequest={setChangeRequest}
+              onDownload={downloadNutritionPlan}
+              onRefresh={onRefresh}
+              onRequestChanges={() => setChangeFormOpen((open) => !open)}
+              onSubmitChange={() => void submitPlanChange()}
+              plan={planDelivery}
+              styles={styles}
+              theme={theme}
             />
           ) : null}
 
@@ -318,6 +428,184 @@ export function CoachingScreen({
         </>
       )}
     </ScrollView>
+  );
+}
+
+function formatPlanDelivery(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function PlanDeliveryCard({
+  changeBusy,
+  changeError,
+  changeFormOpen,
+  changeRequest,
+  onChangeRequest,
+  onDownload,
+  onRefresh,
+  onRequestChanges,
+  onSubmitChange,
+  plan,
+  styles,
+  theme,
+}: {
+  changeBusy: boolean;
+  changeError: string | null;
+  changeFormOpen: boolean;
+  changeRequest: string;
+  onChangeRequest: (value: string) => void;
+  onDownload: () => void;
+  onRefresh: () => void;
+  onRequestChanges: () => void;
+  onSubmitChange: () => void;
+  plan: CoachingPlanDelivery;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const waiting = plan.status === "queued" || plan.status === "generating";
+  const delivery = formatPlanDelivery(plan.deliver_at);
+  const nutrition = plan.nutrition_plan;
+  const ready = Boolean(plan.nutrition_markdown);
+
+  return (
+    <View style={[styles.planCard, waiting ? styles.planCardWaiting : null]}>
+      <View style={styles.planHeaderRow}>
+        <View style={styles.planIcon}>
+          <Ionicons
+            color={theme.colors.surface}
+            name={waiting ? "hourglass-outline" : "checkmark"}
+            size={20}
+          />
+        </View>
+        <View style={styles.planHeaderCopy}>
+          <Text style={styles.planEyebrow}>
+            {waiting ? (plan.kind === "revision" ? "PLAN UPDATE REQUESTED" : "PLAN IN PROGRESS") : "YOUR COACHING PLAN"}
+          </Text>
+          <Text style={styles.planTitle}>
+            {waiting
+              ? plan.kind === "revision"
+                ? "We’re updating your plan"
+                : "We’re building your plan"
+              : "Workouts + nutrition are ready"}
+          </Text>
+        </View>
+      </View>
+
+      {waiting ? (
+        <>
+          <Text style={styles.planBody}>
+            Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
+            Our usual turnaround is 24–48 hours from your brief.
+          </Text>
+          {delivery ? <Text style={styles.planEstimate}>Expected by {delivery}</Text> : null}
+          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
+            <Ionicons color={theme.colors.primary} name="refresh" size={16} />
+            <Text style={styles.planSecondaryBtnText}>Check status</Text>
+          </Pressable>
+        </>
+      ) : ready ? (
+        <>
+          <Text style={styles.planBody}>
+            Your 10-week workouts are scheduled on your FitFo calendar. Your nutrition plan is below and can be downloaded anytime.
+          </Text>
+          {plan.change_pending ? (
+            <View style={styles.planPendingNote}>
+              <Ionicons color={theme.colors.primary} name="time-outline" size={16} />
+              <Text style={styles.planPendingText}>
+                Update requested{delivery ? ` · expected by ${delivery}` : ""}
+              </Text>
+            </View>
+          ) : null}
+          {nutrition ? (
+            <View style={styles.macroGrid}>
+              <PlanMacro label="Calories" value={nutrition.calories ? `${nutrition.calories}` : "—"} styles={styles} />
+              <PlanMacro label="Protein" value={nutrition.protein_g ? `${nutrition.protein_g}g` : "—"} styles={styles} />
+              <PlanMacro label="Carbs" value={nutrition.carbs_g ? `${nutrition.carbs_g}g` : "—"} styles={styles} />
+              <PlanMacro label="Fat" value={nutrition.fat_g ? `${nutrition.fat_g}g` : "—"} styles={styles} />
+            </View>
+          ) : null}
+          <Text numberOfLines={7} style={styles.planPreview}>
+            {plan.nutrition_markdown}
+          </Text>
+          <View style={styles.planActions}>
+            <Pressable onPress={onDownload} style={styles.planPrimaryBtn}>
+              <Ionicons color={theme.colors.surface} name="download-outline" size={17} />
+              <Text style={styles.planPrimaryBtnText}>Download diet plan</Text>
+            </Pressable>
+            <Pressable onPress={onRequestChanges} style={styles.planSecondaryBtn}>
+              <Text style={styles.planSecondaryBtnText}>
+                {changeFormOpen ? "Cancel" : "Request changes"}
+              </Text>
+            </Pressable>
+          </View>
+          {changeFormOpen ? (
+            <View style={styles.changeForm}>
+              <Text style={styles.changeLabel}>What would you like changed?</Text>
+              <TextInput
+                multiline
+                onChangeText={onChangeRequest}
+                placeholder="More training days, food preferences, an exercise to avoid…"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.changeInput}
+                textAlignVertical="top"
+                value={changeRequest}
+              />
+              {changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
+              <Pressable
+                disabled={!changeRequest.trim() || changeBusy}
+                onPress={onSubmitChange}
+                style={[
+                  styles.planPrimaryBtn,
+                  !changeRequest.trim() || changeBusy ? styles.planBtnDisabled : null,
+                ]}
+              >
+                {changeBusy ? (
+                  <ActivityIndicator color={theme.colors.surface} size="small" />
+                ) : (
+                  <Text style={styles.planPrimaryBtnText}>Send request</Text>
+                )}
+              </Pressable>
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Text style={styles.planBody}>
+            We ran into a problem preparing this plan. Your coaching team has been notified.
+          </Text>
+          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
+            <Text style={styles.planSecondaryBtnText}>Refresh</Text>
+          </Pressable>
+        </>
+      )}
+      {!changeFormOpen && changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
+    </View>
+  );
+}
+
+function PlanMacro({
+  label,
+  value,
+  styles,
+}: {
+  label: string;
+  value: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <View style={styles.macroCell}>
+      <Text style={styles.macroValue}>{value}</Text>
+      <Text style={styles.macroLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -633,5 +921,166 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       fontSize: 13,
       fontFamily: "satoshi",
+    },
+    planCard: {
+      borderRadius: 22,
+      backgroundColor: theme.colors.surface,
+      padding: 18,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.softCard,
+    },
+    planCardWaiting: {
+      borderColor: theme.mode === "dark" ? "rgba(255, 111, 34, 0.38)" : "rgba(71, 88, 240, 0.32)",
+    },
+    planHeaderRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+    planIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+    },
+    planHeaderCopy: { flex: 1, gap: 1 },
+    planEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1.05,
+    },
+    planTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.35,
+    },
+    planBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    planEstimate: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planPendingNote: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 10,
+      backgroundColor: theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    planPendingText: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    macroGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    macroCell: {
+      width: "23%",
+      minWidth: 68,
+      flexGrow: 1,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 9,
+      paddingVertical: 10,
+      gap: 2,
+    },
+    macroValue: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    macroLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    planPreview: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      padding: 12,
+    },
+    planActions: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+    planPrimaryBtn: {
+      minHeight: 42,
+      borderRadius: 12,
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: "row",
+      gap: 7,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    planPrimaryBtnText: {
+      color: theme.colors.surface,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planSecondaryBtn: {
+      minHeight: 40,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      alignSelf: "flex-start",
+    },
+    planSecondaryBtnText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    planBtnDisabled: { opacity: 0.45 },
+    changeForm: { gap: 8, paddingTop: 2 },
+    changeLabel: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    changeInput: {
+      minHeight: 96,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surfaceMuted,
+      color: theme.colors.textPrimary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    changeError: {
+      color: theme.colors.error,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
   });

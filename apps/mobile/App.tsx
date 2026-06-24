@@ -135,6 +135,7 @@ import {
   listWorkoutPosts,
   patchProfile,
   redeemReferralCode,
+  requestCoachingPlanChanges,
   saveInstagramHandle,
   saveOnboarding,
   saveUsername,
@@ -2008,6 +2009,17 @@ export default function App() {
         throw new Error("Please sign in again to send your coaching brief.");
       }
       await submitCoachingIntake(accessToken, submission);
+      await loadCoachingMe(accessToken);
+    },
+    [accessToken, loadCoachingMe],
+  );
+
+  const handleRequestCoachingPlanChanges = useCallback(
+    async (requestNote: string) => {
+      if (!accessToken) {
+        throw new Error("Please sign in again to request plan changes.");
+      }
+      await requestCoachingPlanChanges(accessToken, requestNote);
       await loadCoachingMe(accessToken);
     },
     [accessToken, loadCoachingMe],
@@ -6107,6 +6119,7 @@ export default function App() {
       return (
         <CoachingScreen
           me={coachingMe}
+          accessToken={accessToken}
           loading={coachingLoading}
           error={coachingError}
           onRefresh={() => {
@@ -6114,6 +6127,7 @@ export default function App() {
           }}
           onCompleteWorkout={handleCompleteCoachingWorkout}
           onSubmitIntake={handleSubmitCoachingIntake}
+          onRequestPlanChanges={handleRequestCoachingPlanChanges}
           onClaimCode={handleClaimCoachingCode}
           onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
