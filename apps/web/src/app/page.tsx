@@ -69,7 +69,7 @@ const TEAM = [
     tiktok: "https://www.tiktok.com/@surajravuri?lang=en",
   },
   {
-    src: "/assets/team/justin.jpeg",
+    src: "/assets/team/justin.jpg",
     name: "Justin",
     instagram: "https://www.instagram.com/justinpf951/",
     tiktok: "https://www.tiktok.com/@justinpf951?lang=en",
