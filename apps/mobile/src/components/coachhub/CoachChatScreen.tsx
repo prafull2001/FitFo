@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
+import type { WebViewMessageEvent } from "react-native-webview";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
@@ -42,14 +43,10 @@ interface CoachChatScreenProps {
 const WHOP_SCRIPT_URL = "https://apollo.elements.whop.com/release/elements.js";
 const WHOP_BASE_URL = "https://fitfo.app";
 
-/** Standalone HTML that embeds Whop's chat element with a static access token. */
-function buildChatHtml(
-  token: string,
-  channelId: string,
-  appearance: "light" | "dark",
-): string {
+/** Whop expects `token` to be an async getter (refreshed by the SDK), not a static string. */
+function buildChatHtml(channelId: string, appearance: "light" | "dark"): string {
   const bg = appearance === "dark" ? "#080808" : "#ffffff";
-  const safeToken = JSON.stringify(token);
+  const chatStyle = appearance === "dark" ? "discord" : "imessage";
   const safeChannel = JSON.stringify(channelId);
   return `<!DOCTYPE html>
 <html>
@@ -64,33 +61,64 @@ function buildChatHtml(
         height: 100%;
         background: ${bg};
         color-scheme: ${appearance};
+        overflow: hidden;
       }
-      #chat { position: absolute; inset: 0; }
+      #chat { position: absolute; inset: 0; height: 100%; width: 100%; }
     </style>
     <script src="${WHOP_SCRIPT_URL}"></script>
   </head>
   <body>
     <div id="chat"></div>
     <script>
-      function post(type, message) {
+      var pendingTokens = {};
+
+      window.__resolveWhopToken = function(requestId, token, error) {
+        var pending = pendingTokens[requestId];
+        if (!pending) return;
+        delete pendingTokens[requestId];
+        if (error) pending.reject(new Error(error));
+        else pending.resolve(token);
+      };
+
+      function post(type, payload) {
         if (window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, message: message }));
+          window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, payload: payload }));
         }
       }
+
+      function fetchWhopToken() {
+        return new Promise(function(resolve, reject) {
+          var requestId = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+          pendingTokens[requestId] = { resolve: resolve, reject: reject };
+          post("needToken", requestId);
+          setTimeout(function() {
+            if (!pendingTokens[requestId]) return;
+            delete pendingTokens[requestId];
+            reject(new Error("Token request timed out"));
+          }, 20000);
+        });
+      }
+
       function start() {
         try {
           var whopElements = new window.WhopElements();
-          var session = whopElements.createChatSession({ token: ${safeToken} });
+          var session = whopElements.createChatSession({ token: fetchWhopToken });
           var el = session.createElement("chat-element", {
             channelId: ${safeChannel},
-            theme: { appearance: "${appearance}", accentColor: "orange" },
+            style: "${chatStyle}",
             onReady: function () { post("ready"); },
+            onEvent: function (event) {
+              if (event && event.type === "error") {
+                post("error", String(event.message || event.detail || "Chat error"));
+              }
+            },
           });
           el.mount("#chat");
         } catch (e) {
           post("error", String(e));
         }
       }
+
       (function waitForSdk(attempts) {
         if (window.WhopElements) { start(); return; }
         if (attempts > 100) { post("error", "WhopElements failed to load"); return; }
@@ -113,8 +141,8 @@ export function CoachChatScreen({
   const insets = useSafeAreaInsets();
   const composerBottomInset = Math.max(insets.bottom, 12);
   const s = createStyles(themeMode, composerBottomInset);
+  const webViewRef = useRef<WebView>(null);
 
-  const [token, setToken] = useState<string | null>(null);
   const [channelId, setChannelId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [webReady, setWebReady] = useState(false);
@@ -127,19 +155,17 @@ export function CoachChatScreen({
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    setToken(null);
     setChannelId(null);
     setWebReady(false);
 
     const open = kind === "community" ? openCommunityRoom : openDirectRoom;
-    Promise.all([getClientChatToken(accessToken), open(accessToken, coachId)])
-      .then(([tok, room]) => {
+    open(accessToken, coachId)
+      .then((room) => {
         if (cancelled) return;
         if (!room.whop_channel_id) {
           setError("This chat isn't set up yet. Check back soon.");
           return;
         }
-        setToken(tok.token);
         setChannelId(room.whop_channel_id);
       })
       .catch((e: unknown) => {
@@ -153,9 +179,52 @@ export function CoachChatScreen({
     };
   }, [accessToken, coachId, kind, nonce]);
 
+  const fulfillTokenRequest = useCallback(
+    async (requestId: string) => {
+      const safeRequestId = JSON.stringify(requestId);
+      try {
+        const { token } = await getClientChatToken(accessToken);
+        webViewRef.current?.injectJavaScript(
+          `window.__resolveWhopToken(${safeRequestId}, ${JSON.stringify(token)}, null); true;`,
+        );
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : "Could not refresh chat token.";
+        webViewRef.current?.injectJavaScript(
+          `window.__resolveWhopToken(${safeRequestId}, null, ${JSON.stringify(message)}); true;`,
+        );
+      }
+    },
+    [accessToken],
+  );
+
+  const handleWebViewMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      try {
+        const data = JSON.parse(event.nativeEvent.data) as {
+          type: string;
+          payload?: string;
+        };
+        if (data.type === "needToken" && data.payload) {
+          void fulfillTokenRequest(data.payload);
+          return;
+        }
+        if (data.type === "ready") {
+          setWebReady(true);
+          return;
+        }
+        if (data.type === "error") {
+          setError(data.payload ?? "Chat failed to load.");
+        }
+      } catch {
+        // ignore malformed bridge messages
+      }
+    },
+    [fulfillTokenRequest],
+  );
+
   const html = useMemo(
-    () => (token && channelId ? buildChatHtml(token, channelId, chatAppearance) : null),
-    [token, channelId, chatAppearance],
+    () => (channelId ? buildChatHtml(channelId, chatAppearance) : null),
+    [channelId, chatAppearance],
   );
 
   return (
@@ -175,29 +244,27 @@ export function CoachChatScreen({
       ) : (
         <View style={s.webWrap}>
           <WebView
+            key={`${channelId}-${nonce}`}
+            ref={webViewRef}
             originWhitelist={["*"]}
             source={{ html, baseUrl: WHOP_BASE_URL }}
             javaScriptEnabled
             domStorageEnabled
-            keyboardDisplayRequiresUserAction={false}
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            allowsInlineMediaPlayback
+            mediaPlaybackRequiresUserAction={false}
             automaticallyAdjustContentInsets={false}
             contentInsetAdjustmentBehavior="never"
+            nestedScrollEnabled
             style={[s.web, { backgroundColor: theme.colors.background }]}
-            onMessage={(event) => {
-              try {
-                const data = JSON.parse(event.nativeEvent.data) as {
-                  type: string;
-                  message?: string;
-                };
-                if (data.type === "ready") setWebReady(true);
-                if (data.type === "error") setError(data.message ?? "Chat failed to load.");
-              } catch {
-                // ignore malformed bridge messages
-              }
-            }}
+            onMessage={handleWebViewMessage}
             onShouldStartLoadWithRequest={(req) => {
-              // Keep the chat in the WebView; open external links in the browser.
-              if (req.url.startsWith("http") && !req.url.includes("whop.com") && !req.url.startsWith(WHOP_BASE_URL)) {
+              if (
+                req.url.startsWith("http") &&
+                !req.url.includes("whop.com") &&
+                !req.url.startsWith(WHOP_BASE_URL)
+              ) {
                 void Linking.openURL(req.url);
                 return false;
               }
