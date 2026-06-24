@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Check,
   CircleCheck,
-  FileText,
   Plus,
   Search,
   Trash2,
@@ -15,11 +14,9 @@ import {
 } from "lucide-react";
 
 import {
-  assignTemplate,
   createProgram,
   fetchClientDeepDive,
   fetchClientPrograms,
-  fetchTemplates,
   updateProgram,
   type ClientDeepDive,
   type CoachProgram,
@@ -55,14 +52,11 @@ interface Draft {
 }
 
 type Step = "start" | "build" | "review" | "done";
-type Mode = "client" | "template";
 
 const emptyExercise = (): DraftExercise => ({ name: "", sets: "", reps: "", notes: "" });
 
 const panelCard =
   "rounded-3xl border border-border-soft bg-surface p-7 sm:p-8";
-const innerCard =
-  "rounded-2xl border border-border-soft bg-surface-muted/60";
 const fieldInput =
   "rounded-[10px] border border-border-soft bg-bg px-3 py-2.5 text-sm text-text-primary outline-none transition focus:border-primary";
 const primaryBtn =
@@ -101,13 +95,6 @@ function asList(v: unknown): string[] {
 
 function titleCase(s: string): string {
   return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
-}
-
-function templateMeta(t: CoachProgram): string {
-  const weeks = t.weeks?.length ?? 0;
-  const days = t.weeks?.[0]?.workouts?.length ?? 0;
-  if (!weeks) return "Template";
-  return `${weeks} week${weeks === 1 ? "" : "s"} · ${days} day${days === 1 ? "" : "s"}`;
 }
 
 function scaffold(weeks: number, daysPerWeek: number): DraftWeek[] {
@@ -174,10 +161,7 @@ function clampNum(value: number, min: number, max: number): number {
 
 export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const [step, setStep] = useState<Step>("start");
-  const [mode, setMode] = useState<Mode>(clients.length ? "client" : "template");
   const [clientId, setClientId] = useState<string>(clients[0]?.id ?? "");
-  const [templates, setTemplates] = useState<CoachProgram[]>([]);
-  const [startFrom, setStartFrom] = useState<string>("blank");
   const [weeksCount, setWeeksCount] = useState(4);
   const [daysPerWeek, setDaysPerWeek] = useState(3);
 
@@ -190,23 +174,9 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [highlightTemplateId, setHighlightTemplateId] = useState<string | null>(null);
-
-  const refreshTemplates = async () => {
-    try {
-      const r = await fetchTemplates();
-      setTemplates(r.templates);
-    } catch {
-      // Keep existing list if refresh fails.
-    }
-  };
 
   useEffect(() => {
-    void refreshTemplates();
-  }, []);
-
-  useEffect(() => {
-    if (mode !== "client" || !clientId) {
+    if (!clientId) {
       setExistingActive(null);
       return;
     }
@@ -219,12 +189,12 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     return () => {
       cancelled = true;
     };
-  }, [mode, clientId]);
+  }, [clientId]);
 
   // Pull the selected client's linked FitFo data (goals, intake, training
   // history) so the coach builds informed. Cached per client for snappy switching.
   useEffect(() => {
-    if (mode !== "client" || !clientId) {
+    if (!clientId) {
       setClientDive(null);
       return;
     }
@@ -251,7 +221,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     return () => {
       cancelled = true;
     };
-  }, [mode, clientId]);
+  }, [clientId]);
 
   const mutate = (fn: (d: Draft) => void) => {
     setDraft((prev) => {
@@ -263,52 +233,18 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
   const beginBuild = () => {
     setError(null);
-    if (mode === "client" && !clientId) {
-      setError("Pick a client, or switch to Template to build a reusable plan.");
+    if (!clientId) {
+      setError("Pick a client to build their plan.");
       return;
     }
-    const tpl = templates.find((t) => t.id === startFrom);
     setDraft({
       id: null,
-      name: tpl ? `${tpl.name} (copy)` : "",
+      name: "",
       description: "",
-      weeks: tpl ? programToWeeks(tpl) : scaffold(weeksCount, daysPerWeek),
+      weeks: scaffold(weeksCount, daysPerWeek),
     });
     setActiveWeek(0);
     setStep("build");
-  };
-
-  // Server-side assign: the API clones the chosen template into the client's
-  // active program. No client-side build — scales cleanly and keeps lineage.
-  const assignDirect = async () => {
-    if (saving) return;
-    const tpl = templates.find((t) => t.id === startFrom);
-    if (mode !== "client" || !clientId || !tpl) {
-      setError("Pick a client and a template to assign.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const created = await assignTemplate({ template_id: tpl.id, client_id: clientId });
-      setDraft({
-        id: created.id,
-        name: created.name,
-        description: created.description ?? "",
-        weeks: programToWeeks(created),
-      });
-      try {
-        const r = await fetchClientPrograms(clientId);
-        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-      } catch {
-        // Non-blocking.
-      }
-      setStep("done");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to assign template.");
-    } finally {
-      setSaving(false);
-    }
   };
 
   const editExisting = () => {
@@ -324,23 +260,8 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setStep("build");
   };
 
-  const openTemplate = (tpl: CoachProgram) => {
-    setError(null);
-    setMode("template");
-    setStartFrom(tpl.id);
-    setDraft({
-      id: tpl.id,
-      name: tpl.name,
-      description: tpl.description ?? "",
-      weeks: programToWeeks(tpl),
-    });
-    setActiveWeek(0);
-    setStep("build");
-  };
-
   const viewPrograms = async () => {
-    await refreshTemplates();
-    if (mode === "client" && clientId) {
+    if (clientId) {
       try {
         const r = await fetchClientPrograms(clientId);
         setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
@@ -349,11 +270,6 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       }
     }
     setDraft({ id: null, name: "", description: "", weeks: [] });
-    if (mode === "template" && highlightTemplateId) {
-      setStartFrom(highlightTemplateId);
-    } else {
-      setStartFrom("blank");
-    }
     setStep("start");
     setError(null);
   };
@@ -365,19 +281,22 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       setStep("build");
       return;
     }
+    if (!clientId) {
+      setError("Pick a client first.");
+      setStep("start");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      let created: CoachProgram | null = null;
+      let created: CoachProgram;
       if (draft.id) {
         created = await updateProgram(draft.id, {
           name: draft.name.trim(),
           description: draft.description.trim(),
           weeks,
         });
-      } else if (mode === "template") {
-        created = await createProgram({ is_template: true, name: draft.name.trim(), weeks });
       } else {
         created = await createProgram({
           client_id: clientId,
@@ -388,22 +307,13 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
         });
       }
 
-      if (mode === "template") {
-        await refreshTemplates();
-        if (created?.id) {
-          setHighlightTemplateId(created.id);
-        }
-      } else if (clientId) {
-        try {
-          const r = await fetchClientPrograms(clientId);
-          setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-        } catch {
-          // Non-blocking.
-        }
+      try {
+        const r = await fetchClientPrograms(clientId);
+        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
+      } catch {
+        // Non-blocking.
       }
-      if (created) {
-        setDraft((d) => ({ ...d, id: created.id }));
-      }
+      setDraft((d) => ({ ...d, id: created.id }));
       setStep("done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to publish.");
@@ -412,19 +322,14 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     }
   };
 
-  const resetFlow = async () => {
+  const resetFlow = () => {
     setDraft({ id: null, name: "", description: "", weeks: [] });
-    setStartFrom("blank");
     setStep("start");
     setError(null);
-    await refreshTemplates();
   };
 
   const totals = useMemo(() => countTotals(draft), [draft]);
-  const targetLabel =
-    mode === "template"
-      ? "Template"
-      : clientLabel(clients.find((c) => c.id === clientId) ?? {});
+  const targetLabel = clientLabel(clients.find((c) => c.id === clientId) ?? {});
   const editingExisting = Boolean(draft.id && step === "build");
 
   return (
@@ -440,15 +345,9 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
       {step === "start" ? (
         <StartStep
-          mode={mode}
-          setMode={setMode}
           clients={clients}
           clientId={clientId}
           setClientId={setClientId}
-          templates={templates}
-          highlightTemplateId={highlightTemplateId}
-          startFrom={startFrom}
-          setStartFrom={setStartFrom}
           weeksCount={weeksCount}
           setWeeksCount={setWeeksCount}
           daysPerWeek={daysPerWeek}
@@ -457,10 +356,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           clientDive={clientDive}
           diveLoading={diveLoading}
           onEditExisting={editExisting}
-          onOpenTemplate={openTemplate}
           onBegin={beginBuild}
-          onAssignDirect={() => void assignDirect()}
-          saving={saving}
         />
       ) : step === "build" ? (
         <BuildStep
@@ -468,7 +364,6 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           activeWeek={activeWeek}
           setActiveWeek={setActiveWeek}
           mutate={mutate}
-          mode={mode}
           targetLabel={targetLabel}
           editingExisting={editingExisting}
           onBack={() => setStep("start")}
@@ -485,17 +380,15 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
         <ReviewStep
           draft={draft}
           totals={totals}
-          mode={mode}
           saving={saving}
           onBack={() => setStep("build")}
           onPublish={() => void publish()}
         />
       ) : (
         <DoneStep
-          mode={mode}
           targetLabel={targetLabel}
           name={draft.name}
-          onAnother={() => void resetFlow()}
+          onAnother={resetFlow}
           onEdit={() => setStep("build")}
           onViewPrograms={() => void viewPrograms()}
         />
@@ -552,15 +445,9 @@ function Stepper({ step }: { step: Step }) {
 }
 
 function StartStep(props: {
-  mode: Mode;
-  setMode: (m: Mode) => void;
   clients: CohortClient[];
   clientId: string;
   setClientId: (id: string) => void;
-  templates: CoachProgram[];
-  highlightTemplateId: string | null;
-  startFrom: string;
-  setStartFrom: (v: string) => void;
   weeksCount: number;
   setWeeksCount: (n: number) => void;
   daysPerWeek: number;
@@ -569,21 +456,12 @@ function StartStep(props: {
   clientDive: ClientDeepDive | null;
   diveLoading: boolean;
   onEditExisting: () => void;
-  onOpenTemplate: (tpl: CoachProgram) => void;
   onBegin: () => void;
-  onAssignDirect: () => void;
-  saving: boolean;
 }) {
   const {
-    mode,
-    setMode,
     clients,
     clientId,
     setClientId,
-    templates,
-    highlightTemplateId,
-    startFrom,
-    setStartFrom,
     weeksCount,
     setWeeksCount,
     daysPerWeek,
@@ -592,14 +470,8 @@ function StartStep(props: {
     clientDive,
     diveLoading,
     onEditExisting,
-    onOpenTemplate,
     onBegin,
-    onAssignDirect,
-    saving,
   } = props;
-
-  const selectedTemplate = templates.find((t) => t.id === startFrom) ?? null;
-  const canAssignDirect = mode === "client" && Boolean(clientId) && Boolean(selectedTemplate);
 
   const [clientQuery, setClientQuery] = useState("");
   const noClients = clients.length === 0;
@@ -612,289 +484,167 @@ function StartStep(props: {
   }, [clients, clientQuery]);
 
   const selectedClient = clients.find((c) => c.id === clientId) ?? null;
-  // Client-first: until a client is chosen, we don't ask "start from".
-  const showBuildOptions = mode === "template" || (mode === "client" && Boolean(clientId));
+  // Client-first: a plan only takes shape once we know who it's for.
+  const showBuildOptions = Boolean(clientId);
 
-  const startFromSection = (
+  const planLengthSection = (
     <div className={panelCard}>
       <h3
         className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        Start from
+        Plan length
       </h3>
       <p className="mt-1 text-[13.5px] text-text-muted">
-        Begin blank, or branch off one of your templates.
+        Set the shape of {selectedClient ? `${clientLabel(selectedClient)}'s` : "the"} plan. You&apos;ll
+        edit every week and day next.
       </p>
 
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))]">
-        <StartFromCard
-          active={startFrom === "blank"}
-          icon={<Plus size={17} strokeWidth={1.8} />}
-          title="Blank plan"
-          subtitle="Build it from scratch"
-          onClick={() => setStartFrom("blank")}
+      <div className="mt-6 flex flex-wrap items-end gap-5">
+        <NumberStepper label="Weeks" max={24} min={1} onChange={setWeeksCount} value={weeksCount} />
+        <NumberStepper
+          label="Days / week"
+          max={7}
+          min={1}
+          onChange={setDaysPerWeek}
+          value={daysPerWeek}
         />
-        {templates.map((t) => (
-          <StartFromCard
-            key={t.id}
-            active={startFrom === t.id}
-            highlighted={highlightTemplateId === t.id}
-            icon={<FileText size={16} strokeWidth={1.7} />}
-            title={t.name}
-            subtitle={templateMeta(t)}
-            onClick={() => setStartFrom(t.id)}
-          />
-        ))}
-      </div>
-
-      {templates.length === 0 ? (
-        <p className="mt-3 rounded-2xl border border-dashed border-border-soft px-5 py-4 text-[13.5px] text-text-muted">
-          No templates yet. Blank is a great start.
+        <p className="min-w-[160px] flex-1 text-[13px] leading-relaxed text-text-muted">
+          We&apos;ll scaffold{" "}
+          <span className="font-semibold text-text-secondary">
+            {weeksCount} week{weeksCount === 1 ? "" : "s"} × {daysPerWeek} day
+            {daysPerWeek === 1 ? "" : "s"}
+          </span>
+          . Edit everything next.
         </p>
-      ) : null}
-
-      {startFrom === "blank" ? (
-        <div className="mt-6 flex flex-wrap items-end gap-5">
-          <NumberStepper label="Weeks" max={24} min={1} onChange={setWeeksCount} value={weeksCount} />
-          <NumberStepper
-            label="Days / week"
-            max={7}
-            min={1}
-            onChange={setDaysPerWeek}
-            value={daysPerWeek}
-          />
-          <p className="min-w-[160px] flex-1 text-[13px] leading-relaxed text-text-muted">
-            We&apos;ll scaffold{" "}
-            <span className="font-semibold text-text-secondary">
-              {weeksCount} week{weeksCount === 1 ? "" : "s"} × {daysPerWeek} day
-              {daysPerWeek === 1 ? "" : "s"}
-            </span>
-            . Edit everything next.
-          </p>
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       {/* Lead with the roster: pick who this is for, then how to build it. */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2
-            className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {mode === "client" ? "Who's it for?" : "New template"}
-          </h2>
-          <p className="mt-1 text-sm text-text-muted">
-            {mode === "client"
-              ? "Pick a client, then choose how to build their plan."
-              : "Build a reusable plan you can assign to any client later."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMode(mode === "client" ? "template" : "client")}
-          disabled={mode === "template" && noClients}
-          className="text-[13px] font-semibold text-primary-bright transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+      <div>
+        <h2
+          className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
         >
-          {mode === "client" ? "Build a template instead" : "← Assign to a client instead"}
-        </button>
+          Who&apos;s it for?
+        </h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Pick a client, then build their plan around their FitFo data.
+        </p>
       </div>
 
-      {mode === "client" ? (
-        noClients ? (
-          <div className={panelCard}>
-            <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
-              <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
-                <Users size={22} strokeWidth={1.6} />
-              </div>
-              <p
-                className="text-[17px] font-semibold text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                No clients yet
-              </p>
-              <p className="mt-1 text-sm text-text-muted">
-                Make a template now, or add a client to assign directly.
-              </p>
-              <button
-                type="button"
-                onClick={() => setMode("template")}
-                className={`${primaryBtn} mt-5 text-sm`}
-              >
-                Make a template
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className={panelCard}>
-              <div className="flex items-baseline justify-between gap-3">
-                <h3
-                  className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  Your clients
-                </h3>
-                <span className="text-[13px] text-text-muted">
-                  {clients.length} client{clients.length === 1 ? "" : "s"}
-                </span>
-              </div>
-
-              <div className="relative mt-4">
-                <Search
-                  size={17}
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
-                />
-                <input
-                  value={clientQuery}
-                  onChange={(e) => setClientQuery(e.target.value)}
-                  placeholder="Search clients…"
-                  className="w-full rounded-[13px] border border-border-soft bg-bg py-3 pl-11 pr-4 text-[14.5px] text-text-primary outline-none transition focus:border-primary"
-                />
-              </div>
-
-              <div className="mt-3 flex max-h-[300px] flex-col gap-2 overflow-y-auto pr-0.5">
-                {filteredClients.map((c) => {
-                  const selected = c.id === clientId;
-                  const name = clientLabel(c);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setClientId(c.id)}
-                      className={`flex items-center gap-3 rounded-[14px] border px-3.5 py-3 text-left transition ${
-                        selected
-                          ? "border-primary/50 bg-primary/10"
-                          : "border-border-soft bg-bg hover:border-primary/25"
-                      }`}
-                    >
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold ${
-                          selected
-                            ? "bg-primary/20 text-primary-bright"
-                            : "bg-surface-muted text-text-secondary"
-                        }`}
-                      >
-                        {clientInitials(name)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14.5px] font-semibold text-text-primary">
-                          {name}
-                        </span>
-                        <span className="block truncate text-[12.5px] text-text-muted">
-                          {clientSubline(c)}
-                        </span>
-                      </span>
-                      {selected ? (
-                        <CircleCheck size={20} className="shrink-0 text-primary" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-                {filteredClients.length === 0 ? (
-                  <p className="py-4 text-center text-[13.5px] text-text-muted">
-                    No clients match &ldquo;{clientQuery}&rdquo;.
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
-            {selectedClient ? (
-              <ClientContextCard
-                client={selectedClient}
-                dive={clientDive}
-                loading={diveLoading}
-                existingActive={existingActive}
-                onEditExisting={onEditExisting}
-              />
-            ) : null}
-          </>
-        )
-      ) : templates.length > 0 ? (
+      {noClients ? (
         <div className={panelCard}>
-          <div className="flex items-baseline justify-between gap-3">
-            <h3
-              className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
+          <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
+            <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
+              <Users size={22} strokeWidth={1.6} />
+            </div>
+            <p
+              className="text-[17px] font-semibold text-text-primary"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              Your templates
-            </h3>
-            <span className="text-[13px] text-text-muted">{templates.length} saved</span>
-          </div>
-          <p className="mt-1 text-[13.5px] text-text-muted">
-            Open any template to edit it, or branch from it below.
-          </p>
-
-          <div className="mt-4 flex flex-col gap-2">
-            {templates.map((t) => {
-              const highlighted = highlightTemplateId === t.id;
-              return (
-                <div
-                  key={t.id}
-                  className={`flex items-center gap-3 rounded-[14px] border px-3.5 py-3 transition ${
-                    highlighted ? "border-primary/55 bg-primary/10" : "border-border-soft bg-bg"
-                  }`}
-                >
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] ${
-                      highlighted ? "bg-primary/20 text-primary-bright" : "bg-surface-muted text-text-muted"
-                    }`}
-                  >
-                    <FileText size={17} strokeWidth={1.7} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] font-semibold text-text-primary">
-                      {t.name}
-                    </span>
-                    <span className="block truncate text-[12.5px] text-text-muted">
-                      {templateMeta(t)}
-                    </span>
-                  </span>
-                  {highlighted ? (
-                    <span className="shrink-0 rounded-full bg-primary/20 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-primary-bright">
-                      New
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => onOpenTemplate(t)}
-                    className="shrink-0 rounded-[10px] border border-primary/40 px-3 py-1.5 text-[13px] font-semibold text-primary-bright transition hover:bg-primary/10"
-                  >
-                    Open
-                  </button>
-                </div>
-              );
-            })}
+              No clients yet
+            </p>
+            <p className="mt-1 text-sm text-text-muted">
+              Add a client to your roster to start building their plan.
+            </p>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <>
+          <div className={panelCard}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h3
+                className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Your clients
+              </h3>
+              <span className="text-[13px] text-text-muted">
+                {clients.length} client{clients.length === 1 ? "" : "s"}
+              </span>
+            </div>
 
-      {showBuildOptions ? startFromSection : null}
+            <div className="relative mt-4">
+              <Search
+                size={17}
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                value={clientQuery}
+                onChange={(e) => setClientQuery(e.target.value)}
+                placeholder="Search clients…"
+                className="w-full rounded-[13px] border border-border-soft bg-bg py-3 pl-11 pr-4 text-[14.5px] text-text-primary outline-none transition focus:border-primary"
+              />
+            </div>
+
+            <div className="mt-3 flex max-h-[300px] flex-col gap-2 overflow-y-auto pr-0.5">
+              {filteredClients.map((c) => {
+                const selected = c.id === clientId;
+                const name = clientLabel(c);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setClientId(c.id)}
+                    className={`flex items-center gap-3 rounded-[14px] border px-3.5 py-3 text-left transition ${
+                      selected
+                        ? "border-primary/50 bg-primary/10"
+                        : "border-border-soft bg-bg hover:border-primary/25"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold ${
+                        selected
+                          ? "bg-primary/20 text-primary-bright"
+                          : "bg-surface-muted text-text-secondary"
+                      }`}
+                    >
+                      {clientInitials(name)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14.5px] font-semibold text-text-primary">
+                        {name}
+                      </span>
+                      <span className="block truncate text-[12.5px] text-text-muted">
+                        {clientSubline(c)}
+                      </span>
+                    </span>
+                    {selected ? (
+                      <CircleCheck size={20} className="shrink-0 text-primary" />
+                    ) : null}
+                  </button>
+                );
+              })}
+              {filteredClients.length === 0 ? (
+                <p className="py-4 text-center text-[13.5px] text-text-muted">
+                  No clients match &ldquo;{clientQuery}&rdquo;.
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {selectedClient ? (
+            <ClientContextCard
+              client={selectedClient}
+              dive={clientDive}
+              loading={diveLoading}
+              existingActive={existingActive}
+              onEditExisting={onEditExisting}
+            />
+          ) : null}
+        </>
+      )}
+
+      {showBuildOptions ? planLengthSection : null}
 
       {showBuildOptions ? (
         <div className="flex flex-wrap items-center justify-end gap-3 pb-2">
-          {canAssignDirect ? (
-            <button
-              type="button"
-              onClick={onAssignDirect}
-              disabled={saving}
-              className={ghostBtn}
-              title="Assign this template to the client as-is (no edits)"
-            >
-              {saving ? "Assigning…" : `Assign “${selectedTemplate?.name}” as-is`}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onBegin}
-            disabled={mode === "client" && noClients}
-            className={primaryBtn}
-          >
-            {canAssignDirect ? "Customize first" : "Start building"}
+          <button type="button" onClick={onBegin} className={primaryBtn}>
+            Start building
             <ArrowRight size={18} strokeWidth={2.2} />
           </button>
         </div>
@@ -1030,7 +780,6 @@ function BuildStep(props: {
   activeWeek: number;
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: Draft) => void) => void;
-  mode: Mode;
   targetLabel: string;
   editingExisting: boolean;
   onBack: () => void;
@@ -1041,7 +790,6 @@ function BuildStep(props: {
     activeWeek,
     setActiveWeek,
     mutate,
-    mode,
     targetLabel,
     editingExisting,
     onBack,
@@ -1055,21 +803,9 @@ function BuildStep(props: {
       {editingExisting ? (
         <div className="flex items-center gap-3 rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
           <span className="text-primary-bright">✎</span>
-          {mode === "template" ? (
-            <>
-              Editing template{" "}
-              <span className="font-semibold text-text-primary">
-                {draft.name.trim() || "Untitled"}
-              </span>
-              . Save when you publish.
-            </>
-          ) : (
-            <>
-              Editing{" "}
-              <span className="font-semibold text-text-primary">{targetLabel}</span>
-              {"'s active program. Changes go live when you publish."}
-            </>
-          )}
+          Editing{" "}
+          <span className="font-semibold text-text-primary">{targetLabel}</span>
+          {"'s active program. Changes go live when you publish."}
         </div>
       ) : null}
 
@@ -1300,12 +1036,11 @@ function BuildStep(props: {
 function ReviewStep(props: {
   draft: Draft;
   totals: { weeks: number; workouts: number; exercises: number };
-  mode: Mode;
   saving: boolean;
   onBack: () => void;
   onPublish: () => void;
 }) {
-  const { draft, totals, mode, saving, onBack, onPublish } = props;
+  const { draft, totals, saving, onBack, onPublish } = props;
 
   return (
     <div className="space-y-6">
@@ -1381,13 +1116,7 @@ function ReviewStep(props: {
           <ArrowLeft size={16} /> Back
         </button>
         <button type="button" onClick={onPublish} disabled={saving} className={primaryBtn}>
-          {saving
-            ? mode === "template"
-              ? "Saving…"
-              : "Publishing…"
-            : mode === "template"
-              ? "Save template"
-              : "Publish & assign"}
+          {saving ? "Publishing…" : "Publish & assign"}
           {!saving ? <ArrowRight size={18} strokeWidth={2.2} /> : null}
         </button>
       </div>
@@ -1396,14 +1125,13 @@ function ReviewStep(props: {
 }
 
 function DoneStep(props: {
-  mode: Mode;
   targetLabel: string;
   name: string;
   onAnother: () => void;
   onEdit: () => void;
   onViewPrograms: () => void;
 }) {
-  const { mode, targetLabel, name, onAnother, onEdit, onViewPrograms } = props;
+  const { targetLabel, name, onAnother, onEdit, onViewPrograms } = props;
 
   return (
     <div className="flex min-h-[56vh] flex-col items-center justify-center px-4 py-10 text-center">
@@ -1414,20 +1142,14 @@ function DoneStep(props: {
         className="max-w-lg text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        {mode === "template" ? (
-          <>“{name}” is saved as a template.</>
-        ) : (
-          <>“{name}” is now {targetLabel}&apos;s active program.</>
-        )}
+        “{name}” is now {targetLabel}&apos;s active program.
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
-        {mode === "template"
-          ? "Reuse it any time. Assign it to a client from their profile."
-          : `${targetLabel} can see it in their app now. It replaced any previously active program.`}
+        {targetLabel} can see it in their app now. It replaced any previously active program.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <button type="button" onClick={onViewPrograms} className={primaryBtn}>
-          {mode === "template" ? "View templates" : "View programs"}
+          View programs
           <ArrowRight size={18} strokeWidth={2.2} />
         </button>
         <button type="button" onClick={onAnother} className={ghostBtn}>
@@ -1438,41 +1160,6 @@ function DoneStep(props: {
         </button>
       </div>
     </div>
-  );
-}
-
-function StartFromCard(props: {
-  active: boolean;
-  highlighted?: boolean;
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      className={`rounded-2xl border p-4 text-left transition ${
-        props.active
-          ? "border-primary/55 bg-primary/10"
-          : props.highlighted
-            ? "border-primary/40 bg-primary/5"
-            : "border-border-soft bg-surface-muted hover:border-primary/30"
-      }`}
-    >
-      <div className="flex items-center gap-2.5">
-        <span
-          className={`flex h-[30px] w-[30px] items-center justify-center rounded-[9px] ${
-            props.active ? "bg-primary/20 text-primary-bright" : "bg-bg text-text-muted"
-          }`}
-        >
-          {props.icon}
-        </span>
-        <span className="font-bold text-[15px] text-text-primary">{props.title}</span>
-      </div>
-      <p className="mt-2 text-[13px] text-text-muted">{props.subtitle}</p>
-    </button>
   );
 }
 

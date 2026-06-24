@@ -437,7 +437,7 @@ def capture_2on1_presale_lead(
     payload = {
         "name": (name or "").strip() or None,
         "phone": cleaned_phone,
-        "source": (source or "").strip() or "2on1-presale",
+        "source": (source or "").strip() or "jacob-and-nuno",
     }
     supa.table("coaching_2on1_presale_leads").upsert(
         payload, on_conflict="phone"
