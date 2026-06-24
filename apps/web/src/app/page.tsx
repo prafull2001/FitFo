@@ -31,8 +31,11 @@ const HERO_DEMO_MP4 = "/assets/my-workout-hero.mp4";
 const HERO_DEMO_POSTER = "/assets/hero-poster.jpg";
 const STRIP_LOGO = "/assets/logo.png";
 
-/** 50k + 1.4M + 500k across Jacob, Nirv, and Nuno */
-const TEAM_COMBINED_FOLLOWERS = "2M+";
+/**
+ * Combined reach across our creators:
+ * Jacob 1.4M · Nirv 500k · Nuno 50k · Jesse 511k · Suraj 81k · Justin 120k
+ */
+const TEAM_COMBINED_FOLLOWERS = "2.7M+";
 
 const TEAM = [
   {
@@ -52,6 +55,24 @@ const TEAM = [
     name: "Nuno",
     instagram: "https://www.instagram.com/nunoliftz/",
     tiktok: "https://www.tiktok.com/@nunoliftz",
+  },
+  {
+    src: "/assets/team/jesse.jpg",
+    name: "Jesse",
+    instagram: "https://www.instagram.com/jesse_wilson7/",
+    tiktok: "https://www.tiktok.com/@jesse_wilson7?lang=en",
+  },
+  {
+    src: "/assets/team/suraj.jpg",
+    name: "Suraj",
+    instagram: "https://www.instagram.com/surajravuri/",
+    tiktok: "https://www.tiktok.com/@surajravuri?lang=en",
+  },
+  {
+    src: "/assets/team/justin.jpeg",
+    name: "Justin",
+    instagram: "https://www.instagram.com/justinpf951/",
+    tiktok: "https://www.tiktok.com/@justinpf951?lang=en",
   },
 ] as const;
 
