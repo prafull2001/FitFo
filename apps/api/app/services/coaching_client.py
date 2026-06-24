@@ -474,10 +474,19 @@ def link_profile_to_client(
     if not resolved_id:
         raise ValueError("username_or_profile_id_required")
 
+    from app.services.supabase_db import get_profile_by_id
+
+    profile = get_profile_by_id(resolved_id)
+    profile_name = (profile or {}).get("full_name") or resolved_username
+
+    patch: Dict[str, Any] = {"profile_id": resolved_id, "linked_at": "now()"}
+    if profile_name:
+        patch["name"] = str(profile_name).strip()
+
     res = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .update({"profile_id": resolved_id, "linked_at": "now()"})
+        .update(patch)
         .eq("id", client_id)
         .execute()
     )

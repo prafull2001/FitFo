@@ -65,13 +65,16 @@ class ClientChatServiceTests(unittest.TestCase):
     def test_ensure_client_whop_user_reuses_existing(self):
         from app.services import coaching_client_chat as svc
 
-        client = {"id": "client-1", "whop_user_id": "already"}
+        client = {"id": "client-1", "whop_user_id": "already", "name": "Rohan"}
         with patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user"
-        ) as enroll:
+        ) as enroll, patch(
+            "app.services.coaching_client_chat.whop_chat.sync_user_display_name"
+        ) as sync_name:
             out = _run(_db(), lambda: svc.ensure_client_whop_user(client))
         self.assertEqual(out, "already")
         enroll.assert_not_called()
+        sync_name.assert_called_once()
 
     def test_mint_token_requires_link(self):
         from app.services import coaching_client_chat as svc
@@ -293,6 +296,38 @@ class ClientChatRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["message"]["author"]["id"], "user_client")
         send.assert_called_once_with("prof-1", "coach-1", kind="community", content="Hello")
+
+    def test_label_chat_messages_uses_fitfo_names(self):
+        from app.services import coaching_client_chat as svc
+
+        with patch(
+            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
+            return_value="user_coach",
+        ), patch(
+            "app.services.coaching_client_chat.ensure_client_whop_user",
+            return_value="user_client",
+        ), patch(
+            "app.services.coaching_client_chat.get_coaching_supabase"
+        ) as supa, patch(
+            "app.services.coaching_client_chat._client_chat_display_name",
+            return_value="Rohan",
+        ), patch(
+            "app.services.coaching_client_chat._coach_chat_display_name",
+            return_value="TNF",
+        ):
+            supa.return_value.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+                {"brand_name": "TNF", "name": "Coach Person", "handle": "tnf"}
+            ]
+            labeled = svc._label_chat_messages(
+                [
+                    {"id": "1", "user": {"id": "user_coach", "name": "Arjun Kulkarni"}},
+                    {"id": "2", "user": {"id": "user_client", "name": "Wrong"}},
+                ],
+                coach_id="coach-1",
+                client={"id": "client-1", "profile_id": "prof-1"},
+            )
+        self.assertEqual(labeled[0]["user"]["name"], "TNF")
+        self.assertEqual(labeled[1]["user"]["name"], "Rohan")
 
     def test_direct_open_returns_channel(self):
         with patch(

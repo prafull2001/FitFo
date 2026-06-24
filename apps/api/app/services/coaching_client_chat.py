@@ -19,6 +19,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from app.services import coaching_chat, whop_chat
+from app.services.coaching_chat import _coach_chat_display_name
 from app.services.coaching_db import get_coaching_supabase
 
 _ROOM_SELECT = (
@@ -26,23 +27,23 @@ _ROOM_SELECT = (
     "whop_experience_id, whop_channel_id, whop_community_user_id, "
     "archived_at, created_at, updated_at"
 )
-_CLIENT_COLS = "id, coach_id, profile_id, name, email, whop_user_id"
+_CLIENT_COLS = "id, coach_id, profile_id, name, preferred_name, email, whop_user_id"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _get_client(profile_id: str) -> Optional[Dict[str, Any]]:
-    res = (
+def _get_client(profile_id: str, coach_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    query = (
         get_coaching_supabase()
         .table("coaching_clients")
         .select(_CLIENT_COLS)
         .eq("profile_id", profile_id)
-        .limit(1)
-        .execute()
     )
-    rows = res.data or []
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    rows = query.limit(1).execute().data or []
     return rows[0] if rows else None
 
 
@@ -59,16 +60,39 @@ def _get_client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _client_chat_display_name(client: Dict[str, Any]) -> str:
+    profile_id = client.get("profile_id")
+    if profile_id:
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            profile = get_profile_by_id(str(profile_id))
+            if profile:
+                for key in ("full_name", "username"):
+                    value = (profile.get(key) or "").strip()
+                    if value:
+                        return value
+        except Exception:  # noqa: BLE001 — fall back to roster fields
+            pass
+    for key in ("preferred_name", "name"):
+        value = (client.get(key) or "").strip()
+        if value:
+            return value
+    return "Member"
+
+
 def ensure_client_whop_user(client: Dict[str, Any]) -> str:
     """Return the client's Whop user id, enrolling them as a connected account the
     first time and persisting it on coaching_clients."""
     existing = (client.get("whop_user_id") or "").strip()
+    display_name = _client_chat_display_name(client)
     if existing:
+        whop_chat.sync_user_display_name(user_id=existing, name=display_name)
         return existing
 
     whop_user_id = whop_chat.ensure_whop_user(
         email=client.get("email"),
-        name=client.get("name"),
+        name=display_name,
         fitfo_id=str(client["id"]),
     )
     get_coaching_supabase().table("coaching_clients").update(
@@ -77,9 +101,9 @@ def ensure_client_whop_user(client: Dict[str, Any]) -> str:
     return whop_user_id
 
 
-def mint_client_chat_token(profile_id: str) -> str:
+def mint_client_chat_token(profile_id: str, *, coach_id: Optional[str] = None) -> str:
     """Ensure the member has a Whop identity, then mint an embedded-chat token."""
-    client = _get_client(profile_id)
+    client = _get_client(profile_id, coach_id=coach_id)
     if not client:
         raise PermissionError("not_linked")
     whop_user_id = ensure_client_whop_user(client)
@@ -125,7 +149,7 @@ def _create_room(
 def _create_direct_room(coach_id: str, client_id: str, *, name: str) -> Dict[str, Any]:
     """Create a real Whop DM, whose members can read and send in the room."""
     client = _get_client_by_id(client_id)
-    if not client:
+    if not client or str(client.get("coach_id") or "") != str(coach_id):
         raise PermissionError("not_linked")
 
     client_user_id = ensure_client_whop_user(client)
@@ -292,11 +316,44 @@ def _community_user_id(
     )
 
 
+def _label_chat_messages(
+    messages: List[Dict[str, Any]],
+    *,
+    coach_id: str,
+    client: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Replace Whop's stale connected-account labels with FitFo names."""
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    client_user_id = ensure_client_whop_user(client)
+    coach_row = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, email")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or [{}]
+    )[0]
+    coach_name = _coach_chat_display_name(coach_row)
+    client_name = _client_chat_display_name(client)
+    relabeled: List[Dict[str, Any]] = []
+    for message in messages:
+        user = dict(message.get("user") or {})
+        author_id = str(user.get("id") or "")
+        if author_id == coach_user_id:
+            user["name"] = coach_name
+        elif author_id == client_user_id:
+            user["name"] = client_name
+        relabeled.append({**message, "user": user})
+    return relabeled
+
+
 def get_messages_for_client(
     profile_id: str, coach_id: str, *, kind: str
 ) -> Dict[str, Any]:
     """Load the current member's authorized direct or community thread."""
-    client = _get_client(profile_id)
+    client = _get_client(profile_id, coach_id=coach_id)
     if not client:
         raise PermissionError("not_linked")
 
@@ -311,12 +368,11 @@ def get_messages_for_client(
     channel_id = str(room.get("whop_channel_id") or "")
     if not channel_id:
         raise whop_chat.WhopChatError("chat_channel_missing")
+    messages = whop_chat.list_messages_as_user(user_id=user_id, channel_id=channel_id)
     return {
         "room": room,
         "current_user_id": user_id,
-        "messages": whop_chat.list_messages_as_user(
-            user_id=user_id, channel_id=channel_id
-        ),
+        "messages": _label_chat_messages(messages, coach_id=coach_id, client=client),
     }
 
 
@@ -324,7 +380,7 @@ def send_message_for_client(
     profile_id: str, coach_id: str, *, kind: str, content: str
 ) -> Dict[str, Any]:
     """Post a native-chat message using the member's Whop identity."""
-    client = _get_client(profile_id)
+    client = _get_client(profile_id, coach_id=coach_id)
     if not client:
         raise PermissionError("not_linked")
 
@@ -339,11 +395,13 @@ def send_message_for_client(
     if not channel_id:
         raise whop_chat.WhopChatError("chat_channel_missing")
     user_id = ensure_client_whop_user(client)
-    return whop_chat.create_message_as_user(
+    message = whop_chat.create_message_as_user(
         user_id=user_id,
         channel_id=channel_id,
         content=content.strip(),
     )
+    labeled = _label_chat_messages([message], coach_id=coach_id, client=client)
+    return labeled[0]
 
 
 def _upgrade_direct_room(room: Dict[str, Any]) -> Dict[str, Any]:

@@ -28,13 +28,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _coach_chat_display_name(coach: Dict[str, Any]) -> str:
+    for key in ("brand_name", "name", "handle"):
+        value = (coach.get(key) or "").strip()
+        if value:
+            return value
+    email = (coach.get("email") or "").strip()
+    if "@" in email:
+        return email.split("@", 1)[0]
+    return "Coach"
+
+
 def ensure_coach_whop_user(coach_id: str) -> str:
     """Return the coach's Whop user id, enrolling them as a connected account the
     first time. Persists the id on coaching_coaches so we only sync once."""
     supa = get_coaching_supabase()
     res = (
         supa.table("coaching_coaches")
-        .select("id, name, email, whop_user_id")
+        .select("id, name, brand_name, handle, email, whop_user_id")
         .eq("id", coach_id)
         .limit(1)
         .execute()
@@ -43,14 +54,16 @@ def ensure_coach_whop_user(coach_id: str) -> str:
     if not rows:
         raise whop_chat.WhopChatError("coach_not_found", status_code=404)
     coach = rows[0]
+    display_name = _coach_chat_display_name(coach)
 
     existing = (coach.get("whop_user_id") or "").strip()
     if existing:
+        whop_chat.sync_user_display_name(user_id=existing, name=display_name)
         return existing
 
     whop_user_id = whop_chat.ensure_whop_user(
         email=coach.get("email"),
-        name=coach.get("name"),
+        name=display_name,
         fitfo_id=str(coach_id),
     )
     supa.table("coaching_coaches").update({"whop_user_id": whop_user_id}).eq(
@@ -130,7 +143,23 @@ def create_room(
     room_type: str = "group",
     client_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Create a member-accessible Whop DM room the coach can actually open."""
+    """Create a member-accessible chat room the coach can actually open.
+
+    Private rooms are real coach/client DMs, shared with the native FitFo chat
+    surface. Other coach-created rooms keep their coach-owned placeholder so
+    they remain distinct and loadable in Whop Embedded Chat.
+    """
+    if room_type == "private":
+        if not client_id:
+            raise ValueError("client_required")
+        # Import lazily: coaching_client_chat already depends on this module for
+        # the coach's Whop identity, so importing it at module load would cycle.
+        from app.services import coaching_client_chat
+
+        return coaching_client_chat.get_or_create_direct_room(
+            coach_id, client_id, name=(name or "Coach Chat").strip()
+        )
+
     created = _provision_room_channel(coach_id, name=name)
 
     supa = get_coaching_supabase()

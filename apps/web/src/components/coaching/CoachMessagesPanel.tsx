@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageSquarePlus, Hash, Megaphone, Loader2 } from "lucide-react";
+import { MessageSquarePlus, Hash, Megaphone, Loader2, UserRound } from "lucide-react";
 import {
   ChatElement,
   ChatSession,
@@ -34,6 +34,7 @@ const ROOM_TYPE_OPTIONS: { value: CoachChatRoom["room_type"]; label: string; hin
   { value: "group", label: "Group", hint: "Shared room for a cohort of clients" },
   { value: "community", label: "Community", hint: "Open community / large group" },
   { value: "announcement", label: "Announcement", hint: "You post, clients read" },
+  { value: "private", label: "Client", hint: "Private chat with one client" },
 ];
 
 export function CoachMessagesPanel({
@@ -165,7 +166,11 @@ export function CoachMessagesPanel({
           ) : (
             rooms.map((room) => {
               const active = room.id === activeRoomId;
-              const Icon = room.room_type === "announcement" ? Megaphone : Hash;
+              const Icon = room.room_type === "announcement"
+                ? Megaphone
+                : room.room_type === "private"
+                  ? UserRound
+                  : Hash;
               return (
                 <button
                   key={room.id}
@@ -270,7 +275,28 @@ function CreateChatModal({
   const [roomType, setRoomType] = useState<CoachChatRoom["room_type"]>("group");
   const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
 
-  const showClientPicker = roomType === "group";
+  const isClientChat = roomType === "private";
+  const showClientPicker = roomType === "group" || isClientChat;
+
+  const selectRoomType = (nextType: CoachChatRoom["room_type"]) => {
+    setRoomType(nextType);
+    setSelectedClientIds((current) => {
+      if (nextType === "private") return current.slice(0, 1);
+      return nextType === "group" ? current : [];
+    });
+  };
+
+  const selectClients = (ids: string[]) => {
+    const nextIds = isClientChat ? ids.slice(-1) : ids;
+    setSelectedClientIds(nextIds);
+
+    // A one-to-one room does not need the coach to type a redundant name.
+    if (isClientChat && !name.trim()) {
+      const client = clients.find((item) => item.id === nextIds[0]);
+      const clientName = client?.preferred_name || client?.name;
+      if (clientName) setName(`Chat with ${clientName}`);
+    }
+  };
 
   return (
     <div
@@ -279,74 +305,84 @@ function CreateChatModal({
       aria-modal="true"
     >
       <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-soft bg-bg p-6 shadow-2xl">
-        <h2 className="text-[18px] font-semibold text-text-primary">New chat</h2>
-        <p className="mt-1 text-[13px] text-text-secondary">
-          Create a room your clients can join and message you in.
-        </p>
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <h2 className="text-[18px] font-semibold text-text-primary">New chat</h2>
+          <p className="mt-1 text-[13px] text-text-secondary">
+            Create a room your clients can join and message you in.
+          </p>
 
-        <label className="mt-5 block text-[13px] font-medium text-text-primary">Name</label>
-        <input
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Summer Cut Cohort"
-          className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
-        />
+          <label className="mt-5 block text-[13px] font-medium text-text-primary">Name</label>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Summer Cut Cohort"
+            className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
+          />
 
-        <div className="mt-4 space-y-2 overflow-y-auto pr-1">
-          {ROOM_TYPE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setRoomType(opt.value)}
-              className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-                roomType === opt.value
-                  ? "border-primary bg-primary-soft"
-                  : "border-border-soft bg-surface hover:border-primary/40"
-              }`}
-            >
-              <span
-                className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
-                  roomType === opt.value ? "border-primary bg-primary" : "border-border-soft"
+          <div className="mt-4 space-y-2">
+            {ROOM_TYPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => selectRoomType(opt.value)}
+                className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
+                  roomType === opt.value
+                    ? "border-primary bg-primary-soft"
+                    : "border-border-soft bg-surface hover:border-primary/40"
                 }`}
-              />
-              <span>
-                <span className="block text-[14px] font-medium text-text-primary">{opt.label}</span>
-                <span className="block text-[12.5px] text-text-muted">{opt.hint}</span>
-              </span>
-            </button>
-          ))}
+              >
+                <span
+                  className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
+                    roomType === opt.value ? "border-primary bg-primary" : "border-border-soft"
+                  }`}
+                />
+                <span>
+                  <span className="block text-[14px] font-medium text-text-primary">{opt.label}</span>
+                  <span className="block text-[12.5px] text-text-muted">{opt.hint}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {showClientPicker ? (
+            <div className="mt-5">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-[13px] font-medium text-text-primary">
+                  {isClientChat ? "Choose client" : "Add clients"}
+                </label>
+                {onAddClient ? (
+                  <button
+                    type="button"
+                    onClick={onAddClient}
+                    className="text-[12.5px] font-medium text-primary hover:underline"
+                  >
+                    Add new client
+                  </button>
+                ) : null}
+              </div>
+              <p className="mt-1 text-[12.5px] text-text-muted">
+                {isClientChat
+                  ? "Select the client you want to message privately."
+                  : "Search or scroll through your roster to include clients in this group."}
+              </p>
+              <div className="mt-3">
+                <ClientRosterPicker
+                  clients={clients}
+                  selectedIds={selectedClientIds}
+                  onChange={selectClients}
+                  emptyMessage={
+                    isClientChat
+                      ? "No clients yet. Add someone to your roster before starting a chat."
+                      : "No clients yet. Add someone to your roster first."
+                  }
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
 
-        {showClientPicker ? (
-          <div className="mt-5">
-            <div className="flex items-center justify-between gap-3">
-              <label className="text-[13px] font-medium text-text-primary">Add clients</label>
-              {onAddClient ? (
-                <button
-                  type="button"
-                  onClick={onAddClient}
-                  className="text-[12.5px] font-medium text-primary hover:underline"
-                >
-                  Add new client
-                </button>
-              ) : null}
-            </div>
-            <p className="mt-1 text-[12.5px] text-text-muted">
-              Search or scroll through your roster to include clients in this group.
-            </p>
-            <div className="mt-3">
-              <ClientRosterPicker
-                clients={clients}
-                selectedIds={selectedClientIds}
-                onChange={setSelectedClientIds}
-                emptyMessage="No clients yet. Add someone to your roster first."
-              />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="mt-6 flex justify-end gap-2.5">
+        <div className="mt-4 flex shrink-0 justify-end gap-2.5 border-t border-border-soft pt-4">
           <button
             type="button"
             onClick={onClose}
@@ -356,7 +392,7 @@ function CreateChatModal({
           </button>
           <button
             type="button"
-            disabled={creating || !name.trim()}
+            disabled={creating || !name.trim() || (isClientChat && selectedClientIds.length !== 1)}
             onClick={() => onCreate(name.trim(), roomType, selectedClientIds)}
             className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >

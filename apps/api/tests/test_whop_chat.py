@@ -70,6 +70,18 @@ class WhopChatTests(unittest.TestCase):
             access_token="member-token",
         )
 
+    def test_sync_user_display_name_patches_company_scoped_name(self):
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request", return_value={}
+        ) as request:
+            whop_chat.sync_user_display_name(user_id="user_1", name="TNF")
+        request.assert_called_once_with(
+            "PATCH",
+            "/users/user_1",
+            json={"name": "TNF"},
+            params={"company_id": "biz_1"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

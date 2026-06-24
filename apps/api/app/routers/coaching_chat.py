@@ -82,6 +82,8 @@ def create_room(
 ) -> Dict[str, Any]:
     _unavailable_if_unconfigured()
     room_type = body.room_type if body.room_type in _ROOM_TYPES else "group"
+    if room_type == "private" and not body.client_id:
+        raise HTTPException(status_code=422, detail="client_required")
     try:
         room = coaching_chat.create_room(
             str(coach["id"]),

@@ -146,9 +146,10 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     if not biz:
         raise WhopNotConfiguredError("WHOP_COMPANY_ID is not set; chat is unavailable.")
 
+    display_name = (name or email or f"FitFo {fitfo_id}").strip()
     payload: Dict[str, Any] = {
         "parent_company_id": biz,
-        "title": (name or email or f"FitFo {fitfo_id}").strip(),
+        "title": display_name,
         "metadata": {"fitfo_id": str(fitfo_id)},
     }
     if email:
@@ -159,7 +160,27 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     whop_user_id = owner.get("id") or data.get("user_id")
     if not whop_user_id:
         raise WhopChatError(f"whop_user_sync_no_id: {str(data)[:200]}")
-    return str(whop_user_id)
+    whop_user_id = str(whop_user_id)
+    sync_user_display_name(user_id=whop_user_id, name=display_name)
+    return whop_user_id
+
+
+def sync_user_display_name(*, user_id: str, name: str) -> None:
+    """Push a company-scoped chat display name to Whop for an enrolled user."""
+    biz = company_id()
+    clean = (name or "").strip()
+    if not user_id or not clean or not biz:
+        return
+    try:
+        _request(
+            "PATCH",
+            f"/users/{user_id}",
+            json={"name": clean},
+            params={"company_id": biz},
+        )
+    except WhopChatError as exc:
+        # Name sync is best-effort; chat still works with stale Whop labels.
+        _LOG.warning("whop_user_name_sync_failed user=%s: %s", user_id, exc)
 
 
 # ─── Access tokens (embedded chat) ───────────────────────────────────────
