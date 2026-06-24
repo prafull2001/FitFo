@@ -12,7 +12,6 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as FileSystem from "expo-file-system/legacy";
-import Share from "react-native-share";
 
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -134,6 +133,10 @@ export function CoachingScreen({
       await FileSystem.writeAsStringAsync(uri, markdown, {
         encoding: FileSystem.EncodingType.UTF8,
       });
+      // Loaded lazily so the native `RNShare` module is only required when the
+      // user actually shares — avoids a startup crash on builds that don't yet
+      // bundle react-native-share's native code.
+      const Share = (await import("react-native-share")).default;
       await Share.open({
         url: uri,
         type: "text/markdown",

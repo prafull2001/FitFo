@@ -371,8 +371,8 @@ def list_payouts() -> Dict[str, Any]:
         txns = (
             supa.table("coaching_transactions")
             .select(
-                "coach_id, gross_cents, platform_fee_cents, net_cents, currency, "
-                "status, paid_out_at, refunded_cents"
+                "coach_id, gross_cents, platform_fee_cents, net_cents, "
+                "stripe_fee_cents, currency, status, paid_out_at, refunded_cents"
             )
             .order("created_at", desc=True)
             .execute()
@@ -386,6 +386,8 @@ def list_payouts() -> Dict[str, Any]:
     totals = {
         "gross_cents": 0,
         "platform_fee_cents": 0,
+        "stripe_fee_cents": 0,
+        "platform_net_cents": 0,
         "net_cents": 0,
         "net_unpaid_cents": 0,
         "transactions": 0,
@@ -399,6 +401,8 @@ def list_payouts() -> Dict[str, Any]:
                 "currency": (t.get("currency") or "usd").upper(),
                 "gross_cents": 0,
                 "platform_fee_cents": 0,
+                "stripe_fee_cents": 0,
+                "platform_net_cents": 0,
                 "net_cents": 0,
                 "net_unpaid_cents": 0,
                 "transactions": 0,
@@ -407,13 +411,18 @@ def list_payouts() -> Dict[str, Any]:
         gross = int(t.get("gross_cents") or 0)
         fee = int(t.get("platform_fee_cents") or 0)
         net = int(t.get("net_cents") or 0)
+        stripe_fee = int(t.get("stripe_fee_cents") or 0)
         refunded = int(t.get("refunded_cents") or 0)
         a["gross_cents"] += gross
         a["platform_fee_cents"] += fee
+        a["stripe_fee_cents"] += stripe_fee
+        a["platform_net_cents"] += fee - stripe_fee
         a["net_cents"] += net
         a["transactions"] += 1
         totals["gross_cents"] += gross
         totals["platform_fee_cents"] += fee
+        totals["stripe_fee_cents"] += stripe_fee
+        totals["platform_net_cents"] += fee - stripe_fee
         totals["net_cents"] += net
         totals["transactions"] += 1
         if t.get("status") != "refunded" and not t.get("paid_out_at"):
@@ -449,8 +458,9 @@ def list_transactions(
         supa = get_coaching_supabase()
         q = supa.table("coaching_transactions").select(
             "id, coach_id, offer_id, kind, gross_cents, platform_fee_cents, net_cents, "
-            "currency, status, refunded_cents, buyer_email, stripe_checkout_session_id, "
-            "stripe_subscription_id, stripe_invoice_id, paid_out_at, payout_reference, created_at"
+            "stripe_fee_cents, currency, status, refunded_cents, buyer_email, "
+            "stripe_checkout_session_id, stripe_subscription_id, stripe_invoice_id, "
+            "paid_out_at, payout_reference, created_at"
         )
         if coach_id:
             q = q.eq("coach_id", coach_id)

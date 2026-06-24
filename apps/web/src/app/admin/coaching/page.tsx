@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DollarSign } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -194,12 +195,13 @@ export default function AdminCoachingPage() {
               <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
             </div>
           </div>
-          <nav className="mt-5 flex flex-wrap gap-4 text-sm">
+          <nav className="mt-5 flex flex-wrap gap-2 text-sm">
             <Link
-              href="/admin/dashboard"
-              className="font-medium text-text-muted transition hover:text-text-primary"
+              href="/admin/coaching/payouts"
+              className="inline-flex items-center gap-2 rounded-lg border border-border-soft px-3 py-1.5 font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
             >
-              ← Admin dashboard
+              <DollarSign size={15} className="text-primary" />
+              Payouts
             </Link>
           </nav>
         </header>

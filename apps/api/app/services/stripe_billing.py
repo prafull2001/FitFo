@@ -324,6 +324,67 @@ def create_checkout_session(
     return out
 
 
+# ─── Processing fees ─────────────────────────────────────────────────────
+
+
+def _fee_from_charge(stripe: Any, charge: Any) -> Optional[int]:
+    """Pull the Stripe fee (minor units) off an (expanded) charge object."""
+    if not charge or not hasattr(charge, "get"):
+        return None
+    bt = charge.get("balance_transaction")
+    if isinstance(bt, str):
+        try:
+            bt = stripe.BalanceTransaction.retrieve(bt)
+        except Exception:  # noqa: BLE001 - best effort; fee stays unknown
+            return None
+    if bt and hasattr(bt, "get") and bt.get("fee") is not None:
+        return int(bt.get("fee") or 0)
+    return None
+
+
+def fetch_processing_fee_cents(
+    *,
+    payment_intent_id: Optional[str] = None,
+    invoice_id: Optional[str] = None,
+) -> Optional[int]:
+    """Stripe's processing fee (minor units) for a completed coaching payment.
+
+    Reads the fee from the underlying charge's balance transaction. Best-effort:
+    returns None if Stripe is unconfigured or the fee can't be resolved yet, so
+    callers can still record the transaction (fee backfills as NULL).
+
+    Note: the fee is denominated in the platform account's settlement currency,
+    which for cross-currency charges may differ slightly from the charge
+    currency. For our predominantly-USD volume this is accurate.
+    """
+    if not payment_intent_id and not invoice_id:
+        return None
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return None
+    try:
+        if payment_intent_id:
+            pi = stripe.PaymentIntent.retrieve(
+                payment_intent_id,
+                expand=["latest_charge.balance_transaction"],
+            )
+            fee = _fee_from_charge(stripe, pi.get("latest_charge"))
+            if fee is not None:
+                return fee
+        if invoice_id:
+            inv = stripe.Invoice.retrieve(
+                invoice_id,
+                expand=["charge.balance_transaction"],
+            )
+            fee = _fee_from_charge(stripe, inv.get("charge"))
+            if fee is not None:
+                return fee
+    except Exception as exc:  # noqa: BLE001 - never fail the webhook on fee lookup
+        _LOG.info("stripe processing-fee lookup failed: %s", exc)
+    return None
+
+
 # ─── Webhook verification (used in Slice 4) ──────────────────────────────
 
 

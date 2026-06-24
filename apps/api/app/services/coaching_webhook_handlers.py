@@ -12,6 +12,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
+from app.services import stripe_billing
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ def _mark_event(event_id: str, event_type: str) -> None:
 
 
 def _coach_fee_bps(coach_id: str) -> int:
-    """Platform fee rate (basis points) for a coach; default 15% if unset."""
+    """Platform fee rate (basis points) for a coach; default 20% if unset."""
     try:
         row = (
             get_coaching_supabase()
@@ -81,7 +82,7 @@ def _coach_fee_bps(coach_id: str) -> int:
             return int(row[0]["platform_fee_bps"])
     except Exception:
         pass
-    return 1500
+    return 2000
 
 
 def _record_transaction(
@@ -109,6 +110,13 @@ def _record_transaction(
     fee_bps = _coach_fee_bps(coach_id)
     fee_cents = round(gross_cents * fee_bps / 10000)
     net_cents = gross_cents - fee_cents
+    # Stripe's processing fee comes out of FitFo's cut (all funds land in the
+    # platform balance). We snapshot it for honest platform-net reporting; a
+    # None just means it couldn't be resolved yet and backfills as NULL.
+    stripe_fee_cents = stripe_billing.fetch_processing_fee_cents(
+        payment_intent_id=stripe_payment_intent_id,
+        invoice_id=stripe_invoice_id,
+    )
     try:
         get_coaching_supabase().table("coaching_transactions").insert(
             {
@@ -121,6 +129,7 @@ def _record_transaction(
                 "platform_fee_bps": fee_bps,
                 "platform_fee_cents": fee_cents,
                 "net_cents": net_cents,
+                "stripe_fee_cents": stripe_fee_cents,
                 "status": "paid",
                 "buyer_email": buyer_email,
                 "stripe_event_id": stripe_event_id,

@@ -170,69 +170,6 @@ function starterMetaForPlan(plan: WorkoutPlan): {
   };
 }
 
-const NUNO_PLAN: WorkoutPlan = {
-  title: "Nuno push workout",
-  workout_type: "strength",
-  muscle_groups: ["chest", "shoulders", "arms"],
-  equipment: ["dumbbells", "machines", "cables"],
-  blocks: [
-    {
-      name: "Push day",
-      exercises: [
-        {
-          name: "Single arm lateral raise",
-          sets: 3,
-          reps: 8,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-        {
-          name: "Pec dec",
-          sets: 3,
-          reps: 8,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-        {
-          name: "Incline press",
-          sets: 3,
-          reps: 8,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-        {
-          name: "Shoulder press machine",
-          sets: 3,
-          reps: 8,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-        {
-          name: "Tricep dip machine",
-          sets: 2,
-          reps: 8,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-        {
-          name: "Single arm cable extension",
-          sets: 2,
-          reps: 10,
-          duration_sec: null,
-          rest_sec: null,
-          notes: null,
-        },
-      ],
-    },
-  ],
-  notes: null,
-};
-
 const NICOLETTE_PLAN: WorkoutPlan = {
   title: "Nicolette leg day",
   workout_type: "strength",
@@ -303,20 +240,13 @@ function starterTemplatesForSex(sex: OnboardingSex | null): StarterTemplate[] {
     plan: NICOLETTE_PLAN,
     badge_label: "",
   };
-  const nuno: StarterTemplate = {
-    title: STARTER_NUNO_TITLE,
-    description: "",
-    plan: NUNO_PLAN,
-    badge_label: "",
-  };
 
   if (sex === "female") {
     return [nicolette];
   }
-  if (sex === "male") {
-    return [nuno];
-  }
-  return [nuno];
+  // Nuno push workout starter is removed for now — male/default users get no
+  // seeded demo. Re-add a `nuno` template here (with NUNO_PLAN) to restore it.
+  return [];
 }
 
 async function seedStartersIfNeeded(

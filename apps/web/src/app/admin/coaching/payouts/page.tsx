@@ -13,6 +13,8 @@ interface PayoutCoach {
   currency: string;
   gross_cents: number;
   platform_fee_cents: number;
+  stripe_fee_cents: number;
+  platform_net_cents: number;
   net_cents: number;
   net_unpaid_cents: number;
   transactions: number;
@@ -21,6 +23,8 @@ interface PayoutCoach {
 interface PayoutTotals {
   gross_cents: number;
   platform_fee_cents: number;
+  stripe_fee_cents: number;
+  platform_net_cents: number;
   net_cents: number;
   net_unpaid_cents: number;
   transactions: number;
@@ -33,6 +37,7 @@ interface Transaction {
   kind: string;
   gross_cents: number;
   platform_fee_cents: number;
+  stripe_fee_cents: number | null;
   net_cents: number;
   currency: string;
   status: string;
@@ -127,7 +132,8 @@ export default function AdminPayoutsPage() {
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Creator payouts</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Every coaching payment on FitFo&apos;s platform account, and what each creator is owed.
+            Every coaching payment on FitFo&apos;s platform account. &quot;True platform net&quot; is
+            the 20% fee minus the Stripe processing fee FitFo absorbs.
           </p>
         </div>
         <Link href="/admin/coaching" className="text-sm text-primary hover:underline">
@@ -139,9 +145,15 @@ export default function AdminPayoutsPage() {
 
       {/* Totals */}
       {totals ? (
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <SummaryTile label="Gross collected" value={money(totals.gross_cents)} />
-          <SummaryTile label="Platform revenue (fees)" value={money(totals.platform_fee_cents)} accent />
+          <SummaryTile label="Platform fee (20%)" value={money(totals.platform_fee_cents)} />
+          <SummaryTile label="Stripe fees" value={`-${money(totals.stripe_fee_cents)}`} />
+          <SummaryTile
+            label="True platform net"
+            value={money(totals.platform_net_cents)}
+            accent
+          />
           <SummaryTile label="Owed to creators" value={money(totals.net_unpaid_cents)} />
           <SummaryTile label="Transactions" value={String(totals.transactions)} />
         </div>
@@ -158,8 +170,10 @@ export default function AdminPayoutsPage() {
               <tr className="border-b border-border-soft">
                 <th className="px-4 py-3 font-medium">Creator</th>
                 <th className="px-4 py-3 font-medium text-right">Gross</th>
-                <th className="px-4 py-3 font-medium text-right">Fee (15%)</th>
-                <th className="px-4 py-3 font-medium text-right">Net earned</th>
+                <th className="px-4 py-3 font-medium text-right">Fee (20%)</th>
+                <th className="px-4 py-3 font-medium text-right">Stripe</th>
+                <th className="px-4 py-3 font-medium text-right">Platform net</th>
+                <th className="px-4 py-3 font-medium text-right">Coach earned</th>
                 <th className="px-4 py-3 font-medium text-right">Owed now</th>
                 <th className="px-4 py-3 font-medium text-right">Txns</th>
                 <th className="px-4 py-3" />
@@ -176,6 +190,8 @@ export default function AdminPayoutsPage() {
                   </td>
                   <td className="px-4 py-3 text-right text-text-secondary">{money(c.gross_cents, c.currency)}</td>
                   <td className="px-4 py-3 text-right text-text-muted">{money(c.platform_fee_cents, c.currency)}</td>
+                  <td className="px-4 py-3 text-right text-text-muted">-{money(c.stripe_fee_cents, c.currency)}</td>
+                  <td className="px-4 py-3 text-right font-medium text-primary">{money(c.platform_net_cents, c.currency)}</td>
                   <td className="px-4 py-3 text-right text-text-secondary">{money(c.net_cents, c.currency)}</td>
                   <td className="px-4 py-3 text-right font-semibold text-text-primary">
                     {money(c.net_unpaid_cents, c.currency)}
@@ -194,7 +210,7 @@ export default function AdminPayoutsPage() {
               ))}
               {coaches.length === 0 && !loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-text-muted">
+                  <td colSpan={9} className="px-4 py-10 text-center text-text-muted">
                     No transactions yet.
                   </td>
                 </tr>
@@ -218,6 +234,7 @@ export default function AdminPayoutsPage() {
                 <th className="px-4 py-3 font-medium">Buyer</th>
                 <th className="px-4 py-3 font-medium">Type</th>
                 <th className="px-4 py-3 font-medium text-right">Gross</th>
+                <th className="px-4 py-3 font-medium text-right">Stripe</th>
                 <th className="px-4 py-3 font-medium text-right">Net</th>
                 <th className="px-4 py-3 font-medium">Status</th>
               </tr>
@@ -230,6 +247,9 @@ export default function AdminPayoutsPage() {
                   <td className="px-4 py-3 text-text-secondary">{t.buyer_email || "—"}</td>
                   <td className="px-4 py-3 text-text-muted">{KIND_LABEL[t.kind] ?? t.kind}</td>
                   <td className="px-4 py-3 text-right text-text-secondary">{money(t.gross_cents, t.currency)}</td>
+                  <td className="px-4 py-3 text-right text-text-muted">
+                    {t.stripe_fee_cents == null ? "—" : `-${money(t.stripe_fee_cents, t.currency)}`}
+                  </td>
                   <td className="px-4 py-3 text-right text-text-secondary">{money(t.net_cents, t.currency)}</td>
                   <td className="px-4 py-3">
                     <span
@@ -248,7 +268,7 @@ export default function AdminPayoutsPage() {
               ))}
               {txns.length === 0 && !loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-text-muted">
+                  <td colSpan={8} className="px-4 py-10 text-center text-text-muted">
                     No transactions yet.
                   </td>
                 </tr>

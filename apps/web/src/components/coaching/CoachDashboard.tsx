@@ -2210,16 +2210,24 @@ function OnboardingSummary({
 
       <div className="mt-5 flex flex-col gap-5">
         <Field label="Coaching price" hint="Per month, USD">
-          <div className="flex items-center gap-2">
-            <span className="text-text-muted">$</span>
+          <div className="flex w-full max-w-sm items-center gap-2 rounded-2xl border border-primary/30 bg-primary-soft/40 px-5 py-4 shadow-[0_8px_30px_rgba(255,90,20,0.08)] transition focus-within:border-primary/60 focus-within:shadow-[0_8px_30px_rgba(255,90,20,0.18)]">
+            <span
+              className="text-3xl font-bold leading-none text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              $
+            </span>
             <input
               value={price}
               onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
               inputMode="decimal"
               placeholder="200"
-              className={`${inputCls} max-w-[160px]`}
+              className="min-w-0 flex-1 bg-transparent text-4xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
+              style={{ fontFamily: "var(--font-display)" }}
             />
-            <span className="text-sm text-text-muted">/ month</span>
+            <span className="shrink-0 self-end pb-1 text-sm font-medium text-text-muted">
+              / month
+            </span>
           </div>
         </Field>
 
