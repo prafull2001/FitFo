@@ -129,7 +129,7 @@ export function CoachMessagesPanel() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] gap-4">
+    <div className="flex h-[calc(100vh-9rem)] gap-1.5">
       {/* Rooms rail */}
       <aside className="flex w-60 shrink-0 flex-col rounded-xl border border-border-soft bg-surface">
         <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
@@ -194,7 +194,10 @@ export function CoachMessagesPanel() {
         ) : null}
 
         {activeRoom?.whop_channel_id && elements ? (
-          <Elements elements={elements}>
+          <Elements
+            elements={elements}
+            appearance={{ theme: { appearance: "dark", accentColor: "orange", grayColor: "auto" } }}
+          >
             <ChatSession token={getChatToken}>
               <ChatElement
                 key={activeRoom.whop_channel_id}
