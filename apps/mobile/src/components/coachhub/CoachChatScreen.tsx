@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -42,7 +43,11 @@ const WHOP_SCRIPT_URL = "https://apollo.elements.whop.com/release/elements.js";
 const WHOP_BASE_URL = "https://fitfo.app";
 
 /** Standalone HTML that embeds Whop's chat element with a static access token. */
-function buildChatHtml(token: string, channelId: string, appearance: "light" | "dark"): string {
+function buildChatHtml(
+  token: string,
+  channelId: string,
+  appearance: "light" | "dark",
+): string {
   const bg = appearance === "dark" ? "#080808" : "#ffffff";
   const safeToken = JSON.stringify(token);
   const safeChannel = JSON.stringify(channelId);
@@ -50,9 +55,16 @@ function buildChatHtml(token: string, channelId: string, appearance: "light" | "
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="${appearance === "dark" ? "dark" : "light"}" />
     <style>
-      html, body { margin: 0; padding: 0; height: 100%; background: ${bg}; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: ${bg};
+        color-scheme: ${appearance};
+      }
       #chat { position: absolute; inset: 0; }
     </style>
     <script src="${WHOP_SCRIPT_URL}"></script>
@@ -98,13 +110,17 @@ export function CoachChatScreen({
   onBack,
 }: CoachChatScreenProps) {
   const theme = getTheme(themeMode);
-  const s = createStyles(themeMode);
+  const insets = useSafeAreaInsets();
+  const composerBottomInset = Math.max(insets.bottom, 12);
+  const s = createStyles(themeMode, composerBottomInset);
 
   const [token, setToken] = useState<string | null>(null);
   const [channelId, setChannelId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [webReady, setWebReady] = useState(false);
   const [nonce, setNonce] = useState(0);
+
+  const chatAppearance = themeMode === "dark" ? "dark" : "light";
 
   const title = kind === "community" ? `${coachName}'s Community` : `Message ${coachName}`;
 
@@ -138,8 +154,8 @@ export function CoachChatScreen({
   }, [accessToken, coachId, kind, nonce]);
 
   const html = useMemo(
-    () => (token && channelId ? buildChatHtml(token, channelId, themeMode) : null),
-    [token, channelId, themeMode],
+    () => (token && channelId ? buildChatHtml(token, channelId, chatAppearance) : null),
+    [token, channelId, chatAppearance],
   );
 
   return (
@@ -163,6 +179,9 @@ export function CoachChatScreen({
             source={{ html, baseUrl: WHOP_BASE_URL }}
             javaScriptEnabled
             domStorageEnabled
+            keyboardDisplayRequiresUserAction={false}
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="never"
             style={[s.web, { backgroundColor: theme.colors.background }]}
             onMessage={(event) => {
               try {
@@ -196,12 +215,12 @@ export function CoachChatScreen({
   );
 }
 
-function createStyles(mode: ThemeMode) {
+function createStyles(mode: ThemeMode, composerBottomInset: number) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    webWrap: { flex: 1 },
+    webWrap: { flex: 1, paddingBottom: composerBottomInset },
     web: { flex: 1 },
     overlay: {
       ...StyleSheet.absoluteFillObject,

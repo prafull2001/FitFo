@@ -23,6 +23,8 @@ interface CoachHubProps {
   onRefresh: () => void;
   onOpenDiscover?: () => void;
   onViewCoachProfile?: (coach: { id: string; handle: string | null }) => void;
+  /** Hide the floating tab bar while a full-screen hub sub-view is open. */
+  onImmersiveChange?: (immersive: boolean) => void;
 }
 
 type SubView =
@@ -39,6 +41,7 @@ export function CoachHub({
   onRefresh,
   onOpenDiscover,
   onViewCoachProfile,
+  onImmersiveChange,
 }: CoachHubProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -47,6 +50,16 @@ export function CoachHub({
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<SubView>({ name: "hub" });
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    onImmersiveChange?.(view.name !== "hub");
+  }, [onImmersiveChange, view.name]);
+
+  useEffect(() => {
+    return () => {
+      onImmersiveChange?.(false);
+    };
+  }, [onImmersiveChange]);
 
   useEffect(() => {
     let cancelled = false;
