@@ -64,6 +64,7 @@ import {
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
+import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
 import { WelcomeBackModal } from "./src/components/WelcomeBackModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
 import {
@@ -230,6 +231,7 @@ import {
   getHubTourStartSessionCoachmarkBody,
   getHubTourStartSessionCoachmarkTitle,
   getHubTourStepStorageKey,
+  getPostPaywallInviteDismissedStorageKey,
   getPostPaywallWelcomeDismissedStorageKey,
   getSavedWorkoutsCoachmarkBody,
   getSavedWorkoutsCoachmarkTitle,
@@ -948,6 +950,8 @@ export default function App() {
   const [isFirstHubTipVisible, setIsFirstHubTipVisible] = useState(false);
   const [isPostPaywallWelcomeVisible, setIsPostPaywallWelcomeVisible] =
     useState(false);
+  const [isPostPaywallInviteVisible, setIsPostPaywallInviteVisible] =
+    useState(false);
   const [isWelcomeBackVisible, setIsWelcomeBackVisible] = useState(false);
   const welcomeBackCheckedRef = useRef(false);
   const [hubTourStep, setHubTourStep] = useState<HubTourStep | null>(null);
@@ -1291,6 +1295,42 @@ export default function App() {
     posthog.capture("post_paywall_welcome_dismissed");
   }, [currentUser?.id]);
 
+  // Shows the "Build Your First Plan" sheet unless it was already dismissed.
+  // Runs after the invite step so the two never overlap.
+  const showPostPaywallWelcomeIfNeeded = useCallback(async (userId: string) => {
+    try {
+      const dismissed = await AsyncStorage.getItem(
+        getPostPaywallWelcomeDismissedStorageKey(userId),
+      );
+      if (dismissed === "1") {
+        return;
+      }
+      setIsPostPaywallWelcomeVisible(true);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  // The invite sheet is shown first (right after the paywall). Dismissing it
+  // (share or "Maybe later") chains into the Build-Your-First-Plan welcome.
+  const handleContinuePostPaywallInvite = useCallback(async () => {
+    const userId = currentUser?.id;
+    setIsPostPaywallInviteVisible(false);
+    if (!userId) {
+      return;
+    }
+    try {
+      await AsyncStorage.setItem(
+        getPostPaywallInviteDismissedStorageKey(userId),
+        "1",
+      );
+    } catch {
+      // non-fatal
+    }
+    posthog.capture("post_paywall_invite_dismissed");
+    await showPostPaywallWelcomeIfNeeded(userId);
+  }, [currentUser?.id, showPostPaywallWelcomeIfNeeded]);
+
   const handleDismissWelcomeBack = useCallback(() => {
     setIsWelcomeBackVisible(false);
   }, []);
@@ -1312,7 +1352,8 @@ export default function App() {
 
   /**
    * After the paywall success screen taps through, we refresh entitlement state,
-   * then show a one-time welcome sheet once `hasBillingAccess` flips true.
+   * then run a one-time post-paywall sequence once `hasBillingAccess` flips true:
+   * first the "invite friends" sheet, then "Build Your First Plan".
    */
   useEffect(() => {
     if (!hasBillingAccess || !currentUser?.id || isBillingCheckPending) {
@@ -1321,24 +1362,24 @@ export default function App() {
     if (!pendingPostPaywallWelcomeRef.current) {
       return;
     }
+    const userId = currentUser.id;
     let cancelled = false;
     void (async () => {
       try {
-        const dismissed = await AsyncStorage.getItem(
-          getPostPaywallWelcomeDismissedStorageKey(currentUser.id),
+        const inviteDismissed = await AsyncStorage.getItem(
+          getPostPaywallInviteDismissedStorageKey(userId),
         );
         if (cancelled) {
           return;
         }
-        if (dismissed === "1") {
-          pendingPostPaywallWelcomeRef.current = false;
-          return;
-        }
-        if (!pendingPostPaywallWelcomeRef.current) {
-          return;
-        }
+        // Consume the one-shot flag now; the invite-dismiss handler chains to
+        // the welcome sheet so we never double-trigger from this effect.
         pendingPostPaywallWelcomeRef.current = false;
-        setIsPostPaywallWelcomeVisible(true);
+        if (inviteDismissed !== "1") {
+          setIsPostPaywallInviteVisible(true);
+          return;
+        }
+        await showPostPaywallWelcomeIfNeeded(userId);
       } catch {
         pendingPostPaywallWelcomeRef.current = false;
       }
@@ -1346,7 +1387,12 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id, hasBillingAccess, isBillingCheckPending]);
+  }, [
+    currentUser?.id,
+    hasBillingAccess,
+    isBillingCheckPending,
+    showPostPaywallWelcomeIfNeeded,
+  ]);
 
   useEffect(() => {
     if (!isAuthReady || isBillingCheckPending || !hasAppAccess || !currentUser?.id) {
@@ -2574,6 +2620,7 @@ export default function App() {
     if (!currentUser) {
       setIsFirstHubTipVisible(false);
       setIsPostPaywallWelcomeVisible(false);
+      setIsPostPaywallInviteVisible(false);
       pendingPostPaywallWelcomeRef.current = false;
     }
   }, [currentUser]);
@@ -6235,6 +6282,7 @@ export default function App() {
       !hasBillingAccess ||
       isFirstHubTipVisible ||
       isPostPaywallWelcomeVisible ||
+      isPostPaywallInviteVisible ||
       isWelcomeBackVisible ||
       isAddWorkoutVisible
     ) {
@@ -6279,6 +6327,7 @@ export default function App() {
     isAddWorkoutVisible,
     isFirstHubTipVisible,
     isPostPaywallWelcomeVisible,
+    isPostPaywallInviteVisible,
     isProfileVisible,
     isSavedLibraryVisible,
     onboardingSex,
@@ -6818,9 +6867,19 @@ export default function App() {
           POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
           isFirstHubTipVisible &&
           hasAppAccess &&
-          !isPostPaywallWelcomeVisible
+          !isPostPaywallWelcomeVisible &&
+          !isPostPaywallInviteVisible
         }
         onDismiss={handleDismissFirstHubTip}
+      />
+
+      <InvitePeopleModal
+        accessToken={accessToken}
+        themeMode={themeMode}
+        visible={Boolean(
+          currentUser && hasBillingAccess && isPostPaywallInviteVisible,
+        )}
+        onContinue={handleContinuePostPaywallInvite}
       />
 
       <PostPaywallWelcomeModal

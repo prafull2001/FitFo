@@ -69,6 +69,13 @@ export function getPostPaywallWelcomeDismissedStorageKey(
   return `@fitfo:post-paywall-welcome-dismissed:v1:${profileId}`;
 }
 
+/** Once dismissed, the post-paywall "invite friends" sheet does not show again. */
+export function getPostPaywallInviteDismissedStorageKey(
+  profileId: string,
+): string {
+  return `@fitfo:post-paywall-invite-dismissed:v1:${profileId}`;
+}
+
 export function getHubTourDoneStorageKey(profileId: string): string {
   return `@fitfo:starter-hub-tour-done:v2:${profileId}`;
 }
