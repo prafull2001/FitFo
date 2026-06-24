@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import { FITFO_PRODUCT_FAQ } from "@/content/fitfoProductFaq";
 import { APP_STORE_URL, SITE_LOGO_SRC, SITE_URL } from "@/lib/siteUrls";
 import { SplashGate } from "@/components/site/SplashGate";
+import { PostHogProvider } from "@/components/analytics/PostHogProvider";
 
 import "./globals.css";
 
@@ -221,7 +222,9 @@ export default function RootLayout({
             aria-hidden
             className="fitfo-haze pointer-events-none fixed inset-0 -z-10"
           />
-          <SplashGate>{children}</SplashGate>
+          <PostHogProvider>
+            <SplashGate>{children}</SplashGate>
+          </PostHogProvider>
         </div>
       </body>
     </html>

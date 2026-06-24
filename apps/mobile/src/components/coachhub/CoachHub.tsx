@@ -13,6 +13,7 @@ import { CoachProfileMiniCard } from "./CoachProfileMiniCard";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { CoachChatScreen, type ChatKind } from "./CoachChatScreen";
+import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 
 interface CoachHubProps {
   accessToken: string;
@@ -27,7 +28,8 @@ type SubView =
   | { name: "hub" }
   | { name: "checkin" }
   | { name: "live" }
-  | { name: "chat"; kind: ChatKind };
+  | { name: "chat"; kind: ChatKind }
+  | { name: "manage" };
 
 export function CoachHub({
   accessToken,
@@ -82,6 +84,18 @@ export function CoachHub({
         kind={view.kind}
         themeMode={themeMode}
         onBack={goHub}
+      />
+    );
+  }
+  if (view.name === "manage") {
+    return (
+      <ManageSubscriptionScreen
+        accessToken={accessToken}
+        entitlement={active}
+        coachName={coachName}
+        themeMode={themeMode}
+        onBack={goHub}
+        onChanged={onRefresh}
       />
     );
   }
@@ -191,6 +205,25 @@ export function CoachHub({
         }
       />
 
+      <Pressable
+        style={s.manageRow}
+        onPress={() => setView({ name: "manage" })}
+        accessibilityRole="button"
+      >
+        <View style={s.manageIcon}>
+          <Ionicons name="card-outline" size={18} color={theme.colors.textSecondary} />
+        </View>
+        <View style={s.discoverCopy}>
+          <Text style={s.manageTitle}>Manage membership</Text>
+          <Text style={s.manageBody} numberOfLines={1}>
+            {active.subscription?.cancelAtPeriodEnd
+              ? "Ends at period end — tap to resume"
+              : "View billing or cancel anytime"}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+      </Pressable>
+
       {onOpenDiscover ? (
         <Pressable style={s.discover} onPress={onOpenDiscover} accessibilityRole="button">
           <View style={s.discoverIcon}>
@@ -289,5 +322,27 @@ function createStyles(mode: ThemeMode) {
     discoverCopy: { flex: 1, gap: 2 },
     discoverTitle: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
     discoverBody: { fontFamily: F.regular, fontSize: 13, color: c.textSecondary },
+    manageRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: theme.radii.large,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      marginTop: 2,
+    },
+    manageIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+    },
+    manageTitle: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
+    manageBody: { fontFamily: F.regular, fontSize: 12, color: c.textMuted },
   });
 }

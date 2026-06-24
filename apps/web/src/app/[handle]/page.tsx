@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
+import { TrackEvent } from "@/components/analytics/TrackEvent";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
@@ -104,6 +105,7 @@ export default async function CoachStorefrontPage({
     return (
       <PresaleLanding
         handle={store.handle}
+        coachId={store.coach_id}
         brandName={store.brand_name}
         displayName={displayName}
         motto={profile.one_line_promise || promise}
@@ -121,27 +123,38 @@ export default async function CoachStorefrontPage({
   // Live: the branded split-screen "now enrolling" sales page.
   if (canBuy) {
     return (
-      <StorefrontLanding
-        handle={store.handle}
-        brandName={store.brand_name}
-        displayName={displayName}
-        motto={profile.one_line_promise || promise}
-        bio={profile.bio}
-        specialties={specialties}
-        certification={certifications[0]}
-        profilePhotoUrl={profile.profile_photo_url}
-        priceCents={coachingPriceCents}
-        currency={coachingCurrency}
-        checkoutEnabled={store.checkout_enabled}
-        socialLinks={profile.social_links || {}}
-        bestFor={bestFor}
-        primaryResult={profile.primary_result}
-      />
+      <>
+        <TrackEvent
+          event="storefront_viewed"
+          props={{ handle: store.handle, coach_id: store.coach_id }}
+        />
+        <StorefrontLanding
+          handle={store.handle}
+          coachId={store.coach_id}
+          brandName={store.brand_name}
+          displayName={displayName}
+          motto={profile.one_line_promise || promise}
+          bio={profile.bio}
+          specialties={specialties}
+          certification={certifications[0]}
+          profilePhotoUrl={profile.profile_photo_url}
+          priceCents={coachingPriceCents}
+          currency={coachingCurrency}
+          checkoutEnabled={store.checkout_enabled}
+          socialLinks={profile.social_links || {}}
+          bestFor={bestFor}
+          primaryResult={profile.primary_result}
+        />
+      </>
     );
   }
 
   return (
     <main className="flex min-h-screen flex-col bg-bg pb-28">
+      <TrackEvent
+        event="storefront_viewed"
+        props={{ handle: store.handle, coach_id: store.coach_id }}
+      />
       {/* Hero */}
       <section className="mx-auto w-full max-w-3xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         {profile.profile_photo_url ? (

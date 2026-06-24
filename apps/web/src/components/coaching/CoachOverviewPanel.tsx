@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, Flag, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus, Search } from "lucide-react";
 
 import type { CohortClient, CohortOverview } from "@/lib/coachingApi";
 
@@ -32,14 +32,6 @@ function avatarColor(name: string): string {
   let hash = 0;
   for (let i = 0; i < name.length; i += 1) hash = name.charCodeAt(i) + ((hash << 5) - hash);
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]!;
-}
-
-function formatOverviewDate(): string {
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(new Date());
 }
 
 function formatCheckInTime(iso: string | null | undefined): string {
@@ -93,17 +85,6 @@ function clientPulse(c: CohortClient): ClientPulse {
   if (adherence != null && adherence < 70) return "at_risk";
   if (c.workouts_this_week === 0) return "at_risk";
   return "on_track";
-}
-
-function attentionReason(c: CohortClient): string {
-  if (c.review_flags[0]?.flag_reason) return c.review_flags[0].flag_reason;
-  const pct = c.adherence?.workout_adherence_pct;
-  if (pct != null) {
-    return `Adherence at ${Math.round(pct)}% this cycle`;
-  }
-  if (c.workouts_this_week === 0) return "No workouts logged this week";
-  if (!c.hit_yesterday) return "Missed yesterday's check-in";
-  return "Needs a coach review";
 }
 
 function streakLabel(c: CohortClient): string {
@@ -286,17 +267,6 @@ export function CoachOverviewPanel({
     return tallies;
   }, [activeClients.length, enriched]);
 
-  const needsAttention = useMemo(
-    () =>
-      enriched
-        .filter(
-          ({ client, pulse }) =>
-            client.status === "active" && pulse === "needs_attention",
-        )
-        .slice(0, 6),
-    [enriched],
-  );
-
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return enriched.filter(({ client, pulse }) => {
@@ -330,22 +300,12 @@ export function CoachOverviewPanel({
     <div className="space-y-6">
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2
-              className="text-[32px] font-bold tracking-[-0.6px] text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Overview
-            </h2>
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Live
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-text-muted">
-            {formatOverviewDate()} · {activeCount} active client{activeCount === 1 ? "" : "s"} ·{" "}
-            {checkedToday} checked in today
-          </p>
+          <h2
+            className="text-[32px] font-bold tracking-[-0.6px] text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Overview
+          </h2>
         </div>
       </section>
 
@@ -400,53 +360,6 @@ export function CoachOverviewPanel({
           sub="recurring · / mo"
           footer={<Sparkline tone="primary" />}
         />
-      </section>
-
-      <section className="overflow-hidden rounded-[24px] border border-red-500/10 bg-gradient-to-b from-red-500/[0.08] to-transparent">
-        <div className="flex items-center gap-2 border-b border-red-500/10 px-5 py-4">
-          <Flag size={16} className="text-primary" />
-          <h3 className="text-sm font-semibold text-text-primary">Needs attention</h3>
-          {needsAttention.length > 0 ? (
-            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">
-              {needsAttention.length}
-            </span>
-          ) : null}
-        </div>
-
-        {needsAttention.length === 0 ? (
-          <div className="px-5 py-8 text-center text-sm text-text-muted">
-            Everyone&apos;s on track right now.
-          </div>
-        ) : (
-          <ul>
-            {needsAttention.map(({ client }) => {
-              const name = clientLabel(client);
-              return (
-                <li
-                  key={client.id}
-                  className="flex items-center gap-4 border-b border-red-500/10 px-5 py-4 last:border-0"
-                >
-                  <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${avatarColor(name)}`}
-                  >
-                    {clientInitials(name)}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-text-primary">{name}</p>
-                    <p className="truncate text-sm text-text-muted">{attentionReason(client)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onPick(client)}
-                    className="shrink-0 rounded-xl border border-border-soft bg-surface px-4 py-2 text-sm font-semibold text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
-                  >
-                    View
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </section>
 
       <section className="overflow-hidden rounded-[24px] border border-border-soft bg-surface">

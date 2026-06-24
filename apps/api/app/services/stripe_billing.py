@@ -385,6 +385,45 @@ def fetch_processing_fee_cents(
     return None
 
 
+# ─── Subscription lifecycle ──────────────────────────────────────────────
+
+
+def cancel_subscription(
+    subscription_id: str,
+    *,
+    at_period_end: bool = True,
+) -> Dict[str, Any]:
+    """Cancel a coaching subscription.
+
+    ``at_period_end=True`` (default) keeps access until the paid period ends —
+    Stripe stops future renewals and fires ``customer.subscription.updated`` now
+    (then ``.deleted`` at period end). ``at_period_end=False`` ends it
+    immediately and fires ``customer.subscription.deleted`` right away.
+
+    Returns the updated Stripe subscription (dict-like). Raises on Stripe errors.
+    """
+    stripe = _stripe()
+    if at_period_end:
+        return stripe.Subscription.modify(
+            subscription_id,
+            cancel_at_period_end=True,
+        )
+    return stripe.Subscription.cancel(subscription_id)
+
+
+def reactivate_subscription(subscription_id: str) -> Dict[str, Any]:
+    """Undo a pending ``cancel_at_period_end`` so the subscription keeps renewing.
+
+    Only meaningful before the period ends (i.e. while still active). Raises on
+    Stripe errors.
+    """
+    stripe = _stripe()
+    return stripe.Subscription.modify(
+        subscription_id,
+        cancel_at_period_end=False,
+    )
+
+
 # ─── Webhook verification (used in Slice 4) ──────────────────────────────
 
 

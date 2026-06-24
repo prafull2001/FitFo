@@ -1427,10 +1427,18 @@ export interface CoachingHubRoomRef {
   unreadCount?: number;
 }
 
+export interface CoachingHubSubscription {
+  isSubscription: boolean;
+  status: string | null;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+}
+
 export interface CoachingHubEntitlement {
   id: string;
   coach: CoachingHubCoach;
   offer: { id: string; title: string | null } | null;
+  subscription?: CoachingHubSubscription;
   checkIn: CoachingHubCheckIn;
   communityRoom: CoachingHubRoomRef;
   directRoom: CoachingHubRoomRef;
@@ -1444,6 +1452,53 @@ export interface CoachingHubResponse {
 /** One payload for the mobile Coach Hub. Empty list when the user has no access. */
 export async function getCoachingHub(accessToken: string): Promise<CoachingHubResponse> {
   return request<CoachingHubResponse>("/coaching/client/hub", { method: "GET", accessToken });
+}
+
+/** Current billing/cancellation state for one of the caller's subscriptions. */
+export interface CoachingSubscriptionState {
+  entitlementId: string;
+  coachId: string | null;
+  status: string | null;
+  accessActive: boolean;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+  cancelRequestedAt: string | null;
+  coachName?: string | null;
+  offerName?: string | null;
+}
+
+/**
+ * Cancel the caller's coaching subscription at the end of the paid period.
+ * `entitlementId`/`coachId` are only needed when the user has more than one.
+ */
+export async function cancelCoachingSubscription(
+  accessToken: string,
+  opts: { entitlementId?: string; coachId?: string; reason?: string } = {},
+): Promise<CoachingSubscriptionState> {
+  return request<CoachingSubscriptionState>("/coaching/client/subscription/cancel", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({
+      entitlement_id: opts.entitlementId,
+      coach_id: opts.coachId,
+      reason: opts.reason,
+    }),
+  });
+}
+
+/** Undo a pending cancellation so the subscription keeps renewing. */
+export async function reactivateCoachingSubscription(
+  accessToken: string,
+  opts: { entitlementId?: string; coachId?: string } = {},
+): Promise<CoachingSubscriptionState> {
+  return request<CoachingSubscriptionState>("/coaching/client/subscription/reactivate", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({
+      entitlement_id: opts.entitlementId,
+      coach_id: opts.coachId,
+    }),
+  });
 }
 
 export interface WeeklyCheckInRecord {

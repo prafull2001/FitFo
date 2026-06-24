@@ -71,6 +71,7 @@ function buildBenefits({
 
 export function StorefrontLanding({
   handle,
+  coachId,
   brandName,
   displayName,
   motto,
@@ -86,6 +87,7 @@ export function StorefrontLanding({
   primaryResult,
 }: {
   handle: string;
+  coachId?: string | null;
   brandName: string;
   displayName?: string;
   motto?: string;
@@ -183,6 +185,7 @@ export function StorefrontLanding({
       {/* Sticky buy bar pinned to the bottom on every screen size */}
       <CoachingStickyBuy
         handle={handle}
+        coachId={coachId}
         brandName={brandName}
         priceCents={priceCents}
         currency={currency}

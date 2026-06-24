@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
-from app.services import stripe_billing
+from app.services import coaching_emails, stripe_billing
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -264,6 +264,35 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         stripe_payment_intent_id=session.get("payment_intent"),
         stripe_subscription_id=session.get("subscription"),
     )
+
+    # Email the buyer a payment-confirmation receipt + their access code. The
+    # claim code is fetched fresh so we get the value whether it was minted now
+    # or preserved from a prior webhook retry. Best-effort: never fail the grant.
+    claim_code: Optional[str] = None
+    if entitlement_id:
+        try:
+            ent_row = (
+                supa.table("coaching_entitlements")
+                .select("claim_code")
+                .eq("id", entitlement_id)
+                .limit(1)
+                .execute()
+                .data
+            )
+            claim_code = ent_row[0].get("claim_code") if ent_row else None
+        except Exception:  # noqa: BLE001
+            claim_code = None
+    if payload["email"]:
+        coaching_emails.send_payment_confirmation(
+            buyer_email=payload["email"],
+            coach_id=coach_id,
+            offer_id=offer_id,
+            amount_cents=int(session.get("amount_total") or 0),
+            currency=str(session.get("currency") or "usd"),
+            claim_code=claim_code,
+            is_subscription=bool(session.get("subscription")),
+            session_id=session_id,
+        )
 
 
 def _update_by_subscription(

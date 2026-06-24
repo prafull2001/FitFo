@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Smartphone, UserPlus } from "lucide-react";
 
 import { checkFitfoAccount, startCoachingCheckout } from "@/lib/coachingApi";
+import { track } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
 type AccountMode = "have" | "new";
@@ -21,7 +22,18 @@ type LookupState =
  *  • "I'm new to FitFo" → pay, then get a one-time claim code on the success
  *    page to redeem in the app.
  */
-export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
+export function EmbeddedCoachingCheckout({
+  handle,
+  coachId,
+}: {
+  handle: string;
+  coachId?: string | null;
+}) {
+  // Buyer reached the payment surface — the top of the checkout funnel.
+  useEffect(() => {
+    track("checkout_opened", { handle, coach_id: coachId });
+  }, [handle, coachId]);
+
   const [mode, setMode] = useState<AccountMode | null>(null);
   const [username, setUsername] = useState("");
   const [lookup, setLookup] = useState<LookupState>({ status: "idle" });
@@ -97,6 +109,8 @@ export function EmbeddedCoachingCheckout({ handle }: { handle: string }) {
         <CoachingCheckoutForm
           clientSecret={session.clientSecret}
           publishableKey={session.publishableKey}
+          handle={handle}
+          coachId={coachId}
         />
       </div>
     );

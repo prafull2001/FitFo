@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { join2on1Presale } from "@/lib/coachingApi";
+import { track } from "@/lib/analytics";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -352,6 +353,12 @@ export function TwoOnOnePresale({
   source?: string;
 } = {}) {
   const [modalOpen, setModalOpen] = useState(false);
+
+  // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)
+  // closes it; both share the `source` so PostHog can split by offer page.
+  useEffect(() => {
+    track("presale_viewed", { handle: source, source, offer: "2on1" });
+  }, [source]);
 
   const openModal = useCallback(() => setModalOpen(true), []);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -801,6 +808,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         phone: e164,
         source,
       });
+      track("presale_phone_submitted", { handle: source, source, offer: "2on1" });
       setStatus("done");
     } catch {
       setError("Something went wrong. Try again.");

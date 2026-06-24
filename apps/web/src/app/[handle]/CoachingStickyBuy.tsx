@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+
+import { track } from "@/lib/analytics";
 
 function formatPrice(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", {
@@ -15,11 +19,13 @@ function formatPrice(cents: number, currency: string): string {
  */
 export function CoachingStickyBuy({
   handle,
+  coachId,
   priceCents,
   currency,
   checkoutEnabled,
 }: {
   handle: string;
+  coachId?: string | null;
   brandName: string;
   priceCents: number;
   currency: string;
@@ -42,6 +48,9 @@ export function CoachingStickyBuy({
         {checkoutEnabled ? (
           <Link
             href={`/${handle}/checkout`}
+            onClick={() =>
+              track("checkout_cta_clicked", { handle, coach_id: coachId })
+            }
             className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-semibold text-black transition-opacity hover:opacity-90"
           >
             Get coaching

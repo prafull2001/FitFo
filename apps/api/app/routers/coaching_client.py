@@ -17,9 +17,12 @@ from app.services import (
     coaching_client,
     coaching_hub,
     coaching_plan_delivery,
+    coaching_subscription,
     supabase_db,
 )
 from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.coaching_subscription import AmbiguousSubscriptionError
+from app.services.stripe_billing import StripeNotConfiguredError
 
 import uuid
 
@@ -64,6 +67,19 @@ class IntakeSubmissionRequest(BaseModel):
 
 class PlanChangeRequest(BaseModel):
     request: str = Field(..., min_length=3, max_length=2000)
+
+
+class CancelSubscriptionRequest(BaseModel):
+    # Optional selectors — required only when the caller has more than one
+    # active coaching subscription. With exactly one, both can be omitted.
+    entitlement_id: Optional[str] = None
+    coach_id: Optional[str] = None
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ReactivateSubscriptionRequest(BaseModel):
+    entitlement_id: Optional[str] = None
+    coach_id: Optional[str] = None
 
 
 @router.get("/me")
@@ -281,3 +297,73 @@ def weekly_checkin_detail(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load check-in: {exc}") from exc
+
+
+# ── Subscription management (client-facing cancel / reactivate) ──────────
+#
+# All three endpoints act ONLY on the authenticated profile's own
+# subscriptions (resolved by profile_id in the service), so a client can never
+# touch another account's coaching. The Stripe webhook reconciles the final
+# access state; these just request the change and stamp the audit trail.
+
+
+@router.get("/subscriptions")
+def list_my_subscriptions(
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """The caller's cancellable coaching subscriptions with billing state."""
+    try:
+        return coaching_subscription.list_subscriptions(profile_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load subscriptions: {exc}") from exc
+
+
+@router.post("/subscription/cancel")
+def cancel_my_subscription(
+    body: CancelSubscriptionRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Cancel the caller's coaching subscription at the end of the paid period."""
+    try:
+        return coaching_subscription.cancel_subscription(
+            profile_id,
+            entitlement_id=body.entitlement_id,
+            coach_id=body.coach_id,
+            reason=body.reason,
+        )
+    except AmbiguousSubscriptionError:
+        raise HTTPException(status_code=409, detail="multiple_subscriptions")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="no_subscription")
+    except StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not cancel subscription: {exc}") from exc
+
+
+@router.post("/subscription/reactivate")
+def reactivate_my_subscription(
+    body: ReactivateSubscriptionRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Undo a pending cancellation so the subscription keeps renewing."""
+    try:
+        return coaching_subscription.reactivate_subscription(
+            profile_id,
+            entitlement_id=body.entitlement_id,
+            coach_id=body.coach_id,
+        )
+    except AmbiguousSubscriptionError:
+        raise HTTPException(status_code=409, detail="multiple_subscriptions")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="no_subscription")
+    except StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reactivate subscription: {exc}") from exc

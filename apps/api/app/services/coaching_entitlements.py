@@ -11,7 +11,10 @@ from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 
-_ENT_COLS = "id, coach_id, offer_id, client_id, profile_id, access_active, status, email"
+_ENT_COLS = (
+    "id, coach_id, offer_id, client_id, profile_id, access_active, status, email, "
+    "stripe_subscription_id, current_period_end, cancel_at_period_end"
+)
 
 
 def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:

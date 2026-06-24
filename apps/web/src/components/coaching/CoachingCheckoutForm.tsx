@@ -8,6 +8,8 @@ import {
 } from "@stripe/react-stripe-js/checkout";
 import { loadStripe, type Stripe, type Appearance } from "@stripe/stripe-js";
 
+import { track, type CreatorContext } from "@/lib/analytics";
+
 /**
  * FitFo-themed checkout form. The backend creates the Checkout Session in
  * `ui_mode: "custom"`, which hands us a client_secret but lets us render our
@@ -71,7 +73,7 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-function PaymentForm() {
+function PaymentForm({ analytics }: { analytics: CreatorContext }) {
   const checkout = useCheckout();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -106,6 +108,10 @@ function PaymentForm() {
     }
     setSubmitting(true);
     setError(null);
+    track("payment_submitted", {
+      handle: analytics.handle,
+      coach_id: analytics.coach_id,
+    });
     try {
       const result = await session.confirm({ email: email.trim() });
       if (result.type === "error") {
@@ -172,9 +178,13 @@ function PaymentForm() {
 export function CoachingCheckoutForm({
   clientSecret,
   publishableKey,
+  handle,
+  coachId,
 }: {
   clientSecret: string;
   publishableKey: string;
+  handle?: string | null;
+  coachId?: string | null;
 }) {
   const stripePromise = useMemo(
     () => loadStripe(publishableKey),
@@ -186,7 +196,7 @@ export function CoachingCheckoutForm({
       stripe={stripePromise as Promise<Stripe | null>}
       options={{ clientSecret, elementsOptions: { appearance: APPEARANCE } }}
     >
-      <PaymentForm />
+      <PaymentForm analytics={{ handle, coach_id: coachId }} />
     </CheckoutElementsProvider>
   );
 }

@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { fetchStorefront } from "@/lib/coachingApi";
+import { TrackEvent } from "@/components/analytics/TrackEvent";
 import { ClaimCode } from "./ClaimCode";
 
 export default async function CheckoutSuccessPage({
@@ -13,8 +15,18 @@ export default async function CheckoutSuccessPage({
   const { handle } = await params;
   const { session_id: sessionId } = await searchParams;
 
+  // Best-effort coach_id so the funnel's final step keys consistently with the
+  // earlier steps. (The purchase is also recorded server-side via the webhook.)
+  const coachId = await fetchStorefront(handle)
+    .then((s) => s?.coach_id ?? null)
+    .catch(() => null);
+
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 py-16">
+      <TrackEvent
+        event="purchase_completed"
+        props={{ handle, coach_id: coachId, session_id: sessionId ?? null }}
+      />
       <Link href="/" className="mb-8 inline-flex items-center gap-2.5">
         <Image
           src="/Fitfo-VectorTrace-512.png"

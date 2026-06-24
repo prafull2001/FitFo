@@ -74,6 +74,12 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                 "offer": (
                     {"id": offer["id"], "title": offer.get("name")} if offer else None
                 ),
+                "subscription": {
+                    "isSubscription": bool(ent.get("stripe_subscription_id")),
+                    "status": ent.get("status"),
+                    "cancelAtPeriodEnd": bool(ent.get("cancel_at_period_end")),
+                    "currentPeriodEnd": ent.get("current_period_end"),
+                },
                 "checkIn": _checkin_block(client_id, today),
                 "communityRoom": {"id": community["id"]} if community else {},
                 "directRoom": {"id": direct["id"]} if direct else {},

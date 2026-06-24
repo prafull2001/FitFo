@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Check, Lock } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
+import { track } from "@/lib/analytics";
 import {
   CoachBrandPanel,
   CoachRightPanel,
@@ -15,6 +16,7 @@ import {
 
 export type PresaleLandingProps = {
   handle: string;
+  coachId?: string | null;
   brandName: string;
   displayName?: string;
   motto?: string;
@@ -51,6 +53,7 @@ const PRICING_FEATURES = [
 
 export function PresaleLanding({
   handle,
+  coachId,
   brandName,
   displayName,
   motto,
@@ -66,6 +69,10 @@ export function PresaleLanding({
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    track("presale_viewed", { handle, coach_id: coachId });
+  }, [handle, coachId]);
 
   const hasPrice = Boolean(priceCents && priceCents > 0);
   const foundingPrice = hasPrice ? formatMoney(priceCents!, currency) : null;
@@ -94,6 +101,11 @@ export function PresaleLanding({
         handle,
         name: name.trim() || undefined,
         phone: phone.trim(),
+        source: "storefront",
+      });
+      track("presale_phone_submitted", {
+        handle,
+        coach_id: coachId,
         source: "storefront",
       });
       setStatus("done");
