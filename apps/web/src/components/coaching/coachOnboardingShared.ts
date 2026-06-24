@@ -98,17 +98,17 @@ export const IDEAL_CLIENT_TRAITS = [
 ] as const;
 
 export const BEST_FOR = [
-  "Beginners", "Intermediate lifters", "Advanced lifters", "Full gym access",
+  "Beginners", "Intermediate lifters", "Advanced lifters", "Any", "Full gym access",
   "Home workouts", "Dumbbells only", "Muscle growth", "Fat loss", "Strength",
   "Consistency", "3 days/week", "4–5 days/week", "6 days/week",
   "People who want accountability", "People who want structure",
 ] as const;
 
 export const BEST_FOR_GROUPS = [
-  { label: "Experience level", items: ["Beginners", "Intermediate lifters", "Advanced lifters"] },
+  { label: "Experience level", items: ["Beginners", "Intermediate lifters", "Advanced lifters", "Any"] },
   { label: "Main goal", items: ["Muscle growth", "Fat loss", "Strength", "Consistency"] },
-  { label: "Training setup", items: ["Full gym access", "Home workouts", "Dumbbells only"] },
-  { label: "Weekly commitment", items: ["3 days/week", "4–5 days/week", "6 days/week"] },
+  { label: "Training setup", items: ["Full gym access", "Home workouts", "Dumbbells only", "Any"] },
+  { label: "Weekly commitment", items: ["3 days/week", "4–5 days/week", "6 days/week", "Any"] },
 ] as const satisfies readonly { label: string; items: readonly string[] }[];
 
 export const NOT_BEST_FOR = [

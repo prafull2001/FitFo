@@ -1796,6 +1796,7 @@ def create_signed_download_url_for_path(
 
 
 AVATAR_MAX_UPLOAD_BYTES = 2_500_000
+COACH_AVATAR_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
 def _avatar_bucket() -> str:
@@ -1863,8 +1864,8 @@ def upload_coach_avatar_bytes(coach_id: str, data: bytes) -> str:
 
     Reuses the public profile-avatars bucket under a ``coaches/`` prefix.
     """
-    if len(data) > AVATAR_MAX_UPLOAD_BYTES:
-        raise ValueError("Photo must be smaller than 2.5 MB.")
+    if len(data) > COACH_AVATAR_MAX_UPLOAD_BYTES:
+        raise ValueError("Photo must be smaller than 50 MB.")
     content_type = detect_profile_image_payload(data)
     bucket = _avatar_bucket()
     path = coach_avatar_object_storage_path(coach_id)

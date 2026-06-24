@@ -440,8 +440,8 @@ async def upload_my_avatar(
 ) -> Dict[str, Any]:
     try:
         raw = await file.read()
-        if len(raw) > supabase_db.AVATAR_MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=400, detail="Photo must be smaller than 2.5 MB.")
+        if len(raw) > supabase_db.COACH_AVATAR_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Photo must be smaller than 50 MB.")
         url = supabase_db.upload_coach_avatar_bytes(coach["id"], raw)
         res = (
             get_coaching_supabase()
@@ -554,7 +554,7 @@ async def import_social_profile(
         if result.get("found") and isinstance(avatar_url, str) and avatar_url:
             try:
                 data = await coaching_social.download_remote_image(
-                    avatar_url, max_bytes=supabase_db.AVATAR_MAX_UPLOAD_BYTES
+                    avatar_url, max_bytes=supabase_db.COACH_AVATAR_MAX_UPLOAD_BYTES
                 )
                 if data:
                     result["avatar_url"] = supabase_db.upload_coach_avatar_bytes(

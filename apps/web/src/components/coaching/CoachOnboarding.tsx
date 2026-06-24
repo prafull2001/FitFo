@@ -8,7 +8,6 @@ import { wizardStateToPublicProfile } from "@fitfo/coach-profile";
 import {
   fetchCoachOnboarding,
   importLinkInBio,
-  importSocialProfile,
   saveCoachOnboarding,
   updateCoachPassword,
   updateCoachProfile,
@@ -141,12 +140,6 @@ export function CoachOnboarding({
   const [acctPassword, setAcctPassword] = useState("");
   const [acctConfirm, setAcctConfirm] = useState("");
 
-  // Step 0 social autofill: drop an IG/TikTok handle, prefill name/photo/bio.
-  const [importPlatform, setImportPlatform] = useState<"instagram" | "tiktok">("instagram");
-  const [importHandle, setImportHandle] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
   // Step 1 link-in-bio autofill: paste a Linktree/Beacons/etc. → fill all socials.
   const [bioLinkUrl, setBioLinkUrl] = useState("");
   const [bioLinkBusy, setBioLinkBusy] = useState(false);
@@ -214,90 +207,6 @@ export function CoachOnboarding({
     },
     [state],
   );
-
-  const runSocialImport = async () => {
-    const handle = importHandle.trim();
-    if (!handle || importing) return;
-    setImporting(true);
-    setImportMsg(null);
-    try {
-      const res = await importSocialProfile(importPlatform, handle);
-      // Always record the social link the coach typed.
-      const socialKey = importPlatform === "instagram" ? "instagram_url" : "tiktok_url";
-      const cleanHandle = handle.replace(/^@/, "").replace(/\/$/, "");
-      const url =
-        importPlatform === "instagram"
-          ? `https://instagram.com/${cleanHandle}`
-          : `https://tiktok.com/@${cleanHandle}`;
-
-      // Link-in-bio suggestions → social_links fields. Only fill empties.
-      const suggestions = res.suggested_social_links ?? {};
-      const suggestionFieldByPlatform: Record<string, keyof NonNullable<typeof state.publicProfile.social_links>> = {
-        instagram: "instagram_url",
-        tiktok: "tiktok_url",
-        youtube: "youtube_url",
-        website: "website_url",
-      };
-      const hasSuggestions = Object.keys(suggestionFieldByPlatform).some(
-        (p) => typeof suggestions[p] === "string" && suggestions[p].trim(),
-      );
-
-      setState((s) => {
-        const pub = s.publicProfile;
-        const socialLinks: NonNullable<typeof pub.social_links> = {
-          ...pub.social_links,
-          [socialKey]: url,
-        };
-        // Merge bio suggestions without overwriting anything already present.
-        for (const [plat, link] of Object.entries(suggestions)) {
-          const field = suggestionFieldByPlatform[plat];
-          if (!field || !link?.trim()) continue;
-          if (!socialLinks[field]?.trim()) socialLinks[field] = link;
-        }
-        // Signup seeds display/brand name with the claimed handle, so treat a
-        // value equal to the handle as "not really set" and let autofill win.
-        const fitfoHandle = (pub.handle || "").trim().toLowerCase().replace(/^@/, "");
-        const isPlaceholderName = (val?: string) => {
-          const v = (val || "").trim().toLowerCase();
-          return !v || v === fitfoHandle;
-        };
-        return {
-          ...s,
-          publicProfile: {
-            ...pub,
-            // Only fill empty/placeholder fields so we never clobber real edits.
-            display_name:
-              res.name && isPlaceholderName(pub.display_name) ? res.name : pub.display_name,
-            brand_name:
-              res.name && isPlaceholderName(pub.brand_name) ? res.name : pub.brand_name,
-            profile_photo_url: pub.profile_photo_url || res.avatar_url || pub.profile_photo_url,
-            social_links: socialLinks,
-          },
-        };
-      });
-
-      if (res.found) {
-        setImportMsg({
-          ok: true,
-          text: hasSuggestions
-            ? "We found extra links from your bio. Review them below."
-            : `Pulled your profile from ${importPlatform}. Review below.`,
-        });
-      } else {
-        setImportMsg({
-          ok: false,
-          text:
-            importPlatform === "instagram"
-              ? "Instagram autofill did not work this time. You can still continue manually."
-              : "Couldn't find that TikTok. Add your details below.",
-        });
-      }
-    } catch {
-      setImportMsg({ ok: false, text: "Import failed — just fill in your details below." });
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const runLinkInBioImport = async () => {
     const raw = bioLinkUrl.trim();
@@ -597,65 +506,6 @@ export function CoachOnboarding({
 
             {step === 0 ? (
               <StepShell title="" subtitle="">
-                <div className="rounded-2xl border border-primary/25 bg-primary-soft/40 p-4">
-                  <p className="text-[14px] font-semibold text-text-primary">
-                    Start with your socials
-                  </p>
-                  <p className="mt-0.5 text-[12.5px] text-text-muted">
-                    Drop your handle and we&apos;ll pull your name, photo, and bio.
-                  </p>
-                  <div className="mt-3 flex gap-1.5">
-                    {(["instagram", "tiktok"] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setImportPlatform(p)}
-                        className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold capitalize transition ${
-                          importPlatform === p
-                            ? "bg-primary text-black"
-                            : "border border-border-soft bg-surface text-text-secondary hover:text-text-primary"
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-2.5 flex gap-2">
-                    <div className="flex min-w-0 flex-1 overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
-                      <span className="flex items-center px-3 text-text-muted">@</span>
-                      <input
-                        value={importHandle}
-                        onChange={(e) => setImportHandle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void runSocialImport();
-                          }
-                        }}
-                        className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 text-[15px] text-text-primary outline-none placeholder:text-text-muted/70"
-                        placeholder="yourhandle"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void runSocialImport()}
-                      disabled={importing || !importHandle.trim()}
-                      className="shrink-0 rounded-xl bg-primary px-4 text-[14px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {importing ? "Pulling…" : "Autofill"}
-                    </button>
-                  </div>
-                  {importMsg ? (
-                    <p
-                      className={`mt-2 text-[12.5px] ${
-                        importMsg.ok ? "text-primary-soft-text" : "text-text-muted"
-                      }`}
-                    >
-                      {importMsg.text}
-                    </p>
-                  ) : null}
-                </div>
-
                 <div className="flex items-center gap-4">
                   <div className="relative">
                     <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
