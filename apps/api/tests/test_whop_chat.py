@@ -52,6 +52,24 @@ class WhopChatTests(unittest.TestCase):
             },
         )
 
+    def test_list_messages_uses_a_member_token_and_oldest_first_page(self):
+        with patch.object(whop_chat, "create_access_token", return_value="member-token"), patch.object(
+            whop_chat,
+            "_request",
+            return_value={"data": [{"id": "msg_1"}]},
+        ) as request:
+            messages = whop_chat.list_messages_as_user(
+                user_id="user_member", channel_id="dms_feed_1"
+            )
+
+        self.assertEqual(messages, [{"id": "msg_1"}])
+        request.assert_called_once_with(
+            "GET",
+            "/messages",
+            params={"channel_id": "dms_feed_1", "direction": "asc", "first": 100},
+            access_token="member-token",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

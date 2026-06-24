@@ -1641,6 +1641,23 @@ export interface ChatRoomRef {
   whop_channel_id: string | null;
 }
 
+export type CoachingChatKind = "community" | "direct";
+
+export interface CoachingChatMessage {
+  id: string;
+  content: string;
+  created_at: string | null;
+  author: {
+    id: string;
+    name: string;
+  };
+}
+
+export interface CoachingChatMessagesResponse {
+  current_user_id: string;
+  messages: CoachingChatMessage[];
+}
+
 export async function getClientChatConfig(
   accessToken: string,
 ): Promise<{ enabled: boolean }> {
@@ -1677,4 +1694,27 @@ export async function openDirectRoom(
     accessToken,
     body: JSON.stringify({ coach_id: coachId }),
   });
+}
+
+export async function getCoachingChatMessages(
+  accessToken: string,
+  coachId: string,
+  kind: CoachingChatKind,
+): Promise<CoachingChatMessagesResponse> {
+  return request<CoachingChatMessagesResponse>(
+    `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
+    { method: "GET", accessToken },
+  );
+}
+
+export async function sendCoachingChatMessage(
+  accessToken: string,
+  coachId: string,
+  kind: CoachingChatKind,
+  content: string,
+): Promise<{ message: CoachingChatMessage }> {
+  return request<{ message: CoachingChatMessage }>(
+    `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
+    { method: "POST", accessToken, body: JSON.stringify({ content }) },
+  );
 }

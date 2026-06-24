@@ -101,11 +101,21 @@ def _headers() -> Dict[str, str]:
     return headers
 
 
-def _request(method: str, path: str, *, json: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _request(
+    method: str,
+    path: str,
+    *,
+    json: Optional[Dict[str, Any]] = None,
+    params: Optional[Dict[str, Any]] = None,
+    access_token: Optional[str] = None,
+) -> Dict[str, Any]:
     url = f"{_base_url()}{path}"
+    headers = _headers()
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     try:
         with httpx.Client(timeout=_TIMEOUT) as client:
-            resp = client.request(method, url, headers=_headers(), json=json)
+            resp = client.request(method, url, headers=headers, json=json, params=params)
     except httpx.HTTPError as exc:
         raise WhopChatError(f"whop_request_failed: {exc}") from exc
 
@@ -248,6 +258,47 @@ def create_dm_channel(*, user_ids: List[str], name: Optional[str] = None) -> str
     if not channel_id:
         raise WhopChatError(f"whop_dm_channel_missing: {str(data)[:200]}")
     return str(channel_id)
+
+
+def add_dm_member(*, channel_id: str, user_id: str) -> None:
+    """Ensure a Whop user can access an existing group DM."""
+    try:
+        _request(
+            "POST",
+            "/dm_members",
+            json={"channel_id": channel_id, "user_id": user_id},
+        )
+    except WhopChatError as exc:
+        # Reopening the community for an existing participant can be reported
+        # as a duplicate membership by Whop. The member already has access.
+        if exc.status_code not in {400, 409}:
+            raise
+
+
+def list_messages_as_user(
+    *, user_id: str, channel_id: str, limit: int = 100
+) -> List[Dict[str, Any]]:
+    """Fetch a DM as one of its participants for the native FitFo UI."""
+    token = create_access_token(user_id=user_id)
+    data = _request(
+        "GET",
+        "/messages",
+        params={"channel_id": channel_id, "direction": "asc", "first": limit},
+        access_token=token,
+    )
+    messages = data.get("data") or []
+    return messages if isinstance(messages, list) else []
+
+
+def create_message_as_user(*, user_id: str, channel_id: str, content: str) -> Dict[str, Any]:
+    """Post as the FitFo member, never as the platform's Whop API key."""
+    token = create_access_token(user_id=user_id)
+    return _request(
+        "POST",
+        "/messages",
+        json={"channel_id": channel_id, "content": content},
+        access_token=token,
+    )
 
 
 def _resolve_channel_id(experience_or_channel_id: str) -> str:
