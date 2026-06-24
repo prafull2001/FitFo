@@ -18,6 +18,7 @@ REST endpoints used (https://docs.whop.com):
     POST /access_tokens    mint an embedded-chat token -> token
     POST /experiences      create a Chat experience    -> exp_...
     GET  /chat_channels/{id}  resolve channel by exp/channel id -> chat_feed_...
+    PATCH /chat_channels/{id}  configure member posting and attachments
 """
 
 from __future__ import annotations
@@ -201,7 +202,30 @@ def create_chat_channel(*, name: str) -> Dict[str, str]:
         raise WhopChatError(f"whop_experience_no_id: {str(exp)[:200]}")
 
     channel_id = _resolve_channel_id(str(experience_id))
+    configure_chat_channel(channel_id)
     return {"experience_id": str(experience_id), "channel_id": channel_id}
+
+
+def configure_chat_channel(channel_id: str) -> None:
+    """Make an embedded coaching chat usable by its non-admin members.
+
+    Whop chat experiences can default to admin-only posting and media disabled.
+    In that state the embedded composer still renders, but its input, send, and
+    attachment controls are intentionally disabled.  Coaching rooms are
+    member conversations, so configure them explicitly rather than depending on
+    the Whop dashboard defaults. This is safe to repeat when reopening an
+    existing room.
+    """
+    _request(
+        "PATCH",
+        f"/chat_channels/{channel_id}",
+        json={
+            "who_can_post": "everyone",
+            "who_can_react": "everyone",
+            "ban_media": False,
+            "ban_urls": False,
+        },
+    )
 
 
 def _resolve_channel_id(experience_or_channel_id: str) -> str:

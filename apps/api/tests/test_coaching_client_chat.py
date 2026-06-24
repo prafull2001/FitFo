@@ -104,10 +104,13 @@ class ClientChatServiceTests(unittest.TestCase):
         db = _db(rooms=rooms)
         with patch(
             "app.services.coaching_client_chat.whop_chat.create_chat_channel"
-        ) as create:
+        ) as create, patch(
+            "app.services.coaching_client_chat.whop_chat.configure_chat_channel"
+        ) as configure:
             out = _run(db, lambda: svc.get_or_create_community_room("coach-1"))
         self.assertEqual(out["whop_channel_id"], "chat_feed_existing")
         create.assert_not_called()
+        configure.assert_called_once_with("chat_feed_existing")
 
     def test_direct_room_created_for_client(self):
         from app.services import coaching_client_chat as svc

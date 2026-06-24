@@ -122,6 +122,7 @@ def get_or_create_community_room(
 ) -> Dict[str, Any]:
     existing = _find_room(coach_id, room_type="community", client_id=None)
     if existing:
+        _configure_existing_room(existing)
         return existing
     return _create_room(coach_id, name=name, room_type="community")
 
@@ -131,5 +132,13 @@ def get_or_create_direct_room(
 ) -> Dict[str, Any]:
     existing = _find_room(coach_id, room_type="private", client_id=client_id)
     if existing:
+        _configure_existing_room(existing)
         return existing
     return _create_room(coach_id, name=name, room_type="private", client_id=client_id)
+
+
+def _configure_existing_room(room: Dict[str, Any]) -> None:
+    """Apply the embedded-chat defaults to rooms created before this setting."""
+    channel_id = (room.get("whop_channel_id") or "").strip()
+    if channel_id:
+        whop_chat.configure_chat_channel(channel_id)
