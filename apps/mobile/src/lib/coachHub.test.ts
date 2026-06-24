@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { checkInBadgeLabel, liveBadgeLabel } from "./coachHub";
+import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary } from "./coachHub";
+import type { CoachingProgram } from "../types";
+
+const program = (weeks: number, workoutsPerWeek: number): CoachingProgram => ({
+  id: "p1",
+  name: "Push / Pull / Legs",
+  status: "active",
+  weeks: Array.from({ length: weeks }, (_, w) => ({
+    week: w + 1,
+    workouts: Array.from({ length: workoutsPerWeek }, (_, d) => ({
+      day: d + 1,
+      name: `Day ${d + 1}`,
+      exercises: [{ name: "Squat" }],
+    })),
+  })),
+});
 
 describe("checkInBadgeLabel", () => {
   it("shows Submitted when this week is done", () => {
@@ -35,5 +50,64 @@ describe("liveBadgeLabel", () => {
       scheduledStartAt: "2026-07-02T20:00:00Z",
     });
     expect(label.startsWith("Next:")).toBe(true);
+  });
+});
+
+describe("planProgressSummary", () => {
+  it("returns null without a program with weeks", () => {
+    expect(planProgressSummary(null, 1, [])).toBeNull();
+    expect(planProgressSummary({ id: "p", name: "n", status: "active", weeks: [] }, 1, [])).toBeNull();
+  });
+
+  it("reports the current week within the program length", () => {
+    const summary = planProgressSummary(program(10, 4), 3, []);
+    expect(summary).toMatchObject({ weekNumber: 3, totalWeeks: 10, sessionsThisWeek: 4 });
+  });
+
+  it("clamps the week number into range", () => {
+    expect(planProgressSummary(program(10, 4), 99, [])?.weekNumber).toBe(10);
+    expect(planProgressSummary(program(10, 4), 0, [])?.weekNumber).toBe(1);
+  });
+
+  it("counts completed sessions matched by day into a percentage", () => {
+    const summary = planProgressSummary(program(10, 4), 3, [
+      { day: 1, completed_at: "2026-06-22T10:00:00Z" },
+      { day: 2, completed_at: "2026-06-23T10:00:00Z" },
+      { day: 3, completed_at: "2026-06-24T10:00:00Z" },
+      { day: 5, completed_at: "2026-06-25T10:00:00Z" }, // not a session day — ignored
+      { day: 4, completed_at: null }, // not completed — ignored
+    ]);
+    expect(summary).toMatchObject({ sessionsDoneThisWeek: 3, progressPct: 75 });
+  });
+});
+
+describe("planCardState", () => {
+  it("is none with no plan and no program", () => {
+    expect(planCardState(null, null, null)).toEqual({ kind: "none" });
+  });
+
+  it("is building while the delivery is queued or generating", () => {
+    expect(
+      planCardState({ status: "queued", kind: "initial", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
+    ).toEqual({ kind: "building", revision: false, expectedAt: "2026-06-25T18:00:00Z" });
+    expect(planCardState({ status: "generating", kind: "revision" }, program(10, 4), 3)).toMatchObject({
+      kind: "building",
+      revision: true,
+    });
+  });
+
+  it("is ready with program progress once delivered", () => {
+    const state = planCardState({ status: "ready", nutrition_markdown: "# Plan" }, program(10, 4), 3, []);
+    expect(state).toMatchObject({ kind: "ready", nutritionReady: true });
+    expect(state.kind === "ready" && state.progress?.weekNumber).toBe(3);
+  });
+
+  it("falls back to the program when delivery failed", () => {
+    expect(planCardState({ status: "failed" }, program(8, 3), 1)).toMatchObject({ kind: "ready" });
+    expect(planCardState({ status: "failed" }, null, null)).toEqual({ kind: "failed" });
+  });
+
+  it("is ready from a program alone with no delivery record", () => {
+    expect(planCardState(null, program(6, 3), 2)).toMatchObject({ kind: "ready", nutritionReady: false });
   });
 });

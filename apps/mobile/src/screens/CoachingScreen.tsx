@@ -180,6 +180,13 @@ export function CoachingScreen({
         entitlements={hubEntitlements}
         themeMode={themeMode}
         onImmersiveChange={onCoachingImmersiveChange}
+        program={me?.program ?? null}
+        currentWeek={me?.current_week ?? null}
+        planDelivery={planDelivery}
+        recentSessions={me?.recent_sessions}
+        onCompleteWorkout={onCompleteWorkout}
+        onRequestPlanChanges={onRequestPlanChanges}
+        onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={() => {
           refetchHub();
           onRefresh();

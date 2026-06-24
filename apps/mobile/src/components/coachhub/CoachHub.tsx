@@ -6,10 +6,13 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
-import { checkInBadgeLabel, liveBadgeLabel } from "../../lib/coachHub";
+import { checkInBadgeLabel, liveBadgeLabel, planCardState } from "../../lib/coachHub";
 import type { CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
+import type { CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { HubActionCard, type HubBadgeTone } from "./HubActionCard";
+import { HubPlanCard } from "./HubPlanCard";
+import { HubPlanScreen } from "./HubPlanScreen";
 import { CoachProfileMiniCard } from "./CoachProfileMiniCard";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
@@ -26,6 +29,14 @@ interface CoachHubProps {
   onViewCoachProfile?: (coach: { id: string; handle: string | null }) => void;
   /** Hide the floating tab bar while a full-screen hub sub-view is open. */
   onImmersiveChange?: (immersive: boolean) => void;
+  /** The member's current training plan, for the "Your Plan" card + detail. */
+  program?: CoachingProgram | null;
+  currentWeek?: number | null;
+  planDelivery?: CoachingPlanDelivery | null;
+  recentSessions?: { id: string; day?: number | null; completed_at: string | null }[];
+  onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
+  onRequestPlanChanges?: (request: string) => Promise<void>;
+  onDownloadNutrition?: () => void;
 }
 
 type SubView =
@@ -33,7 +44,8 @@ type SubView =
   | { name: "checkin" }
   | { name: "live" }
   | { name: "chat"; kind: CoachingChatKind }
-  | { name: "manage" };
+  | { name: "manage" }
+  | { name: "plan" };
 
 export function CoachHub({
   accessToken,
@@ -43,6 +55,13 @@ export function CoachHub({
   onOpenDiscover,
   onViewCoachProfile,
   onImmersiveChange,
+  program = null,
+  currentWeek = null,
+  planDelivery = null,
+  recentSessions,
+  onCompleteWorkout,
+  onRequestPlanChanges,
+  onDownloadNutrition,
 }: CoachHubProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -140,6 +159,23 @@ export function CoachHub({
       />
     );
   }
+  if (view.name === "plan") {
+    return (
+      <HubPlanScreen
+        themeMode={themeMode}
+        coachName={coachName}
+        program={program}
+        currentWeek={currentWeek}
+        planDelivery={planDelivery}
+        recentSessions={recentSessions}
+        onBack={goHub}
+        onRefresh={onRefresh}
+        onCompleteWorkout={onCompleteWorkout}
+        onRequestPlanChanges={onRequestPlanChanges}
+        onDownloadNutrition={onDownloadNutrition}
+      />
+    );
+  }
 
   const multiple = entitlements.length > 1;
   const checkIn = active.checkIn;
@@ -148,6 +184,10 @@ export function CoachHub({
   const liveTone: HubBadgeTone = live.status === "live" ? "live" : "neutral";
 
   const liveCta = computeLiveCta(live, () => setView({ name: "live" }));
+
+  // The "Your Plan" card only renders for the primary (first-selected) coach's
+  // plan data, which lives on the member payload rather than per-entitlement.
+  const planState = selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
 
   return (
     <ScrollView
@@ -189,6 +229,13 @@ export function CoachHub({
         </ScrollView>
       ) : null}
 
+      <HubPlanCard
+        themeMode={themeMode}
+        state={planState}
+        onViewPlan={() => setView({ name: "plan" })}
+        onCheckStatus={onRefresh}
+      />
+
       <HubActionCard
         themeMode={themeMode}
         icon="checkmark-circle-outline"
@@ -220,21 +267,24 @@ export function CoachHub({
         secondary={liveCta.secondary}
       />
 
-      <HubActionCard
-        themeMode={themeMode}
-        icon="people-outline"
-        title="Member Community"
-        body={`Chat with everyone inside ${coachName}'s coaching group. Ask questions, share progress, and talk with other members.`}
-        primary={{ label: "Open community →", onPress: () => openChat("community") }}
-      />
-
-      <HubActionCard
-        themeMode={themeMode}
-        icon="chatbubble-ellipses-outline"
-        title={`Message ${coachName}`}
-        body="Send private questions, form videos, nutrition questions, or personal updates directly to your coach."
-        primary={{ label: "Message coach →", onPress: () => openChat("direct") }}
-      />
+      <View style={s.twoUp}>
+        <HubLinkTile
+          themeMode={themeMode}
+          icon="chatbubble-ellipses-outline"
+          title={`Message ${coachName}`}
+          body="Form videos, nutrition, private questions."
+          linkLabel="Message coach"
+          onPress={() => openChat("direct")}
+        />
+        <HubLinkTile
+          themeMode={themeMode}
+          icon="people-outline"
+          title="Member Community"
+          body={`Chat with everyone in ${coachName}'s group.`}
+          linkLabel="Open community"
+          onPress={() => openChat("community")}
+        />
+      </View>
 
       <CoachProfileMiniCard
         themeMode={themeMode}
@@ -280,6 +330,48 @@ export function CoachHub({
         </Pressable>
       ) : null}
     </ScrollView>
+  );
+}
+
+/** Compact half-width tile used for the Message / Community two-up row. */
+function HubLinkTile({
+  themeMode,
+  icon,
+  title,
+  body,
+  linkLabel,
+  onPress,
+}: {
+  themeMode: ThemeMode;
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  body: string;
+  linkLabel: string;
+  onPress: () => void;
+}) {
+  const theme = getTheme(themeMode);
+  const s = createStyles(themeMode);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [s.tile, pressed ? s.tilePressed : null]}
+    >
+      <View style={s.tileIcon}>
+        <Ionicons name={icon} size={20} color={theme.colors.primary} />
+      </View>
+      <Text style={s.tileTitle} numberOfLines={2}>
+        {title}
+      </Text>
+      <Text style={s.tileBody} numberOfLines={2}>
+        {body}
+      </Text>
+      <View style={s.tileSpacer} />
+      <View style={s.tileLink}>
+        <Text style={s.tileLinkText}>{linkLabel}</Text>
+        <Ionicons name="arrow-forward" size={14} color={theme.colors.primary} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -341,6 +433,30 @@ function createStyles(mode: ThemeMode) {
     chipActive: { backgroundColor: c.primary, borderColor: c.primary },
     chipText: { fontFamily: F.semiBold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
     chipTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
+    twoUp: { flexDirection: "row", gap: 12 },
+    tile: {
+      flex: 1,
+      minHeight: 172,
+      borderRadius: theme.radii.large,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      padding: 16,
+    },
+    tilePressed: { opacity: 0.9 },
+    tileIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 11,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    tileTitle: { fontFamily: F.display, fontSize: 16, color: c.textPrimary, marginTop: 11, lineHeight: 19 },
+    tileBody: { fontFamily: F.regular, fontSize: 12.5, lineHeight: 17, color: c.textMuted, marginTop: 5 },
+    tileSpacer: { flex: 1 },
+    tileLink: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 12 },
+    tileLinkText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
     discover: {
       flexDirection: "row",
       alignItems: "center",

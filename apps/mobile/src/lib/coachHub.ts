@@ -4,6 +4,7 @@
  */
 
 import type { CoachingHubLive } from "./api";
+import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 
 export function checkInBadgeLabel(checkIn: {
   submittedThisWeek: boolean;
@@ -55,4 +56,125 @@ export function liveBadgeLabel(live: Pick<CoachingHubLive, "status" | "scheduled
     default:
       return "No live scheduled";
   }
+}
+
+// ─── Plan card (hub training-plan summary) ──────────────────────────────────
+
+type CompletedSession = { day?: number | null; completed_at: string | null };
+
+/** Progress through the member's current program week, from real data. */
+export interface PlanProgressSummary {
+  programName: string;
+  weekNumber: number;
+  totalWeeks: number;
+  sessionsThisWeek: number;
+  sessionsDoneThisWeek: number;
+  progressPct: number;
+}
+
+/**
+ * The state of the hub "Your Plan" card. `building` while the coach prepares it,
+ * `ready` once a program and/or nutrition plan exists, `failed` on a delivery
+ * error with nothing to show, and `none` when the member has no plan yet.
+ */
+export type PlanCardState =
+  | { kind: "none" }
+  | { kind: "building"; revision: boolean; expectedAt: string | null }
+  | { kind: "ready"; progress: PlanProgressSummary | null; nutritionReady: boolean }
+  | { kind: "failed" };
+
+/** "Thu, 6:00 PM" style ETA for a plan delivery estimate. */
+export function formatPlanEta(iso?: string | null): string | null {
+  if (!iso) {
+    return null;
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+/**
+ * Summarise progress through the current program week. Returns null when there
+ * is no program with weeks to report on. "Done" is counted from completed
+ * sessions whose day matches one of this week's training days.
+ */
+export function planProgressSummary(
+  program: CoachingProgram | null | undefined,
+  currentWeek: number | null | undefined,
+  recentSessions?: CompletedSession[],
+): PlanProgressSummary | null {
+  const weeks = program?.weeks ?? [];
+  if (!program || weeks.length === 0) {
+    return null;
+  }
+  const totalWeeks = weeks.length;
+  const weekNumber = Math.min(Math.max(currentWeek ?? 1, 1), totalWeeks);
+  const thisWeek = weeks[weekNumber - 1];
+  const allWorkouts = thisWeek?.workouts ?? [];
+  // Treat workouts with exercises as sessions; rest days (no exercises) don't count.
+  const sessions = allWorkouts.filter((w) => (w.exercises?.length ?? 0) > 0);
+  const sessionsThisWeek = sessions.length || allWorkouts.length;
+  const sessionDays = new Set(sessions.map((w, i) => w.day ?? i + 1));
+  const doneDays = new Set(
+    (recentSessions ?? [])
+      .filter((s) => Boolean(s.completed_at) && s.day != null && sessionDays.has(s.day))
+      .map((s) => s.day as number),
+  );
+  const sessionsDoneThisWeek = Math.min(doneDays.size, sessionsThisWeek);
+  const progressPct =
+    sessionsThisWeek > 0 ? Math.round((sessionsDoneThisWeek / sessionsThisWeek) * 100) : 0;
+
+  return {
+    programName: program.name,
+    weekNumber,
+    totalWeeks,
+    sessionsThisWeek,
+    sessionsDoneThisWeek,
+    progressPct,
+  };
+}
+
+/**
+ * Decide which state the hub plan card should show from the member payload.
+ * A queued/generating delivery wins (the coach is still working), otherwise we
+ * fall back to whatever program / nutrition is ready to view.
+ */
+export function planCardState(
+  plan: CoachingPlanDelivery | null | undefined,
+  program: CoachingProgram | null | undefined,
+  currentWeek: number | null | undefined,
+  recentSessions?: CompletedSession[],
+): PlanCardState {
+  const progress = planProgressSummary(program, currentWeek, recentSessions);
+
+  if (plan) {
+    if (plan.status === "queued" || plan.status === "generating") {
+      return {
+        kind: "building",
+        revision: plan.kind === "revision",
+        expectedAt: plan.deliver_at ?? null,
+      };
+    }
+    if (plan.status === "failed") {
+      // Prefer showing a real program over an error when one exists.
+      return progress ? { kind: "ready", progress, nutritionReady: false } : { kind: "failed" };
+    }
+    // ready / delivered
+    return { kind: "ready", progress, nutritionReady: Boolean(plan.nutrition_markdown) };
+  }
+
+  if (progress) {
+    return { kind: "ready", progress, nutritionReady: false };
+  }
+  return { kind: "none" };
 }
