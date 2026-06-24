@@ -70,8 +70,8 @@ export function CreatorProfileConversionSections({
         {conversion.trustSignals.length > 0 ? (
           <View style={styles.trustSignalList}>
             {conversion.trustSignals.map((signal) => (
-              <View key={signal} style={styles.trustSignalRow}>
-                <Ionicons color={theme.colors.primary} name="checkmark-circle" size={16} />
+              <View key={signal} style={styles.trustSignalChip}>
+                <Ionicons color={theme.colors.primary} name="shield-checkmark" size={13} />
                 <Text style={styles.trustSignalText}>{signal}</Text>
               </View>
             ))}
@@ -280,19 +280,25 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       textAlign: "right",
     },
     trustSignalList: {
-      marginTop: 12,
+      flexDirection: "row",
+      flexWrap: "wrap",
       gap: 8,
     },
-    trustSignalRow: {
+    trustSignalChip: {
       flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 8,
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
     },
     trustSignalText: {
-      flex: 1,
       color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: 13,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
