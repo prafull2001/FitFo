@@ -7,8 +7,10 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 
 import { join2on1Presale } from "@/lib/coachingApi";
@@ -39,12 +41,40 @@ const COACHES = [
   },
 ] as const;
 
-// What the 2:1 program includes, shown as a quick value list on the hero.
+// What you actually get with 2:1 coaching — the core value props, kept to three
+// concrete outcomes so the offer reads clearly.
 const INCLUDED = [
-  "Weekly 1:1 video calls",
-  "Daily check-ins",
-  "Fully custom programming",
-  "Form reviews on every lift",
+  "A custom training plan built by Jacob + Nuno",
+  "Form feedback and weekly adjustments",
+  "Direct coaching support to keep you accountable",
+] as const;
+
+// Who this coaching is actually for — physique/hypertrophy niche. Shown as an
+// auto-scrolling marquee so it reads as a lively list of who fits.
+const AUDIENCE = [
+  "Building an aesthetic physique",
+  "Hypertrophy & muscle gain",
+  "Cuts, bulks & recomps",
+  "Stage / photoshoot prep",
+  "Lean bulking done right",
+  "Bringing up weak points",
+] as const;
+
+// The three steps from applying to getting coached — keeps the "what happens
+// after I sign up?" question answered right on the page.
+const STEPS = [
+  {
+    title: "Apply free",
+    body: "Add your name and number. Takes 30 seconds.",
+  },
+  {
+    title: "Get approved",
+    body: "We text you when a spot opens.",
+  },
+  {
+    title: "Start training",
+    body: "Pay the $100 deposit and start with both coaches.",
+  },
 ] as const;
 
 // Country dialing codes for the presale phone field. We submit E.164
@@ -100,6 +130,98 @@ const COUNTRIES: Country[] = [
   { code: "TH", name: "Thailand", dial: "66", flag: "🇹🇭" },
   { code: "VN", name: "Vietnam", dial: "84", flag: "🇻🇳" },
 ];
+
+// Reveal-on-scroll: toggles the `is-in` class the first time the element
+// enters the viewport, driving the `.fo-reveal` CSS transition. Reduced-motion
+// is handled in CSS, so there's no synchronous state work here.
+function useInView<T extends HTMLElement = HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const id = requestAnimationFrame(() => setInView(true));
+      return () => cancelAnimationFrame(id);
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            setInView(true);
+            io.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.18, rootMargin: "0px 0px -8% 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return { ref, inView };
+}
+
+// Generic wrapper that reveals its children on scroll. Merges in any extra
+// style so it can wrap already-styled blocks without clobbering them.
+function Reveal({
+  children,
+  delay = 0,
+  className,
+  style,
+}: {
+  children: ReactNode;
+  delay?: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const { ref, inView } = useInView<HTMLDivElement>();
+  return (
+    <div
+      ref={ref}
+      className={`fo-reveal${inView ? " is-in" : ""}${className ? ` ${className}` : ""}`}
+      style={{ transitionDelay: `${delay}s`, ...style }}
+    >
+      {children}
+    </div>
+  );
+}
+
+// A single timeline step that reveals on scroll, staggered by its index.
+function StepItem({
+  step,
+  index,
+}: {
+  step: (typeof STEPS)[number];
+  index: number;
+}) {
+  const { ref, inView } = useInView<HTMLLIElement>();
+  return (
+    <li
+      ref={ref}
+      className={`fo-reveal relative flex gap-4 pb-7 last:pb-0${inView ? " is-in" : ""}`}
+      style={{ transitionDelay: `${index * 0.1}s` }}
+    >
+      <span
+        className="relative z-[1] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-[#0a0604]"
+        style={{
+          background: "#ff5a14",
+          boxShadow: "0 8px 24px -8px rgba(255,90,20,.8)",
+        }}
+      >
+        {index + 1}
+      </span>
+      <div className="pt-1">
+        <h3 className="text-[16px] font-bold text-[#f5f5f4]">{step.title}</h3>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+          {step.body}
+        </p>
+      </div>
+    </li>
+  );
+}
 
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
@@ -178,7 +300,7 @@ export function TwoOnOnePresale({
             <span className="flex flex-col leading-none">
               <span
                 className="text-base font-bold tracking-[-0.01em] text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
+                style={{ fontFamily: "var(--font-sans)" }}
               >
                 FitFo
               </span>
@@ -191,7 +313,7 @@ export function TwoOnOnePresale({
       </header>
 
       {/* HERO */}
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-[1080px] flex-col items-center justify-center px-6 pb-12 pt-[104px] text-center">
+      <main className="relative z-10 mx-auto flex min-h-screen max-w-[1080px] flex-col items-center justify-center px-6 pb-[64px] pt-[68px] text-center">
         <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
           <span
             className="h-2 w-2 rounded-full bg-[#ff6a2c]"
@@ -201,11 +323,13 @@ export function TwoOnOnePresale({
         </span>
 
         <h1
-          className="fo-2o1-rise mt-5 text-[clamp(2.4rem,6.2vw,4.6rem)] font-bold leading-[0.94] tracking-[-0.04em] text-[#f7f6f5]"
+          className="fo-2o1-rise mt-3 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.02] tracking-[-0.03em] text-[#f7f6f5]"
           style={{ fontFamily: DISPLAY_FONT, animationDelay: "0.06s" }}
         >
           <span className="block">Two coaches.</span>
-          <span className="fo-2o1-gradient-text block">One mission: you.</span>
+          <span className="fo-2o1-gradient-text block pb-[0.08em]">
+            One mission: you.
+          </span>
         </h1>
 
         <p
@@ -213,9 +337,9 @@ export function TwoOnOnePresale({
           style={{ animationDelay: "0.12s", textWrap: "pretty" }}
         >
           <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
-          <strong className="font-bold text-[#e7e5e4]">Nuno</strong> in your
-          corner, building your plan, breaking down every lift, and holding you
-          to it. Every single day.
+          <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
+          your training plan, review your progress, and keep you accountable
+          every week.
         </p>
 
         {/* duo composition */}
@@ -237,7 +361,7 @@ export function TwoOnOnePresale({
             <CoachCard key={coach.name} coach={coach} priority={i === 0} />
           ))}
 
-          {/* × badge sits between the two cards via absolute centering */}
+          {/* + badge sits between the two cards via absolute centering */}
           <div
             className="absolute left-1/2 top-1/2 z-[3] flex h-[clamp(46px,6vw,62px)] w-[clamp(46px,6vw,62px)] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full backdrop-blur-md"
             style={{
@@ -268,79 +392,173 @@ export function TwoOnOnePresale({
                 backgroundClip: "text",
               }}
             >
-              ×
+              +
             </span>
           </div>
         </div>
 
         {/* more coaches coming */}
-        <p
-          className="fo-2o1-rise mt-[22px] max-w-[460px] text-[13.5px] font-medium text-[#a1a1aa]"
-          style={{ animationDelay: "0.2s" }}
-        >
-          More of your favorite coaches are joining the team, including{" "}
-          <span className="font-semibold text-[#e7e5e4]">Jesse Wilson</span>.
-        </p>
-
-        {/* CTA */}
-        <button
-          type="button"
-          onClick={openModal}
-          className="cta-lift group relative mt-[42px] inline-flex h-[88px] items-center justify-center overflow-hidden rounded-full px-[clamp(48px,8vw,84px)] text-[clamp(22px,2.6vw,28px)] font-semibold tracking-[-0.01em] text-[#0a0604] transition hover:-translate-y-[3px]"
-          style={{
-            fontFamily: DISPLAY_FONT,
-            background: "#ff5a14",
-            boxShadow: "0 24px 64px -14px rgba(255,90,20,.95)",
-          }}
+        <div
+          className="fo-2o1-pulse mt-[30px] inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]"
         >
           <span
-            aria-hidden
-            className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+            className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
+            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
           />
-          <span className="relative z-[1]">Sign up for presale</span>
-        </button>
-
-        {/* pricing note */}
-        <p
-          className="fo-2o1-rise mt-[18px] text-[13.5px] text-[#a1a1aa]"
-          style={{ animationDelay: "0.21s" }}
-        >
-          $0 to join the presale ·{" "}
-          <span className="font-semibold text-[#ff8a4c]">$100 upon commitment</span> locks your
-          spot
-        </p>
-
-        {/* stats */}
-        <div className="fo-2o1-rise mt-[34px] flex items-center justify-center gap-[clamp(20px,4vw,48px)]">
-          <Stat value="2:1" label="coaches per client" countTo={2} />
-          <span className="h-8 w-px bg-white/10" />
-          <Stat value="24/7" label="direct access" />
-          <span className="h-8 w-px bg-white/10" />
-          <Stat value="$0" label="to join presale" />
+          <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
+          <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
         </div>
 
-        {/* what's included */}
-        <ul
-          className="fo-2o1-rise mt-[30px] flex max-w-[640px] flex-wrap items-center justify-center gap-x-[clamp(16px,3vw,26px)] gap-y-2.5"
+        {/* what you get */}
+        <div
+          className="fo-2o1-rise mt-[34px] w-full max-w-[440px] rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-[clamp(20px,4vw,26px)] text-left"
           style={{ animationDelay: "0.24s" }}
         >
-          {INCLUDED.map((item) => (
-            <li
-              key={item}
-              className="flex items-center gap-2 text-[13.5px] font-medium text-[#c4c4c8]"
-            >
-              <span
-                aria-hidden
-                className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-black text-[#0a0604]"
-                style={{ background: "#ff5a14" }}
+          <p className="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
+            What you get
+          </p>
+          <ul className="grid gap-3">
+            {INCLUDED.map((item) => (
+              <li
+                key={item}
+                className="flex items-start gap-3 text-[14.5px] font-medium leading-snug text-[#d4d4d8]"
               >
-                ✓
-              </span>
-              {item}
-            </li>
-          ))}
-        </ul>
+                <span
+                  aria-hidden
+                  className="mt-[2px] flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full text-[11px] font-black text-[#0a0604]"
+                  style={{ background: "#ff5a14" }}
+                >
+                  ✓
+                </span>
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
       </main>
+
+      {/* HOW IT WORKS + WHAT HAPPENS NEXT */}
+      <section className="relative z-10 mx-auto w-full max-w-[640px] px-6 pb-[180px]">
+        <Reveal className="text-center">
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+            How it works
+          </p>
+          <h2
+            className="mt-2 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+            style={{ fontFamily: DISPLAY_FONT }}
+          >
+            Three steps to start
+          </h2>
+        </Reveal>
+
+        {/* steps — connected timeline */}
+        <ol className="relative mx-auto mt-9 max-w-[420px]">
+          <span
+            aria-hidden
+            className="absolute bottom-[28px] left-[19px] top-[14px] w-px"
+            style={{
+              background:
+                "linear-gradient(180deg, #ff5a14 0%, rgba(255,90,20,.35) 60%, transparent 100%)",
+            }}
+          />
+          {STEPS.map((step, i) => (
+            <StepItem key={step.title} step={step} index={i} />
+          ))}
+        </ol>
+
+        {/* deposit — highlighted gradient callout */}
+        <Reveal delay={0.05}>
+          <div
+            className="relative mt-12 overflow-hidden rounded-[22px] p-[clamp(22px,4vw,30px)] text-center"
+            style={{
+              border: "1px solid rgba(255,138,76,.3)",
+              background:
+                "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
+              boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
+            }}
+          >
+            <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+              🔒 The deposit
+            </span>
+            <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15.5px,2.2vw,18px)] font-semibold leading-snug text-[#f5f5f4]">
+              Free to apply. Pay the{" "}
+              <span className="text-[#ff8a4c]">$100 deposit</span> only if you
+              commit. It goes toward coaching.
+            </p>
+          </div>
+        </Reveal>
+
+        {/* who it's for — animated horizontal marquee */}
+        <Reveal delay={0.05} className="mt-10">
+          <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
+            Who it&apos;s for
+          </p>
+          <div
+            className="fo-marquee group relative mt-4 overflow-hidden"
+            style={{
+              maskImage:
+                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+              WebkitMaskImage:
+                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+            }}
+          >
+            <div className="fo-marquee-track flex w-max">
+              {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
+                <span
+                  key={`${tag}-${i}`}
+                  className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={0.05}>
+          <p className="mt-10 text-center font-bold text-[12.5px] text-[#ffffff]">
+            Spots are limited.
+          </p>
+        </Reveal>
+      </section>
+
+      {/* sticky CTA bar — frosted glass */}
+      <div
+        className="fixed inset-x-0 bottom-0 z-40 px-5 pb-[max(18px,env(safe-area-inset-bottom))] pt-[18px]"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
+          backdropFilter: "blur(32px) saturate(190%)",
+          WebkitBackdropFilter: "blur(32px) saturate(190%)",
+          borderTop: "1px solid rgba(255,255,255,.12)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255,255,255,.12), 0 -18px 44px -28px rgba(0,0,0,.7)",
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-[460px] flex-col items-center gap-2.5">
+          <button
+            type="button"
+            onClick={openModal}
+            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px]"
+            style={{
+              fontFamily: "var(--font-sans)",
+              background: "#ff5a14",
+              boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+            }}
+          >
+            <span
+              aria-hidden
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+            />
+            <span className="relative z-[1]">Apply for 2:1 Coaching</span>
+          </button>
+          <p className="text-center text-[12px] leading-relaxed text-[#a1a1aa]">
+            Free to apply.{" "}
+            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span>{" "}
+            only if you commit after approval.
+          </p>
+        </div>
+      </div>
 
       {modalOpen ? <PresaleModal onClose={closeModal} source={source} /> : null}
     </div>
@@ -424,51 +642,10 @@ function CoachCard({
   );
 }
 
-function Stat({
-  value,
-  label,
-  countTo,
-}: {
-  value: string;
-  label: string;
-  countTo?: number;
-}) {
-  // For "2:1" we count the leading number up on mount; everything else is static.
-  const [display, setDisplay] = useState(countTo != null ? "0" : value);
-
-  useEffect(() => {
-    if (countTo == null) return;
-    const dur = 1000;
-    const start = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / dur);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setDisplay(value.replace(/^\d+/, String(Math.round(countTo * eased))));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [countTo, value]);
-
-  return (
-    <div>
-      <div
-        className="text-[clamp(26px,3vw,34px)] font-bold tracking-[-0.02em] text-[#f5f5f4]"
-        style={{ fontFamily: DISPLAY_FONT }}
-      >
-        {display}
-      </div>
-      <div className="mt-[5px] text-[11.5px] font-medium text-[#71717a]">
-        {label}
-      </div>
-    </div>
-  );
-}
-
 function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
   const [name, setName] = useState("");
   const [countryCode, setCountryCode] = useState("US");
+  const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -504,8 +681,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-6 backdrop-blur-md"
-      style={{ background: "rgba(3,2,4,.8)" }}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-6 backdrop-blur-xl"
+      style={{ background: "rgba(3,2,4,.6)" }}
       role="dialog"
       aria-modal="true"
     >
@@ -525,11 +702,15 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         />
 
         <div
-          className="fo-2o1-modal-in relative z-[1] overflow-hidden rounded-[26px] p-[clamp(26px,5vw,38px)] backdrop-blur-[28px]"
+          className="fo-2o1-modal-in relative z-[1] overflow-hidden rounded-[26px] p-[clamp(26px,5vw,38px)]"
           style={{
-            border: "1px solid rgba(255,255,255,.13)",
-            background: "rgba(14,11,12,.95)",
-            boxShadow: "0 50px 110px -34px rgba(0,0,0,.9)",
+            border: "1px solid rgba(255,255,255,.14)",
+            background:
+              "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
+            backdropFilter: "blur(40px) saturate(185%)",
+            WebkitBackdropFilter: "blur(40px) saturate(185%)",
+            boxShadow:
+              "inset 0 1px 0 rgba(255,255,255,.12), 0 50px 110px -34px rgba(0,0,0,.9)",
           }}
         >
           <button
@@ -549,18 +730,18 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
                 <span className="text-sm">✦</span>
                 <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
-                  Reserve your spot
+                  Free to apply
                 </span>
               </div>
               <h2
                 className="mt-[11px] text-[clamp(24px,6vw,31px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                Join the 2:1 presale
+                Apply for 2:1 Coaching
               </h2>
               <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
-                Drop your name and number. We&apos;ll text you the moment doors
-                open, and you lock in the founding rate.
+                Add your name and number to apply. It&apos;s free — we&apos;ll
+                text you the moment your spot opens.
               </p>
 
               <div className="mt-[22px] grid gap-3">
@@ -571,26 +752,20 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   autoComplete="name"
                   className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                 />
-                <div className="relative">
-                  <select
-                    value={countryCode}
-                    onChange={(e) => setCountryCode(e.target.value)}
-                    aria-label="Country"
-                    className="h-[54px] w-full appearance-none rounded-[14px] border border-white/[0.12] bg-white/[0.03] pl-[18px] pr-[40px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
-                  >
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code} className="bg-[#0e0b0c] text-[#f5f5f4]">
-                        {c.flag} {c.name} (+{c.dial})
-                      </option>
-                    ))}
-                  </select>
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute right-[16px] top-1/2 -translate-y-1/2 text-[10px] text-[#a1a1aa]"
-                  >
+                <button
+                  type="button"
+                  onClick={() => setCountryOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-label={`Country: ${country.name}`}
+                  className="flex h-[54px] w-full items-center justify-center gap-2 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary"
+                >
+                  <span className="text-[17px] leading-none">{country.flag}</span>
+                  <span className="truncate">{country.name}</span>
+                  <span className="text-[#a1a1aa]">(+{country.dial})</span>
+                  <span aria-hidden className="ml-0.5 text-[9px] text-[#a1a1aa]">
                     ▼
                   </span>
-                </div>
+                </button>
                 <div className="relative">
                   <span className="pointer-events-none absolute left-[18px] top-1/2 -translate-y-1/2 text-[15px] font-medium text-[#a1a1aa]">
                     +{country.dial}
@@ -614,8 +789,9 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               <button
                 type="submit"
                 disabled={status === "loading"}
-                className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-[#0a0604] transition hover:-translate-y-0.5 disabled:opacity-70"
+                className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-70"
                 style={{
+                  fontFamily: "var(--font-sans)",
                   background: "#ff5a14",
                   boxShadow: "0 16px 44px -12px rgba(255,90,20,.85)",
                 }}
@@ -625,14 +801,143 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
                 />
                 <span className="relative z-[1]">
-                  {status === "loading" ? "Reserving…" : "Reserve my spot"}
+                  {status === "loading" ? "Submitting…" : "Apply for free"}
                 </span>
               </button>
 
-              <p className="mt-[13px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#71717a]">
-                🔒 $0 today · $100 upon commitment locks your spot.
+              <p className="mt-[14px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#a1a1aa]">
+                🔒 Free to apply · $100 deposit only if you commit after
+                approval.
+              </p>
+              <p className="mt-[6px] text-[11.5px] leading-relaxed text-[#71717a]">
+                No spam, just one text when your spot opens. Reply STOP anytime.
               </p>
             </form>
+          )}
+        </div>
+      </div>
+
+      {countryOpen ? (
+        <CountryPicker
+          selected={country}
+          onSelect={(code) => {
+            setCountryCode(code);
+            setCountryOpen(false);
+          }}
+          onClose={() => setCountryOpen(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CountryPicker({
+  selected,
+  onSelect,
+  onClose,
+}: {
+  selected: Country;
+  onSelect: (code: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? COUNTRIES.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.dial.includes(q.replace("+", "")),
+      )
+    : COUNTRIES;
+
+  return (
+    <div
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      className="fixed inset-0 z-[70] flex items-center justify-center p-6 backdrop-blur-md"
+      style={{ background: "rgba(3,2,4,.5)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Select your country"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="fo-2o1-modal-in flex max-h-[72vh] w-full max-w-[420px] flex-col overflow-hidden rounded-[22px]"
+        style={{
+          border: "1px solid rgba(255,255,255,.14)",
+          background:
+            "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.78) 22%, rgba(16,12,14,.92) 100%)",
+          backdropFilter: "blur(40px) saturate(185%)",
+          WebkitBackdropFilter: "blur(40px) saturate(185%)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255,255,255,.12), 0 50px 110px -34px rgba(0,0,0,.9)",
+        }}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 pt-5">
+          <h3
+            className="text-[15px] font-bold text-[#f5f5f4]"
+            style={{ fontFamily: "var(--font-sans)" }}
+          >
+            Select your country
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-sm text-[#a1a1aa] transition hover:bg-white/[0.12] hover:text-white"
+            style={{ background: "rgba(255,255,255,.06)" }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="px-5 pb-3 pt-3">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            autoFocus
+            placeholder="Search country or code"
+            className="h-[46px] w-full rounded-[12px] border border-white/[0.12] bg-white/[0.04] px-4 text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.07]"
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          {filtered.length === 0 ? (
+            <p className="px-3 py-6 text-center text-[14px] text-[#71717a]">
+              No countries match &ldquo;{query}&rdquo;.
+            </p>
+          ) : (
+            filtered.map((c) => {
+              const sel = c.code === selected.code;
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => onSelect(c.code)}
+                  className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-3 text-left text-[15px] transition ${
+                    sel
+                      ? "bg-primary/15 text-white"
+                      : "text-[#d4d4d8] hover:bg-white/[0.06]"
+                  }`}
+                >
+                  <span className="text-[18px] leading-none">{c.flag}</span>
+                  <span className="flex-1 truncate">{c.name}</span>
+                  <span className="text-[13.5px] text-[#a1a1aa]">+{c.dial}</span>
+                  {sel ? <span className="text-primary">✓</span> : null}
+                </button>
+              );
+            })
           )}
         </div>
       </div>
@@ -659,7 +964,7 @@ function Confirmation({ onDone }: { onDone: () => void }) {
         </span>
       </div>
       <p className="text-[11.5px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
-        You&apos;re in
+        Application received
       </p>
       <h2
         className="mt-2.5 text-[clamp(26px,6vw,34px)] font-bold leading-[1.04] tracking-[-0.02em] text-[#f5f5f4]"
@@ -668,8 +973,8 @@ function Confirmation({ onDone }: { onDone: () => void }) {
         You&apos;re on the list.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
-        We&apos;ll text you the second 2:1 Coaching opens. You&apos;re first in
-        line for the founding rate.
+        We&apos;ll text you the moment your 2:1 spot opens. No payment until you
+        commit after approval.
       </p>
       <button
         type="button"
