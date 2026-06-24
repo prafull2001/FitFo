@@ -195,6 +195,9 @@ function normalizeApiErrorMessage(message: string): string {
   if (/free plan|within this week on the free plan|maxed out your imported workouts/i.test(message)) {
     return "Fitfo could not complete that request because the API is out of date. Please try again after the app updates.";
   }
+  if (message === "chat_unavailable") {
+    return "Messaging isn't available right now. Check-ins and live calls still work.";
+  }
   return message;
 }
 

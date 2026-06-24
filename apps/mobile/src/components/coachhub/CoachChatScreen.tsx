@@ -12,6 +12,21 @@ import {
 } from "../../lib/api";
 import { HubScreenHeader } from "./HubScreenHeader";
 
+const CHAT_ERROR_MESSAGES: Record<string, string> = {
+  chat_unavailable:
+    "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
+  no_entitlement: "You don't have access to this coach's messaging.",
+  not_linked: "Link your coaching account before opening chat.",
+  client_not_linked: "Your coaching account isn't fully linked yet. Try again in a moment.",
+};
+
+function formatCoachChatError(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return CHAT_ERROR_MESSAGES[error.message.trim()] ?? error.message;
+  }
+  return "Couldn't open chat. Try again.";
+}
+
 export type ChatKind = "community" | "direct";
 
 interface CoachChatScreenProps {
@@ -113,7 +128,7 @@ export function CoachChatScreen({
       })
       .catch((e: unknown) => {
         if (!cancelled) {
-          setError(e instanceof Error && e.message ? e.message : "Couldn't open chat. Try again.");
+          setError(formatCoachChatError(e));
         }
       });
 

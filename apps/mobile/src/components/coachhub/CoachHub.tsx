@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -8,6 +8,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { checkInBadgeLabel, liveBadgeLabel } from "../../lib/coachHub";
 import type { CoachingHubEntitlement } from "../../lib/api";
+import { getClientChatConfig } from "../../lib/api";
 import { HubActionCard, type HubBadgeTone } from "./HubActionCard";
 import { CoachProfileMiniCard } from "./CoachProfileMiniCard";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
@@ -45,10 +46,36 @@ export function CoachHub({
 
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<SubView>({ name: "hub" });
+  const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getClientChatConfig(accessToken)
+      .then((config) => {
+        if (!cancelled) setChatEnabled(config.enabled);
+      })
+      .catch(() => {
+        if (!cancelled) setChatEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
   const coachName = active.coach.name ?? "Your coach";
   const coachId = active.coach.id;
+
+  const openChat = (kind: ChatKind) => {
+    if (chatEnabled === false) {
+      Alert.alert(
+        "Messaging unavailable",
+        "Chat isn't configured on this server yet. Weekly check-ins and live calls still work.",
+      );
+      return;
+    }
+    setView({ name: "chat", kind });
+  };
 
   const goHub = () => setView({ name: "hub" });
 
@@ -184,7 +211,7 @@ export function CoachHub({
         icon="people-outline"
         title="Member Community"
         body={`Chat with everyone inside ${coachName}'s coaching group. Ask questions, share progress, and talk with other members.`}
-        primary={{ label: "Open community →", onPress: () => setView({ name: "chat", kind: "community" }) }}
+        primary={{ label: "Open community →", onPress: () => openChat("community") }}
       />
 
       <HubActionCard
@@ -192,7 +219,7 @@ export function CoachHub({
         icon="chatbubble-ellipses-outline"
         title={`Message ${coachName}`}
         body="Send private questions, form videos, nutrition questions, or personal updates directly to your coach."
-        primary={{ label: "Message coach →", onPress: () => setView({ name: "chat", kind: "direct" }) }}
+        primary={{ label: "Message coach →", onPress: () => openChat("direct") }}
       />
 
       <CoachProfileMiniCard
