@@ -18,7 +18,9 @@ import {
   listChatRooms,
   type CoachChatConfig,
   type CoachChatRoom,
+  type CohortClient,
 } from "@/lib/coachingApi";
+import { ClientRosterPicker } from "./ClientRosterPicker";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -34,7 +36,13 @@ const ROOM_TYPE_OPTIONS: { value: CoachChatRoom["room_type"]; label: string; hin
   { value: "announcement", label: "Announcement", hint: "You post, clients read" },
 ];
 
-export function CoachMessagesPanel() {
+export function CoachMessagesPanel({
+  clients,
+  onAddClient,
+}: {
+  clients: CohortClient[];
+  onAddClient?: () => void;
+}) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
   const [rooms, setRooms] = useState<CoachChatRoom[]>([]);
@@ -77,11 +85,15 @@ export function CoachMessagesPanel() {
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
 
   const handleCreate = useCallback(
-    async (name: string, roomType: CoachChatRoom["room_type"]) => {
+    async (name: string, roomType: CoachChatRoom["room_type"], clientIds: string[]) => {
       setCreating(true);
       setError(null);
       try {
-        const { room } = await createChatRoom({ name, room_type: roomType });
+        const { room } = await createChatRoom({
+          name,
+          room_type: roomType,
+          client_id: clientIds[0] ?? undefined,
+        });
         setRooms((prev) => [room, ...prev]);
         setActiveRoomId(room.id);
         setShowCreate(false);
@@ -230,7 +242,9 @@ export function CoachMessagesPanel() {
 
       {showCreate ? (
         <CreateChatModal
+          clients={clients}
           creating={creating}
+          onAddClient={onAddClient}
           onClose={() => setShowCreate(false)}
           onCreate={handleCreate}
         />
@@ -240,16 +254,23 @@ export function CoachMessagesPanel() {
 }
 
 function CreateChatModal({
+  clients,
   creating,
+  onAddClient,
   onClose,
   onCreate,
 }: {
+  clients: CohortClient[];
   creating: boolean;
+  onAddClient?: () => void;
   onClose: () => void;
-  onCreate: (name: string, roomType: CoachChatRoom["room_type"]) => void;
+  onCreate: (name: string, roomType: CoachChatRoom["room_type"], clientIds: string[]) => void;
 }) {
   const [name, setName] = useState("");
   const [roomType, setRoomType] = useState<CoachChatRoom["room_type"]>("group");
+  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
+
+  const showClientPicker = roomType === "group";
 
   return (
     <div
@@ -257,7 +278,7 @@ function CreateChatModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-2xl border border-border-soft bg-bg p-6 shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-soft bg-bg p-6 shadow-2xl">
         <h2 className="text-[18px] font-semibold text-text-primary">New chat</h2>
         <p className="mt-1 text-[13px] text-text-secondary">
           Create a room your clients can join and message you in.
@@ -272,7 +293,7 @@ function CreateChatModal({
           className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
         />
 
-        <div className="mt-4 space-y-2">
+        <div className="mt-4 space-y-2 overflow-y-auto pr-1">
           {ROOM_TYPE_OPTIONS.map((opt) => (
             <button
               key={opt.value}
@@ -297,6 +318,34 @@ function CreateChatModal({
           ))}
         </div>
 
+        {showClientPicker ? (
+          <div className="mt-5">
+            <div className="flex items-center justify-between gap-3">
+              <label className="text-[13px] font-medium text-text-primary">Add clients</label>
+              {onAddClient ? (
+                <button
+                  type="button"
+                  onClick={onAddClient}
+                  className="text-[12.5px] font-medium text-primary hover:underline"
+                >
+                  Add new client
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[12.5px] text-text-muted">
+              Search or scroll through your roster to include clients in this group.
+            </p>
+            <div className="mt-3">
+              <ClientRosterPicker
+                clients={clients}
+                selectedIds={selectedClientIds}
+                onChange={setSelectedClientIds}
+                emptyMessage="No clients yet. Add someone to your roster first."
+              />
+            </div>
+          </div>
+        ) : null}
+
         <div className="mt-6 flex justify-end gap-2.5">
           <button
             type="button"
@@ -308,7 +357,7 @@ function CreateChatModal({
           <button
             type="button"
             disabled={creating || !name.trim()}
-            onClick={() => onCreate(name.trim(), roomType)}
+            onClick={() => onCreate(name.trim(), roomType, selectedClientIds)}
             className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {creating ? <Loader2 className="animate-spin" size={15} /> : null}

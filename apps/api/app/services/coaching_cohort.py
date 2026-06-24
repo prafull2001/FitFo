@@ -23,7 +23,7 @@ from app.services.coaching_db import get_coaching_supabase
 ROSTER_COLS = (
     "id, name, preferred_name, email, phone, status, is_founder, source, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
-    "tier_changed_at, intake_completed_at, instagram_handle, goal_statement"
+    "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id"
 )
 
 # Secondary arrays the full hydrator returns — stubbed (stable shape) until ported.

@@ -967,7 +967,7 @@ export function CoachOnboarding({
                 </Field>
                 <p className="text-[13px] leading-relaxed text-text-muted">
                   Clients pay this to get coaching from you inside the FitFo app.
-                  You&apos;ll build the workouts separately in Programs.
+                  Workout plans are generated automatically from their intake.
                 </p>
               </StepShell>
             ) : null}

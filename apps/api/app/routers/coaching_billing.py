@@ -360,10 +360,21 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
     # finalize it synchronously from the Stripe session so the buyer is linked
     # to their FitFo account (when they entered a @username) and unlocked
     # without waiting on webhook delivery. Idempotent with the webhook.
-    if ent is None or not ent.get("claim_code"):
+    # Also retry a previously-created but unlinked entitlement. This covers a
+    # transient roster-link failure (for example, a schema migration rolling
+    # out just after payment) without requiring the buyer to pay again or find
+    # and re-enter a claim code.
+    if ent is None or not ent.get("claim_code") or not ent.get("profile_id"):
         try:
             session = stripe_billing.retrieve_checkout_session(session_id)
-            if session is not None:
+            if session is not None and (
+                ent is None
+                or not ent.get("claim_code")
+                or bool(
+                    (session.get("metadata") or {}).get("fitfo_profile_id")
+                    or (session.get("metadata") or {}).get("fitfo_username")
+                )
+            ):
                 from app.services.coaching_webhook_handlers import (
                     fulfill_checkout_session,
                 )

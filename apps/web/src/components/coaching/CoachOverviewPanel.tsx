@@ -222,11 +222,13 @@ export function CoachOverviewPanel({
   stats,
   onPick,
   onViewAllClients,
+  onAddClient,
 }: {
   overview: CohortOverview;
   stats: CohortOverview["stats"] | undefined;
   onPick: (c: CohortClient) => void;
   onViewAllClients: () => void;
+  onAddClient: () => void;
 }) {
   const [filter, setFilter] = useState<ClientFilter>("all");
   const [search, setSearch] = useState("");
@@ -397,9 +399,8 @@ export function CoachOverviewPanel({
             </div>
             <button
               type="button"
-              disabled
-              title="Client invites coming soon"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black opacity-60"
+              onClick={onAddClient}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright"
             >
               <Plus size={16} />
               Add client

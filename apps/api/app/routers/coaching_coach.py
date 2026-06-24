@@ -73,6 +73,11 @@ class LinkClientRequest(BaseModel):
     profile_id: Optional[str] = None
 
 
+class CreateClientRequest(BaseModel):
+    username: Optional[str] = Field(default=None, max_length=40)
+    profile_id: Optional[str] = None
+
+
 class CoachSelfUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     email: Optional[str] = Field(default=None, min_length=3, max_length=320)
@@ -737,6 +742,31 @@ def update_program(
 
 
 # ─── Link a client to a FitFo app account ───────────────────────────────
+
+
+@router.post("/clients", status_code=201)
+def create_client(
+    body: CreateClientRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    if not body.username and not body.profile_id:
+        raise HTTPException(status_code=400, detail="username or profile_id required")
+    try:
+        return coaching_client.create_client_for_coach(
+            str(coach["id"]),
+            username=body.username,
+            profile_id=body.profile_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc) or "profile_not_found") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc) or "profile_already_linked") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not add client: {exc}") from exc
 
 
 @router.get("/profiles/search")

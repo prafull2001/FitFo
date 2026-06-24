@@ -788,6 +788,7 @@ export interface CohortClient {
   name: string | null;
   preferred_name: string | null;
   email: string | null;
+  profile_id?: string | null;
   status: string | null;
   tier: string | null;
   created_at: string | null;
@@ -1071,6 +1072,16 @@ export function searchFitfoProfiles(q: string): Promise<{ results: ProfileSearch
   return request<{ results: ProfileSearchResult[] }>(
     `/profiles/search?q=${encodeURIComponent(q)}`,
     { auth: "coach" },
+  );
+}
+
+export function createCoachClient(body: {
+  username?: string;
+  profile_id?: string;
+}): Promise<{ id: string; profile_id: string; linked_username: string | null }> {
+  return request<{ id: string; profile_id: string; linked_username: string | null }>(
+    `/clients`,
+    { auth: "coach", method: "POST", body },
   );
 }
 

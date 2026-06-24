@@ -13,7 +13,6 @@ import {
 import {
   Bell,
   Camera,
-  Dumbbell,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -26,6 +25,7 @@ import {
 } from "lucide-react";
 
 import { CoachingClientPreview } from "./CoachingClientPreview";
+import { AddClientModal } from "./AddClientModal";
 
 import {
   CoachingApiError,
@@ -57,14 +57,12 @@ import {
   type CohortOverview,
 } from "@/lib/coachingApi";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
-import { CoachPresaleCard } from "./CoachPresaleCard";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
-import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { Field, TagInput, TextList, ToggleField, inputCls } from "./coachOnboardingUi";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
+type View = "overview" | "clients" | "messages" | "calls" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -105,6 +103,7 @@ export function CoachDashboard() {
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [justOnboarded, setJustOnboarded] = useState(false);
+  const [showAddClient, setShowAddClient] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,6 +165,14 @@ export function CoachDashboard() {
       `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(q),
     );
   }, [overview?.clients, search]);
+
+  const linkedProfileIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const client of overview?.clients ?? []) {
+      if (client.profile_id) ids.add(client.profile_id);
+    }
+    return ids;
+  }, [overview?.clients]);
 
   // ── Email + password gate ──────────────────────────────────────────────
   if (!authed) {
@@ -232,7 +239,7 @@ export function CoachDashboard() {
 
   // ── First-run onboarding ───────────────────────────────────────────────
   // A brand-new coach has no onboarded_at yet — walk them through the wizard
-  // before the dashboard, ending with a draft or published first program.
+  // before the dashboard.
   if (
     overview &&
     !justOnboarded &&
@@ -267,7 +274,6 @@ export function CoachDashboard() {
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
-    { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
     { key: "settings", label: "Profile", icon: UserRound },
@@ -276,7 +282,6 @@ export function CoachDashboard() {
   const navLabels: Record<View, string> = {
     overview: "Overview",
     clients: "Clients",
-    programs: "Programs",
     messages: "Messages",
     calls: "Calls",
     settings: "Profile",
@@ -385,15 +390,24 @@ export function CoachDashboard() {
           </h1>
           <div className="ml-auto flex items-center gap-3">
             {view === "clients" ? (
-              <div className="flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
-                <Search size={15} className="text-text-muted" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search clients"
-                  className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
-                />
-              </div>
+              <>
+                <div className="flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
+                  <Search size={15} className="text-text-muted" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search clients"
+                    className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddClient(true)}
+                  className="hidden rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright sm:inline-flex"
+                >
+                  Add client
+                </button>
+              </>
             ) : null}
             <NotificationsBell
               items={overview?.notifications ?? []}
@@ -441,13 +455,26 @@ export function CoachDashboard() {
                 stats={stats}
                 onPick={setSelected}
                 onViewAllClients={() => setView("clients")}
+                onAddClient={() => setShowAddClient(true)}
               />
             ) : view === "clients" ? (
-              <ClientsTable clients={filteredClients} onPick={setSelected} />
-            ) : view === "programs" ? (
-              <ProgramsPanel clients={overview.clients} />
+              <div className="space-y-4">
+                <div className="flex justify-end sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddClient(true)}
+                    className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
+                  >
+                    Add client
+                  </button>
+                </div>
+                <ClientsTable clients={filteredClients} onPick={setSelected} />
+              </div>
             ) : view === "messages" ? (
-              <CoachMessagesPanel />
+              <CoachMessagesPanel
+                clients={overview.clients}
+                onAddClient={() => setShowAddClient(true)}
+              />
             ) : view === "calls" ? (
               <CoachCallsPanel
                 coach={overview.coach}
@@ -467,7 +494,6 @@ export function CoachDashboard() {
               />
             ) : (
               <div className="space-y-4">
-                <CoachPresaleCard handle={(overview.coach.handle as string) ?? null} />
                 <CoachSettingsPanel
                   coach={overview.coach}
                   clientCount={overview.clients.length}
@@ -492,6 +518,13 @@ export function CoachDashboard() {
         </main>
       </div>
 
+      {showAddClient ? (
+        <AddClientModal
+          existingProfileIds={linkedProfileIds}
+          onClose={() => setShowAddClient(false)}
+          onAdded={() => void load()}
+        />
+      ) : null}
     </div>
   );
 }
@@ -617,7 +650,7 @@ function ClientsTable({
 }) {
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      <div className="overflow-x-auto">
+      <div className="max-h-[calc(100vh-12rem)] overflow-auto">
         <table className="w-full text-left text-sm">
           <thead className="text-text-muted">
             <tr className="border-b border-border-soft">

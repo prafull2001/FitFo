@@ -20,15 +20,25 @@ CLIENT_COLS = (
 )
 
 
-def get_client_by_profile(profile_id: str) -> Optional[Dict[str, Any]]:
-    res = (
+def get_client_by_profile(
+    profile_id: str, *, coach_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """Return a roster row for a FitFo profile.
+
+    A member can buy coaching from more than one coach. Callers that know the
+    coach (entitlement, checkout, and roster flows) must therefore scope this
+    lookup to that coach; the unscoped form remains for the legacy single-coach
+    client endpoints.
+    """
+    query = (
         get_coaching_supabase()
         .table("coaching_clients")
         .select(CLIENT_COLS)
         .eq("profile_id", profile_id)
-        .limit(1)
-        .execute()
     )
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    res = query.limit(1).execute()
     rows = res.data or []
     return rows[0] if rows else None
 
@@ -341,9 +351,10 @@ def attach_entitlement_to_profile(
     coach_id = entitlement.get("coach_id")
     now = "now()"
 
-    # Reuse an existing client row for this profile, else create one so the coach
-    # sees the buyer in their cohort. (One profile = one client, per migration 038.)
-    client = get_client_by_profile(profile_id)
+    # Reuse this coach's roster row for the profile, else create one. A profile
+    # may legitimately be on more than one coach's roster, so this is always
+    # coach-scoped rather than adopting an unrelated coach's client row.
+    client = get_client_by_profile(profile_id, coach_id=str(coach_id) if coach_id else None)
     newly_linked = False
     if client is None:
         prof = None
@@ -480,3 +491,83 @@ def unlink_profile(client_id: str) -> None:
     get_coaching_supabase().table("coaching_clients").update(
         {"profile_id": None, "linked_at": None}
     ).eq("id", client_id).execute()
+
+
+def create_client_for_coach(
+    coach_id: str,
+    *,
+    profile_id: Optional[str] = None,
+    username: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Add a FitFo user to the coach's roster from the dashboard."""
+    resolved_id = (profile_id or "").strip() or None
+    resolved_username: Optional[str] = None
+    if not resolved_id and username:
+        from app.services.supabase_db import get_profile_by_username
+
+        prof = get_profile_by_username(username)
+        if not prof:
+            raise LookupError("profile_not_found")
+        resolved_id = prof["id"]
+        resolved_username = prof.get("username")
+    if not resolved_id:
+        raise ValueError("username_or_profile_id_required")
+
+    supa = get_coaching_supabase()
+    existing = get_client_by_profile(resolved_id, coach_id=coach_id)
+    if existing:
+        return {
+            "id": existing["id"],
+            "profile_id": resolved_id,
+            "linked_username": resolved_username,
+            "already_on_roster": True,
+        }
+
+    prof = None
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        prof = get_profile_by_id(resolved_id)
+        if prof and not resolved_username:
+            resolved_username = prof.get("username")
+    except Exception:
+        prof = None
+
+    email = (
+        (prof or {}).get("email")
+        or f"{resolved_id}@app.fitfo"
+    )
+    insert = {
+        "coach_id": coach_id,
+        "profile_id": resolved_id,
+        "email": str(email).strip().lower(),
+        "name": (prof or {}).get("full_name") or resolved_username or "FitFo client",
+        "status": "active",
+        "linked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    created = supa.table("coaching_clients").insert(insert).execute().data
+    if not created:
+        raise RuntimeError("client_create_failed")
+    row = created[0]
+
+    try:
+        from app.services import coaching_community
+
+        community = coaching_community.ensure_default_community(str(coach_id))
+        if community:
+            coaching_community.add_member(
+                str(community["id"]),
+                client_id=str(row["id"]),
+                profile_id=resolved_id,
+                role="client",
+                status="active",
+            )
+    except Exception:  # noqa: BLE001 — never fail the add on side effects
+        pass
+
+    return {
+        "id": row["id"],
+        "profile_id": resolved_id,
+        "linked_username": resolved_username,
+        "already_on_roster": False,
+    }

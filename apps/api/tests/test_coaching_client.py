@@ -177,6 +177,19 @@ class CoachLinkTests(unittest.TestCase):
         resp = self.client.post("/coaching/clients/c1/link", json={})
         self.assertEqual(resp.status_code, 400)
 
+    def test_create_client(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_client.create_client_for_coach",
+            return_value={"id": "c2", "profile_id": "p1", "linked_username": "arjun"},
+        ):
+            resp = self.client.post("/coaching/clients", json={"profile_id": "p1"})
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.json()["linked_username"], "arjun")
+
+    def test_create_client_requires_input(self):
+        resp = self.client.post("/coaching/clients", json={})
+        self.assertEqual(resp.status_code, 400)
+
 
 # ── Link resolution service ─────────────────────────────────────────────
 class LinkServiceTests(unittest.TestCase):
@@ -195,6 +208,48 @@ class LinkServiceTests(unittest.TestCase):
         self.assertEqual(out["profile_id"], "prof-9")
         self.assertEqual(out["linked_username"], "arjun")
         self.assertEqual(store["last_update"]["profile_id"], "prof-9")
+
+    def test_paid_entitlement_creates_a_roster_row_for_each_coach(self):
+        """A member may buy from another coach without stealing their first roster row."""
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-other-coach",
+                        "coach_id": "coach-other",
+                        "profile_id": "profile-1",
+                        "email": "member@example.com",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [{"id": "ent-1"}],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "member@example.com", "full_name": "Member"},
+        ), patch(
+            "app.services.coaching_notifications.notify_coach_new_client"
+        ), patch(
+            "app.services.coaching_community.ensure_default_community", return_value=None
+        ):
+            client_id = svc.attach_entitlement_to_profile(
+                {"id": "ent-1", "coach_id": "coach-new", "email": "member@example.com"},
+                "profile-1",
+            )
+
+        self.assertNotEqual(client_id, "client-other-coach")
+        new_client = next(row for row in db.tables["coaching_clients"] if row["id"] == client_id)
+        self.assertEqual(new_client["coach_id"], "coach-new")
+        self.assertEqual(new_client["profile_id"], "profile-1")
+        entitlement = db.tables["coaching_entitlements"][0]
+        self.assertEqual(entitlement["client_id"], client_id)
+        self.assertEqual(entitlement["profile_id"], "profile-1")
 
 
 if __name__ == "__main__":
