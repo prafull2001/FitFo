@@ -248,11 +248,13 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
 
 @router.post("/checkout/coaching")
 def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
-    """Start embedded Stripe Checkout for a flat "Buy coaching" purchase.
+    """Start embedded Stripe Checkout for the flat "Buy coaching" purchase.
 
-    No offer catalog needed: the buyer pays once, money lands in FitFo's platform
-    balance, and the webhook mints a claim code they redeem in the app. Keeps the
-    offers-based checkout intact; this is the simple one-button path.
+    No offer catalog needed: this is a recurring monthly subscription. Money
+    lands in FitFo's platform balance; the webhook links the buyer's account (or
+    mints a claim code they redeem in the app) and records the subscription so it
+    can be cancelled/resumed later. Keeps the offers-based checkout intact; this
+    is the simple one-button path.
     """
     if not stripe_billing.is_configured():
         raise HTTPException(status_code=503, detail="billing_unavailable")
@@ -309,7 +311,12 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     try:
         session = stripe_billing.create_checkout_session(
             offer={
-                "offer_type": "one_time",
+                # Recurring monthly coaching — the storefront prices this "/mo",
+                # so checkout creates a real subscription. The webhook stamps the
+                # entitlement with stripe_subscription_id, which powers the
+                # client cancel/resume flow.
+                "offer_type": "subscription",
+                "billing_interval": "month",
                 "amount_cents": amount_cents,
                 "currency": currency,
                 "name": f"Coaching with {brand}",
