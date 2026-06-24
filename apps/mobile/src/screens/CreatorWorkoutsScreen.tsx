@@ -536,9 +536,7 @@ export function CreatorWorkoutsScreen({
           <View style={styles.coachingHeaderCopy}>
             <Text style={styles.coachingEyebrow}>Get help</Text>
             <Text style={styles.coachingTitle}>Discover coaches</Text>
-            <Text style={styles.coachingSubtitle}>
-              Find a coach and a plan built around your goals.
-            </Text>
+            
           </View>
         </View>
       ) : (

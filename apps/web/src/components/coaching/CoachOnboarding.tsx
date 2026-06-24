@@ -503,27 +503,6 @@ export function CoachOnboarding({
           <span className="text-[13.5px] font-medium text-text-muted">Coach setup</span>
         </div>
         <div className="flex items-center gap-2">
-          {/* Setup / Client page toggle */}
-          <div className="mr-1.5 flex rounded-[11px] border border-white/[0.08] bg-[#141414] p-[3px]">
-            <button
-              type="button"
-              onClick={() => setView("onboarding")}
-              className={`rounded-[9px] px-4 py-2 text-[13px] font-bold transition ${
-                view === "onboarding" ? "bg-primary-bright text-white" : "bg-transparent text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Setup
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("client")}
-              className={`rounded-[9px] px-4 py-2 text-[13px] font-bold transition ${
-                view === "client" ? "bg-primary-bright text-white" : "bg-transparent text-text-muted hover:text-text-primary"
-              }`}
-            >
-              Client page
-            </button>
-          </div>
           <span className="mr-1.5 inline-flex items-center gap-1.5 text-[12.5px] leading-none text-[#71717a]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34d399]" />
             {saving ? "Saving…" : "Saved"}
