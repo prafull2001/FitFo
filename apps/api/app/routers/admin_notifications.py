@@ -18,6 +18,7 @@ from app.services.coaching_2on1_blast import (
     audience_to_dict,
     count_candidates,
     get_audience,
+    list_leads as list_2on1_leads,
     result_to_dict as presale_blast_result_to_dict,
     run_blast,
 )
@@ -204,11 +205,12 @@ def send_custom(
 
 @router.get("/2on1-presale", dependencies=[Depends(require_admin_users_access)])
 def get_2on1_presale_audience() -> dict[str, Any]:
-    """Audience size for the 2:1 coaching presale SMS blast (Twilio)."""
+    """Audience size + the individual signups for the 2:1 coaching presale."""
     audience = get_audience()
     return {
         **audience_to_dict(audience),
         "sms_configured": twilio_sms.sms_configured(),
+        "leads": list_2on1_leads(),
     }
 
 

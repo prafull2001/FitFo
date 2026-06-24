@@ -9,11 +9,21 @@ const DEFAULT_MESSAGE =
 
 const MESSAGE_MAX = 1200;
 
+interface PresaleLead {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  source: string | null;
+  notified_at: string | null;
+  created_at: string | null;
+}
+
 interface Audience {
   total: number;
   pending: number;
   notified: number;
   sms_configured: boolean;
+  leads: PresaleLead[];
 }
 
 interface BlastResult {
@@ -22,6 +32,27 @@ interface BlastResult {
   failed: number;
   dry_run: boolean;
   queued: boolean;
+}
+
+function formatPhone(raw: string | null): string {
+  const v = (raw || "").trim();
+  if (!v) return "—";
+  // Pretty-print US/Canada (+1XXXXXXXXXX); leave other countries as-is.
+  const m = v.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  return m ? `+1 (${m[1]}) ${m[2]}-${m[3]}` : v;
+}
+
+function formatDate(raw: string | null): string {
+  if (!raw) return "—";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 /** GSM-7 vs UCS-2 segment estimate so the operator sees rough Twilio cost. */
@@ -228,7 +259,91 @@ export function TwoOnOnePresaleBlast() {
           </ul>
         </div>
       ) : null}
+
+      <PresaleLeadsTable
+        leads={audience?.leads ?? []}
+        loading={loadingAudience}
+        onRefresh={loadAudience}
+      />
     </section>
+  );
+}
+
+function PresaleLeadsTable({
+  leads,
+  loading,
+  onRefresh,
+}: {
+  leads: PresaleLead[];
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="mt-8">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-text-primary">
+          Signups{leads.length ? ` (${leads.length.toLocaleString()})` : ""}
+        </h3>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          className="rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
+        >
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+
+      {loading && leads.length === 0 ? (
+        <p className="mt-4 text-sm text-text-muted">Loading signups…</p>
+      ) : leads.length === 0 ? (
+        <p className="mt-4 text-sm text-text-muted">No signups yet.</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-surface-muted/60 text-[11px] uppercase tracking-wide text-text-muted">
+                <th className="px-4 py-2.5 font-semibold">Name</th>
+                <th className="px-4 py-2.5 font-semibold">Phone</th>
+                <th className="px-4 py-2.5 font-semibold">Joined</th>
+                <th className="px-4 py-2.5 font-semibold">Source</th>
+                <th className="px-4 py-2.5 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leads.map((lead) => (
+                <tr
+                  key={lead.id}
+                  className="border-b border-border/60 last:border-0 hover:bg-surface-muted/40"
+                >
+                  <td className="px-4 py-2.5 font-medium text-text-primary">
+                    {lead.name?.trim() || "—"}
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-xs text-text-secondary">
+                    {formatPhone(lead.phone)}
+                  </td>
+                  <td className="px-4 py-2.5 text-text-secondary">
+                    {formatDate(lead.created_at)}
+                  </td>
+                  <td className="px-4 py-2.5 text-text-muted">{lead.source || "—"}</td>
+                  <td className="px-4 py-2.5">
+                    {lead.notified_at ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+                        Texted
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 text-xs font-semibold text-text-muted">
+                        Not texted
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 

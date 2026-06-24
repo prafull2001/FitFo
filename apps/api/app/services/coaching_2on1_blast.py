@@ -62,6 +62,23 @@ def get_audience() -> PresaleBlastAudience:
     return PresaleBlastAudience(total=total, pending=total - notified, notified=notified)
 
 
+def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
+    """Every presale signup with the columns the admin table renders.
+
+    Newest first so the most recent signups are at the top. ``notified_at`` lets
+    the UI flag who has already been texted.
+    """
+    supa = get_coaching_supabase()
+    query = (
+        supa.table(_TABLE)
+        .select("id, name, phone, source, notified_at, created_at")
+        .order("created_at", desc=True)
+    )
+    if limit:
+        query = query.limit(limit)
+    return query.execute().data or []
+
+
 def _fetch_leads(
     *, only_pending: bool, limit: Optional[int]
 ) -> List[Mapping[str, Any]]:
