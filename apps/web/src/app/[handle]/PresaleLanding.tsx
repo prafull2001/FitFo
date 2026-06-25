@@ -144,7 +144,7 @@ export function PresaleLanding({
   }
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:flex-row lg:pb-0">
+    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:flex-row lg:pb-0">
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
@@ -178,8 +178,7 @@ export function PresaleLanding({
               Get early access
             </h2>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              {brandName} is launching soon. Read what&apos;s included, then leave
-              your number and we&apos;ll text you the second it opens.
+              {`${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
             {/* Bonus: bundled creator access */}
@@ -271,17 +270,15 @@ export function PresaleLanding({
 
       {/* Always-visible sticky CTA (hidden once they've joined) */}
       {status !== "done" ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          <div className="mx-auto w-full max-w-3xl rounded-[22px] border border-white/12 bg-white/6 p-2 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150">
-            <button
-              type="button"
-              onClick={openModal}
-              className="flex h-14 w-full select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)] transition-transform duration-150 hover:opacity-90 active:scale-[0.98] sm:h-12 sm:text-[15px]"
-            >
-              Get early access
-              <ArrowRight size={18} />
-            </button>
-          </div>
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/12 bg-white/6 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.55)]">
+          <button
+            type="button"
+            onClick={openModal}
+            className="flex h-14 w-full select-none items-center justify-center gap-2 bg-primary px-6 text-[16px] font-bold text-black transition-transform duration-150 hover:opacity-90 active:scale-[0.99] sm:mx-auto sm:mb-4 sm:h-12 sm:max-w-3xl sm:rounded-full sm:text-[15px] sm:shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)]"
+          >
+            Get early access
+            <ArrowRight size={18} />
+          </button>
         </div>
       ) : null}
 
@@ -326,7 +323,7 @@ function PresaleModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

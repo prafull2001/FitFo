@@ -45,7 +45,7 @@ export function BundledCreators({
         <p className="mt-2.5 text-[14px] leading-relaxed text-text-secondary">
           One membership, the whole crew. Train with{" "}
           {coachFirstName ? `${coachFirstName}, ` : ""}
-          {names} — all inside FitFo.
+          {names}, all inside FitFo.
         </p>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
