@@ -2575,7 +2575,7 @@ function duoSnapshotFromCoach(c: PublicCoachListItem): DuoCoachConfig {
   };
 }
 
-function CoachDuoPanel({ coach }: { coach: CoachProfile }) {
+function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
   const [roster, setRoster] = useState<PublicCoachListItem[]>([]);
   const [enabled, setEnabled] = useState(false);
   const [layout, setLayout] = useState<"equal" | "lead">("equal");
