@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services import supabase_db
 from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -333,6 +334,49 @@ def set_password(coach_id: str, body: PasswordRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not set password: {exc}") from exc
+
+
+@router.post("/coaches/{coach_id}/avatar")
+async def upload_coach_avatar(
+    coach_id: str,
+    file: UploadFile = File(...),
+) -> Dict[str, Any]:
+    """Upload or replace a coach's profile photo (admin override)."""
+    try:
+        raw = await file.read()
+        if len(raw) > supabase_db.COACH_AVATAR_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Photo must be smaller than 50 MB.")
+        url = supabase_db.upload_coach_avatar_bytes(coach_id, raw)
+        supa = get_coaching_supabase()
+        res = (
+            supa.table("coaching_coaches")
+            .update({"photo_url": url})
+            .eq("id", coach_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+
+        ob = _fetch_onboarding_row(supa, coach_id)
+        if ob:
+            pub = ob.get("coach_public_profile") or {}
+            if not isinstance(pub, dict):
+                pub = {}
+            pub = {**pub, "profile_photo_url": url}
+            supa.table("coaching_coach_onboarding").update(
+                {"coach_public_profile": pub}
+            ).eq("coach_id", coach_id).execute()
+
+        row = _fetch_coach_row(supa, coach_id) or res.data[0]
+        return _coach_detail_out({**row, "photo_url": url})
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not upload photo: {exc}") from exc
 
 
 # ─── Payouts / transactions ──────────────────────────────────────────────

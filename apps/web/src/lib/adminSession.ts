@@ -151,3 +151,30 @@ export async function proxyAdminApi(
     },
   });
 }
+
+export async function proxyAdminMultipart(
+  targetUrl: string,
+  formData: FormData,
+): Promise<NextResponse> {
+  const config = getAdminApiConfig();
+  if (!config.ok) {
+    return config.response;
+  }
+
+  const upstream = await fetch(`${config.apiBase}${targetUrl}`, {
+    cache: "no-store",
+    method: "POST",
+    headers: { "X-Admin-Token": config.token },
+    body: formData,
+  });
+  const body = await upstream.text();
+  const hasBody = body.length > 0 && upstream.status !== 204 && upstream.status !== 304;
+  return new NextResponse(hasBody ? body : null, {
+    status: upstream.status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type":
+        upstream.headers.get("content-type") || "application/json",
+    },
+  });
+}

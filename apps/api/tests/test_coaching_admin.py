@@ -128,6 +128,28 @@ class CoachingAdminTests(unittest.TestCase):
         self.assertTrue(resp.json()["has_password"])
         self.assertTrue(self.store["last_update"]["password_hash"].startswith("pbkdf2:"))
 
+    @patch("app.routers.coaching_admin.supabase_db.upload_coach_avatar_bytes", return_value="https://cdn/avatar.jpg")
+    def test_upload_coach_avatar(self, _upload):
+        self.store["rows"] = [
+            {
+                "id": "c1",
+                "name": "Jacob",
+                "email": "j@x.com",
+                "handle": "jacob",
+                "active": True,
+                "created_at": "2026-01-01T00:00:00Z",
+                "password_hash": None,
+                "passcode_hash": None,
+            }
+        ]
+        resp = self.client.post(
+            "/admin/coaching/coaches/c1/avatar",
+            files={"file": ("photo.jpg", b"\xff\xd8\xfffakejpeg", "image/jpeg")},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["photo_url"], "https://cdn/avatar.jpg")
+        self.assertEqual(self.store["last_update"]["photo_url"], "https://cdn/avatar.jpg")
+
     def test_password_min_length_enforced(self):
         resp = self.client.post(
             "/admin/coaching/coaches/c1/password", json={"password": "abc"}

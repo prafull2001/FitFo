@@ -126,6 +126,19 @@ def _agora_token(channel: str, uid: int, role: str) -> Dict[str, Any]:
     }
 
 
+def _assert_provider_ready(provider: str) -> None:
+    if provider != "agora":
+        raise RuntimeError("live_provider_not_supported")
+    app_id = (os.environ.get("AGORA_APP_ID") or "").strip()
+    app_certificate = (os.environ.get("AGORA_APP_CERTIFICATE") or "").strip()
+    if not app_id or not app_certificate:
+        raise RuntimeError("agora_not_configured")
+    try:
+        from agora_token_builder import RtcTokenBuilder  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError("agora_token_builder_missing") from exc
+
+
 def _join_payload(session: Dict[str, Any], *, role: str, actor_id: str) -> Dict[str, Any]:
     provider = (session.get("provider") or _provider()).lower()
     if provider != "agora":
@@ -350,8 +363,7 @@ def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, 
         return _join_payload(existing, role="host", actor_id=coach_id)
 
     provider = _provider()
-    if provider != "agora":
-        raise RuntimeError("live_provider_not_supported")
+    _assert_provider_ready(provider)
 
     session_id = str(uuid.uuid4())
     now_iso = _now().isoformat()
