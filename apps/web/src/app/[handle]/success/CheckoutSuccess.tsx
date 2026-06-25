@@ -97,11 +97,11 @@ export function CheckoutSuccess({
         /* keep polling */
       }
 
-      if (attempts >= 15) {
+      if (attempts >= 3) {
         if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
         return;
       }
-      setTimeout(poll, 2000);
+      setTimeout(poll, 1000);
     };
 
     void poll();
