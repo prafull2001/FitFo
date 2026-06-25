@@ -73,7 +73,17 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-function PaymentForm({ analytics }: { analytics: CreatorContext }) {
+function PaymentForm({
+  analytics,
+  presaleReserve,
+}: {
+  analytics: CreatorContext;
+  presaleReserve?: {
+    name: string;
+    phone: string;
+    onBeforeConfirm?: () => Promise<void>;
+  };
+}) {
   const checkout = useCheckout();
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -102,10 +112,21 @@ function PaymentForm({ analytics }: { analytics: CreatorContext }) {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (submitting) return;
-    if (!isValidEmail(email)) {
+
+    if (presaleReserve) {
+      if (presaleReserve.name.trim().length < 2) {
+        setError("Enter your name.");
+        return;
+      }
+      if (presaleReserve.phone.trim().length < 7) {
+        setError("Enter a valid phone number.");
+        return;
+      }
+    } else if (!isValidEmail(email)) {
       setError("Enter a valid email so we can send your access code.");
       return;
     }
+
     setSubmitting(true);
     setError(null);
     track("payment_submitted", {
@@ -113,40 +134,50 @@ function PaymentForm({ analytics }: { analytics: CreatorContext }) {
       coach_id: analytics.coach_id,
     });
     try {
-      const result = await session.confirm({ email: email.trim() });
+      if (presaleReserve?.onBeforeConfirm) {
+        await presaleReserve.onBeforeConfirm();
+      }
+      const confirmEmail = presaleReserve
+        ? `reserve+${presaleReserve.phone.replace(/\D/g, "")}@fitfo.app`
+        : email.trim();
+      const result = await session.confirm({ email: confirmEmail });
       if (result.type === "error") {
         setError(result.error.message || "Payment could not be completed.");
         setSubmitting(false);
       }
       // On success Stripe redirects to the session's return_url (the success
       // page), so there is nothing more to do here.
-    } catch {
-      setError("Something went wrong completing your payment.");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Something went wrong completing your payment.",
+      );
       setSubmitting(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label
-          htmlFor="checkout-email"
-          className="text-[12px] font-medium text-text-muted"
-        >
-          Email
-        </label>
-        <input
-          id="checkout-email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@email.com"
-          className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
-        />
-      </div>
+      {!presaleReserve ? (
+        <div className="grid gap-1.5">
+          <label
+            htmlFor="checkout-email"
+            className="text-[12px] font-medium text-text-muted"
+          >
+            Email
+          </label>
+          <input
+            id="checkout-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@email.com"
+            className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
+          />
+        </div>
+      ) : null}
 
       <PaymentElement options={{ layout: "tabs" }} />
 
@@ -159,18 +190,46 @@ function PaymentForm({ analytics }: { analytics: CreatorContext }) {
       <button
         type="submit"
         disabled={submitting}
-        className="mt-1 flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        className={`group relative mt-1 flex h-[52px] w-full items-center justify-center overflow-hidden rounded-2xl px-6 text-[15px] font-bold tracking-[-0.01em] transition disabled:cursor-not-allowed disabled:opacity-50 ${
+          presaleReserve
+            ? "text-white hover:-translate-y-0.5"
+            : "rounded-full bg-primary text-black hover:opacity-90 disabled:opacity-60"
+        }`}
+        style={
+          presaleReserve
+            ? {
+                background: "#ff5a14",
+                boxShadow: "0 12px 36px -12px rgba(255,90,20,.85)",
+              }
+            : undefined
+        }
       >
+        {presaleReserve ? (
+          <span
+            aria-hidden
+            className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+          />
+        ) : null}
         {submitting ? (
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
+          <span
+            className={`relative h-5 w-5 animate-spin rounded-full border-2 ${
+              presaleReserve
+                ? "border-white/30 border-t-white"
+                : "border-black/30 border-t-black"
+            }`}
+          />
         ) : (
-          `Pay ${amount}`
+          <span className={presaleReserve ? "relative z-1" : undefined}>
+            {presaleReserve ? "Reserve my spot — $0 today" : `Pay ${amount}`}
+          </span>
         )}
       </button>
 
-      <p className="flex items-center justify-center gap-1.5 text-[12px] text-text-muted">
-        <span aria-hidden>🔒</span> Payments are secure and encrypted
-      </p>
+      {!presaleReserve ? (
+        <p className="flex items-center justify-center gap-1.5 text-[12px] text-text-muted">
+          <span aria-hidden>🔒</span> Payments are secure and encrypted
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -180,11 +239,17 @@ export function CoachingCheckoutForm({
   publishableKey,
   handle,
   coachId,
+  presaleReserve,
 }: {
   clientSecret: string;
   publishableKey: string;
   handle?: string | null;
   coachId?: string | null;
+  presaleReserve?: {
+    name: string;
+    phone: string;
+    onBeforeConfirm?: () => Promise<void>;
+  };
 }) {
   const stripePromise = useMemo(
     () => loadStripe(publishableKey),
@@ -196,7 +261,7 @@ export function CoachingCheckoutForm({
       stripe={stripePromise as Promise<Stripe | null>}
       options={{ clientSecret, elementsOptions: { appearance: APPEARANCE } }}
     >
-      <PaymentForm analytics={{ handle, coach_id: coachId }} />
+      <PaymentForm analytics={{ handle, coach_id: coachId }} presaleReserve={presaleReserve} />
     </CheckoutElementsProvider>
   );
 }

@@ -5,7 +5,7 @@ import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
-import { EmbeddedCoachingCheckout } from "./checkout/EmbeddedCoachingCheckout";
+import { PresaleReserveCheckout } from "./checkout/PresaleReserveCheckout";
 import {
   CoachBrandPanel,
   CoachRightPanel,
@@ -490,7 +490,7 @@ function PresaleReserveModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
-          <EmbeddedCoachingCheckout handle={handle} coachId={coachId} />
+          <PresaleReserveCheckout handle={handle} coachId={coachId} />
         </div>
       </div>
     </div>
