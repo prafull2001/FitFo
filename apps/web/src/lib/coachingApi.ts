@@ -220,6 +220,11 @@ export interface CoachStorefront {
   coaching_currency?: string;
   /** When true, the page collects presale interest (phone) instead of charging. */
   presale_enabled?: boolean;
+  /**
+   * Presale charge date (ISO). When set alongside presale_enabled, the page
+   * captures the card now and Stripe auto-charges everyone on this date.
+   */
+  launch_at?: string | null;
 }
 
 /** Capture a pre-launch interest signup (phone, no payment). */
@@ -1199,6 +1204,33 @@ export function assignTemplate(body: {
   name?: string;
 }): Promise<CoachProgram> {
   return request<CoachProgram>(`/programs/assign`, {
+    auth: "coach",
+    method: "POST",
+    body,
+  });
+}
+
+export interface BulkAssignResult {
+  name: string;
+  assigned_count: number;
+  failed_count: number;
+  failed_client_ids: string[];
+}
+
+/**
+ * Broadcast one program to the coach's whole community (all active roster
+ * clients) in a single call. Source is either an existing template
+ * (`template_id`) or an inline plan from the editor (`name` + `weeks`).
+ */
+export function assignTemplateBulk(body: {
+  template_id?: string;
+  name?: string;
+  weeks?: ProgramWeek[];
+  description?: string;
+  client_ids?: string[];
+  start_date?: string;
+}): Promise<BulkAssignResult> {
+  return request<BulkAssignResult>(`/programs/assign-bulk`, {
     auth: "coach",
     method: "POST",
     body,

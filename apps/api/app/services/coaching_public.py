@@ -178,10 +178,10 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     coach = _first_row(
         supa.table("coaching_coaches")
         .select(
-            "id, name, handle, brand_name, bio, pitch, proof_line, "
+            "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
             "instagram_url, tiktok_url, youtube_url, website_url, "
             "timezone, active, stripe_account_status, stripe_charges_enabled, "
-            "presale_enabled"
+            "presale_enabled, launch_at"
         )
         .eq("handle", explicit)
         .eq("active", True)
@@ -243,6 +243,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "coaching_price_cents": coaching_price_cents,
         "coaching_currency": coaching_currency,
         "presale_enabled": bool(coach.get("presale_enabled")),
+        "launch_at": coach.get("launch_at"),
     }
 
 
@@ -269,7 +270,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         coaches = (
             supa.table("coaching_coaches")
             .select(
-                "id, name, handle, brand_name, bio, pitch, proof_line, "
+                "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
                 "instagram_url, tiktok_url, youtube_url, website_url, "
                 "onboarded_at, created_at"
             )
@@ -565,7 +566,12 @@ def _build_public_profile(
     profile: Dict[str, Any] = {
         "display_name": _first_nonempty(pub.get("display_name"), coach.get("name")),
         "brand_name": _first_nonempty(pub.get("brand_name"), coach.get("brand_name")),
-        "profile_photo_url": pub.get("profile_photo_url"),
+        # The dashboard avatar uploader writes to coaches.photo_url, while the
+        # onboarding editor writes the jsonb profile_photo_url. Honor either so an
+        # uploaded pic always shows on the public page (jsonb wins when both set).
+        "profile_photo_url": _first_nonempty(
+            pub.get("profile_photo_url"), coach.get("photo_url")
+        ),
         "bio": _first_nonempty(pub.get("bio"), coach.get("bio")),
         "one_line_promise": _first_nonempty(
             pub.get("one_line_promise"), onboarding.get("one_line_promise"), coach.get("pitch")

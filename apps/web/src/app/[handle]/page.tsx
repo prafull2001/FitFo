@@ -5,6 +5,7 @@ import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { TrackEvent } from "@/components/analytics/TrackEvent";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
+import { PresaleReserve } from "./PresaleReserve";
 import { StorefrontLanding } from "./StorefrontLanding";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
@@ -99,6 +100,41 @@ export default async function CoachStorefrontPage({
   const isPresale = Boolean(store.presale_enabled);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
+
+  // Presale with a future launch date + billing live: capture the card now and
+  // let Stripe auto-charge everyone at launch. Falls back to the phone-only
+  // waitlist when there's no date/price yet so the page never breaks.
+  const launchAt = store.launch_at;
+  const reserveReady =
+    isPresale &&
+    Boolean(launchAt) &&
+    store.checkout_enabled &&
+    coachingPriceCents > 0;
+  if (reserveReady) {
+    return (
+      <>
+        <TrackEvent
+          event="storefront_viewed"
+          props={{ handle: store.handle, coach_id: store.coach_id }}
+        />
+        <PresaleReserve
+          handle={store.handle}
+          coachId={store.coach_id}
+          brandName={store.brand_name}
+          displayName={displayName}
+          motto={profile.one_line_promise || promise}
+          bio={profile.bio}
+          specialties={specialties}
+          certification={certifications[0]}
+          profilePhotoUrl={profile.profile_photo_url}
+          priceCents={coachingPriceCents}
+          currency={coachingCurrency}
+          launchAt={launchAt as string}
+          socialLinks={profile.social_links || {}}
+        />
+      </>
+    );
+  }
 
   // Pre-launch: a dedicated, fully-branded split-screen waitlist experience.
   if (isPresale) {

@@ -54,7 +54,10 @@ class _Query:
             return _Result([{**self._payload, "id": "prog-new"}])
         if self._op == "update":
             return _Result([{**self.store.get("existing", {"id": "p1"}), **self._payload}])
-        return _Result(self.store.get("rows", []))
+        rows = self.store.get(f"rows:{self.table}")
+        if rows is None:
+            rows = self.store.get("rows", [])
+        return _Result(rows)
 
 
 class _Supabase:
@@ -126,6 +129,62 @@ class CoachingProgramsTests(unittest.TestCase):
         resp = self.client.get("/coaching/programs?templates=1")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.json()["templates"]), 1)
+
+    def test_bulk_assign_inline_broadcasts_to_active_roster(self):
+        # No client_ids -> goes to every active roster client; archived excluded.
+        self.store["rows:coaching_clients"] = [
+            {"id": "c1", "status": "active"},
+            {"id": "c2", "status": "active"},
+            {"id": "c3", "status": "archived"},
+        ]
+        resp = self.client.post(
+            "/coaching/programs/assign-bulk",
+            json={"name": "Mass Block", "weeks": [{"week": 1, "workouts": []}]},
+        )
+        self.assertEqual(resp.status_code, 201)
+        body = resp.json()
+        self.assertEqual(body["assigned_count"], 2)
+        self.assertEqual(body["failed_count"], 0)
+
+    def test_bulk_assign_from_template(self):
+        self.store["rows:coaching_clients"] = [
+            {"id": "c1", "status": "active"},
+            {"id": "c2", "status": "active"},
+        ]
+        self.store["rows:coaching_programs"] = [
+            {
+                "id": "t1",
+                "name": "PPL",
+                "is_template": True,
+                "coach_id": "coach-1",
+                "weeks": [{"week": 1, "workouts": []}],
+            }
+        ]
+        resp = self.client.post(
+            "/coaching/programs/assign-bulk",
+            json={"template_id": "t1"},
+        )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.json()["assigned_count"], 2)
+
+    def test_bulk_assign_rejects_foreign_template(self):
+        self.store["rows:coaching_clients"] = [{"id": "c1", "status": "active"}]
+        self.store["rows:coaching_programs"] = [
+            {"id": "t1", "name": "PPL", "is_template": True, "coach_id": "other-coach"}
+        ]
+        resp = self.client.post(
+            "/coaching/programs/assign-bulk",
+            json={"template_id": "t1"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_bulk_assign_no_clients_is_400(self):
+        self.store["rows:coaching_clients"] = []
+        resp = self.client.post(
+            "/coaching/programs/assign-bulk",
+            json={"name": "Mass Block", "weeks": []},
+        )
+        self.assertEqual(resp.status_code, 400)
 
     def test_list_templates_surfaces_global_starters_first(self):
         # Global starters (coach_id None) should sort ahead of the coach's own.

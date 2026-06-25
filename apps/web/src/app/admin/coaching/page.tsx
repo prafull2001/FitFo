@@ -42,11 +42,27 @@ export default function AdminCoachingPage() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Bulk selection + actions over the existing per-coach endpoints.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkRunning, setBulkRunning] = useState(false);
+
+  // "one" = single coach form; "many" = paste multiple to create at once.
+  const [createMode, setCreateMode] = useState<"one" | "many">("one");
+  const [bulkText, setBulkText] = useState("");
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setCoaches(await api<CoachSummary[]>(COACHES_API_BASE));
+      const next = await api<CoachSummary[]>(COACHES_API_BASE);
+      setCoaches(next);
+      // Drop any selected ids that no longer exist after the refresh.
+      setSelected((prev) => {
+        if (prev.size === 0) return prev;
+        const alive = new Set(next.map((c) => c.id));
+        const pruned = new Set([...prev].filter((id) => alive.has(id)));
+        return pruned.size === prev.size ? prev : pruned;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load coaches.");
     } finally {
@@ -163,7 +179,112 @@ export default function AdminCoachingPage() {
     }
   };
 
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelected((prev) =>
+      prev.size === coaches.length ? new Set() : new Set(coaches.map((c) => c.id)),
+    );
+  };
+
+  const clearSelection = () => setSelected(new Set());
+
+  const selectedCoaches = coaches.filter((c) => selected.has(c.id));
+
+  // Run an action across every selected coach, tolerating partial failures.
+  const runBulk = async (
+    verb: string,
+    action: (c: CoachSummary) => Promise<unknown>,
+  ) => {
+    if (bulkRunning || selectedCoaches.length === 0) return;
+    setBulkRunning(true);
+    setError(null);
+    setSuccess(null);
+    const results = await Promise.allSettled(selectedCoaches.map((c) => action(c)));
+    const failed = results.filter((r) => r.status === "rejected").length;
+    const ok = results.length - failed;
+    await refresh();
+    if (failed === 0) {
+      setSuccess(`${verb} ${ok} coach${ok === 1 ? "" : "es"}.`);
+      setSelected(new Set());
+    } else {
+      setError(`${verb} ${ok} coach${ok === 1 ? "" : "es"}, ${failed} failed.`);
+    }
+    setBulkRunning(false);
+  };
+
+  const bulkSetActive = (active: boolean) =>
+    runBulk(active ? "Activated" : "Deactivated", (c) =>
+      api(`${COACHES_API_BASE}/${c.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ active }),
+      }),
+    );
+
+  const bulkDelete = () => {
+    const n = selectedCoaches.length;
+    if (n === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${n} coach${n === 1 ? "" : "es"}? This permanently removes them and their coaching data.`,
+      )
+    ) {
+      return;
+    }
+    void runBulk("Deleted", (c) => api(`${COACHES_API_BASE}/${c.id}`, { method: "DELETE" }));
+  };
+
+  // Parse "name, email, handle, brand" lines for the bulk-create textarea.
+  const parsedBulkRows = bulkText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [bname, bemail, bhandle, bbrand] = line.split(",").map((p) => p.trim());
+      return { name: bname || "", email: bemail || "", handle: bhandle || "", brand: bbrand || "" };
+    });
+  const validBulkRows = parsedBulkRows.filter((r) => r.name && r.email.includes("@"));
+
+  const createManyCoaches = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving || validBulkRows.length === 0) return;
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    const results = await Promise.allSettled(
+      validBulkRows.map((r) =>
+        api(COACHES_API_BASE, {
+          method: "POST",
+          body: JSON.stringify({
+            name: r.name,
+            email: r.email,
+            handle: r.handle || undefined,
+            brand_name: r.brand || undefined,
+          }),
+        }),
+      ),
+    );
+    const failed = results.filter((x) => x.status === "rejected").length;
+    const ok = results.length - failed;
+    await refresh();
+    if (failed === 0) {
+      setBulkText("");
+      setSuccess(`Created ${ok} coach${ok === 1 ? "" : "es"}.`);
+    } else {
+      setError(`Created ${ok} coach${ok === 1 ? "" : "es"}, ${failed} failed.`);
+    }
+    setSaving(false);
+  };
+
   const activeCount = coaches.filter((c) => c.active).length;
+  const allSelected = coaches.length > 0 && selected.size === coaches.length;
 
   return (
     <div className="min-h-screen bg-bg">
@@ -221,73 +342,130 @@ export default function AdminCoachingPage() {
         <div className="mt-8 grid flex-1 gap-8 pb-10 lg:grid-cols-[minmax(300px,380px)_1fr] lg:items-start">
           <aside className="lg:sticky lg:top-8">
             <form
-              onSubmit={createCoach}
+              onSubmit={createMode === "one" ? createCoach : createManyCoaches}
               className="rounded-2xl border border-border-soft bg-surface p-6 shadow-[0_24px_80px_rgba(0,0,0,0.35)]"
             >
-              <h2
-                className="text-lg font-bold text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                New coach
-              </h2>
-              <p className="mt-1 text-xs text-text-muted">
-                Password can be set now or later from the coach page.
-              </p>
-
-              <div className="mt-5 flex flex-col gap-4">
-                <Field label="Name" required>
-                  <input
-                    className={inputCls}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Jacob Oestreicher"
-                    autoComplete="name"
-                  />
-                </Field>
-                <Field label="Email" required>
-                  <input
-                    className={inputCls}
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="coach@example.com"
-                    autoComplete="email"
-                  />
-                </Field>
-                <Field label="Handle">
-                  <input
-                    className={inputCls}
-                    value={handle}
-                    onChange={(e) => setHandle(e.target.value)}
-                    placeholder="jacob"
-                  />
-                </Field>
-                <Field label="Brand name">
-                  <input
-                    className={inputCls}
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                    placeholder="JO Coaching"
-                  />
-                </Field>
-                <Field label="Password" hint="Optional · min 6 characters">
-                  <input
-                    className={inputCls}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••"
-                    autoComplete="new-password"
-                  />
-                </Field>
+              <div className="flex items-center justify-between gap-3">
+                <h2
+                  className="text-lg font-bold text-text-primary"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  New coach{createMode === "many" ? "es" : ""}
+                </h2>
+                <div className="inline-flex rounded-lg border border-border-soft bg-surface-muted p-0.5 text-xs font-semibold">
+                  {(["one", "many"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setCreateMode(m)}
+                      className={`rounded-md px-2.5 py-1 transition ${
+                        createMode === m
+                          ? "bg-primary text-black"
+                          : "text-text-secondary hover:text-text-primary"
+                      }`}
+                    >
+                      {m === "one" ? "One" : "Many"}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={saving || !name.trim() || !email.trim()}
-                className="mt-6 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Creating…" : "Create coach"}
-              </button>
+              {createMode === "one" ? (
+                <>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Password can be set now or later from the coach page.
+                  </p>
+
+                  <div className="mt-5 flex flex-col gap-4">
+                    <Field label="Name" required>
+                      <input
+                        className={inputCls}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Jacob Oestreicher"
+                        autoComplete="name"
+                      />
+                    </Field>
+                    <Field label="Email" required>
+                      <input
+                        className={inputCls}
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="coach@example.com"
+                        autoComplete="email"
+                      />
+                    </Field>
+                    <Field label="Handle">
+                      <input
+                        className={inputCls}
+                        value={handle}
+                        onChange={(e) => setHandle(e.target.value)}
+                        placeholder="jacob"
+                      />
+                    </Field>
+                    <Field label="Brand name">
+                      <input
+                        className={inputCls}
+                        value={brand}
+                        onChange={(e) => setBrand(e.target.value)}
+                        placeholder="JO Coaching"
+                      />
+                    </Field>
+                    <Field label="Password" hint="Optional · min 6 characters">
+                      <input
+                        className={inputCls}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••"
+                        autoComplete="new-password"
+                      />
+                    </Field>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={saving || !name.trim() || !email.trim()}
+                    className="mt-6 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? "Creating…" : "Create coach"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-xs text-text-muted">
+                    One coach per line, comma-separated:{" "}
+                    <code className="rounded bg-surface-muted px-1 py-0.5 text-[11px] text-text-primary">
+                      name, email, handle, brand
+                    </code>
+                    . Handle &amp; brand optional.
+                  </p>
+
+                  <textarea
+                    className={`${inputCls} mt-4 min-h-[180px] resize-y font-mono text-xs`}
+                    value={bulkText}
+                    onChange={(e) => setBulkText(e.target.value)}
+                    placeholder={"Jacob Oestreicher, jacob@example.com, jacob, JO Coaching\nJane Doe, jane@example.com"}
+                  />
+
+                  <p className="mt-2 text-[11px] text-text-muted">
+                    {validBulkRows.length} valid
+                    {parsedBulkRows.length !== validBulkRows.length
+                      ? ` · ${parsedBulkRows.length - validBulkRows.length} skipped (need name + email)`
+                      : ""}
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={saving || validBulkRows.length === 0}
+                    className="mt-4 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving
+                      ? "Creating…"
+                      : `Create ${validBulkRows.length || ""} coach${validBulkRows.length === 1 ? "" : "es"}`.trim()}
+                  </button>
+                </>
+              )}
             </form>
           </aside>
 
@@ -314,10 +492,64 @@ export default function AdminCoachingPage() {
               </button>
             </div>
 
+            {selected.size > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 border-b border-border-soft bg-primary-soft/40 px-5 py-3 sm:px-6">
+                <span className="text-xs font-semibold text-text-primary">
+                  {selected.size} selected
+                </span>
+                <span className="mx-1 h-4 w-px bg-border-soft" />
+                <button
+                  type="button"
+                  onClick={() => void bulkSetActive(true)}
+                  disabled={bulkRunning}
+                  className="rounded-lg border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
+                >
+                  Activate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void bulkSetActive(false)}
+                  disabled={bulkRunning}
+                  className="rounded-lg border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
+                >
+                  Deactivate
+                </button>
+                <button
+                  type="button"
+                  onClick={bulkDelete}
+                  disabled={bulkRunning}
+                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  {bulkRunning ? "Working…" : "Delete"}
+                </button>
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  disabled={bulkRunning}
+                  className="ml-auto rounded-lg px-3 py-1.5 text-xs font-medium text-text-muted transition hover:text-text-primary disabled:opacity-50"
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
+
             <div className="flex-1 overflow-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-surface text-text-muted">
                   <tr className="border-b border-border-soft">
+                    <th className="w-10 px-5 py-3 sm:pl-6 sm:pr-0">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all coaches"
+                        checked={allSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = selected.size > 0 && !allSelected;
+                        }}
+                        onChange={toggleSelectAll}
+                        disabled={coaches.length === 0}
+                        className="h-4 w-4 cursor-pointer accent-primary"
+                      />
+                    </th>
                     <th className="px-5 py-3 font-medium sm:px-6">Coach</th>
                     <th className="px-5 py-3 font-medium sm:px-6">Handle</th>
                     <th className="px-5 py-3 font-medium sm:px-6">Password</th>
@@ -328,13 +560,13 @@ export default function AdminCoachingPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         <EmptyState message="Loading coaches…" />
                       </td>
                     </tr>
                   ) : coaches.length === 0 ? (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         <EmptyState message="No coaches yet. Create one using the form." />
                       </td>
                     </tr>
@@ -343,8 +575,22 @@ export default function AdminCoachingPage() {
                       <tr
                         key={c.id}
                         onClick={() => router.push(`/admin/coaching/${c.id}`)}
-                        className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/30"
+                        className={`cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/30 ${
+                          selected.has(c.id) ? "bg-primary-soft/20" : ""
+                        }`}
                       >
+                        <td
+                          className="w-10 px-5 py-4 sm:pl-6 sm:pr-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${c.name ?? c.email ?? "coach"}`}
+                            checked={selected.has(c.id)}
+                            onChange={() => toggleSelect(c.id)}
+                            className="h-4 w-4 cursor-pointer accent-primary"
+                          />
+                        </td>
                         <td className="px-5 py-4 sm:px-6">
                           <div className="flex items-center gap-3">
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary-soft-text">

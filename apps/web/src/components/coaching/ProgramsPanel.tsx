@@ -7,9 +7,11 @@ import {
   Check,
   CircleCheck,
   LayoutTemplate,
+  Megaphone,
   Plus,
   Search,
   Trash2,
+  User,
   Users,
   Wand2,
   X,
@@ -17,11 +19,13 @@ import {
 
 import {
   assignTemplate,
+  assignTemplateBulk,
   createProgram,
   fetchClientDeepDive,
   fetchClientPrograms,
   fetchTemplates,
   updateProgram,
+  type BulkAssignResult,
   type ClientDeepDive,
   type CoachProgram,
   type CohortClient,
@@ -189,8 +193,14 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const [activeWeek, setActiveWeek] = useState(0);
   const [templates, setTemplates] = useState<CoachProgram[]>([]);
 
+  // "client" = one client's plan; "community" = broadcast to the whole roster.
+  const [target, setTarget] = useState<"client" | "community">("client");
+  const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const communitySize = clients.length;
 
   // Templates (global starter library + the coach's own) power the template-led path.
   useEffect(() => {
@@ -263,7 +273,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
   const beginBuild = () => {
     setError(null);
-    if (!clientId) {
+    if (target === "client" && !clientId) {
       setError("Pick a client to build their plan.");
       return;
     }
@@ -308,10 +318,28 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     }
   };
 
+  // Community broadcast, one tap: send a template as-is to the whole roster.
+  const broadcastStarter = async (template: CoachProgram) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await assignTemplateBulk({ template_id: template.id });
+      setBulkResult(res);
+      setDraft({ id: null, name: template.name, description: template.description ?? "", weeks: [] });
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to send program.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Template-led, then tweak: load the starter into the editor as a fresh draft.
+  // Works for both targets — publish() decides client vs. community broadcast.
   const customizeStarter = (template: CoachProgram) => {
     setError(null);
-    if (!clientId) {
+    if (target === "client" && !clientId) {
       setError("Pick a client first.");
       return;
     }
@@ -359,6 +387,27 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       setStep("build");
       return;
     }
+
+    // Community broadcast: send the edited plan to the whole roster at once.
+    if (target === "community") {
+      setSaving(true);
+      setError(null);
+      try {
+        const res = await assignTemplateBulk({
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks: draftToWeeks(draft),
+        });
+        setBulkResult(res);
+        setStep("done");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to send programs.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (!clientId) {
       setError("Pick a client first.");
       setStep("start");
@@ -402,12 +451,16 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
   const resetFlow = () => {
     setDraft({ id: null, name: "", description: "", weeks: [] });
+    setBulkResult(null);
     setStep("start");
     setError(null);
   };
 
   const totals = useMemo(() => countTotals(draft), [draft]);
-  const targetLabel = clientLabel(clients.find((c) => c.id === clientId) ?? {});
+  const targetLabel =
+    target === "community"
+      ? "your community"
+      : clientLabel(clients.find((c) => c.id === clientId) ?? {});
   const editingExisting = Boolean(draft.id && step === "build");
 
   return (
@@ -435,9 +488,13 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           diveLoading={diveLoading}
           templates={templates}
           saving={saving}
+          target={target}
+          setTarget={setTarget}
+          communitySize={communitySize}
           onEditExisting={editExisting}
           onBegin={beginBuild}
           onAssignStarter={(t) => void assignStarter(t)}
+          onBroadcastStarter={(t) => void broadcastStarter(t)}
           onCustomizeStarter={customizeStarter}
         />
       ) : step === "build" ? (
@@ -463,13 +520,16 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           draft={draft}
           totals={totals}
           saving={saving}
+          publishLabel={target === "community" ? `Send to all ${communitySize}` : "Publish & assign"}
           onBack={() => setStep("build")}
           onPublish={() => void publish()}
         />
       ) : (
         <DoneStep
+          target={target}
           targetLabel={targetLabel}
           name={draft.name}
+          bulkResult={bulkResult}
           onAnother={resetFlow}
           onEdit={() => setStep("build")}
           onViewPrograms={() => void viewPrograms()}
@@ -541,9 +601,13 @@ function StartStep(props: {
   diveLoading: boolean;
   templates: CoachProgram[];
   saving: boolean;
+  target: "client" | "community";
+  setTarget: (t: "client" | "community") => void;
+  communitySize: number;
   onEditExisting: () => void;
   onBegin: () => void;
   onAssignStarter: (t: CoachProgram) => void;
+  onBroadcastStarter: (t: CoachProgram) => void;
   onCustomizeStarter: (t: CoachProgram) => void;
 }) {
   const {
@@ -559,13 +623,18 @@ function StartStep(props: {
     diveLoading,
     templates,
     saving,
+    target,
+    setTarget,
+    communitySize,
     onEditExisting,
     onBegin,
     onAssignStarter,
+    onBroadcastStarter,
     onCustomizeStarter,
   } = props;
 
   const [approach, setApproach] = useState<Approach>("");
+  const isCommunity = target === "community";
   const [clientQuery, setClientQuery] = useState("");
   const noClients = clients.length === 0;
   const filteredClients = useMemo(() => {
@@ -577,9 +646,12 @@ function StartStep(props: {
   }, [clients, clientQuery]);
 
   const selectedClient = clients.find((c) => c.id === clientId) ?? null;
-  // Client-first: a plan only takes shape once we know who it's for.
-  const showBuildOptions = Boolean(clientId);
+  // Client mode needs a chosen client; community mode targets the whole roster.
+  const showBuildOptions = isCommunity ? communitySize > 0 : Boolean(clientId);
   const clientName = selectedClient ? clientLabel(selectedClient) : "your client";
+  // One-tap send action flips with the target.
+  const sendHandler = isCommunity ? onBroadcastStarter : onAssignStarter;
+  const sendLabel = isCommunity ? `Send to all ${communitySize}` : "Send";
 
   const changeApproach = (
     <button
@@ -596,14 +668,22 @@ function StartStep(props: {
     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
       <ApproachCard
         icon={<Wand2 size={20} strokeWidth={1.8} />}
-        title="Personalized protocol"
-        subtitle={`Build ${clientName}'s plan from scratch around their data.`}
+        title={isCommunity ? "Build & broadcast" : "Personalized protocol"}
+        subtitle={
+          isCommunity
+            ? "Build one plan from scratch and send it to everyone."
+            : `Build ${clientName}'s plan from scratch around their data.`
+        }
         onClick={() => setApproach("custom")}
       />
       <ApproachCard
         icon={<LayoutTemplate size={20} strokeWidth={1.8} />}
         title="Starter template"
-        subtitle="Pick a ready-made plan. Send as-is or tweak it first."
+        subtitle={
+          isCommunity
+            ? "Pick a ready-made plan and send it to everyone."
+            : "Pick a ready-made plan. Send as-is or tweak it first."
+        }
         onClick={() => setApproach("template")}
       />
     </div>
@@ -620,7 +700,9 @@ function StartStep(props: {
             Plan length
           </h3>
           <p className="mt-1 text-[13.5px] text-text-muted">
-            Set the shape of {clientName}&apos;s plan. You&apos;ll edit every week and day next.
+            {isCommunity
+              ? `Set the shape of the plan. You'll edit it, then send it to all ${communitySize}.`
+              : `Set the shape of ${clientName}'s plan. You'll edit every week and day next.`}
           </p>
         </div>
         {changeApproach}
@@ -665,7 +747,9 @@ function StartStep(props: {
             Starter templates
           </h3>
           <p className="mt-1 text-[13.5px] text-text-muted">
-            Send one straight to {clientName}, or customize it first.
+            {isCommunity
+              ? `Send one to all ${communitySize}, or customize it first.`
+              : `Send one straight to ${clientName}, or customize it first.`}
           </p>
         </div>
         {changeApproach}
@@ -711,11 +795,11 @@ function StartStep(props: {
                 </button>
                 <button
                   type="button"
-                  onClick={() => onAssignStarter(t)}
+                  onClick={() => sendHandler(t)}
                   disabled={saving}
                   className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-1.5 text-[13px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {saving ? "Sending…" : "Send"}
+                  {saving ? "Sending…" : sendLabel}
                   {!saving ? <ArrowRight size={15} strokeWidth={2.4} /> : null}
                 </button>
               </div>
@@ -728,20 +812,66 @@ function StartStep(props: {
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
-      {/* Lead with the roster: pick who this is for, then how to build it. */}
+      <TargetToggle
+        target={target}
+        communitySize={communitySize}
+        onChange={(t) => {
+          setTarget(t);
+          setApproach("");
+        }}
+      />
+
+      {/* Lead with the audience: pick who this is for, then how to build it. */}
       <div>
         <h2
           className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          Who&apos;s it for?
+          {isCommunity ? "Send to your community" : "Who's it for?"}
         </h2>
         <p className="mt-1 text-sm text-text-muted">
-          Pick a client, then build their plan around their FitFo data.
+          {isCommunity
+            ? `One plan goes live for all ${communitySize} client${communitySize === 1 ? "" : "s"} on your roster.`
+            : "Pick a client, then build their plan around their FitFo data."}
         </p>
       </div>
 
-      {noClients ? (
+      {isCommunity ? (
+        communitySize === 0 ? (
+          <div className={panelCard}>
+            <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
+              <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
+                <Users size={22} strokeWidth={1.6} />
+              </div>
+              <p
+                className="text-[17px] font-semibold text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                No clients yet
+              </p>
+              <p className="mt-1 text-sm text-text-muted">
+                Add clients to your roster to broadcast a program to them.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className={panelCard}>
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-primary/15 text-primary-bright">
+                <Megaphone size={20} strokeWidth={1.8} />
+              </span>
+              <div>
+                <p className="text-[15.5px] font-semibold text-text-primary">
+                  {communitySize} active client{communitySize === 1 ? "" : "s"}
+                </p>
+                <p className="text-[13px] text-text-muted">
+                  Whatever you send replaces each client&apos;s current active program.
+                </p>
+              </div>
+            </div>
+          </div>
+        )
+      ) : noClients ? (
         <div className={panelCard}>
           <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
             <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
@@ -849,6 +979,42 @@ function StartStep(props: {
           {approach === "" ? approachChooser : approach === "custom" ? customSection : templateSection}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function TargetToggle(props: {
+  target: "client" | "community";
+  communitySize: number;
+  onChange: (t: "client" | "community") => void;
+}) {
+  const { target, communitySize, onChange } = props;
+  const opts: { key: "client" | "community"; label: string; icon: ReactNode }[] = [
+    { key: "client", label: "One client", icon: <User size={15} strokeWidth={2} /> },
+    {
+      key: "community",
+      label: `Whole community${communitySize ? ` (${communitySize})` : ""}`,
+      icon: <Megaphone size={15} strokeWidth={2} />,
+    },
+  ];
+  return (
+    <div className="inline-flex self-start rounded-[14px] border border-border-soft bg-surface p-1">
+      {opts.map((o) => {
+        const active = target === o.key;
+        return (
+          <button
+            key={o.key}
+            type="button"
+            onClick={() => onChange(o.key)}
+            className={`inline-flex items-center gap-2 rounded-[10px] px-4 py-2 text-[13.5px] font-semibold transition ${
+              active ? "bg-primary text-black" : "text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            {o.icon}
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1272,10 +1438,11 @@ function ReviewStep(props: {
   draft: Draft;
   totals: { weeks: number; workouts: number; exercises: number };
   saving: boolean;
+  publishLabel: string;
   onBack: () => void;
   onPublish: () => void;
 }) {
-  const { draft, totals, saving, onBack, onPublish } = props;
+  const { draft, totals, saving, publishLabel, onBack, onPublish } = props;
 
   return (
     <div className="space-y-6">
@@ -1351,7 +1518,7 @@ function ReviewStep(props: {
           <ArrowLeft size={16} /> Back
         </button>
         <button type="button" onClick={onPublish} disabled={saving} className={primaryBtn}>
-          {saving ? "Publishing…" : "Publish & assign"}
+          {saving ? "Publishing…" : publishLabel}
           {!saving ? <ArrowRight size={18} strokeWidth={2.2} /> : null}
         </button>
       </div>
@@ -1360,13 +1527,18 @@ function ReviewStep(props: {
 }
 
 function DoneStep(props: {
+  target: "client" | "community";
   targetLabel: string;
   name: string;
+  bulkResult: BulkAssignResult | null;
   onAnother: () => void;
   onEdit: () => void;
   onViewPrograms: () => void;
 }) {
-  const { targetLabel, name, onAnother, onEdit, onViewPrograms } = props;
+  const { target, targetLabel, name, bulkResult, onAnother, onEdit, onViewPrograms } = props;
+  const isCommunity = target === "community";
+  const sentCount = bulkResult?.assigned_count ?? 0;
+  const failedCount = bulkResult?.failed_count ?? 0;
 
   return (
     <div className="flex min-h-[56vh] flex-col items-center justify-center px-4 py-10 text-center">
@@ -1377,22 +1549,36 @@ function DoneStep(props: {
         className="max-w-lg text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        “{name}” is now {targetLabel}&apos;s active program.
+        {isCommunity
+          ? `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
+          : `“${name}” is now ${targetLabel}'s active program.`}
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
-        {targetLabel} can see it in their app now. It replaced any previously active program.
+        {isCommunity
+          ? `It's live in their apps now and replaced each one's previous active program.${
+              failedCount ? ` ${failedCount} couldn't be sent — try again.` : ""
+            }`
+          : `${targetLabel} can see it in their app now. It replaced any previously active program.`}
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <button type="button" onClick={onViewPrograms} className={primaryBtn}>
-          View programs
-          <ArrowRight size={18} strokeWidth={2.2} />
-        </button>
-        <button type="button" onClick={onAnother} className={ghostBtn}>
-          <Plus size={17} /> Make another
-        </button>
-        <button type="button" onClick={onEdit} className={ghostBtn}>
-          Keep editing
-        </button>
+        {isCommunity ? (
+          <button type="button" onClick={onAnother} className={primaryBtn}>
+            <Plus size={17} /> Send another
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={onViewPrograms} className={primaryBtn}>
+              View programs
+              <ArrowRight size={18} strokeWidth={2.2} />
+            </button>
+            <button type="button" onClick={onAnother} className={ghostBtn}>
+              <Plus size={17} /> Make another
+            </button>
+            <button type="button" onClick={onEdit} className={ghostBtn}>
+              Keep editing
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

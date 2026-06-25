@@ -191,3 +191,88 @@ def send_payment_confirmation(
         _LOG.info("payment confirmation sent to %s (coach=%s)", buyer_email, coach_id)
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on mail
         _LOG.warning("payment confirmation email failed (%s): %s", buyer_email, exc)
+
+
+def _format_launch_date(launch_at: Optional[str]) -> Optional[str]:
+    """'2026-07-01T00:00:00+00:00' -> 'July 1, 2026'. None if unparseable."""
+    if not launch_at:
+        return None
+    from datetime import datetime
+
+    try:
+        dt = datetime.fromisoformat(str(launch_at).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.strftime("%B %-d, %Y")
+
+
+def send_reservation_confirmation(
+    *,
+    buyer_email: Optional[str],
+    coach_id: str,
+    amount_cents: int,
+    currency: str,
+    launch_at: Optional[str],
+) -> None:
+    """Email a presale reservation confirmation: card saved, charged at launch.
+
+    No access code yet — that goes out with the receipt once the launch-day charge
+    clears. Best-effort; never raises (the webhook must not fail on a mail error).
+    """
+    if not buyer_email:
+        return
+    if not email_send.email_configured():
+        _LOG.info("reservation confirmation skipped: RESEND_API_KEY not configured")
+        return
+
+    coach = _coach_row(coach_id)
+    coach_label = coach.get("brand_name") or coach.get("name") or "your coach"
+    amount = _html.escape(_money(amount_cents, currency))
+    coach_esc = _html.escape(coach_label)
+    when = _format_launch_date(launch_at)
+    charge_line = (
+        f"on <strong>{_html.escape(when)}</strong>" if when else "when coaching opens"
+    )
+
+    html = f"""<!doctype html>
+<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
+        <tr><td style="padding:32px 32px 0 32px;">
+          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
+                    text-transform:uppercase;color:#ff5a14;">Spot reserved</p>
+          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
+            You're locked in with {coach_esc}
+          </h1>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            Your card is saved and your spot is held. You won't be charged today —
+            we'll bill <strong>{amount}</strong> {charge_line}, and your coaching
+            unlocks the moment that payment goes through.
+          </p>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            No action needed. We'll email your access code as soon as you're charged.
+          </p>
+        </td></tr>
+        <tr><td style="padding:28px 32px 32px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
+            Need to change anything? Just reply to this email and it'll reach {coach_esc}.
+            Sent by FitFo on behalf of your coach.
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+    try:
+        email_send.send_email(
+            to=buyer_email,
+            subject=f"You're reserved — {coach_label}",
+            html=html,
+            from_email=(coach.get("from_email") or None),
+        )
+        _LOG.info("reservation confirmation sent to %s (coach=%s)", buyer_email, coach_id)
+    except Exception as exc:  # noqa: BLE001 - never fail the webhook on mail
+        _LOG.warning("reservation confirmation email failed (%s): %s", buyer_email, exc)

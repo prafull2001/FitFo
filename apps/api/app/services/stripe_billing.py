@@ -250,6 +250,7 @@ def create_checkout_session(
     return_url: Optional[str] = None,
     metadata: Mapping[str, str],
     embedded: bool = True,
+    trial_end: Optional[int] = None,
 ) -> Dict[str, str]:
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
@@ -264,6 +265,12 @@ def create_checkout_session(
     When embedded=True (default), uses ui_mode=embedded and returns client_secret
     so the buyer pays inside FitFo's own UI. When embedded=False, returns a
     hosted checkout url for redirect flows.
+
+    When ``trial_end`` (a unix timestamp) is set on a subscription offer, the
+    subscription is created with that trial end so $0 is charged now and Stripe
+    auto-charges the full amount on that date — the presale "reserve now, billed
+    at launch" flow. Card collection is forced on (Stripe would otherwise skip it
+    when nothing is due today).
     """
     stripe = _stripe()
     offer_type = offer["offer_type"]
@@ -298,6 +305,11 @@ def create_checkout_session(
             # Stripe has no native "N payments then stop"; we tag the count and
             # the webhook cancels the subscription once N invoices are paid.
             sub_data["metadata"]["installment_count"] = str(installments)
+        if trial_end is not None:
+            # Card now, first charge on the launch date. Stripe defaults to
+            # skipping card collection when $0 is due today, so force it on.
+            sub_data["trial_end"] = int(trial_end)
+            common["payment_method_collection"] = "always"
         common["subscription_data"] = sub_data
 
     if embedded:

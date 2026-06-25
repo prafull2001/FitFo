@@ -55,6 +55,22 @@ class ProgramAssignRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
 
 
+class ProgramBulkAssignRequest(BaseModel):
+    """Broadcast one plan to many clients (the whole community by default).
+
+    Source is either an existing template (``template_id``) or an inline plan
+    from the editor (``name`` + ``weeks``). When ``client_ids`` is omitted the
+    plan goes to every active client on the coach's roster.
+    """
+
+    template_id: Optional[str] = Field(default=None)
+    name: Optional[str] = Field(default=None, max_length=200)
+    weeks: Optional[List[Dict[str, Any]]] = None
+    description: Optional[str] = Field(default=None, max_length=2000)
+    client_ids: Optional[List[str]] = None
+    start_date: Optional[str] = None
+
+
 class NotificationsReadRequest(BaseModel):
     ids: Optional[List[str]] = None
 
@@ -715,6 +731,48 @@ def assign_program(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not assign program: {exc}") from exc
+
+
+@router.post("/programs/assign-bulk", status_code=201)
+def assign_program_bulk(
+    body: ProgramBulkAssignRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Send one program to the coach's whole community (or a chosen subset).
+
+    Always scoped to the authenticated coach's roster — any client_ids passed in
+    are intersected with the coach's own active clients so a coach can never
+    write programs onto another coach's clients.
+    """
+    try:
+        roster = set(coaching_programs.list_active_client_ids(coach["id"]))
+        if body.client_ids:
+            client_ids = [c for c in body.client_ids if c in roster]
+        else:
+            client_ids = list(roster)
+        if not client_ids:
+            raise HTTPException(status_code=400, detail="No clients to send to.")
+        return coaching_programs.bulk_assign(
+            coach["id"],
+            client_ids=client_ids,
+            template_id=body.template_id,
+            name=body.name,
+            weeks=body.weeks,
+            description=body.description,
+            start_date=body.start_date,
+        )
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send programs: {exc}") from exc
 
 
 @router.patch("/programs/{program_id}")

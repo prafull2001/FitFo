@@ -189,6 +189,13 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         _LOG.warning("checkout.session.completed missing coach_id: %s", session.get("id"))
         return
 
+    # Presale reservation: card saved now, $0 charged, full charge auto-runs on
+    # the coach's launch date. The buyer gets NO access and NO receipt yet — the
+    # entitlement stays 'reserved' until the launch-day invoice clears (handled in
+    # _fulfill_subscription_payment). granted_at is left null as the "not yet
+    # charged" marker so activation happens exactly once, race-free.
+    is_reserve = str(metadata.get("reserve")) == "true"
+
     # Email is captured for receipts/support only — it is NOT the link key.
     # The buyer attaches their FitFo profile later via the claim code.
     email = (session.get("customer_details") or {}).get("email") or session.get(
@@ -214,12 +221,14 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         "email": str(email).strip().lower() if email else "",
         # Purchase is paid/active; app access turns on once the buyer redeems
         # the claim code (which sets profile_id and creates the roster row).
-        "access_active": True,
-        "status": "active",
+        # A reservation is the exception: no access and granted_at stays null
+        # until the launch-day charge clears.
+        "access_active": not is_reserve,
+        "status": "reserved" if is_reserve else "active",
         "stripe_customer_id": session.get("customer"),
         "stripe_subscription_id": session.get("subscription"),
         "stripe_checkout_session_id": session_id,
-        "granted_at": now,
+        "granted_at": None if is_reserve else now,
         "revoked_at": None,
         "updated_at": now,
     }
@@ -253,6 +262,19 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             profile_id=metadata.get("fitfo_profile_id"),
             username=metadata.get("fitfo_username"),
         )
+
+    # A reservation has taken no money yet — skip the ledger + receipt entirely.
+    # Both happen on the launch-day charge in _fulfill_subscription_payment.
+    if is_reserve:
+        if payload["email"] and first_fulfillment:
+            coaching_emails.send_reservation_confirmation(
+                buyer_email=payload["email"],
+                coach_id=coach_id,
+                amount_cents=int(session.get("amount_total") or 0),
+                currency=str(session.get("currency") or "usd"),
+                launch_at=str(metadata.get("launch_at") or "") or None,
+            )
+        return
 
     # Record the payout-ledger transaction. A subscription's first payment also
     # arrives here (the initial invoice fires separately but is skipped below to
@@ -331,8 +353,7 @@ def _update_by_subscription(
         patch["current_period_end"] = datetime.fromtimestamp(
             int(period_end), tz=timezone.utc
         ).isoformat()
-    if not access_active:
-        patch["revoked_at"] = now
+    patch["revoked_at"] = None if access_active else now
     get_coaching_supabase().table("coaching_entitlements").update(patch).eq(
         "stripe_subscription_id", sub_id
     ).execute()
@@ -371,6 +392,76 @@ def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:
     )
 
 
+def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
+    """Activate a presale reservation on its first real charge.
+
+    Returns True when this invoice was the launch-day charge that flipped a
+    'reserved' entitlement to 'active' (access on, receipt sent, money recorded).
+    Returns False for everything else — normal-flow invoices and the $0 invoice
+    Stripe creates when a trialing subscription starts.
+
+    The ``granted_at is null`` check is the single, race-proof fulfillment guard:
+    a reservation has granted_at null until exactly one paid invoice clears it, so
+    this runs once regardless of how subscription.updated / invoice events
+    interleave.
+    """
+    sub_id = invoice.get("subscription")
+    amount_paid = int(invoice.get("amount_paid") or 0)
+    if not sub_id or amount_paid <= 0:
+        return False
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_entitlements")
+        .select("id, coach_id, offer_id, email, granted_at, claim_code")
+        .eq("stripe_subscription_id", sub_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not rows:
+        return False
+    ent = rows[0]
+    if ent.get("granted_at"):
+        return False  # already fulfilled — this is a renewal, not activation.
+
+    now = _now_iso()
+    supa.table("coaching_entitlements").update(
+        {
+            "access_active": True,
+            "status": "active",
+            "granted_at": now,
+            "revoked_at": None,
+            "updated_at": now,
+        }
+    ).eq("id", ent["id"]).execute()
+
+    _record_transaction(
+        coach_id=ent["coach_id"],
+        gross_cents=amount_paid,
+        currency=str(invoice.get("currency") or "usd"),
+        kind="subscription_initial",
+        entitlement_id=ent["id"],
+        offer_id=ent.get("offer_id"),
+        buyer_email=ent.get("email") or None,
+        stripe_subscription_id=sub_id,
+        stripe_invoice_id=invoice.get("id"),
+        stripe_payment_intent_id=invoice.get("payment_intent"),
+    )
+
+    if ent.get("email"):
+        coaching_emails.send_payment_confirmation(
+            buyer_email=ent["email"],
+            coach_id=ent["coach_id"],
+            offer_id=ent.get("offer_id"),
+            amount_cents=amount_paid,
+            currency=str(invoice.get("currency") or "usd"),
+            claim_code=ent.get("claim_code"),
+            is_subscription=True,
+        )
+    return True
+
+
 def handle_stripe_event(event: Mapping[str, Any]) -> None:
     event_id = str(event.get("id") or "")
     event_type = str(event.get("type") or "")
@@ -386,15 +477,28 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             _grant_from_session(obj)
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         stripe_status = str(obj.get("status") or "")
-        active = stripe_status in ("active", "trialing")
-        mapped = (
-            "active" if active else "cancelled" if stripe_status == "canceled" else stripe_status
-        )
+        # 'trialing' is a presale reservation: card on file, no money taken, no
+        # access. Activation is driven solely by the first paid invoice, so a
+        # trialing subscription never grants access here.
+        active = stripe_status == "active"
+        if stripe_status == "trialing":
+            mapped = "reserved"
+        elif active:
+            mapped = "active"
+        elif stripe_status == "canceled":
+            mapped = "cancelled"
+        else:
+            mapped = stripe_status
         _update_by_subscription(obj, status=mapped, access_active=active)
     elif event_type == "invoice.payment_succeeded":
-        # Record recurring renewals only. The first invoice ('subscription_create')
-        # is already counted via checkout.session.completed, so skip it here.
-        if obj.get("billing_reason") in ("subscription_cycle", "subscription_update"):
+        # The launch-day charge activates a reservation (and records its money).
+        activated = _fulfill_subscription_payment(obj)
+        # Otherwise record recurring renewals only. The first normal invoice
+        # ('subscription_create') is already counted via checkout.session.completed.
+        if not activated and obj.get("billing_reason") in (
+            "subscription_cycle",
+            "subscription_update",
+        ):
             _record_renewal(obj, event_id=event_id)
     elif event_type == "invoice.payment_failed":
         sub_id = obj.get("subscription")

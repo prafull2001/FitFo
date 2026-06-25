@@ -172,6 +172,100 @@ def assign_template_to_client(
     return res.data[0]
 
 
+def list_active_client_ids(coach_id: str) -> List[str]:
+    """The coach's community for broadcast: every roster client that isn't gone.
+
+    We exclude only clients who've clearly left (archived / cancelled / inactive)
+    so paused or trialing members still receive a broadcast program.
+    """
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, status")
+        .eq("coach_id", coach_id)
+        .execute()
+    )
+    gone = {"archived", "cancelled", "canceled", "inactive", "deleted"}
+    return [
+        r["id"]
+        for r in (res.data or [])
+        if r.get("id") and (r.get("status") or "active").lower() not in gone
+    ]
+
+
+def bulk_assign(
+    coach_id: str,
+    *,
+    client_ids: List[str],
+    template_id: Optional[str] = None,
+    name: Optional[str] = None,
+    weeks: Optional[List[Dict[str, Any]]] = None,
+    description: Optional[str] = None,
+    start_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Assign one plan to many clients at once — the community broadcast.
+
+    The source is either an existing template (``template_id``, cloned with
+    lineage) or an inline plan from the editor (``name`` + ``weeks``). Each
+    client's current active program is archived before the new one activates,
+    exactly like single assignment. Per-client failures are collected rather
+    than aborting the whole broadcast.
+    """
+    parent_program_id: Optional[str] = None
+    if template_id:
+        template = get_program(template_id)
+        if template is None or not template.get("is_template"):
+            raise LookupError("template_not_found")
+        template_coach = template.get("coach_id")
+        if template_coach is not None and str(template_coach) != str(coach_id):
+            raise PermissionError("not_your_template")
+        weeks = template.get("weeks") or []
+        name = (name or template.get("name") or "Program").strip()
+        if description is None:
+            description = template.get("description")
+        parent_program_id = template_id
+    else:
+        if not name or not name.strip():
+            raise ValueError("name_required")
+        name = name.strip()
+        weeks = weeks or []
+
+    supa = get_coaching_supabase()
+    assigned: List[Dict[str, Any]] = []
+    failed: List[str] = []
+    for cid in client_ids:
+        try:
+            _archive_active_for_client(cid)
+            payload: Dict[str, Any] = {
+                "coach_id": coach_id,
+                "client_id": cid,
+                "name": name,
+                "description": description,
+                "weeks": weeks,
+                "is_template": False,
+                "status": "active",
+                "assigned_at": "now()",
+            }
+            if parent_program_id:
+                payload["parent_program_id"] = parent_program_id
+            if start_date:
+                payload["start_date"] = start_date
+            res = supa.table("coaching_programs").insert(payload).execute()
+            if res.data:
+                assigned.append(res.data[0])
+            else:
+                failed.append(cid)
+        except Exception:  # noqa: BLE001 — keep broadcasting, report failures
+            failed.append(cid)
+
+    return {
+        "name": name,
+        "assigned_count": len(assigned),
+        "failed_count": len(failed),
+        "failed_client_ids": failed,
+    }
+
+
 def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Patch an existing program. If activating it, archive the client's other actives."""
     if patch.get("status") == "active":

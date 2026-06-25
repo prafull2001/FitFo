@@ -10,6 +10,7 @@ starts checkout.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -50,6 +51,30 @@ def _first(result) -> Optional[Dict[str, Any]]:
     if isinstance(data, list):
         return data[0] if data else None
     return data
+
+
+def _presale_trial_end(coach: Dict[str, Any]) -> Optional[int]:
+    """Unix timestamp to charge a presale reservation, or None for a live sale.
+
+    Only returns a value when the coach is in presale AND has a launch date that
+    is still in the future — otherwise checkout charges immediately as usual.
+    """
+    if not coach.get("presale_enabled"):
+        return None
+    raw = coach.get("launch_at")
+    if not raw:
+        return None
+    try:
+        launch = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        _LOG.warning("coach %s has unparseable launch_at: %r", coach.get("id"), raw)
+        return None
+    if launch.tzinfo is None:
+        launch = launch.replace(tzinfo=timezone.utc)
+    if launch <= datetime.now(timezone.utc):
+        # Launch date has passed — sell at full price, charge now.
+        return None
+    return int(launch.timestamp())
 
 
 def _checkout_failure_detail(exc: Exception) -> str:
@@ -269,7 +294,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
 
     try:
         supa = get_coaching_supabase()
-        q = supa.table("coaching_coaches").select("id, handle, brand_name, name, active")
+        q = supa.table("coaching_coaches").select(
+            "id, handle, brand_name, name, active, presale_enabled, launch_at"
+        )
         if body.coach_id:
             q = q.eq("id", body.coach_id)
         else:
@@ -292,6 +319,16 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         "coach_id": str(coach["id"]),
         "offer_type": "coaching",
     }
+
+    # Presale "reserve now, charged at launch": when the coach is in presale and
+    # has a future launch date, save the card now and let Stripe auto-charge on
+    # that date (subscription trial_end). The reservation grants no access until
+    # the launch-day charge lands — the webhook gates on metadata["reserve"].
+    trial_end = _presale_trial_end(coach)
+    if trial_end is not None:
+        metadata["reserve"] = "true"
+        metadata["launch_at"] = str(coach.get("launch_at"))
+
     if body.fitfo_username:
         from app.services.supabase_db import get_profile_by_username
 
@@ -327,6 +364,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             return_url=return_url,
             metadata=metadata,
             embedded=True,
+            trial_end=trial_end,
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

@@ -13,6 +13,7 @@ import {
 import {
   Bell,
   Camera,
+  Dumbbell,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -59,10 +60,11 @@ import {
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
+import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { Field, TagInput, TextList, ToggleField, inputCls } from "./coachOnboardingUi";
 
-type View = "overview" | "clients" | "messages" | "calls" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -274,6 +276,7 @@ export function CoachDashboard() {
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
+    { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
     { key: "settings", label: "Profile", icon: UserRound },
@@ -282,6 +285,7 @@ export function CoachDashboard() {
   const navLabels: Record<View, string> = {
     overview: "Overview",
     clients: "Clients",
+    programs: "Programs",
     messages: "Messages",
     calls: "Calls",
     settings: "Profile",
@@ -470,6 +474,8 @@ export function CoachDashboard() {
                 </div>
                 <ClientsTable clients={filteredClients} onPick={setSelected} />
               </div>
+            ) : view === "programs" ? (
+              <ProgramsPanel clients={overview.clients} />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={overview.clients}
