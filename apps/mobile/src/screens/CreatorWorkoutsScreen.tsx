@@ -534,8 +534,8 @@ export function CreatorWorkoutsScreen({
             </Pressable>
           ) : null}
           <View style={styles.coachingHeaderCopy}>
-            <Text style={styles.coachingEyebrow}>Get help</Text>
-            <Text style={styles.coachingTitle}>Join Communities</Text>
+            <Text style={styles.coachingEyebrow}>Your Community</Text>
+            <Text style={styles.coachingTitle}>Coaches</Text>
             
           </View>
         </View>
