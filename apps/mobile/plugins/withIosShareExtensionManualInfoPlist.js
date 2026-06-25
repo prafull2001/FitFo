@@ -5,7 +5,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { withXcodeProject } = require("@expo/config-plugins");
+const { withPodfile, withXcodeProject } = require("@expo/config-plugins");
 
 function getShareIntentOptions(config) {
   const plugins = config.plugins ?? [];
@@ -36,15 +36,72 @@ function patchShareExtensionPlist(projectRoot) {
     return;
   }
 
-  const contents = fs.readFileSync(plistPath, "utf8").replace(
+  let contents = fs.readFileSync(plistPath, "utf8").replace(
     /<key>CFBundleExecutable<\/key>\s*<string>[^<]*<\/string>/,
     "<key>CFBundleExecutable</key>\n    <string>fitfoShare</string>",
+  );
+  contents = ensurePlistString(
+    contents,
+    "CFBundleShortVersionString",
+    "$(MARKETING_VERSION)",
+  );
+  contents = ensurePlistString(
+    contents,
+    "CFBundleVersion",
+    "$(CURRENT_PROJECT_VERSION)",
   );
   fs.writeFileSync(plistPath, contents);
 }
 
+function ensurePlistString(contents, key, value) {
+  const replacement = `<key>${key}</key>\n    <string>${value}</string>`;
+  const pattern = new RegExp(
+    `<key>${key}</key>\\s*<string>[^<]*</string>`,
+  );
+
+  if (pattern.test(contents)) {
+    return contents.replace(pattern, replacement);
+  }
+
+  return contents.replace(
+    /\s*<key>NSExtension<\/key>/,
+    `    ${replacement}\n    <key>NSExtension</key>`,
+  );
+}
+
+function patchFmtCxxStandard(contents) {
+  if (contents.includes("target.name == 'fmt'")) {
+    return contents;
+  }
+
+  const reactNativePostInstall = `    react_native_post_install(
+      installer,
+      config[:reactNativePath],
+      :mac_catalyst_enabled => false,
+      :ccache_enabled => ccache_enabled?(podfile_properties),
+    )`;
+  const fmtCxx17Block = `
+
+    installer.pods_project.targets.each do |target|
+      next unless target.name == 'fmt'
+
+      target.build_configurations.each do |config|
+        config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+      end
+    end`;
+
+  if (!contents.includes(reactNativePostInstall)) {
+    return contents;
+  }
+
+  return contents.replace(
+    reactNativePostInstall,
+    `${reactNativePostInstall}${fmtCxx17Block}`,
+  );
+}
+
 function withIosShareExtensionManualInfoPlist(config) {
-  return withXcodeProject(config, (cfg) => {
+  config = withXcodeProject(config, (cfg) => {
     const opts = getShareIntentOptions(cfg);
     const parentBundleId =
       (cfg.ios?.bundleIdentifier && String(cfg.ios.bundleIdentifier).trim()) ||
@@ -88,6 +145,11 @@ function withIosShareExtensionManualInfoPlist(config) {
     }
 
     patchShareExtensionPlist(cfg.modRequest.projectRoot);
+    return cfg;
+  });
+
+  return withPodfile(config, (cfg) => {
+    cfg.modResults.contents = patchFmtCxxStandard(cfg.modResults.contents);
     return cfg;
   });
 }

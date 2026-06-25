@@ -72,9 +72,10 @@ export function LiveChatPanel({
 
   useEffect(() => {
     if (messages.length === 0) return;
+    if (compact) return;
     const id = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(id);
-  }, [messages.length]);
+  }, [compact, messages.length]);
 
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
     const body = message.trim();
@@ -92,6 +93,25 @@ export function LiveChatPanel({
     }
   };
 
+  const renderMessage = (item: CoachingLiveChatMessage) => {
+    const isCoach = item.sender_role === "coach";
+    return (
+      <View style={[s.messageRow, isCoach ? s.messageRowCoach : null]}>
+        <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
+          {item.display_name || (isCoach ? "Coach" : "Member")}
+        </Text>
+        <Text style={s.message}>{item.message}</Text>
+      </View>
+    );
+  };
+
+  const empty = loading ? null : (
+    <View style={s.empty}>
+      <Ionicons name="chatbubble-ellipses-outline" size={24} color={theme.colors.textMuted} />
+      <Text style={s.emptyText}>No messages yet</Text>
+    </View>
+  );
+
   return (
     <View style={[s.container, compact ? s.containerCompact : null]}>
       <View style={s.header}>
@@ -100,31 +120,28 @@ export function LiveChatPanel({
         {loading ? <ActivityIndicator color={theme.colors.primary} size="small" /> : null}
       </View>
 
-      <FlatList
-        ref={listRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={[s.messages, messages.length === 0 ? s.messagesEmpty : null]}
-        renderItem={({ item }) => {
-          const isCoach = item.sender_role === "coach";
-          return (
-            <View style={[s.messageRow, isCoach ? s.messageRowCoach : null]}>
-              <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
-                {item.display_name || (isCoach ? "Coach" : "Member")}
-              </Text>
-              <Text style={s.message}>{item.message}</Text>
-            </View>
-          );
-        }}
-        ListEmptyComponent={
-          loading ? null : (
-            <View style={s.empty}>
-              <Ionicons name="chatbubble-ellipses-outline" size={24} color={theme.colors.textMuted} />
-              <Text style={s.emptyText}>No messages yet</Text>
-            </View>
-          )
-        }
-      />
+      {compact ? (
+        <View
+          style={[
+            s.messages,
+            s.messagesCompact,
+            messages.length === 0 ? s.messagesEmpty : null,
+          ]}
+        >
+          {messages.length === 0 ? empty : messages.map((item) => (
+            <View key={item.id}>{renderMessage(item)}</View>
+          ))}
+        </View>
+      ) : (
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={[s.messages, messages.length === 0 ? s.messagesEmpty : null]}
+          renderItem={({ item }) => renderMessage(item)}
+          ListEmptyComponent={empty}
+        />
+      )}
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 
@@ -193,6 +210,7 @@ function createStyles(mode: ThemeMode) {
     headerDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.error },
     title: { flex: 1, fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
     messages: { padding: 12, gap: 10 },
+    messagesCompact: { minHeight: 150 },
     messagesEmpty: { flexGrow: 1, justifyContent: "center" },
     messageRow: {
       alignSelf: "flex-start",
