@@ -52,7 +52,7 @@ function presaleSteps(launchWhen: string | null, cardReserve = false) {
     return [
       {
         title: "Save your card",
-        body: "$0 today — lock in the founding rate and reserve your spot.",
+        body: "$0 today. Lock in the founding rate and reserve your spot.",
       },
       {
         title: `First charge ${launchWhen}`,
@@ -250,8 +250,8 @@ export function PresaleLanding({
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
               {launchWhen
                 ? cardReserve
-                  ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""} — $0 until then.`
-                  : `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now — it's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                  ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
+                  : `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                 : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
@@ -484,7 +484,7 @@ function PresaleReserveModal({
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
             {launchWhen
-              ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today — first charge ${launchWhen}.`
+              ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today. First charge ${launchWhen}.`
               : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>
@@ -554,7 +554,7 @@ function PresaleModal({
         </h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
           {launchWhen
-            ? `Add your name and number. It's free today${founding ? ` — founding coaching is ${founding} starting ${launchWhen}` : ` — billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
+            ? `Add your name and number. It's free today${founding ? `. Founding coaching is ${founding} starting ${launchWhen}` : `. Billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
             : "Add your name and number to apply. It's free. We'll text you the moment your spot opens."}
         </p>
 

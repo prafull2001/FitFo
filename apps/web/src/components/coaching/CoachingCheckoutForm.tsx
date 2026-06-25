@@ -220,7 +220,7 @@ function PaymentForm({
           />
         ) : (
           <span className={presaleReserve ? "relative z-1" : undefined}>
-            {presaleReserve ? "Reserve my spot — $0 today" : `Pay ${amount}`}
+            {presaleReserve ? "Reserve my spot ($0 today)" : `Pay ${amount}`}
           </span>
         )}
       </button>
