@@ -4,7 +4,7 @@ import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
 
-import { APP_STORE_URL } from "./storeUrls";
+import { APP_STORE_URL, PLAY_STORE_URL } from "./storeUrls";
 
 const FITFO_BUNDLE_ID = "com.fitfo.mobile";
 
@@ -94,7 +94,7 @@ export async function shareStickerViewToInstagramStories(
       appId: FITFO_BUNDLE_ID,
       backgroundImage: normalizeFileUri(backgroundImageUri),
       stickerImage: normalizeFileUri(stickerUri),
-      attributionURL: APP_STORE_URL,
+      attributionURL: Platform.OS === "android" ? PLAY_STORE_URL : APP_STORE_URL,
     });
     return { ok: true };
   } catch (error) {
@@ -105,6 +105,14 @@ export async function shareStickerViewToInstagramStories(
       if (Platform.OS === "ios") {
         try {
           await Linking.openURL("https://apps.apple.com/app/instagram/id389801252");
+        } catch {
+          // Fall through to the user-facing message below.
+        }
+      } else if (Platform.OS === "android") {
+        try {
+          await Linking.openURL(
+            "https://play.google.com/store/apps/details?id=com.instagram.android",
+          );
         } catch {
           // Fall through to the user-facing message below.
         }

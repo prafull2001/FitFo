@@ -3,7 +3,6 @@ import {
   useRef } from "react";
 import { Image,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +13,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
+import {
+  AUTO_RENEW_CLAUSE,
+  BILLED_THROUGH,
+  MANAGE_SUBSCRIPTIONS_PATH,
+  TRIAL_REMINDER,
+} from "../lib/storeCopy";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface TrialExplainerScreenProps {
@@ -23,31 +28,6 @@ interface TrialExplainerScreenProps {
   onContinue: () => void;
   themeMode?: ThemeMode;
 }
-
-// Subscriptions are billed by whichever app store the build runs on (handled by
-// RevenueCat). Keep the on-screen copy matched to that store so the cancel path
-// and billing wording are actually correct — and so the Play Store build never
-// references Apple, which Google review flags.
-//
-// Only Android shows Google Play wording; everything else (iOS, and Apple's
-// other platforms like macOS, plus web) defaults to the Apple copy.
-const STORE_COPY =
-  Platform.OS === "android"
-    ? {
-        trialReminder:
-          "Google Play sends a heads-up so the trial never sneaks up on you.",
-        cancelPath: "the Play Store → Payments & subscriptions → Subscriptions",
-        billedThrough: "Google Play",
-        managePath:
-          "the Play Store → Payments & subscriptions → Subscriptions",
-      }
-    : {
-        trialReminder:
-          "Apple sends a heads-up so the trial never sneaks up on you.",
-        cancelPath: "Settings → Apple ID → Subscriptions",
-        billedThrough: "your Apple ID",
-        managePath: "Settings → Apple ID → Subscriptions",
-      };
 
 const TRIAL_TIMELINE: Array<{
   icon: keyof typeof Ionicons.glyphMap;
@@ -65,13 +45,13 @@ const TRIAL_TIMELINE: Array<{
     icon: "notifications-outline",
     marker: "Day 5",
     title: "We'll remind you before you're charged.",
-    body: STORE_COPY.trialReminder,
+    body: TRIAL_REMINDER,
   },
   {
     icon: "card-outline",
     marker: "Day 7",
     title: "Trial ends. Subscription begins.",
-    body: `Cancel anytime in the first 7 days from ${STORE_COPY.cancelPath} and you won't be charged.`,
+    body: `Cancel anytime in the first 7 days from ${MANAGE_SUBSCRIPTIONS_PATH} and you won't be charged.`,
   },
 ];
 
@@ -167,7 +147,7 @@ export function TrialExplainerScreen({
       </Pressable>
 
       <Text style={styles.finePrint}>
-        {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${STORE_COPY.billedThrough}. Subscriptions renew until cancelled at least 24 hours before the end of the current period. Manage anytime in ${STORE_COPY.managePath}.`}
+        {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${BILLED_THROUGH}. ${AUTO_RENEW_CLAUSE} Manage anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
       </Text>
 
       <View style={styles.legalRow}>
