@@ -16,7 +16,6 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import type { BundledCreator } from "./creatorBundles";
-import { CoachingDuoBand } from "./CoachingDuo";
 import type { CoachingDuo } from "./coachingDuos";
 
 export type PresaleLandingProps = {
@@ -182,7 +181,7 @@ export function PresaleLanding({
   const duoPhotos = isDuo
     ? coachingDuo!.coaches.map((c) => ({ name: c.name, photoUrl: c.photoUrl }))
     : undefined;
-  const planTitle = isDuo ? "2-on-1 Coaching" : "Monthly Coaching";
+  const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
     ? "Two coaches, one plan, all in the FitFo app"
     : "Full online coaching in the FitFo app";
@@ -250,7 +249,6 @@ export function PresaleLanding({
             followHref={followHref}
             followLabel={followLabel}
             bundledCreators={bundledCreators}
-            coachingDuo={coachingDuo}
             firstName={firstName}
             launchWhen={launchWhen}
           />
@@ -272,13 +270,6 @@ export function PresaleLanding({
                   : `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                 : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
-
-            {/* 2-on-1 co-coaching duo */}
-            {isDuo ? (
-              <div className="mt-9">
-                <CoachingDuoBand duo={coachingDuo!} />
-              </div>
-            ) : null}
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (
@@ -643,7 +634,6 @@ function Confirmation({
   followHref,
   followLabel,
   bundledCreators = [],
-  coachingDuo = null,
   firstName,
   launchWhen,
 }: {
@@ -652,7 +642,6 @@ function Confirmation({
   followHref?: string;
   followLabel: string | null;
   bundledCreators?: BundledCreator[];
-  coachingDuo?: CoachingDuo | null;
   firstName?: string;
   launchWhen?: string | null;
 }) {
@@ -696,12 +685,6 @@ function Confirmation({
               Your early price is reserved for life.
             </p>
           </div>
-        </div>
-      ) : null}
-
-      {coachingDuo && coachingDuo.coaches.length >= 2 ? (
-        <div className="fo-presale-rise mt-6" style={{ animationDelay: "0.14s" }}>
-          <CoachingDuoBand duo={coachingDuo} />
         </div>
       ) : null}
 

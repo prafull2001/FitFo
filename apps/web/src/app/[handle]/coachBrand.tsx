@@ -188,34 +188,8 @@ export function CoachBrandPanel({
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
-          {duoPhotos && duoPhotos.length >= 2 ? (
-            <div className="fo-presale-rise fo-presale-float mx-auto flex items-center justify-center">
-              {duoPhotos.slice(0, 2).map((p, i) => (
-                <div
-                  key={`${p.name}-${i}`}
-                  className={`relative h-32 w-32 shrink-0 overflow-hidden rounded-full border-2 border-[#15100c] bg-[#120d0a] shadow-2xl ring-1 ring-white/10 sm:h-40 sm:w-40 ${
-                    i > 0 ? "-ml-8 sm:-ml-10" : ""
-                  }`}
-                  style={{ zIndex: duoPhotos.length - i }}
-                >
-                  {p.photoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
-                      <span
-                        className="text-[44px] font-bold leading-none text-primary/80"
-                        style={{ fontFamily: "var(--font-display)" }}
-                      >
-                        {p.name.charAt(0).toUpperCase()}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
+          <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 sm:h-48 sm:w-48">
+            <div className="relative h-full w-full overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5">
               {profilePhotoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
@@ -233,7 +207,31 @@ export function CoachBrandPanel({
                 <div className="fo-presale-sheen absolute -inset-y-2 left-0 w-1/3 bg-linear-to-r from-transparent via-white/10 to-transparent" />
               </div>
             </div>
-          )}
+
+            {/* Duo partners — small accent avatars clustered at the bottom-right */}
+            {duoPhotos && duoPhotos.length >= 1 ? (
+              <div className="absolute -bottom-1 -right-1 flex sm:-bottom-2 sm:-right-2">
+                {duoPhotos.slice(0, 2).map((p, i) => (
+                  <span
+                    key={`${p.name}-${i}`}
+                    className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#15100c] bg-[#120d0a] shadow-lg ring-1 ring-white/10 sm:h-16 sm:w-16 ${
+                      i > 0 ? "-ml-5 sm:-ml-6" : ""
+                    }`}
+                    style={{ zIndex: i + 1 }}
+                  >
+                    {p.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center bg-primary/15 text-[18px] font-bold text-primary">
+                        {p.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
 
           <h1
             className="fo-presale-rise mt-7 text-[40px] font-bold leading-[1.02] tracking-[-0.03em] text-white sm:text-[48px]"
