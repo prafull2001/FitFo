@@ -54,14 +54,10 @@ export async function generateMetadata({
     profile.bio ||
     `Train with ${store.brand_name}. Programs, check-ins, and coaching in the FitFo app.`;
 
-  // Community pages get a generated 2-up share image (both coaches); solo pages
-  // keep their single profile photo. Use the requested handle so the OG route
-  // mirrors the same community a visitor sees.
-  const ogImages = isEqualDuo
-    ? [`/api/og/${encodeURIComponent(handle)}`]
-    : profile.profile_photo_url
-      ? [profile.profile_photo_url]
-      : undefined;
+  // Share image is this route's own coach: share_photo_url stays the URL coach's
+  // photo even when the page mirrors a community (Justin's link shows Justin).
+  const sharePhoto = store.share_photo_url || profile.profile_photo_url;
+  const ogImages = sharePhoto ? [sharePhoto] : undefined;
 
   return {
     title,

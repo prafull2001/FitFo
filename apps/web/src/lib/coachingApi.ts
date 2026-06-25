@@ -230,6 +230,11 @@ export interface CoachStorefront {
    * dashboard). Null/absent for solo storefronts. Presentational only.
    */
   coaching_duo?: StorefrontDuoConfig | null;
+  /**
+   * Photo to use for this route's share/preview image — always the URL coach's
+   * own photo, even when the page mirrors another coach's community.
+   */
+  share_photo_url?: string | null;
 }
 
 /** One coach shown in a storefront duo/community (render-time snapshot). */

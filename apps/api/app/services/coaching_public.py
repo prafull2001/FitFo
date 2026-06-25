@@ -421,6 +421,25 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     return deduped
 
 
+def _coach_share_photo(supa, coach_id: str, fallback: Optional[str]) -> Optional[str]:
+    """A coach's own effective share photo: the onboarding jsonb profile photo
+    wins, else the dashboard avatar (coaching_coaches.photo_url)."""
+    try:
+        ob = _first_row(
+            supa.table("coaching_coach_onboarding")
+            .select("coach_public_profile")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        prof = (ob or {}).get("coach_public_profile")
+        if isinstance(prof, dict) and prof.get("profile_photo_url"):
+            return prof["profile_photo_url"]
+    except Exception:
+        pass
+    return fallback
+
+
 def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     """Public sales-page payload for fitfo.app/<handle> (the link-in-bio page).
 
@@ -472,6 +491,13 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         if owner_handle:
             mirrored = get_coach_storefront(owner_handle)
             if mirrored:
+                # Page content mirrors the owner, but the share image should stay
+                # *this* coach (the URL owner) — use their own photo when they have
+                # one, otherwise fall back to the owner's photo already on the
+                # mirrored payload (so the preview is never empty).
+                own_photo = _coach_share_photo(supa, coach_id, coach.get("photo_url"))
+                if own_photo:
+                    mirrored = {**mirrored, "share_photo_url": own_photo}
                 return mirrored
 
     # Pull the whole onboarding row: the rich public profile jsonb is the source
@@ -540,6 +566,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "presale_enabled": bool(coach.get("presale_enabled")),
         "launch_at": coach.get("launch_at"),
         "coaching_duo": coaching_duo,
+        # Per-route share image: this coach's own photo (mirror overrides it with
+        # the URL coach's photo so /partner shows the partner, not the owner).
+        "share_photo_url": public_profile.get("profile_photo_url"),
     }
 
 
