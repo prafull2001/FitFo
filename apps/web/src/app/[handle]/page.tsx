@@ -7,6 +7,7 @@ import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { PresaleReserve } from "./PresaleReserve";
 import { StorefrontLanding } from "./StorefrontLanding";
+import { bundledCreatorsFor } from "./creatorBundles";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -152,6 +153,7 @@ export default async function CoachStorefrontPage({
         priceCents={coachingPriceCents || undefined}
         currency={coachingCurrency}
         socialLinks={profile.social_links || {}}
+        bundledCreators={bundledCreatorsFor(store.handle)}
       />
     );
   }

@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  ChannelProfileType,
-  ClientRoleType,
-  RenderModeType,
-  RtcSurfaceView,
-  createAgoraRtcEngine,
-  type IRtcEngine,
-  type IRtcEngineEventHandler,
-} from "react-native-agora";
+// Types only — erased at compile time, so this never touches the native module.
+import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
+
+// react-native-agora is a native module. Importing it eagerly crashes the whole
+// app on any build where it isn't linked (Expo Go, or a dev client built before
+// Agora was added). Load it lazily so the app boots and only live streaming is
+// affected when the module is missing.
+type AgoraRuntime = typeof import("react-native-agora");
+let agoraRuntime: AgoraRuntime | null | undefined;
+
+function loadAgora(): AgoraRuntime | null {
+  if (agoraRuntime !== undefined) return agoraRuntime;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, global-require
+    agoraRuntime = require("react-native-agora") as AgoraRuntime;
+  } catch {
+    agoraRuntime = null;
+  }
+  return agoraRuntime;
+}
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -39,6 +50,8 @@ export function LiveStreamViewerScreen({
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
+  const agora = loadAgora();
+  const RtcSurfaceView = agora?.RtcSurfaceView;
   const engineRef = useRef<IRtcEngine | null>(null);
   const handlerRef = useRef<IRtcEngineEventHandler | null>(null);
 
@@ -77,7 +90,14 @@ export function LiveStreamViewerScreen({
           throw new Error("This live provider is not supported in this build yet.");
         }
 
-        const engine = createAgoraRtcEngine();
+        const agora = loadAgora();
+        if (!agora) {
+          throw new Error(
+            "Live streaming isn't available in this build. Please update the app.",
+          );
+        }
+
+        const engine = agora.createAgoraRtcEngine();
         const handler: IRtcEngineEventHandler = {
           onJoinChannelSuccess: () => {
             if (!cancelled) setJoined(true);
@@ -100,8 +120,8 @@ export function LiveStreamViewerScreen({
         engine.enableAudio();
         engine.enableVideo();
         engine.joinChannel(payload.token, payload.channel, payload.uid, {
-          channelProfile: ChannelProfileType.ChannelProfileLiveBroadcasting,
-          clientRoleType: ClientRoleType.ClientRoleAudience,
+          channelProfile: agora.ChannelProfileType.ChannelProfileLiveBroadcasting,
+          clientRoleType: agora.ClientRoleType.ClientRoleAudience,
           autoSubscribeAudio: true,
           autoSubscribeVideo: true,
           publishCameraTrack: false,
@@ -132,10 +152,13 @@ export function LiveStreamViewerScreen({
       <HubScreenHeader themeMode={themeMode} title="Live Stream" onBack={onBack} />
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.videoShell}>
-          {remoteUid != null ? (
+          {remoteUid != null && RtcSurfaceView && agora ? (
             <RtcSurfaceView
               style={s.video}
-              canvas={{ uid: remoteUid, renderMode: RenderModeType.RenderModeHidden }}
+              canvas={{
+                uid: remoteUid,
+                renderMode: agora.RenderModeType.RenderModeHidden,
+              }}
             />
           ) : (
             <View style={s.videoWaiting}>

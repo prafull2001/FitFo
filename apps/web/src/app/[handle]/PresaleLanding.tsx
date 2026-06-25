@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, Check, Lock } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
@@ -13,6 +13,8 @@ import {
   instagramHandle,
   type SocialLinks,
 } from "./coachBrand";
+import { BundledCreators } from "./BundledCreators";
+import type { BundledCreator } from "./creatorBundles";
 
 export type PresaleLandingProps = {
   handle: string;
@@ -27,6 +29,7 @@ export type PresaleLandingProps = {
   priceCents?: number;
   currency?: string;
   socialLinks?: SocialLinks;
+  bundledCreators?: BundledCreator[];
 };
 
 const STEPS = [
@@ -64,15 +67,38 @@ export function PresaleLanding({
   priceCents,
   currency = "usd",
   socialLinks = {},
+  bundledCreators = [],
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
     track("presale_viewed", { handle, coach_id: coachId });
   }, [handle, coachId]);
+
+  const closeModal = useCallback(() => setModalOpen(false), []);
+  const openModal = useCallback(() => {
+    setModalOpen(true);
+    track("presale_form_opened", { handle, coach_id: coachId });
+  }, [handle, coachId]);
+
+  // Lock body scroll + close on Escape while the modal is open.
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeModal();
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [modalOpen, closeModal]);
 
   const hasPrice = Boolean(priceCents && priceCents > 0);
   const foundingPrice = hasPrice ? formatMoney(priceCents!, currency) : null;
@@ -87,6 +113,7 @@ export function PresaleLanding({
     socialLinks.youtube_url ||
     socialLinks.website_url;
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
+  const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -109,6 +136,7 @@ export function PresaleLanding({
         source: "storefront",
       });
       setStatus("done");
+      setModalOpen(false);
     } catch {
       setError("Something went wrong. Try again.");
       setStatus("idle");
@@ -116,7 +144,7 @@ export function PresaleLanding({
   }
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg lg:flex-row">
+    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:flex-row lg:pb-0">
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
@@ -135,9 +163,11 @@ export function PresaleLanding({
             founding={founding}
             followHref={followHref}
             followLabel={followLabel}
+            bundledCreators={bundledCreators}
+            firstName={firstName}
           />
         ) : (
-          <form onSubmit={onSubmit} className="fo-presale-rise">
+          <div className="fo-presale-rise">
             <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
               Coming soon
             </p>
@@ -148,46 +178,31 @@ export function PresaleLanding({
               Get early access
             </h2>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              Leave your number and we&apos;ll text you when {brandName} opens.
+              {brandName} is launching soon. Read what&apos;s included, then leave
+              your number and we&apos;ll text you the second it opens.
             </p>
-
-            <div className="mt-5 grid gap-3">
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Your name (optional)"
-                autoComplete="name"
-                className="h-[50px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
-              />
-              <input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="Phone number"
-                className="h-[50px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
-              />
-            </div>
-
-            {error ? <p className="mt-2.5 text-[13px] text-red-400">{error}</p> : null}
 
             <button
-              type="submit"
-              disabled={status === "loading"}
-              className="mt-4 flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90 disabled:opacity-50"
+              type="button"
+              onClick={openModal}
+              className="mt-5 hidden h-[54px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90 sm:flex"
             >
-              {status === "loading" ? (
-                <span className="h-5 w-5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
-              ) : (
-                <>
-                  Notify me at launch
-                  <ArrowRight size={17} />
-                </>
-              )}
+              Get early access
+              <ArrowRight size={17} />
             </button>
-            <p className="mt-3 flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
+            <p className="mt-3 hidden items-center gap-1.5 text-[12.5px] text-text-muted sm:flex">
               <Lock size={13} /> No payment now.
             </p>
+
+            {/* Bonus: bundled creator access */}
+            {bundledCreators.length > 0 ? (
+              <div className="mt-9">
+                <BundledCreators
+                  creators={bundledCreators}
+                  coachFirstName={firstName}
+                />
+              </div>
+            ) : null}
 
             {/* Founding-rate pricing card */}
             {founding ? (
@@ -262,10 +277,138 @@ export function PresaleLanding({
                 ))}
               </ol>
             </div>
-          </form>
+          </div>
         )}
       </CoachRightPanel>
+
+      {/* Always-visible sticky CTA (hidden once they've joined) */}
+      {status !== "done" ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={openModal}
+            className="mx-auto flex h-14 w-full max-w-3xl select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)] backdrop-blur-2xl transition-transform duration-150 hover:opacity-90 active:scale-[0.98] sm:h-12 sm:text-[15px]"
+          >
+            Get early access
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Phone-capture modal */}
+      {modalOpen ? (
+        <PresaleModal
+          brandName={brandName}
+          name={name}
+          phone={phone}
+          status={status}
+          error={error}
+          onName={setName}
+          onPhone={setPhone}
+          onSubmit={onSubmit}
+          onClose={closeModal}
+        />
+      ) : null}
     </main>
+  );
+}
+
+function PresaleModal({
+  brandName,
+  name,
+  phone,
+  status,
+  error,
+  onName,
+  onPhone,
+  onSubmit,
+  onClose,
+}: {
+  brandName: string;
+  name: string;
+  phone: string;
+  status: "idle" | "loading" | "done";
+  error: string | null;
+  onName: (v: string) => void;
+  onPhone: (v: string) => void;
+  onSubmit: (e: FormEvent) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Get early access"
+    >
+      <div
+        className="fo-presale-rise relative w-full max-w-md rounded-3xl border border-border-soft bg-surface p-6 shadow-2xl sm:p-7"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-text-muted transition hover:bg-white/10 hover:text-text-primary"
+        >
+          <X size={18} />
+        </button>
+
+        <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+          Early access
+        </p>
+        <h2
+          className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Get on the list
+        </h2>
+        <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+          Add your name and number to apply. It&apos;s free. We&apos;ll text you
+          the moment your spot opens.
+        </p>
+
+        <form onSubmit={onSubmit} className="mt-5 grid gap-3">
+          <input
+            value={name}
+            onChange={(e) => onName(e.target.value)}
+            placeholder="Your name (optional)"
+            autoComplete="name"
+            className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+          />
+          <input
+            value={phone}
+            onChange={(e) => onPhone(e.target.value)}
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="Phone number"
+            autoFocus
+            className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+          />
+
+          {error ? <p className="text-[13px] text-red-400">{error}</p> : null}
+
+          <button
+            type="submit"
+            disabled={status === "loading"}
+            className="mt-1 flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90 disabled:opacity-50"
+          >
+            {status === "loading" ? (
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
+            ) : (
+              <>
+                Notify me at launch
+                <ArrowRight size={17} />
+              </>
+            )}
+          </button>
+          <p className="flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
+            <Lock size={13} /> No payment now.
+          </p>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -274,11 +417,15 @@ function Confirmation({
   founding,
   followHref,
   followLabel,
+  bundledCreators = [],
+  firstName,
 }: {
   brandName: string;
   founding: string | null;
   followHref?: string;
   followLabel: string | null;
+  bundledCreators?: BundledCreator[];
+  firstName?: string;
 }) {
   return (
     <div className="fo-presale-rise">
@@ -318,6 +465,12 @@ function Confirmation({
               Your early price is reserved for life.
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {bundledCreators.length > 0 ? (
+        <div className="fo-presale-rise mt-6" style={{ animationDelay: "0.14s" }}>
+          <BundledCreators creators={bundledCreators} coachFirstName={firstName} />
         </div>
       ) : null}
 

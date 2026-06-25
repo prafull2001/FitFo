@@ -23,7 +23,6 @@ import {
 } from "../lib/creatorProfileConversion";
 import {
   coachCheckoutUrl,
-  coachSpecialtyLabel,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
   getCreatorSocialLinks,
@@ -85,7 +84,6 @@ export function CreatorWorkoutLibraryScreen({
   );
 
   const workoutCountLabel = coachWorkoutsMeta(stats.workoutCount);
-  const specialtyLabel = coachSpecialtyLabel(creator.specialty);
 
   // Selling happens on the web. Tapping a "Start program" / coaching CTA hands
   // off to the coach's full-page Stripe checkout at fitfo.app/<handle>/checkout.
@@ -175,7 +173,7 @@ export function CreatorWorkoutLibraryScreen({
             <View style={[styles.verifiedBadge, { backgroundColor: accent }]}>
               <Ionicons color="#FFFFFF" name="checkmark" size={11} />
             </View>
-            <Text style={styles.verifiedLabel}>{specialtyLabel} coach</Text>
+            <Text style={styles.verifiedLabel}>coach</Text>
           </View>
           <View style={styles.heroNameRow}>
             <Text numberOfLines={1} style={styles.heroName}>
@@ -215,7 +213,6 @@ export function CreatorWorkoutLibraryScreen({
             pressed ? styles.pressed : null,
           ]}
         >
-          <Ionicons color="#FFFFFF" name="play" size={18} />
           <Text style={styles.primaryCtaText}>{conversion.primaryCta}</Text>
         </Pressable>
 

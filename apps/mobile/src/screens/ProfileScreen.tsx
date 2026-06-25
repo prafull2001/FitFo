@@ -278,17 +278,20 @@ export function ProfileScreen({
                 Change in {usernameCooldownLabel}
               </Text>
             ) : null}
+
+            {onOpenCreator && onBrowseCreators ? (
+              <View style={styles.followingStrip}>
+                <FollowedCoachesSection
+                  compact
+                  onBrowseCreators={onBrowseCreators}
+                  onOpenCreator={onOpenCreator}
+                  themeMode={themeMode}
+                  userId={userId}
+                />
+              </View>
+            ) : null}
           </View>
         </View>
-
-        {onOpenCreator && onBrowseCreators ? (
-          <FollowedCoachesSection
-            onBrowseCreators={onBrowseCreators}
-            onOpenCreator={onOpenCreator}
-            themeMode={themeMode}
-            userId={userId}
-          />
-        ) : null}
 
         {onOpenReferrals ? (
           <Pressable onPress={onOpenReferrals} style={styles.inviteCard}>
@@ -545,6 +548,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 4,
       paddingHorizontal: 12,
+    },
+    followingStrip: {
+      marginTop: 10,
+      alignItems: "center",
     },
     profileName: {
       color: theme.colors.textPrimary,

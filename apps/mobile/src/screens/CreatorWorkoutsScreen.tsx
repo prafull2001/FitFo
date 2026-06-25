@@ -535,7 +535,7 @@ export function CreatorWorkoutsScreen({
           ) : null}
           <View style={styles.coachingHeaderCopy}>
             <Text style={styles.coachingEyebrow}>Get help</Text>
-            <Text style={styles.coachingTitle}>Discover coaches</Text>
+            <Text style={styles.coachingTitle}>Coaches</Text>
             
           </View>
         </View>
@@ -648,7 +648,7 @@ export function CreatorWorkoutsScreen({
             <Ionicons color={accent} name="key-outline" size={19} />
           </View>
           <View style={styles.connectionCopy}>
-            <Text style={styles.connectionTitle}>Already have a coach?</Text>
+            <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
             <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
           </View>
           <Ionicons
