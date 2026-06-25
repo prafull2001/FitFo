@@ -7,7 +7,7 @@ import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
-import { coachingDuoFor } from "./coachingDuos";
+import { coachingDuoFor, normalizeStoredDuo } from "./coachingDuos";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -38,7 +38,7 @@ export async function generateMetadata({
   if (!store) return { title: "Not found", robots: { index: false } };
 
   const profile = store.public_profile;
-  const title = `${store.brand_name} — Coaching`;
+  const title = `${store.brand_name} Coaching`;
   const description =
     profile.one_line_promise ||
     profile.primary_result ||
@@ -99,6 +99,9 @@ export default async function CoachStorefrontPage({
   const coachingPriceCents = store.coaching_price_cents ?? 0;
   const coachingCurrency = store.coaching_currency || "usd";
   const isPresale = Boolean(store.presale_enabled);
+  // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
+  const coachingDuo =
+    normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
@@ -133,7 +136,7 @@ export default async function CoachStorefrontPage({
           launchAt={launchAt}
           socialLinks={profile.social_links || {}}
           bundledCreators={bundledCreatorsFor(store.handle)}
-          coachingDuo={coachingDuoFor(store.handle)}
+          coachingDuo={coachingDuo}
           cardReserve
         />
       </>
@@ -157,7 +160,7 @@ export default async function CoachStorefrontPage({
         currency={coachingCurrency}
         socialLinks={profile.social_links || {}}
         bundledCreators={bundledCreatorsFor(store.handle)}
-        coachingDuo={coachingDuoFor(store.handle)}
+        coachingDuo={coachingDuo}
         launchAt={store.launch_at}
       />
     );

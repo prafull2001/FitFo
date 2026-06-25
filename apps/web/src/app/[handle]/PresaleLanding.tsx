@@ -16,7 +16,7 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import type { BundledCreator } from "./creatorBundles";
-import type { CoachingDuo } from "./coachingDuos";
+import { communityNameFor, type CoachingDuo } from "./coachingDuos";
 
 export type PresaleLandingProps = {
   handle: string;
@@ -177,13 +177,18 @@ export function PresaleLanding({
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
   const steps = presaleSteps(launchWhen, cardReserve);
-  const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 2);
+  const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
+  const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
     ? coachingDuo!.coaches.map((c) => ({ name: c.name, photoUrl: c.photoUrl }))
     : undefined;
+  // Equal co-hosts share top billing: the hero title becomes their combined name.
+  const communityName =
+    isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
+  const heroName = communityName ?? brandName;
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
-    ? "Two coaches, one plan, all in the FitFo app"
+    ? "Two coaches, one community, all in the FitFo app"
     : "Full online coaching in the FitFo app";
   const pricingFeatures = isDuo
     ? ["Two coaches in your corner", ...PRICING_FEATURES.slice(1)]
@@ -230,8 +235,8 @@ export function PresaleLanding({
       }`}
     >
       <CoachBrandPanel
-        brandName={brandName}
-        displayName={displayName}
+        brandName={heroName}
+        displayName={communityName ? undefined : displayName}
         motto={motto}
         bio={bio}
         specialties={specialties}
@@ -239,6 +244,7 @@ export function PresaleLanding({
         profilePhotoUrl={profilePhotoUrl}
         socialLinks={socialLinks}
         duoPhotos={duoPhotos}
+        duoLayout={duoLayout}
       />
 
       <CoachRightPanel align="start">

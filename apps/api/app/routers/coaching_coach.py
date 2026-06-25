@@ -577,6 +577,85 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
     }
 
 
+class DuoCoachIn(BaseModel):
+    """One coach shown in the storefront duo/community (a render-time snapshot)."""
+
+    name: str = Field(..., min_length=1, max_length=120)
+    handle: Optional[str] = Field(default=None, max_length=120)
+    role: Optional[str] = Field(default=None, max_length=80)
+    specialty: Optional[str] = Field(default=None, max_length=200)
+    photoUrl: Optional[str] = Field(default=None, max_length=2000)
+    href: Optional[str] = Field(default=None, max_length=2000)
+    coachId: Optional[str] = Field(default=None, max_length=64)
+
+
+class StorefrontDuoRequest(BaseModel):
+    """Self-serve 2-on-1 / community config the coach builds in their dashboard."""
+
+    enabled: bool = True
+    layout: str = Field(default="equal")  # "equal" | "lead"
+    name: Optional[str] = Field(default=None, max_length=120)
+    headline: Optional[str] = Field(default=None, max_length=200)
+    tagline: Optional[str] = Field(default=None, max_length=400)
+    coaches: List[DuoCoachIn] = Field(default_factory=list)
+
+
+@router.get("/me/duo")
+def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """The signed-in coach's storefront duo/community config (or null)."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("storefront_duo")
+            .eq("id", coach["id"])
+            .limit(1)
+            .execute()
+        )
+        row = res.data[0] if res.data else {}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load duo: {exc}") from exc
+    return {"duo": row.get("storefront_duo")}
+
+
+@router.put("/me/duo")
+def upsert_my_duo(
+    body: StorefrontDuoRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Save the storefront duo/community config. Presentational only — pricing
+    and checkout are unchanged. Stored as a JSON snapshot so the public storefront
+    never has to resolve other coaches at read time."""
+    layout = body.layout if body.layout in ("equal", "lead") else "equal"
+    config = {
+        "enabled": bool(body.enabled),
+        "layout": layout,
+        "name": (body.name or "").strip() or None,
+        "headline": (body.headline or "").strip() or None,
+        "tagline": (body.tagline or "").strip() or None,
+        "coaches": [c.model_dump(exclude_none=True) for c in body.coaches],
+    }
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .update({"storefront_duo": config})
+            .eq("id", coach["id"])
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save duo: {exc}") from exc
+    return {"duo": config}
+
+
 @router.post("/onboarding/social-import")
 async def import_social_profile(
     body: SocialImportRequest,

@@ -241,6 +241,29 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     # Flat "Buy coaching" price for the one-button path (independent of offers).
     coaching_price_cents, coaching_currency = _resolve_coaching_price(offers, onboarding)
 
+    # Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
+    # dashboard). Read in its own try so a missing column / older DB never breaks
+    # the sales page — it just falls back to no duo.
+    coaching_duo: Optional[Dict[str, Any]] = None
+    try:
+        duo_row = _first_row(
+            supa.table("coaching_coaches")
+            .select("storefront_duo")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        raw_duo = (duo_row or {}).get("storefront_duo")
+        if isinstance(raw_duo, dict) and raw_duo.get("enabled", True):
+            coaches = raw_duo.get("coaches")
+            # "lead" keeps this coach as the main photo (partners are accents), so
+            # 1 partner is a valid 2-some; "equal" lists everyone, so needs 2.
+            min_needed = 1 if raw_duo.get("layout") == "lead" else 2
+            if isinstance(coaches, list) and len(coaches) >= min_needed:
+                coaching_duo = raw_duo
+    except Exception:
+        coaching_duo = None
+
     return {
         "coach_id": coach_id,
         "handle": coach.get("handle"),
@@ -253,6 +276,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "coaching_currency": coaching_currency,
         "presale_enabled": bool(coach.get("presale_enabled")),
         "launch_at": coach.get("launch_at"),
+        "coaching_duo": coaching_duo,
     }
 
 

@@ -101,6 +101,7 @@ export function CoachBrandPanel({
   badgeLabel,
   badgeTone = "primary",
   duoPhotos,
+  duoLayout = "lead",
 }: {
   brandName: string;
   displayName?: string;
@@ -112,8 +113,10 @@ export function CoachBrandPanel({
   socialLinks?: SocialLinks;
   badgeLabel?: string;
   badgeTone?: BadgeTone;
-  /** When set (2-on-1 duos), the hero shows both coaches' photos overlapping. */
+  /** When set (communities), the hero shows the coaches' photos together. */
   duoPhotos?: { name: string; photoUrl?: string }[];
+  /** "equal" = co-hosts side by side; "lead" = storefront photo main + accents. */
+  duoLayout?: "equal" | "lead";
 }) {
   const word = lastWord(motto);
   const eyebrow = word ? `Let's get ${word}` : `Train with ${brandName}`;
@@ -188,6 +191,34 @@ export function CoachBrandPanel({
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
+          {duoPhotos && duoPhotos.length >= 2 && duoLayout === "equal" ? (
+            /* Equal co-hosts — both photos the same size, side by side */
+            <div className="fo-presale-rise fo-presale-float mx-auto flex items-center justify-center">
+              {duoPhotos.slice(0, 3).map((p, i) => (
+                <div
+                  key={`${p.name}-${i}`}
+                  className={`relative h-28 w-28 shrink-0 overflow-hidden rounded-full border-2 border-[#15100c] bg-[#120d0a] shadow-2xl ring-1 ring-white/10 sm:h-36 sm:w-36 ${
+                    i > 0 ? "-ml-7 sm:-ml-9" : ""
+                  }`}
+                  style={{ zIndex: duoPhotos.length - i }}
+                >
+                  {p.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
+                      <span
+                        className="text-[40px] font-bold leading-none text-primary/80"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {p.name.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
           <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 sm:h-48 sm:w-48">
             <div className="relative h-full w-full overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5">
               {profilePhotoUrl ? (
@@ -232,6 +263,7 @@ export function CoachBrandPanel({
               </div>
             ) : null}
           </div>
+          )}
 
           <h1
             className="fo-presale-rise mt-7 text-[40px] font-bold leading-[1.02] tracking-[-0.03em] text-white sm:text-[48px]"

@@ -225,6 +225,70 @@ export interface CoachStorefront {
    * captures the card now and Stripe auto-charges everyone on this date.
    */
   launch_at?: string | null;
+  /**
+   * Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
+   * dashboard). Null/absent for solo storefronts. Presentational only.
+   */
+  coaching_duo?: StorefrontDuoConfig | null;
+}
+
+/** One coach shown in a storefront duo/community (render-time snapshot). */
+export interface DuoCoachConfig {
+  name: string;
+  handle?: string;
+  role?: string;
+  specialty?: string;
+  photoUrl?: string;
+  href?: string;
+  /** Source coach id when picked from the roster (lets us refresh photos later). */
+  coachId?: string;
+}
+
+export interface StorefrontDuoConfig {
+  enabled?: boolean;
+  /** "equal" = co-hosts side by side; "lead" = this coach is the main photo. */
+  layout?: "equal" | "lead";
+  name?: string | null;
+  headline?: string | null;
+  tagline?: string | null;
+  coaches: DuoCoachConfig[];
+}
+
+/** A coach in the public roster (for the dashboard duo/community picker). */
+export interface PublicCoachListItem {
+  id: string;
+  handle: string | null;
+  name: string | null;
+  brand_name: string | null;
+  avatar_url: string | null;
+  specialty?: string | null;
+  tagline?: string | null;
+}
+
+/** All publicly-listed coaches — used to pick partners for a community page. */
+export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
+  const res = await request<{ coaches: PublicCoachListItem[] }>("/coaches");
+  return res.coaches ?? [];
+}
+
+/** The signed-in coach's saved storefront duo/community config (or null). */
+export async function fetchMyStorefrontDuo(): Promise<StorefrontDuoConfig | null> {
+  const res = await request<{ duo: StorefrontDuoConfig | null }>("/me/duo", {
+    auth: "coach",
+  });
+  return res.duo ?? null;
+}
+
+/** Save the storefront duo/community config for the signed-in coach. */
+export async function saveMyStorefrontDuo(
+  config: StorefrontDuoConfig,
+): Promise<StorefrontDuoConfig> {
+  const res = await request<{ duo: StorefrontDuoConfig }>("/me/duo", {
+    method: "PUT",
+    auth: "coach",
+    body: config,
+  });
+  return res.duo;
 }
 
 /** Capture a pre-launch interest signup (phone, no payment). */
