@@ -473,9 +473,7 @@ function PresaleReserveModal({
             <X size={18} />
           </button>
 
-          <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-            Founding spots open
-          </p>
+         
           <h2
             className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
