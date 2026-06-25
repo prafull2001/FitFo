@@ -339,6 +339,7 @@ function CoachListRows({
   emptyTitle,
   loading,
   onOpenCreator,
+  showSubtitle = true,
   styles,
   theme,
 }: {
@@ -347,6 +348,7 @@ function CoachListRows({
   emptyTitle: string;
   loading: boolean;
   onOpenCreator: (creator: CreatorWorkoutCatalog) => void;
+  showSubtitle?: boolean;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
@@ -396,11 +398,13 @@ function CoachListRows({
               <Text numberOfLines={1} style={styles.coachName}>
                 {creator.name}
               </Text>
-              <Text numberOfLines={1} style={styles.coachMeta}>
-                {creator.tagline?.trim()
-                  ? creator.tagline
-                  : `${coachSpecialtyLabel(creator.specialty)}  ·  ${coachWorkoutsMeta(creator.workouts.length)}`}
-              </Text>
+              {showSubtitle ? (
+                <Text numberOfLines={1} style={styles.coachMeta}>
+                  {creator.tagline?.trim()
+                    ? creator.tagline
+                    : `${coachSpecialtyLabel(creator.specialty)}  ·  ${coachWorkoutsMeta(creator.workouts.length)}`}
+                </Text>
+              ) : null}
             </View>
             <Ionicons
               color={theme.colors.textMuted}
@@ -628,6 +632,7 @@ export function CreatorWorkoutsScreen({
             emptyTitle="Nothing here yet"
             loading={loading}
             onOpenCreator={onOpenCreator}
+            showSubtitle={false}
             styles={styles}
             theme={theme}
           />
