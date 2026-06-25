@@ -45,10 +45,8 @@ export async function generateMetadata({
   // Community (equal co-host) pages bill both coaches by name in the hero, so
   // the tab/share title should match — e.g. "Suraj & Justin Coaching".
   const duo = normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
-  const titleName =
-    duo && (duo.layout ?? "equal") === "equal"
-      ? communityNameFor(duo)
-      : store.brand_name;
+  const isEqualDuo = Boolean(duo && (duo.layout ?? "equal") === "equal");
+  const titleName = isEqualDuo && duo ? communityNameFor(duo) : store.brand_name;
   const title = `${titleName} Coaching`;
   const description =
     profile.one_line_promise ||
@@ -56,13 +54,22 @@ export async function generateMetadata({
     profile.bio ||
     `Train with ${store.brand_name}. Programs, check-ins, and coaching in the FitFo app.`;
 
+  // Community pages get a generated 2-up share image (both coaches); solo pages
+  // keep their single profile photo. Use the requested handle so the OG route
+  // mirrors the same community a visitor sees.
+  const ogImages = isEqualDuo
+    ? [`/api/og/${encodeURIComponent(handle)}`]
+    : profile.profile_photo_url
+      ? [profile.profile_photo_url]
+      : undefined;
+
   return {
     title,
     description,
     openGraph: {
       title,
       description,
-      images: profile.profile_photo_url ? [profile.profile_photo_url] : undefined,
+      images: ogImages,
     },
   };
 }
