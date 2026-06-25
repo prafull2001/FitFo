@@ -385,8 +385,15 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
 
 @router.get("/checkout/status")
 def checkout_status(session_id: str) -> Dict[str, Any]:
-    """Post-checkout poll for the success page: returns the claim code once the
-    webhook has recorded the paid entitlement."""
+    """Post-checkout poll for the success page.
+
+    Returns a terminal state as soon as the purchase can be confirmed — from the
+    recorded entitlement (webhook / synchronous fulfillment) OR, failing that,
+    directly from the Stripe Checkout Session, which is the source of truth for
+    "card saved / paid". The Stripe-truth fallback means the success page never
+    hangs on a delayed/misconfigured webhook or a transient entitlement-write
+    failure (e.g. a schema migration still rolling out).
+    """
     from app.services import coaching_client
 
     try:
@@ -394,73 +401,66 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    # Fallback fulfillment: if the webhook hasn't recorded this purchase yet,
-    # finalize it synchronously from the Stripe session so the buyer is linked
-    # to their FitFo account (when they entered a @username) and unlocked
-    # without waiting on webhook delivery. Idempotent with the webhook.
-    # Also retry a previously-created but unlinked entitlement. This covers a
-    # transient roster-link failure (for example, a schema migration rolling
-    # out just after payment) without requiring the buyer to pay again or find
-    # and re-enter a claim code.
-    if ent is None or not ent.get("claim_code") or not ent.get("profile_id"):
-        try:
-            session = stripe_billing.retrieve_checkout_session(session_id)
-            if session is not None and (
-                ent is None
-                or not ent.get("claim_code")
-                or bool(
-                    (session.get("metadata") or {}).get("fitfo_profile_id")
-                    or (session.get("metadata") or {}).get("fitfo_username")
-                )
-            ):
+    # Pull the Stripe session once and reuse it for both fulfillment and the
+    # source-of-truth confirmation below.
+    try:
+        session = stripe_billing.retrieve_checkout_session(session_id)
+    except Exception:  # noqa: BLE001 - best-effort; treated as "no session"
+        session = None
+    meta = (session.get("metadata") if session else None) or {}
+
+    # Fallback fulfillment: record/link the purchase synchronously so the buyer is
+    # recorded even if Stripe's webhook is delayed or undelivered. Idempotent with
+    # the webhook; also retries a previously-created but unlinked entitlement.
+    if session is not None and (
+        ent is None
+        or not ent.get("claim_code")
+        or not ent.get("profile_id")
+    ):
+        if (
+            ent is None
+            or not ent.get("claim_code")
+            or bool(meta.get("fitfo_profile_id") or meta.get("fitfo_username"))
+        ):
+            try:
                 from app.services.coaching_webhook_handlers import (
                     fulfill_checkout_session,
                 )
 
                 fulfill_checkout_session(session)
                 ent = coaching_client.get_entitlement_by_session(session_id)
-        except SupabaseNotConfiguredError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001 - never fail the poll on fulfill error
-            _LOG.info("synchronous checkout fulfillment failed (%s): %s", session_id, exc)
+            except SupabaseNotConfiguredError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            except Exception as exc:  # noqa: BLE001 - never fail the poll on fulfill error
+                _LOG.warning(
+                    "synchronous checkout fulfillment failed (%s): %s", session_id, exc
+                )
 
+    # Recorded reservation (card saved, charged at launch).
     if ent is not None and ent.get("status") == "reserved":
-        launch_at = None
-        try:
-            session = stripe_billing.retrieve_checkout_session(session_id)
-            if session:
-                launch_at = (session.get("metadata") or {}).get("launch_at")
-        except Exception:  # noqa: BLE001 - best-effort for display copy
-            pass
+        return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
+
+    # Recorded paid purchase — claim code, or auto-linked to an existing account.
+    if ent is not None and ent.get("claim_code"):
         return {
             "ready": True,
-            "reserved": True,
-            "launch_at": launch_at,
+            "claim_code": ent["claim_code"],
+            "claimed": bool(ent.get("claimed_at")),
+            "linked": bool(ent.get("profile_id")),
         }
 
-    if ent is None or not ent.get("claim_code"):
-        try:
-            session = stripe_billing.retrieve_checkout_session(session_id)
-            meta = (session or {}).get("metadata") or {}
-            if session and str(meta.get("reserve")) == "true":
-                return {
-                    "ready": False,
-                    "reserved_pending": True,
-                    "launch_at": meta.get("launch_at"),
-                }
-        except Exception:  # noqa: BLE001 - best-effort pending hint
-            pass
-        # Still nothing (e.g. payment not completed yet) — keep polling.
-        return {"ready": False}
-    # `linked` means the purchase was auto-attached to an existing FitFo account
-    # at checkout (username path) — the success page shows "open the app"
-    # instead of a claim code.
-    return {
-        "ready": True,
-        "claim_code": ent["claim_code"],
-        "claimed": bool(ent.get("claimed_at")),
-        "linked": bool(ent.get("profile_id")),
-    }
+    # No usable entitlement row yet. For a presale reservation, confirm straight
+    # from Stripe so the page resolves even if the DB write is failing — the card
+    # is saved and the launch-day charge / webhook will reconcile the row.
+    if session is not None and str(meta.get("reserve")) == "true":
+        settled = session.get("status") == "complete" or session.get(
+            "payment_status"
+        ) in ("paid", "no_payment_required")
+        if settled:
+            return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
+
+    # Still nothing settled (e.g. payment not completed yet) — keep polling.
+    return {"ready": False}
 
 
 @router.post("/me/billing/publish")

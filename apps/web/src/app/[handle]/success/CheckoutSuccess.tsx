@@ -149,7 +149,7 @@ export function CheckoutSuccess({
           </ol>
         </div>
         <p className="mt-5 text-[12px] leading-relaxed text-text-muted">
-          Cancel anytime. Questions? Email{" "}
+          To cancel, email{" "}
           <a
             href="mailto:support@fitfo.app"
             className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
@@ -234,6 +234,41 @@ export function CheckoutSuccess({
     );
   }
 
+  if (status.kind === "timeout" || status.kind === "error") {
+    const reserve = status.kind === "timeout" && status.reserve;
+    return (
+      <>
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-primary">
+          <Lock size={24} strokeWidth={2.5} />
+        </div>
+        <h1 className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary">
+          {reserve ? "Your spot is reserved" : "You're all set"}
+        </h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
+          {reserve
+            ? `Your card is saved and your spot with ${brandName} is held. We'll email your confirmation and access details shortly.`
+            : `Payment received. We'll email your access details shortly. If you don't see them, contact support@fitfo.app.`}
+        </p>
+        <p className="mt-5 text-[12px] leading-relaxed text-text-muted">
+          Questions? Email{" "}
+          <a
+            href="mailto:support@fitfo.app"
+            className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+          >
+            support@fitfo.app
+          </a>
+          .
+        </p>
+        <Link
+          href={`/${handle}`}
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-2xl bg-primary px-6 text-[14px] font-bold text-white"
+        >
+          Back to {brandName}
+        </Link>
+      </>
+    );
+  }
+
   const loadingReserve = status.kind === "loading" && status.reserve;
 
   return (
@@ -249,13 +284,7 @@ export function CheckoutSuccess({
           ? `Confirming your reservation with ${brandName}${launchWhen ? ` for ${launchWhen}` : ""}…`
           : "Confirming your payment…"}
       </p>
-      {status.kind === "timeout" ? (
-        <p className="mt-6 text-[13px] text-text-muted">
-          {status.reserve
-            ? "Your reservation is processing. Check your email for confirmation shortly."
-            : "Your access code is being generated and will arrive in your email receipt shortly."}
-        </p>
-      ) : null}
+      
     </>
   );
 }

@@ -99,19 +99,16 @@ export function PresaleReserveCheckout({
         }}
       />
 
-      <div className="space-y-1 text-center text-[12px] leading-relaxed text-text-muted">
-        <p>Cancel anytime.</p>
-        <p>
-          Email{" "}
-          <a
-            href="mailto:support@fitfo.app"
-            className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
-          >
-            support@fitfo.app
-          </a>{" "}
-          with any questions.
-        </p>
-      </div>
+      <p className="text-center text-[12px] leading-relaxed text-text-muted">
+        To cancel, email{" "}
+        <a
+          href="mailto:support@fitfo.app"
+          className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+        >
+          support@fitfo.app
+        </a>
+        .
+      </p>
     </div>
   );
 }
