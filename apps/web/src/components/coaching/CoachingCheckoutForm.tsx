@@ -3,10 +3,16 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   CheckoutElementsProvider,
+  ExpressCheckoutElement,
   PaymentElement,
   useCheckout,
 } from "@stripe/react-stripe-js/checkout";
-import { loadStripe, type Stripe, type Appearance } from "@stripe/stripe-js";
+import {
+  loadStripe,
+  type Stripe,
+  type Appearance,
+  type StripeExpressCheckoutElementConfirmEvent,
+} from "@stripe/stripe-js";
 
 import { track, type CreatorContext } from "@/lib/analytics";
 import { SITE_URL } from "@/lib/siteUrls";
@@ -123,6 +129,14 @@ function PaymentForm({
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expressReady, setExpressReady] = useState(false);
+
+  const contactReady = Boolean(
+    presaleReserve &&
+      presaleReserve.name.trim().length >= 2 &&
+      presaleReserve.phone.trim().length >= 7 &&
+      isValidEmail(presaleReserve.email),
+  );
 
   if (checkout.type === "loading") {
     return (
@@ -143,6 +157,39 @@ function PaymentForm({
 
   const session = checkout.checkout;
   const amount = session.total.total.amount;
+
+  // Apple Pay / Google Pay / Link via the Express Checkout Element. The buyer's
+  // name/phone/email are already captured above (we gate the wallet on them), so
+  // the wallet only handles the card — then we record the lead and confirm.
+  const handleExpressConfirm = async (
+    event: StripeExpressCheckoutElementConfirmEvent,
+  ) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    track("payment_submitted", {
+      handle: analytics.handle,
+      coach_id: analytics.coach_id,
+    });
+    try {
+      if (presaleReserve?.onBeforeConfirm) {
+        await presaleReserve.onBeforeConfirm();
+      }
+      const result = await session.confirm({
+        expressCheckoutConfirmEvent: event,
+        email: presaleReserve ? presaleReserve.email.trim() : undefined,
+      });
+      if (result.type === "error") {
+        setError(result.error.message || "Payment could not be completed.");
+        setSubmitting(false);
+      }
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Something went wrong completing your payment.",
+      );
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -215,6 +262,23 @@ function PaymentForm({
             placeholder="you@email.com"
             className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
           />
+        </div>
+      ) : null}
+
+      {presaleReserve && contactReady ? (
+        <div className="grid gap-3">
+          <ExpressCheckoutElement
+            onConfirm={handleExpressConfirm}
+            onReady={(e) => setExpressReady(Boolean(e.availablePaymentMethods))}
+            onLoadError={() => setExpressReady(false)}
+          />
+          {expressReady ? (
+            <div className="flex items-center gap-3 text-[12px] text-text-muted">
+              <span className="h-px flex-1 bg-border-soft" />
+              or pay with card
+              <span className="h-px flex-1 bg-border-soft" />
+            </div>
+          ) : null}
         </div>
       ) : null}
 
