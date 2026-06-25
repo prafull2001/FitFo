@@ -271,12 +271,32 @@ export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
   return res.coaches ?? [];
 }
 
-/** The signed-in coach's saved storefront duo/community config (or null). */
-export async function fetchMyStorefrontDuo(): Promise<StorefrontDuoConfig | null> {
-  const res = await request<{ duo: StorefrontDuoConfig | null }>("/me/duo", {
-    auth: "coach",
-  });
-  return res.duo ?? null;
+/**
+ * When the signed-in coach is a *member* of another coach's equal community
+ * (rather than running their own), this describes that membership so the
+ * dashboard can show it read-only — the owner manages the page.
+ */
+export interface CommunityMembership {
+  owner_handle?: string | null;
+  owner_name?: string | null;
+  community_name?: string | null;
+  duo: StorefrontDuoConfig;
+}
+
+export interface MyStorefrontDuo {
+  /** The coach's own community config, when they run one (null otherwise). */
+  duo: StorefrontDuoConfig | null;
+  /** Set when the coach is a partner in someone else's equal community. */
+  partnerOf: CommunityMembership | null;
+}
+
+/** The signed-in coach's saved community config + any community they belong to. */
+export async function fetchMyStorefrontDuo(): Promise<MyStorefrontDuo> {
+  const res = await request<{
+    duo: StorefrontDuoConfig | null;
+    partner_of?: CommunityMembership | null;
+  }>("/me/duo", { auth: "coach" });
+  return { duo: res.duo ?? null, partnerOf: res.partner_of ?? null };
 }
 
 /** Save the storefront duo/community config for the signed-in coach. */

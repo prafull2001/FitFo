@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services import supabase_db
+from app.services import coaching_public, supabase_db
 from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -637,15 +637,9 @@ def list_presale_leads(coach_id: str) -> Dict[str, Any]:
     """Pre-launch interest signups for a coach (newest first) + counts."""
     try:
         supa = get_coaching_supabase()
-        rows = (
-            supa.table("coaching_presale_leads")
-            .select("id, name, phone, email, source, notified_at, created_at")
-            .eq("coach_id", coach_id)
-            .order("created_at", desc=True)
-            .execute()
-            .data
-            or []
-        )
+        # Pool leads across the coach's community so the owner and every partner
+        # show the same combined waitlist total in the admin.
+        rows = coaching_public.fetch_community_presale_leads(coach_id)
         coach = (
             supa.table("coaching_coaches")
             .select("presale_enabled")

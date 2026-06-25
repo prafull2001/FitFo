@@ -76,6 +76,7 @@ import {
   type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
+  type CommunityMembership,
   type PublicCoachListItem,
   type StorefrontDuoConfig,
   type DuoCoachConfig,
@@ -2581,6 +2582,7 @@ function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
   const [layout, setLayout] = useState<"equal" | "lead">("equal");
   const [tagline, setTagline] = useState("");
   const [partners, setPartners] = useState<DuoCoachConfig[]>([]);
+  const [partnerOf, setPartnerOf] = useState<CommunityMembership | null>(null);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -2591,9 +2593,11 @@ function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
     let cancelled = false;
     setLoading(true);
     Promise.all([fetchPublicCoaches(), fetchMyStorefrontDuo()])
-      .then(([coaches, duo]) => {
+      .then(([coaches, my]) => {
         if (cancelled) return;
         setRoster(coaches.filter((c) => c.id !== coach.id));
+        setPartnerOf(my.partnerOf);
+        const duo = my.duo;
         if (duo) {
           setEnabled(duo.enabled !== false);
           setLayout(duo.layout === "lead" ? "lead" : "equal");
@@ -2671,6 +2675,37 @@ function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
     names.length <= 2
       ? names.join(" & ")
       : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+
+  // When this coach is a partner in someone else's community, the owner runs the
+  // page — show it read-only here instead of the (owner-only) builder.
+  if (!enabled && partnerOf) {
+    const ownerName = partnerOf.owner_name || "another coach";
+    const communityName = partnerOf.community_name || "a community";
+    return (
+      <section className="rounded-xl border border-border-soft bg-surface p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <Users size={15} className="text-primary" />
+              Community / 2-on-1 page
+            </h2>
+            <p className="mt-1 text-sm text-text-muted">
+              You&apos;re part of {ownerName}&apos;s community:{" "}
+              <span className="font-semibold text-text-primary">{communityName}</span>.
+              Your page mirrors it, and waitlist signups are shared.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
+            <Check size={13} strokeWidth={3} /> Active
+          </span>
+        </div>
+        <p className="mt-3 text-xs text-text-muted">
+          {ownerName} manages this community page. Ask them to update the lineup or
+          turn it off.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="rounded-xl border border-border-soft bg-surface p-5">

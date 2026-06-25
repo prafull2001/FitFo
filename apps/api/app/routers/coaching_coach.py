@@ -17,6 +17,7 @@ from app.services import (
     coaching_cohort,
     coaching_live,
     coaching_programs,
+    coaching_public,
     supabase_db,
 )
 from app.services.coaching_auth import hash_password, require_coach
@@ -534,15 +535,9 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
     """
     try:
         supa = get_coaching_supabase()
-        leads = (
-            supa.table("coaching_presale_leads")
-            .select("id, name, phone, email, source, notified_at, created_at")
-            .eq("coach_id", coach["id"])
-            .order("created_at", desc=True)
-            .execute()
-            .data
-            or []
-        )
+        # Pool leads across the coach's community: a partner page and the owner
+        # page share one waitlist, so every member sees the same total.
+        leads = coaching_public.fetch_community_presale_leads(coach["id"])
         try:
             row = (
                 supa.table("coaching_coaches")
@@ -602,7 +597,12 @@ class StorefrontDuoRequest(BaseModel):
 
 @router.get("/me/duo")
 def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
-    """The signed-in coach's storefront duo/community config (or null)."""
+    """The signed-in coach's storefront duo/community config (or null).
+
+    Also surfaces `partner_of` when this coach is a member of *another* coach's
+    equal community: their dashboard then reflects the community read-only since
+    the owner manages the page.
+    """
     try:
         res = (
             get_coaching_supabase()
@@ -617,7 +617,12 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load duo: {exc}") from exc
-    return {"duo": row.get("storefront_duo")}
+    partner_of = None
+    try:
+        partner_of = coaching_public.community_membership_for(coach["id"])
+    except Exception:
+        partner_of = None
+    return {"duo": row.get("storefront_duo"), "partner_of": partner_of}
 
 
 @router.put("/me/duo")

@@ -290,6 +290,137 @@ def _find_community_owner_handle(
     return None
 
 
+def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
+    """When this coach is a partner in another coach's enabled *equal* community
+    (and doesn't run one of their own), describe that membership so the partner's
+    dashboard can reflect it read-only — the owner manages the page. Returns None
+    for solo coaches and for the community's owner."""
+    supa = get_coaching_supabase()
+    if _is_enabled_duo(_read_storefront_duo(supa, coach_id)):
+        return None
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, name, brand_name, handle, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(5)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return None
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
+            continue
+        coaches = duo.get("coaches") or []
+        if not any(
+            isinstance(c, dict) and c.get("coachId") == coach_id for c in coaches
+        ):
+            continue
+        firsts = [
+            (c.get("name") or "").strip().split()[0]
+            for c in coaches
+            if isinstance(c, dict) and (c.get("name") or "").strip()
+        ]
+        if duo.get("name"):
+            community_name = duo["name"]
+        elif len(firsts) <= 2:
+            community_name = " & ".join(firsts)
+        else:
+            community_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+        return {
+            "owner_handle": row.get("handle"),
+            "owner_name": row.get("brand_name") or row.get("name"),
+            "community_name": community_name,
+            "duo": duo,
+        }
+    return None
+
+
+def _duo_member_ids(duo: Optional[Mapping[str, Any]]) -> set:
+    """Coach ids referenced in a duo snapshot's coaches[]."""
+    out: set = set()
+    if not isinstance(duo, dict):
+        return out
+    for c in duo.get("coaches") or []:
+        if isinstance(c, dict) and c.get("coachId"):
+            out.add(c["coachId"])
+    return out
+
+
+def community_member_coach_ids(coach_id: str) -> list:
+    """All coach ids whose presale leads should pool together for this coach.
+
+    Leads from a mirrored community page all land under the owner's id, but every
+    member (owner + partners) should see the same combined total. Returns the
+    union of coach ids in the enabled *equal* community this coach belongs to —
+    whether they own it or are a partner — always including the coach themselves.
+    Solo coaches just get [coach_id] back.
+    """
+    supa = get_coaching_supabase()
+    ids: set = {coach_id}
+
+    # Owns an equal community → pool every member.
+    own = _read_storefront_duo(supa, coach_id)
+    if _is_enabled_duo(own) and (own.get("layout") or "equal") == "equal":
+        ids |= _duo_member_ids(own)
+
+    # Partner in someone else's equal community → pool the owner + co-members.
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(10)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        rows = []
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
+            continue
+        members = _duo_member_ids(duo)
+        if coach_id in members:
+            ids |= members
+            if row.get("id"):
+                ids.add(row["id"])
+
+    return list(ids)
+
+
+def fetch_community_presale_leads(coach_id: str) -> list:
+    """Presale leads pooled across the coach's equal-community, newest first and
+    deduped by phone (the same person may have signed up under more than one
+    member id before the community was wired up)."""
+    supa = get_coaching_supabase()
+    ids = community_member_coach_ids(coach_id)
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, name, phone, email, source, notified_at, created_at")
+        .in_("coach_id", ids)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    seen: set = set()
+    deduped: list = []
+    for r in rows:
+        key = (r.get("phone") or "").strip() or r.get("id")
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(r)
+    return deduped
+
+
 def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     """Public sales-page payload for fitfo.app/<handle> (the link-in-bio page).
 
