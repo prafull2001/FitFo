@@ -438,6 +438,7 @@ export interface CoachProfile {
   website_url?: string | null;
   legal_name?: string | null;
   presale_enabled?: boolean | null;
+  launch_at?: string | null;
   calls_enabled?: boolean | null;
   calls_booking_url?: string | null;
   calls_note?: string | null;
@@ -463,6 +464,8 @@ export interface CoachProfileUpdate {
   website_url?: string;
   legal_name?: string;
   presale_enabled?: boolean;
+  /** ISO 8601 charge date. Empty string clears it (back to phone waitlist). */
+  launch_at?: string;
   calls_enabled?: boolean;
   calls_booking_url?: string;
   calls_note?: string;
@@ -482,6 +485,7 @@ export interface PresaleLead {
 
 export interface MyPresale {
   presale_enabled: boolean;
+  launch_at: string | null;
   total: number;
   notified: number;
   leads: PresaleLead[];

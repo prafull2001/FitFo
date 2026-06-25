@@ -13,9 +13,12 @@ import {
 import {
   Bell,
   Camera,
+  Check,
+  Copy,
   Dumbbell,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Search,
@@ -37,6 +40,7 @@ import {
   fetchCoachLiveChat,
   fetchCoachLiveSessions,
   fetchCoachProfile,
+  fetchMyPresale,
   fetchCohort,
   fetchCurrentCoachLive,
   getCoachToken,
@@ -65,6 +69,7 @@ import {
   type CoachPublicProfileData,
   type CoachProfile,
   type CohortClient,
+  type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
 } from "@/lib/coachingApi";
@@ -2466,6 +2471,8 @@ function CoachSettingsPanel({
           />
         ) : null}
 
+        <CoachPresalePanel coachId={coach.id} onSaved={onSaved} />
+
         <section className="rounded-xl border border-border-soft bg-surface p-5">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
           <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
@@ -2530,6 +2537,232 @@ function ProfileStat({ label, value }: { label: string; value: number }) {
         {label}
       </div>
     </div>
+  );
+}
+
+/** ISO 8601 → the `YYYY-MM-DDTHH:mm` value a <input type="datetime-local"> wants (local tz). */
+function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * Presale controls + captured leads, self-served from the coach's Profile tab.
+ * Toggle presale on/off and (optionally) set a launch/charge date:
+ *  - date set    → storefront runs card-reserve checkout (auto-charged on the date)
+ *  - no date     → storefront collects phone numbers (waitlist)
+ * Leads come from GET /coaching/me/presale (same data the admin panel shows).
+ */
+function CoachPresalePanel({
+  coachId,
+  onSaved,
+}: {
+  coachId: string;
+  onSaved: (coach: CoachProfile) => void;
+}) {
+  const [data, setData] = useState<MyPresale | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [launchInput, setLaunchInput] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    fetchMyPresale()
+      .then((res) => {
+        setData(res);
+        setLaunchInput(toLocalInput(res.launch_at));
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : "Could not load presale."),
+      )
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load, coachId]);
+
+  const enabled = data?.presale_enabled ?? false;
+
+  const toggle = async () => {
+    if (busy || !data) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = !enabled;
+      const updated = await updateCoachProfile({ presale_enabled: next });
+      onSaved(updated);
+      setData((d) => (d ? { ...d, presale_enabled: next } : d));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update presale.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveDate = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const iso = launchInput ? new Date(launchInput).toISOString() : "";
+      const updated = await updateCoachProfile({ launch_at: iso });
+      onSaved(updated);
+      setData((d) => (d ? { ...d, launch_at: iso || null } : d));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save launch date.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyNumbers = async () => {
+    const nums = (data?.leads ?? [])
+      .map((l) => l.phone)
+      .filter(Boolean)
+      .join("\n");
+    if (!nums) return;
+    try {
+      await navigator.clipboard.writeText(nums);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked — no-op */
+    }
+  };
+
+  const mode = !enabled
+    ? "Off — your storefront sells coaching normally."
+    : launchInput
+      ? "Card reserve — clients save a card now and are auto-charged on launch day."
+      : "Waitlist — clients leave their phone; you text them when you open.";
+
+  return (
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+            <Megaphone size={15} className="text-primary" />
+            Presale
+          </h2>
+          <p className="mt-1 text-sm text-text-muted">{mode}</p>
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={busy || loading}
+          aria-pressed={enabled}
+          aria-label="Toggle presale"
+          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
+            enabled ? "bg-primary" : "border border-border-soft bg-surface-muted"
+          }`}
+        >
+          <span
+            className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
+              enabled ? "left-6" : "left-1"
+            }`}
+          />
+        </button>
+      </div>
+
+      {enabled ? (
+        <div className="mt-4 rounded-lg border border-border-soft bg-surface-muted/40 p-4">
+          <p className="text-xs font-medium text-text-secondary">
+            Launch / charge date (optional)
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <input
+              type="datetime-local"
+              value={launchInput}
+              onChange={(e) => setLaunchInput(e.target.value)}
+              className="rounded-xl border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              onClick={saveDate}
+              disabled={busy}
+              className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+            >
+              Save date
+            </button>
+            {launchInput ? (
+              <button
+                type="button"
+                onClick={() => setLaunchInput("")}
+                disabled={busy}
+                className="text-xs text-text-muted underline"
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+          <p className="mt-2 text-xs text-text-muted">
+            Set a date to auto-charge reservations (card-on-file). Leave empty to
+            just collect phone numbers.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Leads{data ? ` · ${data.total}` : ""}
+          </p>
+          {data && data.leads.length > 0 ? (
+            <button
+              type="button"
+              onClick={copyNumbers}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary"
+            >
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+              {copied ? "Copied" : "Copy numbers"}
+            </button>
+          ) : null}
+        </div>
+
+        {loading ? (
+          <p className="mt-3 text-sm text-text-muted">Loading…</p>
+        ) : !data || data.leads.length === 0 ? (
+          <p className="mt-3 text-sm text-text-muted">
+            No signups yet. Share your link to start collecting.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto rounded-lg border border-border-soft">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-surface-muted/50 text-[11px] uppercase tracking-wide text-text-muted">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Name</th>
+                  <th className="px-3 py-2 font-medium">Phone</th>
+                  <th className="px-3 py-2 font-medium">Joined</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-soft">
+                {data.leads.map((l) => (
+                  <tr key={l.id}>
+                    <td className="px-3 py-2 text-text-primary">{l.name || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-text-secondary">
+                      {l.phone}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-text-muted">
+                      {relativeTime(l.created_at)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
+    </section>
   );
 }
 

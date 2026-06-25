@@ -278,9 +278,9 @@ export function CoachBrandPanel({
                   href={href}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[13px] font-medium text-text-secondary transition-colors hover:border-white/25 hover:text-white"
+                  className="inline-flex min-h-[44px] select-none items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-[13px] font-medium text-text-secondary transition-all duration-150 active:scale-95 active:bg-white/10 hover:border-white/25 hover:text-white"
                 >
-                  <Icon size={15} />
+                  <Icon size={16} />
                   {label}
                 </a>
               ))}

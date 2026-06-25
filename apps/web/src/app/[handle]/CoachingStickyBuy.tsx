@@ -34,8 +34,8 @@ export function CoachingStickyBuy({
   const price = formatPrice(priceCents, currency);
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4 sm:pb-5">
-      <div className="mx-auto flex w-full max-w-3xl items-center gap-6 rounded-[20px] border border-white/12 bg-white/6 px-5 py-3.5 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150 sm:gap-8 sm:px-6 sm:py-4">
+    <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-4 rounded-[22px] border border-white/12 bg-white/6 p-2 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150 sm:gap-8 sm:px-6 sm:py-4">
         <div className="hidden flex-col sm:flex">
           <span className="text-[12px] uppercase tracking-[0.12em] text-text-muted">
             Coaching
@@ -51,16 +51,16 @@ export function CoachingStickyBuy({
             onClick={() =>
               track("checkout_cta_clicked", { handle, coach_id: coachId })
             }
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-semibold text-black transition-opacity hover:opacity-90"
+            className="flex h-14 flex-1 select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-[16px] font-semibold text-black shadow-[0_10px_30px_-8px_rgba(255,90,20,0.65)] transition-transform duration-150 active:scale-[0.97] hover:opacity-90 sm:h-12 sm:text-[15px] sm:shadow-none"
           >
             Get coaching
-            <span className="sm:hidden">· {price}/mo</span>
+            <span className="font-bold sm:hidden">· {price}/mo</span>
           </Link>
         ) : (
           <button
             type="button"
             disabled
-            className="flex h-12 flex-1 items-center justify-center rounded-full bg-primary px-6 text-[15px] font-semibold text-black opacity-40"
+            className="flex h-14 flex-1 items-center justify-center rounded-full bg-primary px-6 text-[16px] font-semibold text-black opacity-40 sm:h-12 sm:text-[15px]"
           >
             Checkout coming soon
           </button>

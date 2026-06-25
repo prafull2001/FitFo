@@ -175,19 +175,28 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
 
     supa = get_coaching_supabase()
 
-    coach = _first_row(
-        supa.table("coaching_coaches")
-        .select(
-            "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
-            "instagram_url, tiktok_url, youtube_url, website_url, "
-            "timezone, active, stripe_account_status, stripe_charges_enabled, "
-            "presale_enabled, launch_at"
+    def _fetch_coach(columns: str) -> Optional[Dict[str, Any]]:
+        return _first_row(
+            supa.table("coaching_coaches")
+            .select(columns)
+            .eq("handle", explicit)
+            .eq("active", True)
+            .limit(1)
+            .execute()
         )
-        .eq("handle", explicit)
-        .eq("active", True)
-        .limit(1)
-        .execute()
+
+    # Presale columns (presale_enabled/launch_at) ship in a later migration. If
+    # the DB hasn't applied it yet, the SELECT would 500 the whole sales page, so
+    # fall back to the core columns and treat presale as off rather than 404.
+    _core_cols = (
+        "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
+        "instagram_url, tiktok_url, youtube_url, website_url, "
+        "timezone, active, stripe_account_status, stripe_charges_enabled"
     )
+    try:
+        coach = _fetch_coach(_core_cols + ", presale_enabled, launch_at")
+    except Exception:
+        coach = _fetch_coach(_core_cols)
     if coach is None:
         return None
 

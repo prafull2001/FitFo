@@ -112,6 +112,9 @@ class CoachSelfUpdateRequest(BaseModel):
     website_url: Optional[str] = Field(default=None, max_length=500)
     legal_name: Optional[str] = Field(default=None, max_length=200)
     presale_enabled: Optional[bool] = None
+    # Presale charge date (ISO 8601). When set + presale on, the storefront runs
+    # card-reserve checkout (charged on this date). Empty string clears it.
+    launch_at: Optional[str] = Field(default=None, max_length=40)
     # Calls setup: coach pastes any booking link + a short cadence note.
     calls_enabled: Optional[bool] = None
     calls_booking_url: Optional[str] = Field(default=None, max_length=500)
@@ -196,7 +199,7 @@ _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
     "years_training, years_coaching, clients_helped, ideal_client, presale_enabled, "
-    "calls_enabled, calls_booking_url, calls_note, "
+    "launch_at, calls_enabled, calls_booking_url, calls_note, "
     "onboarded_at, created_at"
 )
 
@@ -275,14 +278,25 @@ def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/me")
 def get_me(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     try:
-        res = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .select(_COACH_PROFILE_SELECT)
-            .eq("id", coach["id"])
-            .limit(1)
-            .execute()
-        )
+        supa = get_coaching_supabase()
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .select(_COACH_PROFILE_SELECT)
+                .eq("id", coach["id"])
+                .limit(1)
+                .execute()
+            )
+        except Exception:
+            # launch_at column may not be migrated yet — drop it and retry so the
+            # dashboard still loads (missing keys come back as null downstream).
+            res = (
+                supa.table("coaching_coaches")
+                .select(_COACH_PROFILE_SELECT.replace("launch_at, ", ""))
+                .eq("id", coach["id"])
+                .limit(1)
+                .execute()
+            )
         if not res.data:
             raise HTTPException(status_code=404, detail="Coach not found.")
         return {"coach": _coach_profile_out(res.data[0])}
@@ -331,6 +345,9 @@ def update_me(
         patch["calls_booking_url"] = url or None
     if "calls_note" in patch:
         patch["calls_note"] = str(patch["calls_note"]).strip() or None
+    if "launch_at" in patch:
+        # Empty string clears the date (back to phone-waitlist presale).
+        patch["launch_at"] = str(patch["launch_at"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -526,21 +543,34 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
             .data
             or []
         )
-        row = (
-            supa.table("coaching_coaches")
-            .select("presale_enabled")
-            .eq("id", coach["id"])
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
+        try:
+            row = (
+                supa.table("coaching_coaches")
+                .select("presale_enabled, launch_at")
+                .eq("id", coach["id"])
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            # launch_at column may not be migrated yet — fall back gracefully.
+            row = (
+                supa.table("coaching_coaches")
+                .select("presale_enabled")
+                .eq("id", coach["id"])
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load presale: {exc}") from exc
     return {
         "presale_enabled": bool(row and row[0].get("presale_enabled")),
+        "launch_at": (row[0].get("launch_at") if row else None),
         "total": len(leads),
         "notified": sum(1 for r in leads if r.get("notified_at")),
         "leads": leads,

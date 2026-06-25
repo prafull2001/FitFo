@@ -190,16 +190,8 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
       "Exercise demos and form notes",
       "Active on social media",
     ],
-    testimonials: [
-      {
-        quote: "Clear structure every week. I finally know exactly what to do in the gym.",
-        author: "Fitfo athlete",
-      },
-      {
-        quote: "The logging and progression targets keep me consistent.",
-        author: "Program member",
-      },
-    ],
+    // No fake testimonials — only show real ones a coach provides.
+    testimonials: [],
     programOffers: workoutOffers,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
     offerLabel: "Coaching program · Sample workouts available",

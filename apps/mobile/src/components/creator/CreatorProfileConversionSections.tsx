@@ -36,8 +36,6 @@ export function CreatorProfileConversionSections({
       <View style={styles.fitBlock}>
         <Text style={styles.sectionLabel}>Best for</Text>
         <BulletList items={conversion.bestFor} theme={theme} positive />
-        <Text style={[styles.sectionLabel, styles.sectionLabelSpaced]}>Not best for</Text>
-        <BulletList items={conversion.notBestFor} theme={theme} />
       </View>
 
       <View style={styles.card}>
@@ -77,41 +75,18 @@ export function CreatorProfileConversionSections({
             ))}
           </View>
         ) : null}
-        <View style={styles.testimonialList}>
-          {conversion.testimonials.map((item) => (
-            <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
-              <Text style={styles.testimonialQuote}>"{item.quote}"</Text>
-              <Text style={styles.testimonialAuthor}>— {item.author}</Text>
-            </View>
-          ))}
-        </View>
+        {conversion.testimonials.length > 0 ? (
+          <View style={styles.testimonialList}>
+            {conversion.testimonials.map((item) => (
+              <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
+                <Text style={styles.testimonialQuote}>"{item.quote}"</Text>
+                <Text style={styles.testimonialAuthor}>— {item.author}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
 
-      <Text style={[styles.sectionLabel, styles.sectionHeading]}>
-        {conversion.programsSectionTitle}
-      </Text>
-
-      <View style={styles.programList}>
-        {conversion.programOffers.map((offer) => (
-          <ProgramOfferCard
-            key={offer.id}
-            offer={offer}
-            creator={creator}
-            theme={theme}
-            onStart={() =>
-              onStartProgram(resolveProgramWorkoutId(offer, creator))
-            }
-          />
-        ))}
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionLabel}>After you join</Text>
-        <Text style={styles.bodyText}>{conversion.afterJoinText}</Text>
-        <View style={styles.offerPill}>
-          <Text style={styles.offerPillText}>{conversion.offerLabel}</Text>
-        </View>
-      </View>
     </>
   );
 }
