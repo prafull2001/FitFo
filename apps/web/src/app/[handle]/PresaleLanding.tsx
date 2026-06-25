@@ -16,6 +16,8 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import type { BundledCreator } from "./creatorBundles";
+import { CoachingDuoBand } from "./CoachingDuo";
+import type { CoachingDuo } from "./coachingDuos";
 
 export type PresaleLandingProps = {
   handle: string;
@@ -31,6 +33,8 @@ export type PresaleLandingProps = {
   currency?: string;
   socialLinks?: SocialLinks;
   bundledCreators?: BundledCreator[];
+  /** When set, the page is presented as a 2-on-1 co-coaching duo (one plan). */
+  coachingDuo?: CoachingDuo | null;
   /** When set, shown on the waitlist page so leads know when billing starts. */
   launchAt?: string | null;
   /** Card-on-file reserve flow — same landing page, checkout opens in a modal. */
@@ -117,6 +121,7 @@ export function PresaleLanding({
   currency = "usd",
   socialLinks = {},
   bundledCreators = [],
+  coachingDuo = null,
   launchAt,
   cardReserve = false,
 }: PresaleLandingProps) {
@@ -173,6 +178,17 @@ export function PresaleLanding({
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
   const steps = presaleSteps(launchWhen, cardReserve);
+  const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 2);
+  const duoPhotos = isDuo
+    ? coachingDuo!.coaches.map((c) => ({ name: c.name, photoUrl: c.photoUrl }))
+    : undefined;
+  const planTitle = isDuo ? "2-on-1 Coaching" : "Monthly Coaching";
+  const planSubtitle = isDuo
+    ? "Two coaches, one plan, all in the FitFo app"
+    : "Full online coaching in the FitFo app";
+  const pricingFeatures = isDuo
+    ? ["Two coaches in your corner", ...PRICING_FEATURES.slice(1)]
+    : PRICING_FEATURES;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -223,6 +239,7 @@ export function PresaleLanding({
         certification={certification}
         profilePhotoUrl={profilePhotoUrl}
         socialLinks={socialLinks}
+        duoPhotos={duoPhotos}
       />
 
       <CoachRightPanel align="start">
@@ -233,6 +250,7 @@ export function PresaleLanding({
             followHref={followHref}
             followLabel={followLabel}
             bundledCreators={bundledCreators}
+            coachingDuo={coachingDuo}
             firstName={firstName}
             launchWhen={launchWhen}
           />
@@ -255,6 +273,13 @@ export function PresaleLanding({
                 : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
+            {/* 2-on-1 co-coaching duo */}
+            {isDuo ? (
+              <div className="mt-9">
+                <CoachingDuoBand duo={coachingDuo!} />
+              </div>
+            ) : null}
+
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (
               <div className="mt-9">
@@ -276,10 +301,10 @@ export function PresaleLanding({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[15px] font-semibold text-text-primary">
-                        Monthly Coaching
+                        {planTitle}
                       </p>
                       <p className="mt-0.5 text-[13px] text-text-secondary">
-                        Full online coaching in the FitFo app
+                        {planSubtitle}
                       </p>
                     </div>
                     <div className="text-right">
@@ -296,7 +321,7 @@ export function PresaleLanding({
                   </div>
 
                   <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
-                    {PRICING_FEATURES.map((f) => (
+                    {pricingFeatures.map((f) => (
                       <div
                         key={f}
                         className="flex items-center gap-2 text-[13px] text-text-secondary"
@@ -618,6 +643,7 @@ function Confirmation({
   followHref,
   followLabel,
   bundledCreators = [],
+  coachingDuo = null,
   firstName,
   launchWhen,
 }: {
@@ -626,6 +652,7 @@ function Confirmation({
   followHref?: string;
   followLabel: string | null;
   bundledCreators?: BundledCreator[];
+  coachingDuo?: CoachingDuo | null;
   firstName?: string;
   launchWhen?: string | null;
 }) {
@@ -669,6 +696,12 @@ function Confirmation({
               Your early price is reserved for life.
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {coachingDuo && coachingDuo.coaches.length >= 2 ? (
+        <div className="fo-presale-rise mt-6" style={{ animationDelay: "0.14s" }}>
+          <CoachingDuoBand duo={coachingDuo} />
         </div>
       ) : null}
 

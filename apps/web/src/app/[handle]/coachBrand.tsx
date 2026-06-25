@@ -100,6 +100,7 @@ export function CoachBrandPanel({
   socialLinks = {},
   badgeLabel,
   badgeTone = "primary",
+  duoPhotos,
 }: {
   brandName: string;
   displayName?: string;
@@ -111,6 +112,8 @@ export function CoachBrandPanel({
   socialLinks?: SocialLinks;
   badgeLabel?: string;
   badgeTone?: BadgeTone;
+  /** When set (2-on-1 duos), the hero shows both coaches' photos overlapping. */
+  duoPhotos?: { name: string; photoUrl?: string }[];
 }) {
   const word = lastWord(motto);
   const eyebrow = word ? `Let's get ${word}` : `Train with ${brandName}`;
@@ -185,24 +188,52 @@ export function CoachBrandPanel({
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
-          <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
-            {profilePhotoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
-                <span
-                  className="text-[72px] font-bold leading-none text-primary/80"
-                  style={{ fontFamily: "var(--font-display)" }}
+          {duoPhotos && duoPhotos.length >= 2 ? (
+            <div className="fo-presale-rise fo-presale-float mx-auto flex items-center justify-center">
+              {duoPhotos.slice(0, 2).map((p, i) => (
+                <div
+                  key={`${p.name}-${i}`}
+                  className={`relative h-32 w-32 shrink-0 overflow-hidden rounded-full border-2 border-[#15100c] bg-[#120d0a] shadow-2xl ring-1 ring-white/10 sm:h-40 sm:w-40 ${
+                    i > 0 ? "-ml-8 sm:-ml-10" : ""
+                  }`}
+                  style={{ zIndex: duoPhotos.length - i }}
                 >
-                  {initial}
-                </span>
-              </div>
-            )}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
-              <div className="fo-presale-sheen absolute -inset-y-2 left-0 w-1/3 bg-linear-to-r from-transparent via-white/10 to-transparent" />
+                  {p.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
+                      <span
+                        className="text-[44px] font-bold leading-none text-primary/80"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {p.name.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
-          </div>
+          ) : (
+            <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5 sm:h-48 sm:w-48">
+              {profilePhotoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
+                  <span
+                    className="text-[72px] font-bold leading-none text-primary/80"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    {initial}
+                  </span>
+                </div>
+              )}
+              <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
+                <div className="fo-presale-sheen absolute -inset-y-2 left-0 w-1/3 bg-linear-to-r from-transparent via-white/10 to-transparent" />
+              </div>
+            </div>
+          )}
 
           <h1
             className="fo-presale-rise mt-7 text-[40px] font-bold leading-[1.02] tracking-[-0.03em] text-white sm:text-[48px]"
