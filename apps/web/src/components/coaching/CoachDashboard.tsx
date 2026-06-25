@@ -33,17 +33,28 @@ import {
   coachLogin,
   fetchClientDeepDive,
   fetchCoachOnboarding,
+  fetchCoachLiveChat,
+  fetchCoachLiveSessions,
   fetchCoachProfile,
   fetchCohort,
+  fetchCurrentCoachLive,
   getCoachToken,
+  deleteCoachLiveChat,
+  endCoachLive,
+  joinCoachLiveAsHost,
   linkClientProfile,
   markCoachNotificationsRead,
   saveCoachOnboarding,
   searchFitfoProfiles,
+  sendCoachLiveChat,
+  startCoachLive,
   unlinkClientProfile,
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
+  type CoachLiveChatMessage,
+  type CoachLiveJoin,
+  type CoachLiveSession,
   type ClientDeepDive,
   type ClientIntakeResponse,
   type ClientMobileProfile,
@@ -1631,6 +1642,431 @@ function initialsFrom(name: string): string {
   return (name.slice(0, 2) || "?").toUpperCase();
 }
 
+type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
+type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
+type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
+
+function CoachLiveControl() {
+  const [current, setCurrent] = useState<CoachLiveSession | null>(null);
+  const [recent, setRecent] = useState<CoachLiveSession[]>([]);
+  const [join, setJoin] = useState<CoachLiveJoin | null>(null);
+  const [title, setTitle] = useState("Live coaching");
+  const [phase, setPhase] = useState<"loading" | "idle" | "starting" | "live" | "ending">(
+    "loading",
+  );
+  const [error, setError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLDivElement | null>(null);
+  const clientRef = useRef<AgoraClient | null>(null);
+  const tracksRef = useRef<AgoraLocalTrack[]>([]);
+
+  const activeSessionId = join?.session_id ?? current?.id ?? null;
+  const isLive = phase === "live";
+  const hasServerLive = current?.status === "live";
+
+  const loadLiveState = useCallback(async () => {
+    try {
+      const [currentPayload, sessionsPayload] = await Promise.all([
+        fetchCurrentCoachLive(),
+        fetchCoachLiveSessions(),
+      ]);
+      if ("id" in currentPayload && currentPayload.status === "live") {
+        setCurrent(currentPayload);
+        setTitle(currentPayload.title || "Live coaching");
+      } else {
+        setCurrent(null);
+      }
+      setRecent((sessionsPayload.sessions ?? []).slice(0, 4));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load live status.");
+    } finally {
+      setPhase((prev) => (prev === "loading" ? "idle" : prev));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLiveState();
+    return () => {
+      void cleanupAgora();
+    };
+  }, [loadLiveState]);
+
+  const cleanupAgora = async () => {
+    const tracks = tracksRef.current;
+    tracksRef.current = [];
+    for (const track of tracks) {
+      try {
+        track.stop();
+        track.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    const client = clientRef.current;
+    clientRef.current = null;
+    if (client) {
+      try {
+        await client.unpublish();
+      } catch {
+        /* ignore */
+      }
+      try {
+        await client.leave();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (videoRef.current) videoRef.current.innerHTML = "";
+  };
+
+  const connectAgora = async (payload: CoachLiveJoin) => {
+    if (payload.provider !== "agora") {
+      throw new Error("This live provider is not supported in the dashboard yet.");
+    }
+    await cleanupAgora();
+    const AgoraRTC = (await import("agora-rtc-sdk-ng")).default;
+    if (!AgoraRTC.checkSystemRequirements()) {
+      throw new Error("This browser does not support Agora livestreaming.");
+    }
+    const client = AgoraRTC.createClient({ mode: "live", codec: "vp8", role: "host" });
+    clientRef.current = client;
+    await client.setClientRole("host");
+    const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks();
+    tracksRef.current = [audioTrack, videoTrack];
+    await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
+    await client.publish(tracksRef.current);
+    if (videoRef.current) {
+      (videoTrack as AgoraCameraTrack).play(videoRef.current);
+    }
+  };
+
+  const start = async () => {
+    if (phase === "starting" || phase === "ending") return;
+    setPhase("starting");
+    setError(null);
+    try {
+      const payload = await startCoachLive(title.trim() || undefined);
+      setJoin(payload);
+      setCurrent({
+        id: payload.session_id,
+        coach_id: "",
+        title: payload.title ?? title.trim() ?? "Live coaching",
+        status: "live",
+        provider: payload.provider,
+        provider_channel_id: payload.channel,
+        started_at: new Date().toISOString(),
+      });
+      await connectAgora(payload);
+      setPhase("live");
+      void loadLiveState();
+    } catch (err) {
+      await cleanupAgora();
+      setError(err instanceof Error ? err.message : "Could not start live.");
+      setPhase("idle");
+    }
+  };
+
+  const reconnect = async () => {
+    if (!activeSessionId || phase === "starting") return;
+    setPhase("starting");
+    setError(null);
+    try {
+      const payload = await joinCoachLiveAsHost(activeSessionId);
+      setJoin(payload);
+      await connectAgora(payload);
+      setPhase("live");
+    } catch (err) {
+      await cleanupAgora();
+      setError(err instanceof Error ? err.message : "Could not reconnect to live.");
+      setPhase("idle");
+    }
+  };
+
+  const end = async () => {
+    if (!activeSessionId || phase === "ending") return;
+    setPhase("ending");
+    setError(null);
+    try {
+      await cleanupAgora();
+      await endCoachLive(activeSessionId);
+      setJoin(null);
+      setCurrent(null);
+      setPhase("idle");
+      void loadLiveState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not end live.");
+      setPhase("live");
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${hasServerLive ? "bg-red-400" : "bg-text-muted"}`}
+            />
+            <h2 className="text-sm font-semibold text-text-primary">Coach livestream</h2>
+            {hasServerLive ? (
+              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-300">
+                Live now
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-sm text-text-muted">
+            Broadcast to paid coaching subscribers. Viewers join as audience only.
+          </p>
+
+          <label className="mt-4 block text-xs font-medium text-text-secondary">
+            Stream title
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              disabled={isLive}
+              maxLength={200}
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary disabled:opacity-60"
+            />
+          </label>
+
+          {error ? (
+            <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {!hasServerLive ? (
+              <button
+                type="button"
+                onClick={() => void start()}
+                disabled={phase === "loading" || phase === "starting"}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Video size={16} />
+                {phase === "starting" ? "Starting..." : "Go Live"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void (isLive ? end() : reconnect())}
+                  disabled={phase === "starting" || phase === "ending"}
+                  className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isLive
+                      ? "bg-red-500 text-white hover:bg-red-400"
+                      : "bg-primary text-black hover:bg-primary-bright"
+                  }`}
+                >
+                  <Video size={16} />
+                  {phase === "ending" ? "Ending..." : isLive ? "End Stream" : "Open Studio"}
+                </button>
+                {!isLive ? (
+                  <button
+                    type="button"
+                    onClick={() => void end()}
+                    disabled={phase === "ending"}
+                    className="rounded-full border border-border-soft px-5 py-2.5 text-sm font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-50"
+                  >
+                    End without opening
+                  </button>
+                ) : null}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadLiveState()}
+              className="rounded-full border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-secondary transition hover:text-text-primary"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div className="w-full lg:w-72">
+          <div className="relative aspect-[9/12] overflow-hidden rounded-xl border border-border-soft bg-black">
+            <div ref={videoRef} className="absolute inset-0 h-full w-full" />
+            {!isLive ? (
+              <div className="absolute inset-0 flex h-full w-full items-center justify-center px-6 text-center text-sm text-text-muted">
+                Camera preview appears when studio opens.
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {activeSessionId ? (
+        <CoachLiveChatPanel sessionId={activeSessionId} live={hasServerLive} />
+      ) : recent.length ? (
+        <div className="mt-5 border-t border-border-soft pt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Recent live sessions
+          </p>
+          <div className="mt-2 space-y-2">
+            {recent.map((session) => (
+              <div
+                key={session.id}
+                className="flex items-center justify-between rounded-lg bg-surface-muted px-3 py-2 text-sm"
+              >
+                <span className="truncate text-text-secondary">
+                  {session.title || "Live coaching"}
+                </span>
+                <span className="ml-3 shrink-0 text-xs capitalize text-text-muted">
+                  {session.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function CoachLiveChatPanel({
+  sessionId,
+  live,
+}: {
+  sessionId: string;
+  live: boolean;
+}) {
+  const [messages, setMessages] = useState<CoachLiveChatMessage[]>([]);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const payload = await fetchCoachLiveChat(sessionId);
+      setMessages(payload.messages ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load live chat.");
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void load(false);
+    const id = window.setInterval(() => void load(true), 3000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
+  const send = async (text: string, kind: "message" | "reaction" = "message") => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    try {
+      const sent = await sendCoachLiveChat(sessionId, body, kind);
+      setMessages((prev) => [...prev, sent]);
+      if (kind === "message") setMessage("");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send chat.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const remove = async (messageId: string) => {
+    try {
+      await deleteCoachLiveChat(sessionId, messageId);
+      setMessages((prev) => prev.filter((item) => item.id !== messageId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete message.");
+    }
+  };
+
+  return (
+    <div className="mt-5 border-t border-border-soft pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Live chat
+          </p>
+          <p className="mt-1 text-sm text-text-muted">
+            {live ? "Messages from viewers appear here." : "Chat remains visible for this live."}
+          </p>
+        </div>
+        {loading ? <span className="text-xs text-text-muted">Loading...</span> : null}
+      </div>
+
+      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded-xl border border-border-soft bg-surface-muted p-3">
+        {messages.length === 0 ? (
+          <p className="py-6 text-center text-sm text-text-muted">No chat yet.</p>
+        ) : (
+          messages.map((item) => {
+            const isCoach = item.sender_role === "coach";
+            return (
+              <div
+                key={item.id}
+                className={`rounded-lg px-3 py-2 ${
+                  isCoach ? "border border-primary/40 bg-primary/10" : "bg-surface"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-bold ${isCoach ? "text-primary" : "text-text-muted"}`}>
+                    {item.display_name || (isCoach ? "Coach" : "Member")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void remove(item.id)}
+                    className="ml-auto text-[11px] font-medium text-text-muted hover:text-red-300"
+                  >
+                    Delete
+                  </button>
+                </div>
+                <p className="mt-1 text-sm text-text-primary">{item.message}</p>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {error ? <p className="mt-2 text-sm text-red-300">{error}</p> : null}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {["100", "Strong", "Lets go"].map((reaction) => (
+          <button
+            key={reaction}
+            type="button"
+            onClick={() => void send(reaction, "reaction")}
+            disabled={sending}
+            className="rounded-full border border-border-soft px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-50"
+          >
+            {reaction}
+          </button>
+        ))}
+      </div>
+
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(message);
+        }}
+      >
+        <input
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          disabled={sending}
+          placeholder="Message live chat"
+          className="min-w-0 flex-1 rounded-xl border border-border-soft bg-surface px-4 py-2.5 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={sending || !message.trim()}
+          className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+        >
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function CoachCallsPanel({
   coach,
   onSaved,
@@ -1692,7 +2128,7 @@ function CoachCallsPanel({
   };
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-3xl">
       <div className="mb-6">
         <h1
           className="text-2xl font-bold text-text-primary"
@@ -1709,80 +2145,84 @@ function CoachCallsPanel({
       {loading ? (
         <p className="text-text-muted">Loading…</p>
       ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <ToggleField
-            label="Offer calls to clients"
-            hint="When on, your booking link and note are ready to show clients."
-            checked={enabled}
-            onChange={setEnabled}
-          />
+        <div className="space-y-4">
+          <CoachLiveControl />
 
-          <section className="rounded-xl border border-border-soft bg-surface p-5">
-            <label className="block text-xs font-medium text-text-secondary">
-              Booking link
-              <input
-                value={bookingUrl}
-                onChange={(e) => setBookingUrl(e.target.value)}
-                inputMode="url"
-                autoComplete="off"
-                placeholder="calendly.com/yourname/30min"
-                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-              />
-            </label>
-            {missingUrl ? (
-              <p className="mt-2 text-xs text-amber-400">
-                Add a booking link so clients have somewhere to schedule.
+          <form onSubmit={submit} className="space-y-4">
+            <ToggleField
+              label="Offer calls to clients"
+              hint="When on, your booking link and note are ready to show clients."
+              checked={enabled}
+              onChange={setEnabled}
+            />
+
+            <section className="rounded-xl border border-border-soft bg-surface p-5">
+              <label className="block text-xs font-medium text-text-secondary">
+                Booking link
+                <input
+                  value={bookingUrl}
+                  onChange={(e) => setBookingUrl(e.target.value)}
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder="calendly.com/yourname/30min"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
+              {missingUrl ? (
+                <p className="mt-2 text-xs text-amber-400">
+                  Add a booking link so clients have somewhere to schedule.
+                </p>
+              ) : trimmedUrl ? (
+                <a
+                  href={trimmedUrl.startsWith("http") ? trimmedUrl : `https://${trimmedUrl}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                >
+                  Test link →
+                </a>
+              ) : (
+                <p className="mt-2 text-xs text-text-muted">
+                  Paste any scheduling or meeting link. We&apos;ll add{" "}
+                  <code className="font-mono">https://</code> if you leave it off.
+                </p>
+              )}
+
+              <label className="mt-5 block text-xs font-medium text-text-secondary">
+                Cadence / note
+                <input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={280}
+                  placeholder="Weekly 30-min check-in call"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
+              <p className="mt-1.5 text-xs text-text-muted">
+                A short line clients see next to the link, e.g. how often you meet.
               </p>
-            ) : trimmedUrl ? (
-              <a
-                href={trimmedUrl.startsWith("http") ? trimmedUrl : `https://${trimmedUrl}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-              >
-                Test link →
-              </a>
-            ) : (
-              <p className="mt-2 text-xs text-text-muted">
-                Paste any scheduling or meeting link. We&apos;ll add{" "}
-                <code className="font-mono">https://</code> if you leave it off.
-              </p>
-            )}
+            </section>
 
-            <label className="mt-5 block text-xs font-medium text-text-secondary">
-              Cadence / note
-              <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                maxLength={280}
-                placeholder="Weekly 30-min check-in call"
-                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-              />
-            </label>
-            <p className="mt-1.5 text-xs text-text-muted">
-              A short line clients see next to the link, e.g. how often you meet.
-            </p>
-          </section>
-
-          {error ? (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {error}
-            </div>
-          ) : null}
-
-          <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-            {saved ? (
-              <span className="text-sm font-medium text-primary">Saved ✓</span>
+            {error ? (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+                {error}
+              </div>
             ) : null}
-          </div>
-        </form>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+              {saved ? (
+                <span className="text-sm font-medium text-primary">Saved ✓</span>
+              ) : null}
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

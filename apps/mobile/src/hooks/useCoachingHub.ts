@@ -55,5 +55,23 @@ export function useCoachingHub(accessToken: string | null): UseCoachingHubResult
     };
   }, [accessToken, nonce]);
 
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      getCoachingHub(accessToken)
+        .then((data) => {
+          if (!cancelled) setHub(data);
+        })
+        .catch(() => {
+          // Keep the last good hub payload during background refresh failures.
+        });
+    }, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [accessToken]);
+
   return { hub, loading, error, refetch };
 }

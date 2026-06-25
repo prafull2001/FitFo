@@ -22,6 +22,17 @@ class AskQuestionRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=2000)
 
 
+class LiveChatMessageRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1000)
+    message_type: str = Field(default="message", max_length=20)
+
+
+def _provider_error(exc: Exception) -> HTTPException:
+    detail = str(exc)
+    status = 503 if detail in {"agora_not_configured", "agora_token_builder_missing"} else 400
+    return HTTPException(status_code=status, detail=detail)
+
+
 @router.get("/live-sessions")
 def list_live_sessions(
     coach_id: str,
@@ -35,6 +46,42 @@ def list_live_sessions(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load lives: {exc}") from exc
+
+
+@router.get("/coaches/{coach_id}/live/current")
+def current_live_session(
+    coach_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.current_live_for_member(profile_id, coach_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load current live: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/join")
+def join_live_session(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.join_session_as_member(profile_id, session_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="session_not_live")
+    except RuntimeError as exc:
+        raise _provider_error(exc)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
 
 
 @router.post("/live-sessions/{session_id}/questions", status_code=201)
@@ -72,3 +119,45 @@ def list_questions(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load questions: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/chat")
+def list_live_chat(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"messages": coaching_live.list_chat_messages(profile_id, session_id)}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load chat: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/chat", status_code=201)
+def send_live_chat(
+    session_id: str,
+    body: LiveChatMessageRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.send_chat_message(
+            profile_id,
+            session_id,
+            body.message,
+            message_type=body.message_type,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send chat: {exc}") from exc

@@ -382,9 +382,12 @@ function computeLiveCta(
   primary: { label: string; onPress: () => void };
   secondary?: { label: string; onPress: () => void };
 } {
-  if (live.status === "live" && live.joinUrl) {
+  if (live.status === "live") {
     return {
-      primary: { label: "Join live →", onPress: () => void Linking.openURL(live.joinUrl as string) },
+      primary: {
+        label: "Join live →",
+        onPress: live.joinUrl ? () => void Linking.openURL(live.joinUrl as string) : openLive,
+      },
       secondary: { label: "Ask question", onPress: openLive },
     };
   }

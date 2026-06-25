@@ -1422,6 +1422,7 @@ export interface CoachingHubLive {
   scheduledStartAt?: string | null;
   joinUrl?: string | null;
   replayUrl?: string | null;
+  provider?: "agora" | "livekit" | string | null;
   questionCount?: number | null;
 }
 
@@ -1593,6 +1594,11 @@ export interface CoachingLiveSession {
   scheduled_end_at: string | null;
   join_url: string | null;
   replay_url: string | null;
+  provider?: "agora" | "livekit" | string | null;
+  provider_channel_id?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  recording_url?: string | null;
 }
 
 export interface CoachingLiveQuestion {
@@ -1600,6 +1606,31 @@ export interface CoachingLiveQuestion {
   body: string;
   answer_body: string | null;
   answered_at: string | null;
+  created_at: string;
+}
+
+export interface CoachingLiveJoinResponse {
+  session_id: string;
+  provider: "agora" | "livekit" | string;
+  app_id: string;
+  channel: string;
+  token: string;
+  uid: number;
+  role: "host" | "audience";
+  status: string;
+  title?: string | null;
+  token_expires_at?: string | null;
+}
+
+export interface CoachingLiveChatMessage {
+  id: string;
+  session_id: string;
+  user_id: string | null;
+  coach_id?: string | null;
+  sender_role: "coach" | "audience" | "admin" | string;
+  display_name: string | null;
+  message: string;
+  message_type: "message" | "reaction" | string;
   created_at: string;
 }
 
@@ -1612,6 +1643,16 @@ export async function getCoachLiveSessions(
     { method: "GET", accessToken },
   );
   return payload.sessions ?? [];
+}
+
+export async function joinCoachLiveSession(
+  accessToken: string,
+  sessionId: string,
+): Promise<CoachingLiveJoinResponse> {
+  return request<CoachingLiveJoinResponse>(
+    `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/join`,
+    { method: "POST", accessToken },
+  );
 }
 
 export async function getLiveSessionQuestions(
@@ -1633,6 +1674,33 @@ export async function askLiveQuestion(
   return request<CoachingLiveQuestion>(
     `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/questions`,
     { method: "POST", accessToken, body: JSON.stringify({ body }) },
+  );
+}
+
+export async function getLiveChatMessages(
+  accessToken: string,
+  sessionId: string,
+): Promise<CoachingLiveChatMessage[]> {
+  const payload = await request<{ messages: CoachingLiveChatMessage[] }>(
+    `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    { method: "GET", accessToken },
+  );
+  return payload.messages ?? [];
+}
+
+export async function sendLiveChatMessage(
+  accessToken: string,
+  sessionId: string,
+  message: string,
+  messageType: "message" | "reaction" = "message",
+): Promise<CoachingLiveChatMessage> {
+  return request<CoachingLiveChatMessage>(
+    `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ message, message_type: messageType }),
+    },
   );
 }
 

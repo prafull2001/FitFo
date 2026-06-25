@@ -20,6 +20,7 @@ import {
   type CoachingLiveSession,
 } from "../../lib/api";
 import { HubScreenHeader } from "./HubScreenHeader";
+import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
 
 interface LiveSessionsScreenProps {
   accessToken: string;
@@ -46,6 +47,7 @@ export function LiveSessionsScreen({
   const [questionText, setQuestionText] = useState("");
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<Record<string, boolean>>({});
+  const [viewerSession, setViewerSession] = useState<CoachingLiveSession | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -58,6 +60,18 @@ export function LiveSessionsScreen({
   };
 
   useEffect(load, [accessToken, coachId]);
+
+  if (viewerSession) {
+    return (
+      <LiveStreamViewerScreen
+        accessToken={accessToken}
+        session={viewerSession}
+        coachName={coachName}
+        themeMode={themeMode}
+        onBack={() => setViewerSession(null)}
+      />
+    );
+  }
 
   const submitQuestion = async (sessionId: string) => {
     const text = questionText.trim();
@@ -123,7 +137,14 @@ export function LiveSessionsScreen({
                 ) : null}
 
                 <View style={s.actions}>
-                  {isLive && session.join_url ? (
+                  {isLive && session.provider_channel_id ? (
+                    <Pressable
+                      style={s.joinBtn}
+                      onPress={() => setViewerSession(session)}
+                    >
+                      <Text style={s.joinText}>Join live</Text>
+                    </Pressable>
+                  ) : isLive && session.join_url ? (
                     <Pressable
                       style={s.joinBtn}
                       onPress={() => void Linking.openURL(session.join_url as string)}
