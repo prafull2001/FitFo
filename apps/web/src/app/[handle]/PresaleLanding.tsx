@@ -30,22 +30,52 @@ export type PresaleLandingProps = {
   currency?: string;
   socialLinks?: SocialLinks;
   bundledCreators?: BundledCreator[];
+  /** When set, shown on the waitlist page so leads know when billing starts. */
+  launchAt?: string | null;
 };
 
-const STEPS = [
-  {
-    title: "We text you at launch",
-    body: "Get first access before anyone else.",
-  },
-  {
-    title: "Check out & join",
-    body: "Lock in your rate and open the app.",
-  },
-  {
-    title: "Start training",
-    body: "Get your program and train.",
-  },
-];
+function formatLaunchDate(iso: string): string | null {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return null;
+  return t.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function presaleSteps(launchWhen: string | null) {
+  if (launchWhen) {
+    return [
+      {
+        title: "Join the waitlist",
+        body: "Leave your name and number. It's free today.",
+      },
+      {
+        title: "Save your card before launch",
+        body: `We'll text you to reserve your spot and lock in the founding rate. $0 until ${launchWhen}.`,
+      },
+      {
+        title: `Coaching starts ${launchWhen}`,
+        body: "Your first payment hits and your program drops in the FitFo app.",
+      },
+    ];
+  }
+  return [
+    {
+      title: "We text you at launch",
+      body: "Get first access before anyone else.",
+    },
+    {
+      title: "Check out & join",
+      body: "Lock in your rate and open the app.",
+    },
+    {
+      title: "Start training",
+      body: "Get your program and train.",
+    },
+  ];
+}
 
 const PRICING_FEATURES = [
   "Custom training program",
@@ -68,6 +98,7 @@ export function PresaleLanding({
   currency = "usd",
   socialLinks = {},
   bundledCreators = [],
+  launchAt,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -114,6 +145,8 @@ export function PresaleLanding({
     socialLinks.website_url;
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
+  const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
+  const steps = presaleSteps(launchWhen);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -175,11 +208,12 @@ export function PresaleLanding({
             followLabel={followLabel}
             bundledCreators={bundledCreators}
             firstName={firstName}
+            launchWhen={launchWhen}
           />
         ) : (
           <div className="fo-presale-rise">
             <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-              Coming soon
+              {launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
             </p>
             <h2
               className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
@@ -188,7 +222,9 @@ export function PresaleLanding({
               Get early access
             </h2>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              {`${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
+              {launchWhen
+                ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now — it's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
             {/* Bonus: bundled creator access */}
@@ -246,7 +282,10 @@ export function PresaleLanding({
                   </div>
                 </div>
                 <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-text-muted">
-                  <Lock size={12} /> Lock in this rate for life.
+                  <Lock size={12} />{" "}
+                  {launchWhen
+                    ? `Lock in this rate for life · first charge ${launchWhen}`
+                    : "Lock in this rate for life."}
                 </p>
               </div>
             ) : null}
@@ -257,7 +296,7 @@ export function PresaleLanding({
                 How it works
               </p>
               <ol className="mt-4 grid gap-4">
-                {STEPS.map((step, i) => (
+                {steps.map((step, i) => (
                   <li key={step.title} className="flex gap-3.5">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[12px] font-bold text-primary">
                       {i + 1}
@@ -312,8 +351,21 @@ export function PresaleLanding({
               </span>
             </button>
             <p className="text-center text-[12px] leading-relaxed text-text-muted">
-              Free to apply.{" "}
-              <span className="font-semibold text-text-secondary">No payment now.</span>
+              {launchWhen ? (
+                <>
+                  Free to join.{" "}
+                  <span className="font-semibold text-text-secondary">
+                    {founding
+                      ? `${founding} starts ${launchWhen}.`
+                      : `Billing starts ${launchWhen}.`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Free to apply.{" "}
+                  <span className="font-semibold text-text-secondary">No payment now.</span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -327,6 +379,8 @@ export function PresaleLanding({
           phone={phone}
           status={status}
           error={error}
+          launchWhen={launchWhen}
+          founding={founding}
           onName={setName}
           onPhone={setPhone}
           onSubmit={onSubmit}
@@ -343,6 +397,8 @@ function PresaleModal({
   phone,
   status,
   error,
+  launchWhen,
+  founding,
   onName,
   onPhone,
   onSubmit,
@@ -353,6 +409,8 @@ function PresaleModal({
   phone: string;
   status: "idle" | "loading" | "done";
   error: string | null;
+  launchWhen: string | null;
+  founding: string | null;
   onName: (v: string) => void;
   onPhone: (v: string) => void;
   onSubmit: (e: FormEvent) => void;
@@ -389,8 +447,9 @@ function PresaleModal({
           Get on the list
         </h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-          Add your name and number to apply. It&apos;s free. We&apos;ll text you
-          the moment your spot opens.
+          {launchWhen
+            ? `Add your name and number. It's free today${founding ? ` — founding coaching is ${founding} starting ${launchWhen}` : ` — billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
+            : "Add your name and number to apply. It's free. We'll text you the moment your spot opens."}
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 grid gap-3">
@@ -438,7 +497,10 @@ function PresaleModal({
             )}
           </button>
           <p className="flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
-            <Lock size={13} /> No payment now.
+            <Lock size={13} />{" "}
+            {launchWhen
+              ? `$0 today · ${founding ? `${founding} starts ${launchWhen}` : `billing starts ${launchWhen}`}`
+              : "No payment now."}
           </p>
         </form>
       </div>
@@ -453,6 +515,7 @@ function Confirmation({
   followLabel,
   bundledCreators = [],
   firstName,
+  launchWhen,
 }: {
   brandName: string;
   founding: string | null;
@@ -460,6 +523,7 @@ function Confirmation({
   followLabel: string | null;
   bundledCreators?: BundledCreator[];
   firstName?: string;
+  launchWhen?: string | null;
 }) {
   return (
     <div className="fo-presale-rise">
@@ -480,7 +544,9 @@ function Confirmation({
         You&apos;re on the list.
       </h2>
       <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-        We&apos;ll text you when {brandName} opens. You&apos;re first in line.
+        {launchWhen
+          ? `We'll text you before ${launchWhen} to save your card and lock your spot. Coaching${founding ? ` (${founding})` : ""} starts that day.`
+          : `We'll text you when ${brandName} opens. You're first in line.`}
       </p>
 
       {founding ? (
@@ -512,7 +578,7 @@ function Confirmation({
         What happens next
       </p>
       <ol className="mt-4 grid gap-4">
-        {STEPS.map((step, i) => (
+        {presaleSteps(launchWhen ?? null).map((step, i) => (
           <li
             key={step.title}
             className="fo-presale-rise flex gap-3.5"

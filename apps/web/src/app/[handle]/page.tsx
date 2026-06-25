@@ -154,6 +154,7 @@ export default async function CoachStorefrontPage({
         currency={coachingCurrency}
         socialLinks={profile.social_links || {}}
         bundledCreators={bundledCreatorsFor(store.handle)}
+        launchAt={store.launch_at}
       />
     );
   }
