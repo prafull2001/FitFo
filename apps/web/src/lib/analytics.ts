@@ -25,6 +25,7 @@ export type FunnelEvent =
   | "payment_submitted"
   | "purchase_completed"
   | "presale_viewed"
+  | "presale_form_opened"
   | "presale_phone_submitted"
   | "presale_reserve_viewed";
 

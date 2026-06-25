@@ -253,12 +253,7 @@ export function buildCoachDisplayProfile(input: CoachDisplayInput): CoachDisplay
 
   const social = pub.social_links ?? {};
   const name = firstName(displayName);
-  const primaryCta =
-    workoutCount > 0
-      ? `Start ${name}'s Program`
-      : priceLabel
-        ? `Get coaching · ${priceLabel}`
-        : `Start ${name}'s Program`;
+  const primaryCta = `Join ${name}'s community`;
 
   return {
     displayName,

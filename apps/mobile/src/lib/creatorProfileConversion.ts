@@ -125,7 +125,7 @@ const JACOB_CONVERSION: Partial<CreatorConversionProfile> = {
   afterJoinText:
     "Start the program today. Fitfo gives you every workout, exercise video, sets, reps, and logging. Jacob updates the plan over time so you can train exactly how he coaches.",
   offerLabel: "Monthly coaching · Free sample workout",
-  primaryCta: "Start Jacob's Program",
+  primaryCta: "Join Jacob's community",
   programsSectionTitle: "Start with Jacob's recommended program",
 };
 
@@ -195,7 +195,7 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
     programOffers: workoutOffers,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
     offerLabel: "Coaching program · Sample workouts available",
-    primaryCta: `Start ${name}'s Program`,
+    primaryCta: `Join ${name}'s community`,
     programsSectionTitle: `Start with ${name}'s recommended program`,
   };
 }
