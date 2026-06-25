@@ -424,7 +424,32 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - never fail the poll on fulfill error
             _LOG.info("synchronous checkout fulfillment failed (%s): %s", session_id, exc)
 
+    if ent is not None and ent.get("status") == "reserved":
+        launch_at = None
+        try:
+            session = stripe_billing.retrieve_checkout_session(session_id)
+            if session:
+                launch_at = (session.get("metadata") or {}).get("launch_at")
+        except Exception:  # noqa: BLE001 - best-effort for display copy
+            pass
+        return {
+            "ready": True,
+            "reserved": True,
+            "launch_at": launch_at,
+        }
+
     if ent is None or not ent.get("claim_code"):
+        try:
+            session = stripe_billing.retrieve_checkout_session(session_id)
+            meta = (session or {}).get("metadata") or {}
+            if session and str(meta.get("reserve")) == "true":
+                return {
+                    "ready": False,
+                    "reserved_pending": True,
+                    "launch_at": meta.get("launch_at"),
+                }
+        except Exception:  # noqa: BLE001 - best-effort pending hint
+            pass
         # Still nothing (e.g. payment not completed yet) — keep polling.
         return {"ready": False}
     # `linked` means the purchase was auto-attached to an existing FitFo account

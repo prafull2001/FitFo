@@ -36,7 +36,7 @@ export function BundledCreators({
         </span>
 
         <h3
-          className="mt-4 text-[24px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary sm:text-[28px]"
+          className="mt-4 text-[16px] font-bold leading-tight tracking-[-0.02em] text-text-primary whitespace-nowrap sm:text-[18px]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           You also get access to{" "}

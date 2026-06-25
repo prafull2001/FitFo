@@ -9,6 +9,33 @@ import {
 import { loadStripe, type Stripe, type Appearance } from "@stripe/stripe-js";
 
 import { track, type CreatorContext } from "@/lib/analytics";
+import { SITE_URL } from "@/lib/siteUrls";
+
+const SATOSHI_FAMILY = "Satoshi, ui-sans-serif, system-ui, sans-serif";
+
+function stripeFontOrigin(): string {
+  if (typeof window !== "undefined") return window.location.origin;
+  return SITE_URL.replace(/\/$/, "");
+}
+
+function stripeSatoshiFonts(origin: string) {
+  return [
+    {
+      family: "Satoshi",
+      src: `url(${origin}/fonts/Satoshi-Regular.ttf)`,
+      weight: "400",
+      style: "normal" as const,
+      display: "swap" as const,
+    },
+    {
+      family: "Satoshi",
+      src: `url(${origin}/fonts/Satoshi-Medium.ttf)`,
+      weight: "500",
+      style: "normal" as const,
+      display: "swap" as const,
+    },
+  ];
+}
 
 /**
  * FitFo-themed checkout form. The backend creates the Checkout Session in
@@ -29,8 +56,7 @@ const APPEARANCE: Appearance = {
     colorTextSecondary: "#A29E99",
     colorTextPlaceholder: "#6F6A65",
     colorDanger: "#F87171",
-    fontFamily:
-      'var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    fontFamily: SATOSHI_FAMILY,
     fontSizeBase: "15px",
     borderRadius: "12px",
     spacingUnit: "4px",
@@ -65,6 +91,14 @@ const APPEARANCE: Appearance = {
     ".Label": {
       color: "#A29E99",
       fontWeight: "500",
+    },
+    ".TermsText": {
+      fontFamily: SATOSHI_FAMILY,
+      fontSize: "12px",
+      lineHeight: "1.45",
+    },
+    ".TermsLink": {
+      fontFamily: SATOSHI_FAMILY,
     },
   },
 };
@@ -256,10 +290,18 @@ export function CoachingCheckoutForm({
     [publishableKey],
   );
 
+  const elementsOptions = useMemo(() => {
+    const origin = stripeFontOrigin();
+    return {
+      appearance: APPEARANCE,
+      fonts: stripeSatoshiFonts(origin),
+    };
+  }, []);
+
   return (
     <CheckoutElementsProvider
       stripe={stripePromise as Promise<Stripe | null>}
-      options={{ clientSecret, elementsOptions: { appearance: APPEARANCE } }}
+      options={{ clientSecret, elementsOptions }}
     >
       <PaymentForm analytics={{ handle, coach_id: coachId }} presaleReserve={presaleReserve} />
     </CheckoutElementsProvider>

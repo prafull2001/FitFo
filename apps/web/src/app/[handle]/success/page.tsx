@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { fetchStorefront } from "@/lib/coachingApi";
 import { TrackEvent } from "@/components/analytics/TrackEvent";
-import { ClaimCode } from "./ClaimCode";
+import { CheckoutSuccess } from "./CheckoutSuccess";
 
 export default async function CheckoutSuccessPage({
   params,
@@ -15,11 +15,9 @@ export default async function CheckoutSuccessPage({
   const { handle } = await params;
   const { session_id: sessionId } = await searchParams;
 
-  // Best-effort coach_id so the funnel's final step keys consistently with the
-  // earlier steps. (The purchase is also recorded server-side via the webhook.)
-  const coachId = await fetchStorefront(handle)
-    .then((s) => s?.coach_id ?? null)
-    .catch(() => null);
+  const store = await fetchStorefront(handle).catch(() => null);
+  const coachId = store?.coach_id ?? null;
+  const brandName = store?.brand_name ?? handle;
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 py-16">
@@ -39,24 +37,7 @@ export default async function CheckoutSuccessPage({
         <span className="text-[18px] font-bold tracking-tight text-text-primary">FitFo</span>
       </Link>
       <div className="w-full max-w-md rounded-3xl border border-border-soft bg-surface p-8 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-2xl">
-          ✓
-        </div>
-        <h1 className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary">
-          You&apos;re in
-        </h1>
-        <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
-          Payment received. Use the access code below in the Fitfo app to unlock your coaching.
-        </p>
-
-        {sessionId ? <ClaimCode sessionId={sessionId} /> : null}
-
-        <Link
-          href={`/${handle}`}
-          className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
-        >
-          Back to coach page
-        </Link>
+        <CheckoutSuccess handle={handle} brandName={brandName} sessionId={sessionId} />
       </div>
     </main>
   );

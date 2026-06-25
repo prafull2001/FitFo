@@ -1,0 +1,261 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+
+import { COACHING_API_BASE } from "@/lib/coachingApi";
+
+type Status =
+  | { kind: "loading"; reserve?: boolean; launchAt?: string | null }
+  | { kind: "reserved"; launchAt?: string | null }
+  | { kind: "linked" }
+  | { kind: "code"; code: string }
+  | { kind: "timeout"; reserve?: boolean }
+  | { kind: "error" };
+
+function formatCode(code: string): string {
+  if (code.length === 8) return `${code.slice(0, 4)}-${code.slice(4)}`;
+  return code;
+}
+
+function formatLaunch(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return null;
+  return t.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export function CheckoutSuccess({
+  handle,
+  brandName,
+  sessionId,
+}: {
+  handle: string;
+  brandName: string;
+  sessionId?: string;
+}) {
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+
+  useEffect(() => {
+    if (!sessionId) {
+      setStatus({ kind: "error" });
+      return;
+    }
+
+    let active = true;
+    let attempts = 0;
+    let sawReservePending = false;
+
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const res = await fetch(
+          `${COACHING_API_BASE}/checkout/status?session_id=${encodeURIComponent(sessionId)}`,
+          { cache: "no-store" },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            ready: boolean;
+            reserved?: boolean;
+            reserved_pending?: boolean;
+            launch_at?: string | null;
+            claim_code?: string;
+            linked?: boolean;
+          };
+
+          if (data.reserved_pending) sawReservePending = true;
+
+          if (data.reserved && data.ready) {
+            if (active) setStatus({ kind: "reserved", launchAt: data.launch_at });
+            return;
+          }
+
+          if (data.ready && data.linked) {
+            if (active) setStatus({ kind: "linked" });
+            return;
+          }
+
+          if (data.ready && data.claim_code) {
+            if (active) setStatus({ kind: "code", code: data.claim_code });
+            return;
+          }
+
+          if (active) {
+            setStatus({
+              kind: "loading",
+              reserve: sawReservePending,
+              launchAt: data.launch_at,
+            });
+          }
+        }
+      } catch {
+        /* keep polling */
+      }
+
+      if (attempts >= 15) {
+        if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
+        return;
+      }
+      setTimeout(poll, 2000);
+    };
+
+    void poll();
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
+
+  const launchWhen = formatLaunch(
+    status.kind === "reserved"
+      ? status.launchAt
+      : status.kind === "loading"
+        ? status.launchAt
+        : null,
+  );
+
+  if (status.kind === "reserved") {
+    return (
+      <>
+        <div className="fo-check-pop mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-primary">
+          <Lock size={26} strokeWidth={2.5} />
+        </div>
+        <h1
+          className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          You&apos;re locked in
+        </h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
+          Your spot with {brandName} is reserved. Your card is saved at the founding
+          rate{launchWhen ? ` and you won't be charged until ${launchWhen}` : ""}.
+        </p>
+        <div className="mt-6 rounded-2xl border border-primary/25 bg-primary/8 p-5 text-left">
+          <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-primary">
+            What happens next
+          </p>
+          <ol className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-text-secondary">
+            <li>1. We&apos;ll email you a confirmation shortly.</li>
+            <li>
+              2. When coaching opens
+              {launchWhen ? ` on ${launchWhen}` : ""}, your card is charged and your
+              program unlocks in FitFo.
+            </li>
+            <li>3. You&apos;ll get an access code in that email to open the app.</li>
+          </ol>
+        </div>
+        <p className="mt-5 text-[12px] leading-relaxed text-text-muted">
+          Cancel anytime. Questions? Email{" "}
+          <a
+            href="mailto:support@fitfo.app"
+            className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+          >
+            support@fitfo.app
+          </a>
+          .
+        </p>
+        <Link
+          href={`/${handle}`}
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-2xl bg-primary px-6 text-[14px] font-bold text-white"
+        >
+          Back to {brandName}
+        </Link>
+      </>
+    );
+  }
+
+  if (status.kind === "linked") {
+    return (
+      <>
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-2xl text-emerald-400">
+          ✓
+        </div>
+        <h1 className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary">
+          You&apos;re in
+        </h1>
+        <div className="mt-6 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5 text-left">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+            You&apos;re all set
+          </p>
+          <p className="mt-2 text-[17px] font-bold text-text-primary">
+            Coaching added to your FitFo account.
+          </p>
+          <p className="mt-2 text-[13px] leading-relaxed text-text-secondary">
+            Open the FitFo app and head to{" "}
+            <span className="font-semibold">Coaching</span>. No code needed.
+          </p>
+        </div>
+        <Link
+          href={`/${handle}`}
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
+        >
+          Back to {brandName}
+        </Link>
+      </>
+    );
+  }
+
+  if (status.kind === "code") {
+    return (
+      <>
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-2xl text-emerald-400">
+          ✓
+        </div>
+        <h1 className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary">
+          You&apos;re in
+        </h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
+          Payment received. Use the access code below in the FitFo app to unlock your
+          coaching.
+        </p>
+        <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 p-5">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+            Your access code
+          </p>
+          <p className="mt-2 select-all font-mono text-[28px] font-bold tracking-[0.2em] text-text-primary">
+            {formatCode(status.code)}
+          </p>
+          <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">
+            Open the FitFo app, go to <span className="font-semibold">Coaching</span>,
+            and enter this code.
+          </p>
+        </div>
+        <Link
+          href={`/${handle}`}
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
+        >
+          Back to {brandName}
+        </Link>
+      </>
+    );
+  }
+
+  const loadingReserve = status.kind === "loading" && status.reserve;
+
+  return (
+    <>
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+      </div>
+      <h1 className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary">
+        {loadingReserve ? "Saving your spot" : "Almost there"}
+      </h1>
+      <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
+        {loadingReserve
+          ? `Confirming your reservation with ${brandName}${launchWhen ? ` for ${launchWhen}` : ""}…`
+          : "Confirming your payment…"}
+      </p>
+      {status.kind === "timeout" ? (
+        <p className="mt-6 text-[13px] text-text-muted">
+          {status.reserve
+            ? "Your reservation is processing. Check your email for confirmation shortly."
+            : "Your access code is being generated and will arrive in your email receipt shortly."}
+        </p>
+      ) : null}
+    </>
+  );
+}
