@@ -115,6 +115,7 @@ function PaymentForm({
   presaleReserve?: {
     name: string;
     phone: string;
+    email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
 }) {
@@ -156,6 +157,10 @@ function PaymentForm({
         setError("Enter a valid phone number.");
         return;
       }
+      if (!isValidEmail(presaleReserve.email)) {
+        setError("Enter a valid email so we can send your access details.");
+        return;
+      }
     } else if (!isValidEmail(email)) {
       setError("Enter a valid email so we can send your access code.");
       return;
@@ -172,7 +177,7 @@ function PaymentForm({
         await presaleReserve.onBeforeConfirm();
       }
       const confirmEmail = presaleReserve
-        ? `reserve+${presaleReserve.phone.replace(/\D/g, "")}@fitfo.app`
+        ? presaleReserve.email.trim()
         : email.trim();
       const result = await session.confirm({ email: confirmEmail });
       if (result.type === "error") {
@@ -282,6 +287,7 @@ export function CoachingCheckoutForm({
   presaleReserve?: {
     name: string;
     phone: string;
+    email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
 }) {

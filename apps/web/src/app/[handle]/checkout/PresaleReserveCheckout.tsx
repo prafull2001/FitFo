@@ -20,6 +20,7 @@ export function PresaleReserveCheckout({
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -79,6 +80,16 @@ export function PresaleReserveCheckout({
         required
         className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
       />
+      <input
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        placeholder="Email address"
+        required
+        className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+      />
 
       <CoachingCheckoutForm
         clientSecret={session.clientSecret}
@@ -88,11 +99,13 @@ export function PresaleReserveCheckout({
         presaleReserve={{
           name,
           phone,
+          email,
           onBeforeConfirm: async () => {
             await joinPresale({
               handle,
               name: name.trim(),
               phone: phone.trim(),
+              email: email.trim(),
               source: "storefront_reserve",
             });
           },
