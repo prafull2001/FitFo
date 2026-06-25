@@ -228,6 +228,10 @@ export function CoachOnboarding({
       };
 
       let filled = 0;
+      const found = Object.entries(suggestions).filter(
+        ([plat, link]) => fieldByPlatform[plat] && link?.trim(),
+      ).length;
+
       setState((s) => {
         const pub = s.publicProfile;
         const socialLinks: NonNullable<typeof pub.social_links> = { ...pub.social_links };
@@ -248,10 +252,12 @@ export function CoachOnboarding({
           ok: true,
           text: `Found ${filled} link${filled === 1 ? "" : "s"} from your bio. Review them below.`,
         });
+      } else if (found > 0) {
+        setBioLinkMsg(null);
       } else {
         setBioLinkMsg({
           ok: false,
-          text: "Couldn't find new links there. Add them manually below.",
+          text: "Couldn't find links there. Add them manually below.",
         });
       }
     } catch {
