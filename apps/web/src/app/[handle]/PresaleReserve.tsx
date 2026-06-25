@@ -89,10 +89,7 @@ export function PresaleReserve({
       />
 
       <CoachRightPanel>
-        <div className="fo-presale-rise">
-          <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-            Founding spots open
-          </p>
+        <div className="fo-presale-rise">          
           <h2
             className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
             style={{ fontFamily: "var(--font-display)" }}
