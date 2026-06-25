@@ -61,17 +61,7 @@ export function FollowedCoachesSection({
       );
     }
     if (followedCreators.length === 0) {
-      return (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onBrowseCreators}
-          style={({ pressed }) => [styles.compactPill, pressed ? styles.pressed : null]}
-        >
-          <Ionicons color={theme.colors.primary} name="people-outline" size={14} />
-          <Text style={styles.compactPillText}>Follow coaches</Text>
-          <Ionicons color={theme.colors.primary} name="arrow-forward" size={13} />
-        </Pressable>
-      );
+      return null;
     }
     return (
       <ScrollView
