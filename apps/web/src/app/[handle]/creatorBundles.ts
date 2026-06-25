@@ -25,7 +25,7 @@ export const CREATOR_BUNDLES: Record<string, BundledCreator[]> = {
     },
     {
       name: "Jacob",
-      handle: "@jacobostercier",
+      handle: "@jacoboestreichercoaching",
       role: "Coach",
       photoUrl: "/assets/team/jacob.jpg",
     },

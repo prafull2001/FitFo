@@ -182,18 +182,6 @@ export function PresaleLanding({
               your number and we&apos;ll text you the second it opens.
             </p>
 
-            <button
-              type="button"
-              onClick={openModal}
-              className="mt-5 hidden h-[54px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90 sm:flex"
-            >
-              Get early access
-              <ArrowRight size={17} />
-            </button>
-            <p className="mt-3 hidden items-center gap-1.5 text-[12.5px] text-text-muted sm:flex">
-              <Lock size={13} /> No payment now.
-            </p>
-
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (
               <div className="mt-9">
@@ -283,15 +271,17 @@ export function PresaleLanding({
 
       {/* Always-visible sticky CTA (hidden once they've joined) */}
       {status !== "done" ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={openModal}
-            className="mx-auto flex h-14 w-full max-w-3xl select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)] backdrop-blur-2xl transition-transform duration-150 hover:opacity-90 active:scale-[0.98] sm:h-12 sm:text-[15px]"
-          >
-            Get early access
-            <ArrowRight size={18} />
-          </button>
+        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+          <div className="mx-auto w-full max-w-3xl rounded-[22px] border border-white/12 bg-white/6 p-2 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150">
+            <button
+              type="button"
+              onClick={openModal}
+              className="flex h-14 w-full select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-[16px] font-bold text-black shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)] transition-transform duration-150 hover:opacity-90 active:scale-[0.98] sm:h-12 sm:text-[15px]"
+            >
+              Get early access
+              <ArrowRight size={18} />
+            </button>
+          </div>
         </div>
       ) : null}
 
