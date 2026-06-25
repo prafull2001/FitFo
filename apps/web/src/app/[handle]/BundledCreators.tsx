@@ -48,16 +48,13 @@ export function BundledCreators({
           {names}, all inside FitFo.
         </p>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {creators.map((c) => {
             const href = c.href || instagramUrlFromHandle(c.handle);
             return (
-              <a
+              <div
                 key={c.handle}
-                href={href}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/5 p-3 transition-all hover:border-primary/40 hover:bg-white/8"
+                className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 transition-all hover:border-primary/40 hover:bg-white/8"
               >
                 <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full ring-2 ring-primary/40">
                   {c.photoUrl ? (
@@ -73,21 +70,19 @@ export function BundledCreators({
                     </span>
                   )}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-bold text-text-primary">
-                    {c.name}
-                  </p>
-                  {c.role ? (
-                    <p className="text-[12px] font-medium uppercase tracking-widest text-text-muted">
-                      {c.role}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-text-secondary transition-colors group-hover:text-primary">
-                    <InstagramIcon size={13} />
-                    {c.handle}
-                  </p>
-                </div>
-              </a>
+                <p className="min-w-0 flex-1 truncate text-[15px] font-bold text-text-primary">
+                  {c.name}
+                </p>
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label={`${c.name} on Instagram (${c.handle})`}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-text-secondary transition-all hover:border-primary/40 hover:text-primary"
+                >
+                  <InstagramIcon size={13} />
+                </a>
+              </div>
             );
           })}
         </div>

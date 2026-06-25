@@ -117,6 +117,10 @@ export function PresaleLanding({
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (name.trim().length < 2) {
+      setError("Enter your name.");
+      return;
+    }
     if (phone.trim().length < 7) {
       setError("Enter a valid phone number.");
       return;
@@ -126,7 +130,7 @@ export function PresaleLanding({
     try {
       await joinPresale({
         handle,
-        name: name.trim() || undefined,
+        name: name.trim(),
         phone: phone.trim(),
         source: "storefront",
       });
@@ -144,7 +148,13 @@ export function PresaleLanding({
   }
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:flex-row lg:pb-0">
+    <main
+      className={`flex min-h-screen w-full flex-col bg-bg lg:flex-row ${
+        status !== "done"
+          ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
+          : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+      }`}
+    >
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
@@ -156,7 +166,7 @@ export function PresaleLanding({
         socialLinks={socialLinks}
       />
 
-      <CoachRightPanel>
+      <CoachRightPanel align="start">
         {status === "done" ? (
           <Confirmation
             brandName={brandName}
@@ -270,15 +280,42 @@ export function PresaleLanding({
 
       {/* Always-visible sticky CTA (hidden once they've joined) */}
       {status !== "done" ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/12 bg-white/6 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.55)]">
-          <button
-            type="button"
-            onClick={openModal}
-            className="flex h-14 w-full select-none items-center justify-center gap-2 bg-primary px-6 text-[16px] font-bold text-black transition-transform duration-150 hover:opacity-90 active:scale-[0.99] sm:mx-auto sm:mb-4 sm:h-12 sm:max-w-3xl sm:rounded-full sm:text-[15px] sm:shadow-[0_10px_30px_-8px_rgba(255,90,20,0.7)]"
-          >
-            Get early access
-            <ArrowRight size={18} />
-          </button>
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5 sm:pt-4"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
+            backdropFilter: "blur(32px) saturate(190%)",
+            WebkitBackdropFilter: "blur(32px) saturate(190%)",
+            borderTop: "1px solid rgba(255,255,255,.12)",
+            boxShadow:
+              "inset 0 1px 0 rgba(255,255,255,.12), 0 -18px 44px -28px rgba(0,0,0,.7)",
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openModal}
+              className="group relative flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:h-[60px] sm:text-[17px]"
+              style={{
+                background: "#ff5a14",
+                boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+              }}
+            >
+              <span
+                aria-hidden
+                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              />
+              <span className="relative z-1 flex items-center gap-2">
+                Get early access
+                <ArrowRight size={18} />
+              </span>
+            </button>
+            <p className="text-center text-[12px] leading-relaxed text-text-muted">
+              Free to apply.{" "}
+              <span className="font-semibold text-text-secondary">No payment now.</span>
+            </p>
+          </div>
         </div>
       ) : null}
 
@@ -360,8 +397,10 @@ function PresaleModal({
           <input
             value={name}
             onChange={(e) => onName(e.target.value)}
-            placeholder="Your name (optional)"
+            placeholder="Your name"
             autoComplete="name"
+            required
+            autoFocus
             className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
           />
           <input
@@ -370,7 +409,7 @@ function PresaleModal({
             inputMode="tel"
             autoComplete="tel"
             placeholder="Phone number"
-            autoFocus
+            required
             className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
           />
 
@@ -379,15 +418,23 @@ function PresaleModal({
           <button
             type="submit"
             disabled={status === "loading"}
-            className="mt-1 flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90 disabled:opacity-50"
+            className="group relative mt-1 flex h-[54px] w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[15px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-0.5 disabled:opacity-50"
+            style={{
+              background: "#ff5a14",
+              boxShadow: "0 12px 36px -12px rgba(255,90,20,.85)",
+            }}
           >
+            <span
+              aria-hidden
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+            />
             {status === "loading" ? (
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-black/30 border-t-black" />
+              <span className="relative z-1 h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
             ) : (
-              <>
+              <span className="relative z-1 flex items-center gap-2">
                 Notify me at launch
                 <ArrowRight size={17} />
-              </>
+              </span>
             )}
           </button>
           <p className="flex items-center justify-center gap-1.5 text-[12.5px] text-text-muted">
@@ -496,10 +543,20 @@ function Confirmation({
             href={followHref}
             target="_blank"
             rel="noreferrer noopener"
-            className="mt-3 flex h-[54px] w-full items-center justify-center gap-2.5 rounded-full bg-primary px-6 text-[15px] font-bold text-black shadow-[0_8px_30px_-8px_rgba(255,90,20,0.7)] transition hover:opacity-90"
+            className="group relative mt-3 flex h-[54px] w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[15px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-0.5"
+            style={{
+              background: "#ff5a14",
+              boxShadow: "0 12px 36px -12px rgba(255,90,20,.85)",
+            }}
           >
-            <InstagramIcon size={18} />
-            {followLabel}
+            <span
+              aria-hidden
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+            />
+            <span className="relative z-1 flex items-center gap-2">
+              <InstagramIcon size={14} />
+              {followLabel}
+            </span>
           </a>
         </div>
       ) : null}

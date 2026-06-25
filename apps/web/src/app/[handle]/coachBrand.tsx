@@ -278,10 +278,10 @@ export function CoachBrandPanel({
                   href={href}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="inline-flex min-h-[44px] select-none items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-[13px] font-medium text-text-secondary transition-all duration-150 active:scale-95 active:bg-white/10 hover:border-white/25 hover:text-white"
+                  aria-label={label}
+                  className="inline-flex h-11 w-11 select-none items-center justify-center rounded-full border border-white/10 bg-white/5 text-text-secondary transition-all duration-150 active:scale-95 active:bg-white/10 hover:border-white/25 hover:text-white"
                 >
-                  <Icon size={16} />
-                  {label}
+                  <Icon size={18} />
                 </a>
               ))}
             </div>
@@ -292,10 +292,21 @@ export function CoachBrandPanel({
   );
 }
 
-/** Right-column wrapper that fills its half and vertically centers content. */
-export function CoachRightPanel({ children }: { children: ReactNode }) {
+/** Right-column wrapper for the coach storefront split layout. */
+export function CoachRightPanel({
+  children,
+  align = "center",
+}: {
+  children: ReactNode;
+  /** "start" for tall scrollable pages (presale); "center" for shorter checkout-style layouts. */
+  align?: "start" | "center";
+}) {
   return (
-    <section className="flex flex-1 flex-col justify-center px-5 py-12 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-12">
+    <section
+      className={`flex flex-1 flex-col px-5 py-12 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-12 ${
+        align === "start" ? "justify-start" : "justify-center"
+      }`}
+    >
       <div className="mx-auto w-full max-w-md">{children}</div>
     </section>
   );
