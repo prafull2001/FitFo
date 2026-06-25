@@ -5,6 +5,7 @@ import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
+import { EmbeddedCoachingCheckout } from "./checkout/EmbeddedCoachingCheckout";
 import {
   CoachBrandPanel,
   CoachRightPanel,
@@ -32,6 +33,8 @@ export type PresaleLandingProps = {
   bundledCreators?: BundledCreator[];
   /** When set, shown on the waitlist page so leads know when billing starts. */
   launchAt?: string | null;
+  /** Card-on-file reserve flow — same landing page, checkout opens in a modal. */
+  cardReserve?: boolean;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -44,7 +47,23 @@ function formatLaunchDate(iso: string): string | null {
   });
 }
 
-function presaleSteps(launchWhen: string | null) {
+function presaleSteps(launchWhen: string | null, cardReserve = false) {
+  if (cardReserve && launchWhen) {
+    return [
+      {
+        title: "Save your card",
+        body: "$0 today — lock in the founding rate and reserve your spot.",
+      },
+      {
+        title: `First charge ${launchWhen}`,
+        body: "Billing starts automatically and coaching unlocks that day.",
+      },
+      {
+        title: "Start training",
+        body: "Get your custom program, check-ins, and direct access in FitFo.",
+      },
+    ];
+  }
   if (launchWhen) {
     return [
       {
@@ -99,6 +118,7 @@ export function PresaleLanding({
   socialLinks = {},
   bundledCreators = [],
   launchAt,
+  cardReserve = false,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -107,14 +127,20 @@ export function PresaleLanding({
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
-    track("presale_viewed", { handle, coach_id: coachId });
-  }, [handle, coachId]);
+    track(cardReserve ? "presale_reserve_viewed" : "presale_viewed", {
+      handle,
+      coach_id: coachId,
+    });
+  }, [handle, coachId, cardReserve]);
 
   const closeModal = useCallback(() => setModalOpen(false), []);
   const openModal = useCallback(() => {
     setModalOpen(true);
-    track("presale_form_opened", { handle, coach_id: coachId });
-  }, [handle, coachId]);
+    track(cardReserve ? "presale_reserve_opened" : "presale_form_opened", {
+      handle,
+      coach_id: coachId,
+    });
+  }, [handle, coachId, cardReserve]);
 
   // Lock body scroll + close on Escape while the modal is open.
   useEffect(() => {
@@ -146,7 +172,7 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  const steps = presaleSteps(launchWhen);
+  const steps = presaleSteps(launchWhen, cardReserve);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -223,7 +249,9 @@ export function PresaleLanding({
             </h2>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
               {launchWhen
-                ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now — it's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                ? cardReserve
+                  ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""} — $0 until then.`
+                  : `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now — it's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                 : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
@@ -351,7 +379,16 @@ export function PresaleLanding({
               </span>
             </button>
             <p className="text-center text-[12px] leading-relaxed text-text-muted">
-              {launchWhen ? (
+              {cardReserve && launchWhen ? (
+                <>
+                  $0 today.{" "}
+                  <span className="font-semibold text-text-secondary">
+                    {founding
+                      ? `First charge ${launchWhen} · ${founding} after.`
+                      : `First charge ${launchWhen}.`}
+                  </span>
+                </>
+              ) : launchWhen ? (
                 <>
                   Free to join.{" "}
                   <span className="font-semibold text-text-secondary">
@@ -373,21 +410,90 @@ export function PresaleLanding({
 
       {/* Phone-capture modal */}
       {modalOpen ? (
-        <PresaleModal
-          brandName={brandName}
-          name={name}
-          phone={phone}
-          status={status}
-          error={error}
-          launchWhen={launchWhen}
-          founding={founding}
-          onName={setName}
-          onPhone={setPhone}
-          onSubmit={onSubmit}
-          onClose={closeModal}
-        />
+        cardReserve ? (
+          <PresaleReserveModal
+            handle={handle}
+            coachId={coachId}
+            launchWhen={launchWhen}
+            founding={founding}
+            onClose={closeModal}
+          />
+        ) : (
+          <PresaleModal
+            brandName={brandName}
+            name={name}
+            phone={phone}
+            status={status}
+            error={error}
+            launchWhen={launchWhen}
+            founding={founding}
+            onName={setName}
+            onPhone={setPhone}
+            onSubmit={onSubmit}
+            onClose={closeModal}
+          />
+        )
       ) : null}
     </main>
+  );
+}
+
+function PresaleReserveModal({
+  handle,
+  coachId,
+  launchWhen,
+  founding,
+  onClose,
+}: {
+  handle: string;
+  coachId?: string | null;
+  launchWhen: string | null;
+  founding: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reserve your spot"
+    >
+      <div
+        className="fo-presale-rise relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border-soft bg-surface shadow-2xl sm:max-h-[88dvh] sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 border-b border-border-soft px-6 pb-4 pt-6 sm:p-7 sm:pb-5">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-text-muted transition hover:bg-white/10 hover:text-text-primary"
+          >
+            <X size={18} />
+          </button>
+
+          <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+            Founding spots open
+          </p>
+          <h2
+            className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Reserve your spot
+          </h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+            {launchWhen
+              ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today — first charge ${launchWhen}.`
+              : "Save your card to lock in the founding rate. You won't be charged today."}
+          </p>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
+          <EmbeddedCoachingCheckout handle={handle} coachId={coachId} />
+        </div>
+      </div>
+    </div>
   );
 }
 

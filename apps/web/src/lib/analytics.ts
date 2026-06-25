@@ -27,7 +27,8 @@ export type FunnelEvent =
   | "presale_viewed"
   | "presale_form_opened"
   | "presale_phone_submitted"
-  | "presale_reserve_viewed";
+  | "presale_reserve_viewed"
+  | "presale_reserve_opened";
 
 export function track(
   event: FunnelEvent,

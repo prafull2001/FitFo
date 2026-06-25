@@ -5,7 +5,6 @@ import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { TrackEvent } from "@/components/analytics/TrackEvent";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
-import { PresaleReserve } from "./PresaleReserve";
 import { StorefrontLanding } from "./StorefrontLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
 
@@ -118,7 +117,7 @@ export default async function CoachStorefrontPage({
           event="storefront_viewed"
           props={{ handle: store.handle, coach_id: store.coach_id }}
         />
-        <PresaleReserve
+        <PresaleLanding
           handle={store.handle}
           coachId={store.coach_id}
           brandName={store.brand_name}
@@ -130,8 +129,10 @@ export default async function CoachStorefrontPage({
           profilePhotoUrl={profile.profile_photo_url}
           priceCents={coachingPriceCents}
           currency={coachingCurrency}
-          launchAt={launchAt as string}
+          launchAt={launchAt}
           socialLinks={profile.social_links || {}}
+          bundledCreators={bundledCreatorsFor(store.handle)}
+          cardReserve
         />
       </>
     );
