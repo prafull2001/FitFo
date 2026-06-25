@@ -204,7 +204,12 @@ export function CoachBrandPanel({
                 >
                   {p.photoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                    <img
+                      src={p.photoUrl}
+                      alt={p.name}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
                       <span
@@ -223,7 +228,12 @@ export function CoachBrandPanel({
             <div className="relative h-full w-full overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5">
               {profilePhotoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
+                <img
+                  src={profilePhotoUrl}
+                  alt={brandName}
+                  className="h-full w-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
               ) : (
                 <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
                   <span
@@ -252,7 +262,12 @@ export function CoachBrandPanel({
                   >
                     {p.photoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                      <img
+                        src={p.photoUrl}
+                        alt={p.name}
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center bg-primary/15 text-[18px] font-bold text-primary">
                         {p.name.charAt(0).toUpperCase()}

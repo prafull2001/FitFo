@@ -162,6 +162,67 @@ def _safe_tier_query(coach_id: str):
         return [], [], []
 
 
+def _hydrate_duo_photos(supa, coaches: list) -> None:
+    """Backfill each linked coach's current photo onto a duo snapshot, in place.
+
+    Duo snapshots freeze a coach's photoUrl at build time, so a face can go
+    missing when the photo was uploaded later or only lives on the dashboard
+    avatar (coaching_coaches.photo_url) which the picker roster didn't expose.
+    For every duo coach with a coachId, re-resolve their effective photo
+    (onboarding jsonb profile_photo_url wins, else coaches.photo_url) and fill
+    it in when the snapshot's photoUrl is empty.
+    """
+    ids = [
+        c["coachId"]
+        for c in coaches
+        if isinstance(c, dict) and c.get("coachId")
+    ]
+    if not ids:
+        return
+
+    # Dashboard avatar uploads live on coaching_coaches.photo_url.
+    photo_by_id: Dict[str, Any] = {}
+    try:
+        res = (
+            supa.table("coaching_coaches")
+            .select("id, photo_url")
+            .in_("id", ids)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            photo_by_id[row["id"]] = row.get("photo_url")
+    except Exception:
+        pass
+
+    # Onboarding jsonb profile_photo_url is the richer source and wins when set.
+    profile_photo_by_id: Dict[str, Any] = {}
+    try:
+        res = (
+            supa.table("coaching_coach_onboarding")
+            .select("coach_id, coach_public_profile")
+            .in_("coach_id", ids)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            prof = row.get("coach_public_profile")
+            if isinstance(prof, dict) and prof.get("profile_photo_url"):
+                profile_photo_by_id[row["coach_id"]] = prof.get("profile_photo_url")
+    except Exception:
+        pass
+
+    for c in coaches:
+        if not isinstance(c, dict):
+            continue
+        if c.get("photoUrl"):
+            continue
+        cid = c.get("coachId")
+        if not cid:
+            continue
+        resolved = profile_photo_by_id.get(cid) or photo_by_id.get(cid)
+        if resolved:
+            c["photoUrl"] = resolved
+
+
 def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     """Public sales-page payload for fitfo.app/<handle> (the link-in-bio page).
 
@@ -260,6 +321,11 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             # 1 partner is a valid 2-some; "equal" lists everyone, so needs 2.
             min_needed = 1 if raw_duo.get("layout") == "lead" else 2
             if isinstance(coaches, list) and len(coaches) >= min_needed:
+                # Snapshots can carry a stale/empty photoUrl (e.g. the coach
+                # uploaded their pic after the duo was built, or only set the
+                # dashboard avatar which the roster didn't expose). Re-resolve
+                # each linked coach's current photo so faces always show.
+                _hydrate_duo_photos(supa, coaches)
                 coaching_duo = raw_duo
     except Exception:
         coaching_duo = None

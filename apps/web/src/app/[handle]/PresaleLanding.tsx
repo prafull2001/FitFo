@@ -106,6 +106,24 @@ const PRICING_FEATURES = [
   "Direct message access",
 ];
 
+/**
+ * Rephrase a coach's one-line promise in the plural for community pages, so a
+ * two-coach page reads "We're going to get you shredded" instead of "I'm…".
+ */
+function toCommunityVoice(motto?: string): string | undefined {
+  if (!motto) return motto;
+  return motto
+    .replace(/\bI'm\b/gi, "We're")
+    .replace(/\bI'll\b/gi, "We'll")
+    .replace(/\bI've\b/gi, "We've")
+    .replace(/\bI'd\b/gi, "We'd")
+    .replace(/\bI\b/g, "We")
+    .replace(/\bMy\b/g, "Our")
+    .replace(/\bmy\b/g, "our")
+    .replace(/\bme\b/g, "us")
+    .replace(/\bmine\b/g, "ours");
+}
+
 export function PresaleLanding({
   handle,
   coachId,
@@ -186,6 +204,10 @@ export function PresaleLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
+  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
+  // Community pages announce both coaches by name (and read in the plural).
+  const launchSubject = communityName ?? (displayName || brandName).trim();
+  const launchVerb = communityName ? "are" : "is";
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
     ? "Two coaches, one community, all in the FitFo app"
@@ -237,7 +259,7 @@ export function PresaleLanding({
       <CoachBrandPanel
         brandName={heroName}
         displayName={communityName ? undefined : displayName}
-        motto={motto}
+        motto={heroMotto}
         bio={bio}
         specialties={specialties}
         certification={certification}
@@ -272,9 +294,9 @@ export function PresaleLanding({
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
               {launchWhen
                 ? cardReserve
-                  ? `${(displayName || brandName).trim()} is launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
-                  : `${(displayName || brandName).trim()} is launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
-                : `${(displayName || brandName).trim()} is launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
+                  ? `${launchSubject} ${launchVerb} launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
+                  : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
             {/* Bonus: bundled creator access */}

@@ -7,7 +7,11 @@ import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
-import { coachingDuoFor, normalizeStoredDuo } from "./coachingDuos";
+import {
+  coachingDuoFor,
+  communityNameFor,
+  normalizeStoredDuo,
+} from "./coachingDuos";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -38,7 +42,14 @@ export async function generateMetadata({
   if (!store) return { title: "Not found", robots: { index: false } };
 
   const profile = store.public_profile;
-  const title = `${store.brand_name} Coaching`;
+  // Community (equal co-host) pages bill both coaches by name in the hero, so
+  // the tab/share title should match — e.g. "Suraj & Justin Coaching".
+  const duo = normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
+  const titleName =
+    duo && (duo.layout ?? "equal") === "equal"
+      ? communityNameFor(duo)
+      : store.brand_name;
+  const title = `${titleName} Coaching`;
   const description =
     profile.one_line_promise ||
     profile.primary_result ||
