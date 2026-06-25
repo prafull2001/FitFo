@@ -32,10 +32,24 @@ export default {
         CFBundleDisplayName: displayName,
         CFBundleName: STORE_DISPLAY_NAME,
         ITSAppUsesNonExemptEncryption: false,
+        NSCameraUsageDescription:
+          "Fitfo uses the camera for profile photos and coach livestreaming.",
+        NSMicrophoneUsageDescription:
+          "Fitfo uses the microphone for voice workouts and coach livestreaming.",
         LSApplicationQueriesSchemes: ["instagram", "instagram-stories", "tiktok", "snssdk1180"],
       },
     },
     android: {
+      permissions: [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "BLUETOOTH",
+        "BLUETOOTH_CONNECT",
+        "READ_PHONE_STATE",
+      ],
       adaptiveIcon: {
         foregroundImage: "./assets/icon.png",
         backgroundColor: "#000000",
@@ -77,7 +91,7 @@ export default {
         "expo-audio",
         {
           microphonePermission:
-            "Fitfo uses the microphone so you can speak a workout and have it created for you.",
+            "Fitfo uses the microphone for voice workouts and coach livestreaming.",
         },
       ],
       [
@@ -85,7 +99,8 @@ export default {
         {
           photosPermission:
             "Fitfo lets you choose a profile photo from your library.",
-          cameraPermission: "Fitfo uses the camera to take your profile photo.",
+          cameraPermission:
+            "Fitfo uses the camera for profile photos and coach livestreaming.",
         },
       ],
       [

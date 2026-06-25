@@ -110,6 +110,29 @@ export async function coachAdminApi<T>(path: string, init?: RequestInit): Promis
   return (text ? JSON.parse(text) : null) as T;
 }
 
+export async function uploadCoachAdminAvatar(
+  coachId: string,
+  file: File,
+): Promise<CoachDetailCoach> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${COACHES_API_BASE}/${coachId}/avatar`, {
+    method: "POST",
+    body: form,
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      msg = JSON.parse(text).detail || msg;
+    } catch {
+      if (text) msg = text;
+    }
+    throw new Error(msg);
+  }
+  return JSON.parse(text) as CoachDetailCoach;
+}
+
 export function coachInitials(c: Pick<CoachSummary, "name" | "email" | "handle">): string {
   const source = c.name?.trim() || c.email?.trim() || c.handle?.trim() || "?";
   const parts = source.split(/\s+/).filter(Boolean);
@@ -134,6 +157,7 @@ export function CoachDetailPanel({ detail }: { detail: CoachDetail }) {
           <DetailField label="Email" value={c.email} />
           <DetailField label="Handle" value={c.handle ? `@${c.handle}` : null} />
           <DetailField label="Brand" value={c.brand_name} />
+          <DetailField label="Photo" value={c.photo_url ? "Set" : null} />
           <DetailField label="Timezone" value={c.timezone} />
           <DetailField label="Bio" value={c.bio} />
           <DetailField label="Pitch" value={c.pitch} />

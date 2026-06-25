@@ -1057,6 +1057,100 @@ export function fetchCohort(params?: { q?: string; limit?: number }): Promise<Co
   return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
 }
 
+export interface CoachLiveSession {
+  id: string;
+  coach_id: string;
+  title: string | null;
+  status: "scheduled" | "live" | "ended" | "cancelled" | string;
+  provider?: "agora" | "livekit" | string | null;
+  provider_channel_id?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  scheduled_start_at?: string | null;
+  scheduled_end_at?: string | null;
+}
+
+export interface CoachLiveJoin {
+  session_id: string;
+  provider: "agora" | "livekit" | string;
+  app_id: string;
+  channel: string;
+  token: string;
+  uid: number;
+  role: "host" | "audience";
+  status: string;
+  title?: string | null;
+  token_expires_at?: string | null;
+}
+
+export interface CoachLiveChatMessage {
+  id: string;
+  session_id: string;
+  user_id: string | null;
+  coach_id?: string | null;
+  sender_role: "coach" | "audience" | "admin" | string;
+  display_name: string | null;
+  message: string;
+  message_type: "message" | "reaction" | string;
+  created_at: string;
+}
+
+export function fetchCoachLiveSessions(): Promise<{ sessions: CoachLiveSession[] }> {
+  return request<{ sessions: CoachLiveSession[] }>("/live-sessions", { auth: "coach" });
+}
+
+export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "none" }> {
+  return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
+}
+
+export function startCoachLive(title?: string): Promise<CoachLiveJoin> {
+  return request<CoachLiveJoin>("/live/start", {
+    auth: "coach",
+    method: "POST",
+    body: { title },
+  });
+}
+
+export function joinCoachLiveAsHost(sessionId: string): Promise<CoachLiveJoin> {
+  return request<CoachLiveJoin>(`/live-sessions/${encodeURIComponent(sessionId)}/join`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
+export function endCoachLive(sessionId: string): Promise<CoachLiveSession> {
+  return request<CoachLiveSession>(`/live-sessions/${encodeURIComponent(sessionId)}/end`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
+export function fetchCoachLiveChat(sessionId: string): Promise<{ messages: CoachLiveChatMessage[] }> {
+  return request<{ messages: CoachLiveChatMessage[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    { auth: "coach" },
+  );
+}
+
+export function sendCoachLiveChat(
+  sessionId: string,
+  message: string,
+  messageType: "message" | "reaction" = "message",
+): Promise<CoachLiveChatMessage> {
+  return request<CoachLiveChatMessage>(`/live-sessions/${encodeURIComponent(sessionId)}/chat`, {
+    auth: "coach",
+    method: "POST",
+    body: { message, message_type: messageType },
+  });
+}
+
+export function deleteCoachLiveChat(sessionId: string, messageId: string): Promise<CoachLiveChatMessage> {
+  return request<CoachLiveChatMessage>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/chat/${encodeURIComponent(messageId)}`,
+    { auth: "coach", method: "DELETE" },
+  );
+}
+
 /** Single-client deep dive (passcode-gated). */
 export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   return request<ClientDeepDive>(`/me-cohort?client_id=${encodeURIComponent(clientId)}`, {

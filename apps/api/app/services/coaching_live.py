@@ -1,12 +1,17 @@
-"""Live coaching calls.
+"""Live coaching calls and native livestream rooms.
 
-A coach schedules a live with an external join_url (no native video). Members
-with an active entitlement for that coach see its scheduled/live/replay state and
-can submit questions. All member-facing reads/writes gate on the entitlement.
+A coach can still schedule a live with an external join_url, but the MVP native
+path is provider-backed livestreaming: the coach joins as host, paid members
+join as audience, and FitFo gates every token/chat action on coaching
+entitlements.
 """
 
 from __future__ import annotations
 
+import os
+import time
+import uuid
+import zlib
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -15,14 +20,23 @@ from app.services.coaching_entitlements import require_entitlement
 
 _SESSION_COLS = (
     "id, coach_id, offer_id, title, description, scheduled_start_at, "
-    "scheduled_end_at, status, join_url, replay_url, created_at, updated_at"
+    "scheduled_end_at, status, join_url, replay_url, provider, "
+    "provider_channel_id, started_at, ended_at, recording_url, created_at, updated_at"
 )
 _QUESTION_COLS = "id, session_id, client_id, profile_id, body, answer_body, answered_at, created_at"
+_CHAT_COLS = (
+    "id, session_id, user_id, coach_id, sender_role, display_name, message, "
+    "message_type, deleted_at, reported_at, created_at"
+)
 
 _CREATE_FIELDS = (
     "title", "description", "offer_id", "scheduled_start_at",
     "scheduled_end_at", "status", "join_url", "replay_url",
+    "provider", "provider_channel_id", "started_at", "ended_at", "recording_url",
 )
+_AGORA_PUBLISHER = 1
+_AGORA_SUBSCRIBER = 2
+_DEFAULT_TOKEN_TTL_SECONDS = 7200
 
 
 def _now() -> datetime:
@@ -37,6 +51,130 @@ def _parse_dt(value: Optional[str]) -> Optional[datetime]:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _provider() -> str:
+    raw = (os.environ.get("COACHING_LIVE_PROVIDER") or "agora").strip().lower()
+    return raw or "agora"
+
+
+def _token_ttl_seconds() -> int:
+    raw = os.environ.get("AGORA_TOKEN_TTL_SECONDS")
+    if not raw:
+        return _DEFAULT_TOKEN_TTL_SECONDS
+    try:
+        return max(60, min(int(raw), 24 * 60 * 60))
+    except ValueError:
+        return _DEFAULT_TOKEN_TTL_SECONDS
+
+
+def _safe_channel_part(value: str) -> str:
+    return "".join(ch if ch.isalnum() else "_" for ch in value)[:24] or "coach"
+
+
+def _uid_for(kind: str, actor_id: str) -> int:
+    uid = zlib.crc32(f"{kind}:{actor_id}".encode("utf-8")) & 0xFFFFFFFF
+    return uid or 1
+
+
+def _coach_display_name(coach_id: str) -> str:
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, name, brand_name")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            coach = rows[0]
+            return coach.get("brand_name") or coach.get("name") or "Coach"
+    except Exception:
+        pass
+    return "Coach"
+
+
+def _agora_token(channel: str, uid: int, role: str) -> Dict[str, Any]:
+    app_id = (os.environ.get("AGORA_APP_ID") or "").strip()
+    app_certificate = (os.environ.get("AGORA_APP_CERTIFICATE") or "").strip()
+    if not app_id or not app_certificate:
+        raise RuntimeError("agora_not_configured")
+
+    try:
+        from agora_token_builder import RtcTokenBuilder
+    except ImportError as exc:
+        raise RuntimeError("agora_token_builder_missing") from exc
+
+    expires_at = int(time.time()) + _token_ttl_seconds()
+    provider_role = _AGORA_PUBLISHER if role == "host" else _AGORA_SUBSCRIBER
+    token = RtcTokenBuilder.buildTokenWithUid(
+        app_id,
+        app_certificate,
+        channel,
+        uid,
+        provider_role,
+        expires_at,
+    )
+    return {
+        "app_id": app_id,
+        "token": token,
+        "uid": uid,
+        "token_expires_at": datetime.fromtimestamp(expires_at, timezone.utc).isoformat(),
+    }
+
+
+def _assert_provider_ready(provider: str) -> None:
+    if provider != "agora":
+        raise RuntimeError("live_provider_not_supported")
+    app_id = (os.environ.get("AGORA_APP_ID") or "").strip()
+    app_certificate = (os.environ.get("AGORA_APP_CERTIFICATE") or "").strip()
+    if not app_id or not app_certificate:
+        raise RuntimeError("agora_not_configured")
+    try:
+        from agora_token_builder import RtcTokenBuilder  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError("agora_token_builder_missing") from exc
+
+
+def _join_payload(session: Dict[str, Any], *, role: str, actor_id: str) -> Dict[str, Any]:
+    provider = (session.get("provider") or _provider()).lower()
+    if provider != "agora":
+        raise RuntimeError("live_provider_not_supported")
+
+    channel = session.get("provider_channel_id")
+    if not channel:
+        raise RuntimeError("live_channel_missing")
+
+    uid = _uid_for(role, actor_id)
+    token = _agora_token(str(channel), uid, role)
+    return {
+        "session_id": session.get("id"),
+        "provider": provider,
+        "app_id": token["app_id"],
+        "channel": channel,
+        "token": token["token"],
+        "uid": token["uid"],
+        "role": role,
+        "status": derive_status(session),
+        "title": session.get("title"),
+        "token_expires_at": token["token_expires_at"],
+    }
+
+
+def _record_attendee(session_id: str, *, role: str, actor_id: str) -> None:
+    payload: Dict[str, Any] = {"session_id": session_id, "role": role}
+    if role == "host":
+        payload["coach_id"] = actor_id
+    else:
+        payload["user_id"] = actor_id
+    try:
+        get_coaching_supabase().table("coaching_live_attendees").insert(payload).execute()
+    except Exception:
+        # Attendance analytics should not block joining a paid livestream.
+        pass
 
 
 def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> str:
@@ -94,6 +232,21 @@ def _get_session(session_id: str) -> Optional[Dict[str, Any]]:
         .table("coaching_live_sessions")
         .select(_SESSION_COLS)
         .eq("id", session_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def _get_current_live(coach_id: str) -> Optional[Dict[str, Any]]:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_sessions")
+        .select(_SESSION_COLS)
+        .eq("coach_id", coach_id)
+        .eq("status", "live")
+        .order("started_at", desc=True)
         .limit(1)
         .execute()
     )
@@ -164,6 +317,7 @@ def summary_for_coach(coach_id: str, *, now: Optional[datetime] = None) -> Dict[
             "scheduledStartAt": s.get("scheduled_start_at"),
             "joinUrl": s.get("join_url"),
             "replayUrl": s.get("replay_url"),
+            "provider": s.get("provider"),
         }
 
     live = [s for st, s in enriched if st == "live"]
@@ -201,6 +355,96 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
     return rows[0]
 
 
+def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+    """Create or reuse a live provider-backed room and return a host token."""
+    existing = _get_current_live(coach_id)
+    if existing:
+        _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
+        return _join_payload(existing, role="host", actor_id=coach_id)
+
+    provider = _provider()
+    _assert_provider_ready(provider)
+
+    session_id = str(uuid.uuid4())
+    now_iso = _now().isoformat()
+    channel = f"coach_{_safe_channel_part(coach_id)}_live_{session_id.replace('-', '')[:12]}"
+    payload = {
+        "id": session_id,
+        "coach_id": coach_id,
+        "title": (title or "Live coaching").strip()[:200] or "Live coaching",
+        "status": "live",
+        "provider": provider,
+        "provider_channel_id": channel,
+        "started_at": now_iso,
+        "scheduled_start_at": now_iso,
+    }
+    res = get_coaching_supabase().table("coaching_live_sessions").insert(payload).execute()
+    rows = res.data or []
+    if not rows:
+        raise RuntimeError("Failed to start live session")
+    session = rows[0]
+    _record_attendee(session_id, role="host", actor_id=coach_id)
+    return _join_payload(session, role="host", actor_id=coach_id)
+
+
+def join_session_as_coach(coach_id: str, session_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session or session.get("coach_id") != coach_id:
+        raise LookupError("session_not_found")
+    if derive_status(session) != "live":
+        raise ValueError("session_not_live")
+    _record_attendee(session_id, role="host", actor_id=coach_id)
+    return _join_payload(session, role="host", actor_id=coach_id)
+
+
+def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    if derive_status(session) != "live":
+        raise ValueError("session_not_live")
+    require_entitlement(profile_id, session["coach_id"])
+    _record_attendee(session_id, role="audience", actor_id=profile_id)
+    return _join_payload(session, role="audience", actor_id=profile_id)
+
+
+def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
+    now_iso = _now().isoformat()
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_sessions")
+        .update({"status": "ended", "ended_at": now_iso, "scheduled_end_at": now_iso})
+        .eq("id", session_id)
+        .eq("coach_id", coach_id)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        raise LookupError("session_not_found")
+    try:
+        (
+            get_coaching_supabase()
+            .table("coaching_live_attendees")
+            .update({"left_at": now_iso})
+            .eq("session_id", session_id)
+            .execute()
+        )
+    except Exception:
+        pass
+    return rows[0]
+
+
+def current_live_for_coach(coach_id: str) -> Dict[str, Any]:
+    session = _get_current_live(coach_id)
+    return session or {"status": "none"}
+
+
+def current_live_for_member(profile_id: str, coach_id: str) -> Dict[str, Any]:
+    require_entitlement(profile_id, coach_id)
+    session = _get_current_live(coach_id)
+    return session or {"status": "none"}
+
+
 def list_coach_sessions(coach_id: str) -> List[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
@@ -232,4 +476,121 @@ def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, A
     rows = res.data or []
     if not rows:
         raise LookupError("session_not_found")
+    return rows[0]
+
+
+def _clean_chat_body(body: str) -> str:
+    text = (body or "").strip()
+    if not text:
+        raise ValueError("empty_message")
+    return text[:1000]
+
+
+def _clean_message_type(value: Optional[str]) -> str:
+    kind = (value or "message").strip().lower()
+    return kind if kind in {"message", "reaction"} else "message"
+
+
+def _member_display_name(entitlement: Dict[str, Any]) -> str:
+    email = str(entitlement.get("email") or "").strip()
+    if email and "@" in email:
+        return email.split("@", 1)[0]
+    return "Member"
+
+
+def list_chat_messages(profile_id: str, session_id: str) -> List[Dict[str, Any]]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    require_entitlement(profile_id, session["coach_id"])
+    return _list_chat_messages_unchecked(session_id)
+
+
+def list_chat_messages_as_coach(coach_id: str, session_id: str) -> List[Dict[str, Any]]:
+    session = _get_session(session_id)
+    if not session or session.get("coach_id") != coach_id:
+        raise LookupError("session_not_found")
+    return _list_chat_messages_unchecked(session_id)
+
+
+def _list_chat_messages_unchecked(session_id: str) -> List[Dict[str, Any]]:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_chat_messages")
+        .select(_CHAT_COLS)
+        .eq("session_id", session_id)
+        .order("created_at", desc=False)
+        .execute()
+    )
+    return [row for row in (res.data or []) if not row.get("deleted_at")]
+
+
+def send_chat_message(
+    profile_id: str,
+    session_id: str,
+    body: str,
+    *,
+    message_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    if derive_status(session) == "ended":
+        raise ValueError("session_ended")
+    ent = require_entitlement(profile_id, session["coach_id"])
+    payload = {
+        "session_id": session_id,
+        "user_id": profile_id,
+        "sender_role": "audience",
+        "display_name": _member_display_name(ent),
+        "message": _clean_chat_body(body),
+        "message_type": _clean_message_type(message_type),
+    }
+    res = get_coaching_supabase().table("coaching_live_chat_messages").insert(payload).execute()
+    rows = res.data or []
+    if not rows:
+        raise RuntimeError("Failed to send live chat message")
+    return rows[0]
+
+
+def send_chat_message_as_coach(
+    coach_id: str,
+    session_id: str,
+    body: str,
+    *,
+    message_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session or session.get("coach_id") != coach_id:
+        raise LookupError("session_not_found")
+    payload = {
+        "session_id": session_id,
+        "coach_id": coach_id,
+        "sender_role": "coach",
+        "display_name": _coach_display_name(coach_id),
+        "message": _clean_chat_body(body),
+        "message_type": _clean_message_type(message_type),
+    }
+    res = get_coaching_supabase().table("coaching_live_chat_messages").insert(payload).execute()
+    rows = res.data or []
+    if not rows:
+        raise RuntimeError("Failed to send live chat message")
+    return rows[0]
+
+
+def delete_chat_message_as_coach(coach_id: str, session_id: str, message_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session or session.get("coach_id") != coach_id:
+        raise LookupError("session_not_found")
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_chat_messages")
+        .update({"deleted_at": _now().isoformat(), "deleted_by": coach_id})
+        .eq("id", message_id)
+        .eq("session_id", session_id)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        raise LookupError("message_not_found")
     return rows[0]

@@ -1,0 +1,249 @@
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import {
+  ChannelProfileType,
+  ClientRoleType,
+  RenderModeType,
+  RtcSurfaceView,
+  createAgoraRtcEngine,
+  type IRtcEngine,
+  type IRtcEngineEventHandler,
+} from "react-native-agora";
+
+import { Text } from "../LocalizedText";
+import { F } from "../../lib/fonts";
+import {
+  joinCoachLiveSession,
+  type CoachingLiveJoinResponse,
+  type CoachingLiveSession,
+} from "../../lib/api";
+import { getTheme, type ThemeMode } from "../../theme";
+import { HubScreenHeader } from "./HubScreenHeader";
+import { LiveChatPanel } from "./LiveChatPanel";
+
+interface LiveStreamViewerScreenProps {
+  accessToken: string;
+  session: CoachingLiveSession;
+  coachName: string;
+  themeMode: ThemeMode;
+  onBack: () => void;
+}
+
+export function LiveStreamViewerScreen({
+  accessToken,
+  session,
+  coachName,
+  themeMode,
+  onBack,
+}: LiveStreamViewerScreenProps) {
+  const theme = getTheme(themeMode);
+  const s = createStyles(themeMode);
+  const engineRef = useRef<IRtcEngine | null>(null);
+  const handlerRef = useRef<IRtcEngineEventHandler | null>(null);
+
+  const [join, setJoin] = useState<CoachingLiveJoinResponse | null>(null);
+  const [remoteUid, setRemoteUid] = useState<number | null>(null);
+  const [joined, setJoined] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const cleanup = () => {
+      const engine = engineRef.current;
+      const handler = handlerRef.current;
+      if (!engine) return;
+      try {
+        if (handler) engine.unregisterEventHandler(handler);
+        engine.leaveChannel();
+        engine.release();
+      } catch {
+        // Native cleanup should never block navigation away from the live.
+      } finally {
+        engineRef.current = null;
+        handlerRef.current = null;
+      }
+    };
+
+    const start = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const payload = await joinCoachLiveSession(accessToken, session.id);
+        if (cancelled) return;
+        if (payload.provider !== "agora") {
+          throw new Error("This live provider is not supported in this build yet.");
+        }
+
+        const engine = createAgoraRtcEngine();
+        const handler: IRtcEngineEventHandler = {
+          onJoinChannelSuccess: () => {
+            if (!cancelled) setJoined(true);
+          },
+          onUserJoined: (_connection, uid) => {
+            if (!cancelled) setRemoteUid(uid);
+          },
+          onUserOffline: (_connection, uid) => {
+            if (!cancelled) {
+              setRemoteUid((current) => (current === uid ? null : current));
+            }
+          },
+          onError: (_err, message) => {
+            if (!cancelled) setError(message || "Live stream error.");
+          },
+        };
+
+        engine.initialize({ appId: payload.app_id });
+        engine.registerEventHandler(handler);
+        engine.enableAudio();
+        engine.enableVideo();
+        engine.joinChannel(payload.token, payload.channel, payload.uid, {
+          channelProfile: ChannelProfileType.ChannelProfileLiveBroadcasting,
+          clientRoleType: ClientRoleType.ClientRoleAudience,
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: true,
+          publishCameraTrack: false,
+          publishMicrophoneTrack: false,
+        });
+
+        engineRef.current = engine;
+        handlerRef.current = handler;
+        setJoin(payload);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not join live.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void start();
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [accessToken, session.id]);
+
+  return (
+    <View style={s.container}>
+      <HubScreenHeader themeMode={themeMode} title="Live Stream" onBack={onBack} />
+      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        <View style={s.videoShell}>
+          {remoteUid != null ? (
+            <RtcSurfaceView
+              style={s.video}
+              canvas={{ uid: remoteUid, renderMode: RenderModeType.RenderModeHidden }}
+            />
+          ) : (
+            <View style={s.videoWaiting}>
+              {loading ? (
+                <ActivityIndicator color={theme.colors.primary} />
+              ) : (
+                <Ionicons name="videocam-outline" size={34} color={theme.colors.textMuted} />
+              )}
+              <Text style={s.waitingTitle}>
+                {error ? "Could not load live" : joined ? "Waiting for video" : "Joining live"}
+              </Text>
+              <Text style={s.waitingBody} numberOfLines={2}>
+                {error || `${coachName} is getting the stream ready.`}
+              </Text>
+            </View>
+          )}
+
+          <View style={s.liveBadge}>
+            <View style={s.liveDot} />
+            <Text style={s.liveText}>LIVE</Text>
+          </View>
+        </View>
+
+        <View style={s.meta}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.title} numberOfLines={2}>
+              {session.title || join?.title || `${coachName} Live`}
+            </Text>
+            <Text style={s.subtitle} numberOfLines={1}>
+              {coachName}
+            </Text>
+          </View>
+          <Pressable onPress={onBack} style={s.leaveButton}>
+            <Ionicons name="exit-outline" size={17} color={theme.colors.textPrimary} />
+            <Text style={s.leaveText}>Leave</Text>
+          </Pressable>
+        </View>
+
+        <LiveChatPanel
+          accessToken={accessToken}
+          sessionId={session.id}
+          themeMode={themeMode}
+          compact
+        />
+      </ScrollView>
+    </View>
+  );
+}
+
+function createStyles(mode: ThemeMode) {
+  const theme = getTheme(mode);
+  const c = theme.colors;
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.background },
+    content: { padding: 16, paddingBottom: 44, gap: 14 },
+    videoShell: {
+      position: "relative",
+      overflow: "hidden",
+      borderRadius: theme.radii.large,
+      backgroundColor: "#050505",
+      aspectRatio: 9 / 14,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    video: { width: "100%", height: "100%" },
+    videoWaiting: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+      padding: 24,
+    },
+    waitingTitle: { fontFamily: F.display, fontSize: 18, color: "#fff" },
+    waitingBody: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: "rgba(255,255,255,0.70)",
+      textAlign: "center",
+    },
+    liveBadge: {
+      position: "absolute",
+      top: 12,
+      left: 12,
+      minHeight: 30,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      borderRadius: 999,
+      backgroundColor: "rgba(0,0,0,0.58)",
+      paddingHorizontal: 11,
+    },
+    liveDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.error },
+    liveText: { fontFamily: F.bold, fontSize: 11, color: "#fff" },
+    meta: { flexDirection: "row", alignItems: "center", gap: 12 },
+    title: { fontFamily: F.display, fontSize: 22, color: c.textPrimary },
+    subtitle: { marginTop: 2, fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
+    leaveButton: {
+      minHeight: 40,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 13,
+      backgroundColor: c.surface,
+    },
+    leaveText: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+  });
+}

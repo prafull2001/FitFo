@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -456,8 +456,8 @@ async def upload_my_avatar(
 ) -> Dict[str, Any]:
     try:
         raw = await file.read()
-        if len(raw) > supabase_db.AVATAR_MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=400, detail="Photo must be smaller than 2.5 MB.")
+        if len(raw) > supabase_db.COACH_AVATAR_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Photo must be smaller than 50 MB.")
         url = supabase_db.upload_coach_avatar_bytes(coach["id"], raw)
         res = (
             get_coaching_supabase()
@@ -570,7 +570,7 @@ async def import_social_profile(
         if result.get("found") and isinstance(avatar_url, str) and avatar_url:
             try:
                 data = await coaching_social.download_remote_image(
-                    avatar_url, max_bytes=supabase_db.AVATAR_MAX_UPLOAD_BYTES
+                    avatar_url, max_bytes=supabase_db.COACH_AVATAR_MAX_UPLOAD_BYTES
                 )
                 if data:
                     result["avatar_url"] = supabase_db.upload_coach_avatar_bytes(
@@ -898,6 +898,48 @@ class LiveSessionUpdate(BaseModel):
     replay_url: Optional[str] = Field(default=None, max_length=1000)
 
 
+class LiveStartRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+
+
+class LiveChatMessageRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1000)
+    message_type: str = Field(default="message", max_length=20)
+
+
+def _live_provider_error(exc: Exception) -> HTTPException:
+    detail = str(exc)
+    status_code = 503 if detail in {"agora_not_configured", "agora_token_builder_missing"} else 400
+    return HTTPException(status_code=status_code, detail=detail)
+
+
+@router.post("/live/start")
+def start_live_stream(
+    body: LiveStartRequest = Body(default_factory=LiveStartRequest),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.start_live_session(str(coach["id"]), title=body.title)
+    except RuntimeError as exc:
+        raise _live_provider_error(exc)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not start live: {exc}") from exc
+
+
+@router.get("/live/current")
+def current_live_stream(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.current_live_for_coach(str(coach["id"]))
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load live: {exc}") from exc
+
+
 @router.post("/live-sessions", status_code=201)
 def create_live_session(
     body: LiveSessionRequest,
@@ -943,3 +985,91 @@ def update_live_session(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update live: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/join")
+def join_live_stream_as_host(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.join_session_as_coach(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="session_not_live")
+    except RuntimeError as exc:
+        raise _live_provider_error(exc)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/end")
+def end_live_stream(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.end_live_session(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not end live: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/chat")
+def list_live_chat_as_coach(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"messages": coaching_live.list_chat_messages_as_coach(str(coach["id"]), session_id)}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load chat: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/chat", status_code=201)
+def send_live_chat_as_coach(
+    session_id: str,
+    body: LiveChatMessageRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.send_chat_message_as_coach(
+            str(coach["id"]),
+            session_id,
+            body.message,
+            message_type=body.message_type,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send chat: {exc}") from exc
+
+
+@router.delete("/live-sessions/{session_id}/chat/{message_id}")
+def delete_live_chat_as_coach(
+    session_id: str,
+    message_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.delete_chat_message_as_coach(str(coach["id"]), session_id, message_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="message_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete chat: {exc}") from exc

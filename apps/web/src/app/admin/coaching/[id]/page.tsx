@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import { Camera } from "lucide-react";
 
 import {
   COACHES_API_BASE,
   CoachDetailPanel,
   coachAdminApi,
   coachInitials,
+  uploadCoachAdminAvatar,
   type CoachDetail,
   type CoachSummary,
 } from "@/components/admin/coachAdminShared";
@@ -27,6 +29,7 @@ export default function AdminCoachDetailPage() {
   const [newPassword, setNewPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!coachId) return;
@@ -112,6 +115,25 @@ export default function AdminCoachDetailPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete coach.");
       setDeleting(false);
+    }
+  };
+
+  const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !coach || avatarBusy) return;
+    setAvatarBusy(true);
+    setError(null);
+    try {
+      const updated = await uploadCoachAdminAvatar(coach.id, file);
+      setDetail((prev) =>
+        prev ? { ...prev, coach: { ...prev.coach, photo_url: updated.photo_url } } : prev,
+      );
+      setSuccess("Profile photo updated.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload photo.");
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
@@ -204,8 +226,30 @@ export default function AdminCoachDetailPage() {
           ) : detail ? (
             <>
               <div className="mb-6 flex items-center gap-4">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-soft-text">
-                  {coachInitials(coach as CoachSummary)}
+                <div className="relative">
+                  <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-sm font-bold text-primary-soft-text">
+                    {coach?.photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={coach.photo_url}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      coachInitials(coach as CoachSummary)
+                    )}
+                  </div>
+                  <label className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg">
+                    {avatarBusy ? "…" : <Camera size={13} />}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void onPickAvatar(e)}
+                      disabled={avatarBusy}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
                 <div>
                   <p className="font-semibold text-text-primary">{coach?.brand_name ?? label}</p>

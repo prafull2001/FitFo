@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -28,6 +29,8 @@ def _db(sessions=None, questions=None):
             ],
             "coaching_live_sessions": sessions or [],
             "coaching_live_questions": questions or [],
+            "coaching_live_chat_messages": [],
+            "coaching_live_attendees": [],
         }
     )
 
@@ -125,6 +128,65 @@ class LiveServiceTests(unittest.TestCase):
         self.assertEqual(out["coach_id"], "coach-1")
         self.assertEqual(len(db.tables["coaching_live_sessions"]), 1)
 
+    def test_start_live_session_creates_agora_room_and_host_token(self):
+        from app.services import coaching_live as svc
+
+        db = _db()
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            out = _run(db, lambda: svc.start_live_session("coach-1", title="Form Friday"))
+
+        self.assertEqual(out["provider"], "agora")
+        self.assertEqual(out["role"], "host")
+        self.assertEqual(out["app_id"], "a" * 32)
+        self.assertTrue(out["token"])
+        self.assertTrue(out["channel"].startswith("coach_coach_1_live_"))
+        self.assertEqual(db.tables["coaching_live_sessions"][0]["status"], "live")
+        self.assertEqual(db.tables["coaching_live_attendees"][0]["role"], "host")
+
+    def test_member_join_live_gates_and_records_attendee(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            out = _run(db, lambda: svc.join_session_as_member("prof-1", "s1"))
+
+        self.assertEqual(out["role"], "audience")
+        self.assertEqual(out["channel"], "coach_1_live_s1")
+        self.assertEqual(db.tables["coaching_live_attendees"][0]["user_id"], "prof-1")
+
+    def test_live_chat_insert_and_list(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        sent = _run(db, lambda: svc.send_chat_message("prof-1", "s1", "Great cue"))
+        self.assertEqual(sent["message"], "Great cue")
+        self.assertEqual(sent["sender_role"], "audience")
+
+        out = _run(db, lambda: svc.list_chat_messages("prof-1", "s1"))
+        self.assertEqual([m["message"] for m in out], ["Great cue"])
+
 
 class LiveClientRouterTests(unittest.TestCase):
     def setUp(self):
@@ -170,6 +232,26 @@ class LiveClientRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["questions"][0]["id"], "q1")
 
+    def test_join_endpoint(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.join_session_as_member",
+            return_value={"session_id": "s1", "provider": "agora", "role": "audience"},
+        ):
+            resp = self.client.post("/coaching/client/live-sessions/s1/join")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["role"], "audience")
+
+    def test_chat_endpoint(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.send_chat_message",
+            return_value={"id": "m1", "message": "hi"},
+        ):
+            resp = self.client.post(
+                "/coaching/client/live-sessions/s1/chat", json={"message": "hi"}
+            )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.json()["id"], "m1")
+
 
 class LiveCoachRouterTests(unittest.TestCase):
     def setUp(self):
@@ -190,6 +272,24 @@ class LiveCoachRouterTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.json()["title"], "Form Friday")
+
+    def test_coach_start_live(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_live.start_live_session",
+            return_value={"session_id": "s1", "provider": "agora", "role": "host"},
+        ):
+            resp = self.client.post("/coaching/live/start", json={"title": "Form Friday"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["role"], "host")
+
+    def test_coach_end_live(self):
+        with patch(
+            "app.routers.coaching_coach.coaching_live.end_live_session",
+            return_value={"id": "s1", "status": "ended"},
+        ):
+            resp = self.client.post("/coaching/live-sessions/s1/end")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["status"], "ended")
 
 
 if __name__ == "__main__":
