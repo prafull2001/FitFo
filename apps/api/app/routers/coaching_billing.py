@@ -308,6 +308,10 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if coach is None:
         raise HTTPException(status_code=404, detail="coach_not_found")
 
+    cleaned_email = (body.email or "").strip().lower()
+    if not cleaned_email or "@" not in cleaned_email:
+        raise HTTPException(status_code=422, detail="email_required")
+
     amount_cents, currency = _resolve_coaching_amount(supa, str(coach["id"]))
     if amount_cents <= 0:
         raise HTTPException(status_code=409, detail="coaching_price_unavailable")
@@ -318,6 +322,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     metadata: Dict[str, Any] = {
         "coach_id": str(coach["id"]),
         "offer_type": "coaching",
+        "buyer_email": cleaned_email,
     }
 
     # Presale "reserve now, charged at launch": when the coach is in presale and
@@ -358,7 +363,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
                 "currency": currency,
                 "name": f"Coaching with {brand}",
             },
-            customer_email=body.email,
+            customer_email=cleaned_email,
             success_url=return_url,
             cancel_url=cancel_url,
             return_url=return_url,

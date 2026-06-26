@@ -299,8 +299,10 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
 
     # Email is captured for receipts/support only — it is NOT the link key.
     # The buyer attaches their FitFo profile later via the claim code.
-    email = (session.get("customer_details") or {}).get("email") or session.get(
-        "customer_email"
+    email = (
+        (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+        or metadata.get("buyer_email")
     )
 
     supa = get_coaching_supabase()

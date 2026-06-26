@@ -141,7 +141,9 @@ async function ensureSessionEmail(
   }
 
   const existing = session.customerDetails?.email?.trim();
-  if (existing && existing.toLowerCase() === trimmed.toLowerCase()) {
+  // Email is already on the session (set at creation or by Link) — never call
+  // updateEmail again or Stripe returns 500 on confirm.
+  if (existing) {
     return null;
   }
 
@@ -172,6 +174,7 @@ async function confirmCheckout(
 function PaymentForm({
   analytics,
   presaleReserve,
+  buyerEmail,
 }: {
   analytics: CreatorContext;
   presaleReserve?: {
@@ -180,9 +183,10 @@ function PaymentForm({
     email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
+  buyerEmail?: string;
 }) {
   const checkout = useCheckout();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(buyerEmail?.trim() ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expressReady, setExpressReady] = useState(false);
@@ -193,6 +197,14 @@ function PaymentForm({
       presaleReserve.phone.trim().length >= 7 &&
       isValidEmail(presaleReserve.email),
   );
+
+  const emailLocked =
+    Boolean(buyerEmail?.trim()) ||
+    Boolean(
+      checkout.type !== "loading" &&
+        checkout.type !== "error" &&
+        checkout.checkout.customerDetails?.email?.trim(),
+    );
 
   if (checkout.type === "loading") {
     return (
@@ -213,6 +225,38 @@ function PaymentForm({
 
   const session = checkout.checkout;
   const amount = session.total.total.amount;
+  const sessionEmail = session.customerDetails?.email?.trim() ?? "";
+
+  const resolveConfirmEmail = () =>
+    presaleReserve?.email.trim() ||
+    buyerEmail?.trim() ||
+    email.trim() ||
+    sessionEmail;
+
+  const runConfirm = async (args: ConfirmArgs = {}) => {
+    const confirmEmail = resolveConfirmEmail();
+    if (!isValidEmail(confirmEmail)) {
+      setError("Enter a valid email so we can send your access code.");
+      setSubmitting(false);
+      return;
+    }
+    const emailError = await ensureSessionEmail(session, confirmEmail);
+    if (emailError) {
+      setError(emailError);
+      setSubmitting(false);
+      return;
+    }
+    const result = await confirmCheckout(session, args);
+    if (result.type === "error") {
+      const msg = result.error?.message || "Payment could not be completed.";
+      setError(
+        isEmailLockedOnSessionError(msg)
+          ? "Payment could not be completed. Try again or use a different card."
+          : msg,
+      );
+      setSubmitting(false);
+    }
+  };
 
   // Apple Pay / Google Pay / Link via the Express Checkout Element. The buyer's
   // name/phone/email are already captured above (we gate the wallet on them), so
@@ -235,25 +279,7 @@ function PaymentForm({
           // Lead is also stamped by the Stripe webhook after the card saves.
         }
       }
-      const expressEmail = presaleReserve ? presaleReserve.email.trim() : email.trim();
-      const emailError = await ensureSessionEmail(session, expressEmail);
-      if (emailError) {
-        setError(emailError);
-        setSubmitting(false);
-        return;
-      }
-      const result = await confirmCheckout(session, {
-        expressCheckoutConfirmEvent: event,
-      });
-      if (result.type === "error") {
-        const msg = result.error?.message || "Payment could not be completed.";
-        setError(
-          isEmailLockedOnSessionError(msg)
-            ? "Payment could not be completed. Try again or use a different card."
-            : msg,
-        );
-        setSubmitting(false);
-      }
+      await runConfirm({ expressCheckoutConfirmEvent: event });
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Something went wrong completing your payment.",
@@ -279,7 +305,7 @@ function PaymentForm({
         setError("Enter a valid email so we can send your access details.");
         return;
       }
-    } else if (!isValidEmail(email)) {
+    } else if (!emailLocked && !isValidEmail(email)) {
       setError("Enter a valid email so we can send your access code.");
       return;
     }
@@ -298,25 +324,7 @@ function PaymentForm({
           // Lead is also stamped by the Stripe webhook after the card saves.
         }
       }
-      const confirmEmail = presaleReserve
-        ? presaleReserve.email.trim()
-        : email.trim();
-      const emailError = await ensureSessionEmail(session, confirmEmail);
-      if (emailError) {
-        setError(emailError);
-        setSubmitting(false);
-        return;
-      }
-      const result = await confirmCheckout(session);
-      if (result.type === "error") {
-        const msg = result.error?.message || "Payment could not be completed.";
-        setError(
-          isEmailLockedOnSessionError(msg)
-            ? "Payment could not be completed. Try again or use a different card."
-            : msg,
-        );
-        setSubmitting(false);
-      }
+      await runConfirm();
       // On success Stripe redirects to the session's return_url (the success
       // page), so there is nothing more to do here.
     } catch (e) {
@@ -329,7 +337,7 @@ function PaymentForm({
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-4">
-      {!presaleReserve ? (
+      {!presaleReserve && !emailLocked ? (
         <div className="grid gap-1.5">
           <label
             htmlFor="checkout-email"
@@ -348,6 +356,10 @@ function PaymentForm({
             placeholder="you@email.com"
             className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
           />
+        </div>
+      ) : emailLocked && !presaleReserve ? (
+        <div className="rounded-xl border border-white/8 bg-[#1c1613] px-3.5 py-3 text-[14px] text-text-secondary">
+          {resolveConfirmEmail()}
         </div>
       ) : null}
 
@@ -429,6 +441,7 @@ export function CoachingCheckoutForm({
   handle,
   coachId,
   presaleReserve,
+  buyerEmail,
 }: {
   clientSecret: string;
   publishableKey: string;
@@ -440,6 +453,7 @@ export function CoachingCheckoutForm({
     email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
+  buyerEmail?: string;
 }) {
   const stripePromise = useMemo(
     () => loadStripe(publishableKey),
@@ -459,7 +473,11 @@ export function CoachingCheckoutForm({
       stripe={stripePromise as Promise<Stripe | null>}
       options={{ clientSecret, elementsOptions }}
     >
-      <PaymentForm analytics={{ handle, coach_id: coachId }} presaleReserve={presaleReserve} />
+      <PaymentForm
+        analytics={{ handle, coach_id: coachId }}
+        presaleReserve={presaleReserve}
+        buyerEmail={buyerEmail}
+      />
     </CheckoutElementsProvider>
   );
 }

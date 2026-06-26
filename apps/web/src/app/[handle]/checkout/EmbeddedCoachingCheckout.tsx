@@ -7,6 +7,10 @@ import { startCoachingCheckout } from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
 /**
  * Right-hand payment surface for the full-page checkout. Every buyer pays and
  * then receives a one-time access code (shown on the success page + emailed) to
@@ -19,27 +23,34 @@ export function EmbeddedCoachingCheckout({
   handle: string;
   coachId?: string | null;
 }) {
-  // Buyer reached the payment surface — the top of the checkout funnel.
   useEffect(() => {
     track("checkout_opened", { handle, coach_id: coachId });
   }, [handle, coachId]);
 
+  const [email, setEmail] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
+    buyerEmail: string;
   } | null>(null);
 
   const begin = async () => {
     if (starting) return;
+    const trimmed = email.trim();
+    if (!isValidEmail(trimmed)) {
+      setError("Enter a valid email so we can send your access code.");
+      return;
+    }
     setStarting(true);
     setError(null);
     try {
-      const res = await startCoachingCheckout(handle);
+      const res = await startCoachingCheckout(handle, { email: trimmed });
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
+        buyerEmail: trimmed,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
@@ -48,7 +59,6 @@ export function EmbeddedCoachingCheckout({
     }
   };
 
-  // ── Payment step ────────────────────────────────────────────────────────
   if (session) {
     return (
       <div className="min-h-[420px]">
@@ -57,12 +67,12 @@ export function EmbeddedCoachingCheckout({
           publishableKey={session.publishableKey}
           handle={handle}
           coachId={coachId}
+          buyerEmail={session.buyerEmail}
         />
       </div>
     );
   }
 
-  // ── Intro step ────────────────────────────────────────────────────────────
   return (
     <div className="min-h-[420px]">
       <div className="flex items-start gap-3 rounded-2xl border border-white/8 bg-[#1c1613] p-4">
@@ -79,6 +89,26 @@ export function EmbeddedCoachingCheckout({
             unlock your coaching.
           </p>
         </div>
+      </div>
+
+      <div className="mt-5 grid gap-1.5">
+        <label
+          htmlFor="checkout-intro-email"
+          className="text-[12px] font-medium text-text-muted"
+        >
+          Email
+        </label>
+        <input
+          id="checkout-intro-email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@email.com"
+          className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
+        />
       </div>
 
       {error ? (
