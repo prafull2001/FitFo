@@ -16,33 +16,26 @@ import {
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   type StyleProp,
-  type TextStyle,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import { VideoView, useVideoPlayer } from "expo-video";
-import Body, { type ExtendedBodyPart, type Slug } from "react-native-body-highlighter";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { checkUsernameAvailability } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
-import {
-  RECOVERY_MUSCLE_LABELS,
-  RECOVERY_STAGE_META,
-  type RecoveryStage,
-} from "../lib/recovery";
 import {
   cmToInches,
   computeAgeFromBirthDate,
@@ -68,33 +61,26 @@ import type {
   SaveOnboardingRequest,
 } from "../types";
 import {
-  SUPPORTED_LANGUAGES,
-  type LanguageCode,
-  useLocalization,
-} from "../lib/localization";
-import { ONBOARDING_TRANSLATION_SOURCES } from "../lib/translationSources";
-import {
   DEFAULT_AVAILABLE_EQUIPMENT,
   normalizeEquipmentList,
   type EquipmentToken,
 } from "../lib/equipment";
 
-const AUTH_SLIDE_INDEX = 10;
+// Ultra-lean onboarding: WELCOME(0) → IDENTITY(1) → BASELINE(2) → PROTOCOL(3)
+// → HANDLE(4) → AUTH(5). Same data captured; backend payload is unchanged.
+const AUTH_SLIDE_INDEX = 5;
 const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
 const AGE_ITEM_WIDTH = 56;
 const AGE_ITEM_GAP = 8;
 const AGE_SNAP_INTERVAL = AGE_ITEM_WIDTH + AGE_ITEM_GAP;
-const TRY_DEMO_SLIDE_INDEX = 7;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
 const MIN_ONBOARDING_AGE = 1;
 const MAX_ONBOARDING_AGE = 100;
 const SUGGESTED_BIRTH_AGE = 22;
-const WORKOUT_VIDEO = require("../../assets/newonb.mp4");
-const NUNO_VIDEO = require("../../assets/nuno.mov");
-const NICOLETTE_VIDEO = require("../../assets/nicolette.mp4");
-const FITFO_APP_ICON = require("../../assets/vector-no-bg.png");
+/** System monospace — drives the "terminal-sharp" eyebrows/labels. */
+const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
 function createAuthColors(mode: ThemeMode) {
   const theme = getTheme(mode);
@@ -111,9 +97,9 @@ function createAuthColors(mode: ThemeMode) {
     accentBorder: isDark ? "rgba(255, 111, 34, 0.34)" : "rgba(71, 88, 240, 0.28)",
     accentBorderStrong: isDark ? "rgba(255, 111, 34, 0.55)" : "rgba(71, 88, 240, 0.44)",
     background: theme.colors.background,
-    welcomeBackground: isDark ? "#0F0802" : theme.colors.background,
-    stepBackground: isDark ? "#080706" : theme.colors.background,
-    authBackground: isDark ? "#090909" : theme.colors.background,
+    welcomeBackground: isDark ? "#000000" : theme.colors.background,
+    stepBackground: isDark ? "#000000" : theme.colors.background,
+    authBackground: isDark ? "#000000" : theme.colors.background,
     surface: theme.colors.surface,
     surfaceMuted: theme.colors.surfaceMuted,
     surfaceStrong: theme.colors.surfaceStrong,
@@ -201,7 +187,7 @@ const goals: Array<{
   { icon: "body-outline", label: "Gain muscle", value: "build_muscle" },
   { icon: "flame-outline", label: "Lose body fat", value: "lose_fat" },
   { icon: "walk-outline", label: "Improve cardio", value: "improve_cardio" },
-  { icon: "trophy-outline", label: "Hybrid athlete training", value: "athletic_performance" },
+  { icon: "trophy-outline", label: "Hybrid athlete", value: "athletic_performance" },
   { icon: "checkmark-circle-outline", label: "Stay consistent", value: "stay_active" },
 ];
 
@@ -227,435 +213,8 @@ function daysPerWeekSub(days: number): string {
   if (days <= 3) return "A few focused sessions a week.";
   if (days <= 4) return "A balanced weekly split.";
   if (days <= 5) return "Serious, steady volume.";
-  return "High frequency — train almost daily.";
+  return "High frequency, train almost daily.";
 }
-
-type LanguageScreenCopy = {
-  continue: string;
-  error: string;
-  preparing: string;
-  preparingBody: string;
-  retry: string;
-  subtitle: string;
-  title: string;
-};
-
-const LANGUAGE_SCREEN_COPY: Record<LanguageCode, LanguageScreenCopy> = {
-  en: {
-    title: "Choose your language.",
-    subtitle: "Fitfo will keep using this language across the app.",
-    continue: "Continue",
-    preparing: "Preparing language...",
-    preparingBody: "Preparing your language...",
-    retry: "Try again",
-    error: "Could not prepare this language. Check your connection and try again.",
-  },
-  es: {
-    title: "Elige tu idioma.",
-    subtitle: "Fitfo seguirá usando este idioma en toda la app.",
-    continue: "Continuar",
-    preparing: "Preparando idioma...",
-    preparingBody: "Preparando tu idioma...",
-    retry: "Intentar de nuevo",
-    error: "No se pudo preparar este idioma. Revisa tu conexión e inténtalo de nuevo.",
-  },
-  fr: {
-    title: "Choisis ta langue.",
-    subtitle: "Fitfo continuera d'utiliser cette langue dans toute l'app.",
-    continue: "Continuer",
-    preparing: "Préparation de la langue...",
-    preparingBody: "Préparation de ta langue...",
-    retry: "Réessayer",
-    error: "Impossible de préparer cette langue. Vérifie ta connexion et réessaie.",
-  },
-  pt: {
-    title: "Escolha seu idioma.",
-    subtitle: "O Fitfo continuará usando este idioma em todo o app.",
-    continue: "Continuar",
-    preparing: "Preparando idioma...",
-    preparingBody: "Preparando seu idioma...",
-    retry: "Tentar novamente",
-    error: "Não foi possível preparar este idioma. Verifique sua conexão e tente novamente.",
-  },
-  de: {
-    title: "Wähle deine Sprache.",
-    subtitle: "Fitfo verwendet diese Sprache in der gesamten App.",
-    continue: "Weiter",
-    preparing: "Sprache wird vorbereitet...",
-    preparingBody: "Deine Sprache wird vorbereitet...",
-    retry: "Erneut versuchen",
-    error: "Diese Sprache konnte nicht vorbereitet werden. Prüfe deine Verbindung und versuche es erneut.",
-  },
-  "zh-Hans": {
-    title: "选择你的语言。",
-    subtitle: "Fitfo 将在整个应用中使用此语言。",
-    continue: "继续",
-    preparing: "正在准备语言...",
-    preparingBody: "正在准备你的语言...",
-    retry: "重试",
-    error: "无法准备此语言。请检查网络连接后重试。",
-  },
-  "zh-Hant": {
-    title: "選擇你的語言。",
-    subtitle: "Fitfo 將在整個 App 中使用此語言。",
-    continue: "繼續",
-    preparing: "正在準備語言...",
-    preparingBody: "正在準備你的語言...",
-    retry: "重試",
-    error: "無法準備此語言。請檢查連線後再試。",
-  },
-  ja: {
-    title: "言語を選択してください。",
-    subtitle: "Fitfo はアプリ全体でこの言語を使い続けます。",
-    continue: "続ける",
-    preparing: "言語を準備中...",
-    preparingBody: "言語を準備しています...",
-    retry: "もう一度試す",
-    error: "この言語を準備できませんでした。接続を確認してもう一度お試しください。",
-  },
-  ko: {
-    title: "언어를 선택하세요.",
-    subtitle: "Fitfo는 앱 전체에서 이 언어를 계속 사용합니다.",
-    continue: "계속",
-    preparing: "언어 준비 중...",
-    preparingBody: "언어를 준비하는 중...",
-    retry: "다시 시도",
-    error: "이 언어를 준비하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
-  },
-  hi: {
-    title: "अपनी भाषा चुनें।",
-    subtitle: "Fitfo पूरे ऐप में इसी भाषा का उपयोग करेगा।",
-    continue: "जारी रखें",
-    preparing: "भाषा तैयार हो रही है...",
-    preparingBody: "आपकी भाषा तैयार हो रही है...",
-    retry: "फिर कोशिश करें",
-    error: "यह भाषा तैयार नहीं हो सकी। अपना कनेक्शन जांचें और फिर कोशिश करें।",
-  },
-  ar: {
-    title: "اختر لغتك.",
-    subtitle: "سيستخدم Fitfo هذه اللغة في التطبيق كله.",
-    continue: "متابعة",
-    preparing: "جار تجهيز اللغة...",
-    preparingBody: "جار تجهيز لغتك...",
-    retry: "حاول مرة أخرى",
-    error: "تعذر تجهيز هذه اللغة. تحقق من اتصالك وحاول مرة أخرى.",
-  },
-  bn: {
-    title: "আপনার ভাষা বেছে নিন।",
-    subtitle: "Fitfo পুরো অ্যাপে এই ভাষা ব্যবহার করবে।",
-    continue: "চালিয়ে যান",
-    preparing: "ভাষা প্রস্তুত হচ্ছে...",
-    preparingBody: "আপনার ভাষা প্রস্তুত হচ্ছে...",
-    retry: "আবার চেষ্টা করুন",
-    error: "এই ভাষা প্রস্তুত করা যায়নি। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
-  },
-  ru: {
-    title: "Выберите язык.",
-    subtitle: "Fitfo будет использовать этот язык во всем приложении.",
-    continue: "Продолжить",
-    preparing: "Подготовка языка...",
-    preparingBody: "Подготавливаем ваш язык...",
-    retry: "Повторить",
-    error: "Не удалось подготовить этот язык. Проверьте подключение и попробуйте снова.",
-  },
-  it: {
-    title: "Scegli la tua lingua.",
-    subtitle: "Fitfo continuerà a usare questa lingua in tutta l'app.",
-    continue: "Continua",
-    preparing: "Preparazione lingua...",
-    preparingBody: "Preparazione della tua lingua...",
-    retry: "Riprova",
-    error: "Non è stato possibile preparare questa lingua. Controlla la connessione e riprova.",
-  },
-  nl: {
-    title: "Kies je taal.",
-    subtitle: "Fitfo blijft deze taal in de hele app gebruiken.",
-    continue: "Doorgaan",
-    preparing: "Taal voorbereiden...",
-    preparingBody: "Je taal voorbereiden...",
-    retry: "Opnieuw proberen",
-    error: "Kan deze taal niet voorbereiden. Controleer je verbinding en probeer opnieuw.",
-  },
-  sv: {
-    title: "Välj ditt språk.",
-    subtitle: "Fitfo kommer att använda det här språket i hela appen.",
-    continue: "Fortsätt",
-    preparing: "Förbereder språk...",
-    preparingBody: "Förbereder ditt språk...",
-    retry: "Försök igen",
-    error: "Det gick inte att förbereda språket. Kontrollera anslutningen och försök igen.",
-  },
-  no: {
-    title: "Velg språket ditt.",
-    subtitle: "Fitfo kommer til å bruke dette språket i hele appen.",
-    continue: "Fortsett",
-    preparing: "Forbereder språk...",
-    preparingBody: "Forbereder språket ditt...",
-    retry: "Prøv igjen",
-    error: "Kunne ikke forberede dette språket. Sjekk tilkoblingen og prøv igjen.",
-  },
-  da: {
-    title: "Vælg dit sprog.",
-    subtitle: "Fitfo bliver ved med at bruge dette sprog i hele appen.",
-    continue: "Fortsæt",
-    preparing: "Forbereder sprog...",
-    preparingBody: "Forbereder dit sprog...",
-    retry: "Prøv igen",
-    error: "Kunne ikke forberede dette sprog. Tjek forbindelsen, og prøv igen.",
-  },
-  fi: {
-    title: "Valitse kielesi.",
-    subtitle: "Fitfo käyttää tätä kieltä koko sovelluksessa.",
-    continue: "Jatka",
-    preparing: "Valmistellaan kieltä...",
-    preparingBody: "Valmistellaan kieltäsi...",
-    retry: "Yritä uudelleen",
-    error: "Tätä kieltä ei voitu valmistella. Tarkista yhteys ja yritä uudelleen.",
-  },
-  pl: {
-    title: "Wybierz język.",
-    subtitle: "Fitfo będzie używać tego języka w całej aplikacji.",
-    continue: "Kontynuuj",
-    preparing: "Przygotowywanie języka...",
-    preparingBody: "Przygotowujemy Twój język...",
-    retry: "Spróbuj ponownie",
-    error: "Nie udało się przygotować tego języka. Sprawdź połączenie i spróbuj ponownie.",
-  },
-  tr: {
-    title: "Dilini seç.",
-    subtitle: "Fitfo uygulama genelinde bu dili kullanmaya devam edecek.",
-    continue: "Devam et",
-    preparing: "Dil hazırlanıyor...",
-    preparingBody: "Dilin hazırlanıyor...",
-    retry: "Tekrar dene",
-    error: "Bu dil hazırlanamadı. Bağlantını kontrol edip tekrar dene.",
-  },
-  vi: {
-    title: "Chọn ngôn ngữ của bạn.",
-    subtitle: "Fitfo sẽ tiếp tục dùng ngôn ngữ này trong toàn bộ ứng dụng.",
-    continue: "Tiếp tục",
-    preparing: "Đang chuẩn bị ngôn ngữ...",
-    preparingBody: "Đang chuẩn bị ngôn ngữ của bạn...",
-    retry: "Thử lại",
-    error: "Không thể chuẩn bị ngôn ngữ này. Kiểm tra kết nối rồi thử lại.",
-  },
-  th: {
-    title: "เลือกภาษาของคุณ.",
-    subtitle: "Fitfo จะใช้ภาษานี้ทั่วทั้งแอป.",
-    continue: "ดำเนินการต่อ",
-    preparing: "กำลังเตรียมภาษา...",
-    preparingBody: "กำลังเตรียมภาษาของคุณ...",
-    retry: "ลองอีกครั้ง",
-    error: "ไม่สามารถเตรียมภาษานี้ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง.",
-  },
-  id: {
-    title: "Pilih bahasa Anda.",
-    subtitle: "Fitfo akan tetap menggunakan bahasa ini di seluruh aplikasi.",
-    continue: "Lanjutkan",
-    preparing: "Menyiapkan bahasa...",
-    preparingBody: "Menyiapkan bahasa Anda...",
-    retry: "Coba lagi",
-    error: "Tidak dapat menyiapkan bahasa ini. Periksa koneksi Anda dan coba lagi.",
-  },
-  ms: {
-    title: "Pilih bahasa anda.",
-    subtitle: "Fitfo akan terus menggunakan bahasa ini di seluruh aplikasi.",
-    continue: "Teruskan",
-    preparing: "Menyediakan bahasa...",
-    preparingBody: "Menyediakan bahasa anda...",
-    retry: "Cuba lagi",
-    error: "Tidak dapat menyediakan bahasa ini. Semak sambungan anda dan cuba lagi.",
-  },
-  tl: {
-    title: "Piliin ang wika mo.",
-    subtitle: "Patuloy na gagamitin ng Fitfo ang wikang ito sa buong app.",
-    continue: "Magpatuloy",
-    preparing: "Inihahanda ang wika...",
-    preparingBody: "Inihahanda ang wika mo...",
-    retry: "Subukan muli",
-    error: "Hindi maihanda ang wikang ito. Tingnan ang koneksyon at subukan muli.",
-  },
-  uk: {
-    title: "Оберіть мову.",
-    subtitle: "Fitfo використовуватиме цю мову в усьому застосунку.",
-    continue: "Продовжити",
-    preparing: "Підготовка мови...",
-    preparingBody: "Готуємо вашу мову...",
-    retry: "Спробувати ще раз",
-    error: "Не вдалося підготувати цю мову. Перевірте з'єднання та спробуйте ще раз.",
-  },
-  el: {
-    title: "Επίλεξε τη γλώσσα σου.",
-    subtitle: "Το Fitfo θα χρησιμοποιεί αυτή τη γλώσσα σε όλη την εφαρμογή.",
-    continue: "Συνέχεια",
-    preparing: "Προετοιμασία γλώσσας...",
-    preparingBody: "Προετοιμάζουμε τη γλώσσα σου...",
-    retry: "Δοκίμασε ξανά",
-    error: "Δεν ήταν δυνατή η προετοιμασία αυτής της γλώσσας. Έλεγξε τη σύνδεση και δοκίμασε ξανά.",
-  },
-  he: {
-    title: "בחר את השפה שלך.",
-    subtitle: "Fitfo תמשיך להשתמש בשפה הזו בכל האפליקציה.",
-    continue: "המשך",
-    preparing: "מכין את השפה...",
-    preparingBody: "מכין את השפה שלך...",
-    retry: "נסה שוב",
-    error: "לא ניתן להכין את השפה הזו. בדוק את החיבור ונסה שוב.",
-  },
-  fa: {
-    title: "زبان خود را انتخاب کنید.",
-    subtitle: "Fitfo از این زبان در سراسر برنامه استفاده خواهد کرد.",
-    continue: "ادامه",
-    preparing: "در حال آماده سازی زبان...",
-    preparingBody: "در حال آماده سازی زبان شما...",
-    retry: "دوباره تلاش کنید",
-    error: "آماده سازی این زبان ممکن نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.",
-  },
-  ur: {
-    title: "اپنی زبان منتخب کریں۔",
-    subtitle: "Fitfo پوری ایپ میں یہی زبان استعمال کرے گا۔",
-    continue: "جاری رکھیں",
-    preparing: "زبان تیار ہو رہی ہے...",
-    preparingBody: "آپ کی زبان تیار ہو رہی ہے...",
-    retry: "دوبارہ کوشش کریں",
-    error: "یہ زبان تیار نہیں ہو سکی۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
-  },
-  ta: {
-    title: "உங்கள் மொழியைத் தேர்வுசெய்க.",
-    subtitle: "Fitfo முழு பயன்பாட்டிலும் இந்த மொழியை பயன்படுத்தும்.",
-    continue: "தொடரவும்",
-    preparing: "மொழி தயாராகிறது...",
-    preparingBody: "உங்கள் மொழி தயாராகிறது...",
-    retry: "மீண்டும் முயற்சி செய்க",
-    error: "இந்த மொழியை தயாரிக்க முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சி செய்க.",
-  },
-  te: {
-    title: "మీ భాషను ఎంచుకోండి.",
-    subtitle: "Fitfo మొత్తం యాప్‌లో ఈ భాషనే ఉపయోగిస్తుంది.",
-    continue: "కొనసాగించు",
-    preparing: "భాష సిద్ధమవుతోంది...",
-    preparingBody: "మీ భాష సిద్ధమవుతోంది...",
-    retry: "మళ్లీ ప్రయత్నించండి",
-    error: "ఈ భాషను సిద్ధం చేయలేకపోయాం. కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
-  },
-  mr: {
-    title: "तुमची भाषा निवडा.",
-    subtitle: "Fitfo संपूर्ण अॅपमध्ये हीच भाषा वापरेल.",
-    continue: "सुरू ठेवा",
-    preparing: "भाषा तयार होत आहे...",
-    preparingBody: "तुमची भाषा तयार होत आहे...",
-    retry: "पुन्हा प्रयत्न करा",
-    error: "ही भाषा तयार करता आली नाही. तुमचे कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.",
-  },
-  gu: {
-    title: "તમારી ભાષા પસંદ કરો.",
-    subtitle: "Fitfo આખી એપમાં આ ભાષાનો ઉપયોગ કરશે.",
-    continue: "ચાલુ રાખો",
-    preparing: "ભાષા તૈયાર થઈ રહી છે...",
-    preparingBody: "તમારી ભાષા તૈયાર થઈ રહી છે...",
-    retry: "ફરી પ્રયાસ કરો",
-    error: "આ ભાષા તૈયાર કરી શકાઈ નથી. તમારું કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.",
-  },
-  pa: {
-    title: "ਆਪਣੀ ਭਾਸ਼ਾ ਚੁਣੋ।",
-    subtitle: "Fitfo ਪੂਰੀ ਐਪ ਵਿੱਚ ਇਹੀ ਭਾਸ਼ਾ ਵਰਤੇਗਾ।",
-    continue: "ਜਾਰੀ ਰੱਖੋ",
-    preparing: "ਭਾਸ਼ਾ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...",
-    preparingBody: "ਤੁਹਾਡੀ ਭਾਸ਼ਾ ਤਿਆਰ ਹੋ ਰਹੀ ਹੈ...",
-    retry: "ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ",
-    error: "ਇਹ ਭਾਸ਼ਾ ਤਿਆਰ ਨਹੀਂ ਹੋ ਸਕੀ। ਆਪਣਾ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
-  },
-  ro: {
-    title: "Alege limba.",
-    subtitle: "Fitfo va folosi această limbă în toată aplicația.",
-    continue: "Continuă",
-    preparing: "Se pregătește limba...",
-    preparingBody: "Se pregătește limba ta...",
-    retry: "Încearcă din nou",
-    error: "Nu s-a putut pregăti această limbă. Verifică conexiunea și încearcă din nou.",
-  },
-  cs: {
-    title: "Vyberte jazyk.",
-    subtitle: "Fitfo bude tento jazyk používat v celé aplikaci.",
-    continue: "Pokračovat",
-    preparing: "Připravuje se jazyk...",
-    preparingBody: "Připravujeme váš jazyk...",
-    retry: "Zkusit znovu",
-    error: "Tento jazyk se nepodařilo připravit. Zkontrolujte připojení a zkuste to znovu.",
-  },
-  hu: {
-    title: "Válaszd ki a nyelved.",
-    subtitle: "A Fitfo ezt a nyelvet fogja használni az egész alkalmazásban.",
-    continue: "Folytatás",
-    preparing: "Nyelv előkészítése...",
-    preparingBody: "A nyelved előkészítése...",
-    retry: "Próbáld újra",
-    error: "Nem sikerült előkészíteni ezt a nyelvet. Ellenőrizd a kapcsolatot, és próbáld újra.",
-  },
-  sk: {
-    title: "Vyber si jazyk.",
-    subtitle: "Fitfo bude tento jazyk používať v celej aplikácii.",
-    continue: "Pokračovať",
-    preparing: "Pripravuje sa jazyk...",
-    preparingBody: "Pripravujeme tvoj jazyk...",
-    retry: "Skúsiť znova",
-    error: "Tento jazyk sa nepodarilo pripraviť. Skontroluj pripojenie a skús to znova.",
-  },
-  hr: {
-    title: "Odaberi jezik.",
-    subtitle: "Fitfo će koristiti ovaj jezik u cijeloj aplikaciji.",
-    continue: "Nastavi",
-    preparing: "Priprema jezika...",
-    preparingBody: "Pripremamo tvoj jezik...",
-    retry: "Pokušaj ponovno",
-    error: "Nije moguće pripremiti ovaj jezik. Provjeri vezu i pokušaj ponovno.",
-  },
-  sr: {
-    title: "Izaberi jezik.",
-    subtitle: "Fitfo će koristiti ovaj jezik u celoj aplikaciji.",
-    continue: "Nastavi",
-    preparing: "Priprema jezika...",
-    preparingBody: "Pripremamo tvoj jezik...",
-    retry: "Pokušaj ponovo",
-    error: "Nije moguće pripremiti ovaj jezik. Proveri vezu i pokušaj ponovo.",
-  },
-  bg: {
-    title: "Изберете език.",
-    subtitle: "Fitfo ще използва този език в цялото приложение.",
-    continue: "Продължи",
-    preparing: "Подготвяне на езика...",
-    preparingBody: "Подготвяме вашия език...",
-    retry: "Опитай отново",
-    error: "Този език не можа да бъде подготвен. Проверете връзката и опитайте отново.",
-  },
-  ca: {
-    title: "Tria el teu idioma.",
-    subtitle: "Fitfo continuarà utilitzant aquest idioma a tota l'app.",
-    continue: "Continua",
-    preparing: "Preparant idioma...",
-    preparingBody: "Preparant el teu idioma...",
-    retry: "Torna-ho a provar",
-    error: "No s'ha pogut preparar aquest idioma. Comprova la connexió i torna-ho a provar.",
-  },
-  sw: {
-    title: "Chagua lugha yako.",
-    subtitle: "Fitfo itaendelea kutumia lugha hii kwenye programu yote.",
-    continue: "Endelea",
-    preparing: "Inaandaa lugha...",
-    preparingBody: "Inaandaa lugha yako...",
-    retry: "Jaribu tena",
-    error: "Haikuweza kuandaa lugha hii. Angalia muunganisho wako na ujaribu tena.",
-  },
-  am: {
-    title: "ቋንቋዎን ይምረጡ።",
-    subtitle: "Fitfo በመተግበሪያው ሁሉ ይህን ቋንቋ ይጠቀማል።",
-    continue: "ቀጥል",
-    preparing: "ቋንቋ በመዘጋጀት ላይ...",
-    preparingBody: "ቋንቋዎ በመዘጋጀት ላይ...",
-    retry: "እንደገና ይሞክሩ",
-    error: "ይህን ቋንቋ ማዘጋጀት አልተቻለም። ግንኙነትዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
-  },
-};
 
 function getBirthDatePartsFromPayload(payload?: SaveOnboardingRequest | null) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload?.birth_date ?? "");
@@ -721,21 +280,12 @@ export function AuthLandingScreen({
   onUnitSystemChange,
   themeMode = "dark",
 }: AuthLandingScreenProps) {
-  const { width, height: windowHeight } = useWindowDimensions();
-  /** Short phones (e.g. iPhone SE): tighten TikTok demo so the share control stays tappable. */
-  const tryDemoTight = windowHeight < 720;
+  const { width } = useWindowDimensions();
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
-  const { language, preloadTranslations, setLanguage } = useLocalization();
   const scrollRef = useRef<ScrollView>(null);
   const ageScrollRef = useRef<ScrollView>(null);
   const themePromptCompletedRef = useRef(false);
-  const languagePreloadRequestRef = useRef(0);
-  const [languagePreload, setLanguagePreload] = useState<{
-    code: string;
-    status: "idle" | "loading" | "ready" | "error";
-  }>({ code: "en", status: "ready" });
-  const languageScreenCopy = LANGUAGE_SCREEN_COPY[language];
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
     initialOnboardingPayload,
@@ -747,22 +297,6 @@ export function AuthLandingScreen({
   ).trim().toLowerCase();
   const initialCleanProposedUsernameRef = useRef(initialCleanProposedUsername);
   const isReviewAuthSlide = isReviewMode && activeIndex === AUTH_SLIDE_INDEX;
-  const workoutVideoPlayer = useVideoPlayer(WORKOUT_VIDEO, (player) => {
-    player.loop = true;
-    player.muted = true;
-    player.playbackRate = 1.3;
-    player.play();
-  });
-  const nunoVideoPlayer = useVideoPlayer(NUNO_VIDEO, (player) => {
-    player.loop = true;
-    player.muted = true;
-    player.play();
-  });
-  const nicoletteVideoPlayer = useVideoPlayer(NICOLETTE_VIDEO, (player) => {
-    player.loop = true;
-    player.muted = true;
-    player.play();
-  });
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber ?? "");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
@@ -811,37 +345,6 @@ export function AuthLandingScreen({
       : null,
   );
   const [isThemeModalVisible, setIsThemeModalVisible] = useState(false);
-  const [tryStage, setTryStage] = useState<"tiktok" | "share" | "import" | "workout">("tiktok");
-  const isNicoletteDemo = sex === "female";
-  const tryDemoVideoPlayer = isNicoletteDemo ? nicoletteVideoPlayer : nunoVideoPlayer;
-  const demoCreatorName = isNicoletteDemo ? "Nicolette" : "Nuno";
-  const demoCreatorHandle = isNicoletteDemo ? "@npfit2" : "@nunoliftz";
-  const demoWorkoutTitle = isNicoletteDemo
-    ? "Nicolette leg day"
-    : "Nuno push workout";
-  const demoCaption = isNicoletteDemo
-    ? "Leg day from a saved reel. Share it into Fitfo."
-    : "Push workout from a saved reel. Share it into Fitfo.";
-  const demoWorkoutTag = isNicoletteDemo ? "leg day" : "push workout";
-  const demoExerciseNames = isNicoletteDemo
-    ? [
-        { name: "Hip thrust", sets: 4, reps: 8 },
-        { name: "Plate-loaded RDLs", sets: 4, reps: 8 },
-        { name: "DB sumo squats", sets: 3, reps: 10 },
-        { name: "Hamstring curls", sets: 3, reps: 12 },
-        { name: "Hip abductors", sets: 3, reps: 12 },
-      ]
-    : [
-        { name: "Single arm lateral raise", sets: 3, reps: 8 },
-        { name: "Pec dec", sets: 3, reps: 8 },
-        { name: "Incline press", sets: 3, reps: 8 },
-        { name: "Shoulder press machine", sets: 3, reps: 8 },
-        { name: "Tricep dip machine", sets: 2, reps: 8 },
-        { name: "Single arm cable extension", sets: 2, reps: 10 },
-      ];
-  const demoTotalSets = demoExerciseNames.reduce((total, exercise) => total + exercise.sets, 0);
-  // Viral-range mock counts (20k–40k), TikTok-style abbreviations.
-  const demoLikeCountLabel = isNicoletteDemo ? "29.2K" : "34.8K";
 
   useEffect(() => { setFullName(initialFullName ?? ""); }, [initialFullName]);
   useEffect(() => { setPhoneNumber(initialPhoneNumber ?? ""); }, [initialPhoneNumber]);
@@ -1077,45 +580,6 @@ export function AuthLandingScreen({
     }
     onChangeIndex(clamped);
   };
-  const beginLanguagePreload = useCallback(
-    (code: string) => {
-      const requestId = languagePreloadRequestRef.current + 1;
-      languagePreloadRequestRef.current = requestId;
-
-      if (code === "en") {
-        setLanguagePreload({ code, status: "ready" });
-        return;
-      }
-
-      setLanguagePreload({ code, status: "loading" });
-      void preloadTranslations(ONBOARDING_TRANSLATION_SOURCES, code).then((ready) => {
-        if (languagePreloadRequestRef.current !== requestId) {
-          return;
-        }
-        setLanguagePreload({ code, status: ready ? "ready" : "error" });
-      });
-    },
-    [preloadTranslations],
-  );
-  const handleSelectLanguage = useCallback(
-    (code: string) => {
-      void setLanguage(code);
-      beginLanguagePreload(code);
-    },
-    [beginLanguagePreload, setLanguage],
-  );
-  const selectedLanguagePreloadStatus =
-    languagePreload.code === language ? languagePreload.status : "idle";
-  const handleLanguageContinue = () => {
-    if (
-      language !== "en" &&
-      selectedLanguagePreloadStatus !== "loading" &&
-      selectedLanguagePreloadStatus !== "ready"
-    ) {
-      beginLanguagePreload(language);
-    }
-    next();
-  };
   const next = () => {
     if (onCompleteReview && activeIndex >= AUTH_SLIDE_INDEX - 1) {
       Keyboard.dismiss();
@@ -1139,22 +603,6 @@ export function AuthLandingScreen({
   const handleGetStarted = () => {
     goTo(1);
   };
-
-  useEffect(() => {
-    if (activeIndex !== 1 || language === "en") {
-      return;
-    }
-    if (languagePreload.code === language && languagePreload.status !== "idle") {
-      return;
-    }
-    beginLanguagePreload(language);
-  }, [
-    activeIndex,
-    beginLanguagePreload,
-    language,
-    languagePreload.code,
-    languagePreload.status,
-  ]);
 
   const handleThemeModalContinue = () => {
     themePromptCompletedRef.current = true;
@@ -1216,31 +664,6 @@ export function AuthLandingScreen({
     );
   };
 
-  useEffect(() => {
-    if (tryStage !== "import") {
-      return undefined;
-    }
-
-    const timer = setTimeout(() => {
-      setTryStage("workout");
-    }, 3000);
-
-    return () => clearTimeout(timer);
-  }, [tryStage]);
-
-  const openTryShareSheet = () => setTryStage("share");
-  const startTryImport = () => setTryStage("import");
-  const resetTryDemo = () => {
-    setTryStage("tiktok");
-    tryDemoVideoPlayer.replay();
-  };
-
-  useEffect(() => {
-    if (activeIndex === TRY_DEMO_SLIDE_INDEX && tryStage === "tiktok") {
-      tryDemoVideoPlayer.replay();
-    }
-  }, [activeIndex, tryDemoVideoPlayer, tryStage]);
-
   return (
     <AuthThemeContext.Provider value={authTheme}>
       <KeyboardAvoidingView
@@ -1259,159 +682,99 @@ export function AuthLandingScreen({
         showsHorizontalScrollIndicator={false}
         style={styles.carousel}
       >
+        {/* 00 / WELCOME — sovereign performance infrastructure */}
         <View style={[styles.slide, { width }]}>
           <LinearGradient
-            colors={colors.isDark ? ["#050505", "#130906", "#080808"] : [colors.background, colors.background]}
+            colors={colors.isDark ? ["#000000", "#070707", "#000000"] : [colors.background, colors.background]}
             style={styles.welcome}
           >
-            <View style={styles.centerCopy}>
-              <Text style={styles.wordmark}>fit<Text style={styles.wordmarkAccent}>fo</Text></Text>
-              <Text
-                adjustsFontSizeToFit
-                minimumFontScale={0.88}
-                numberOfLines={1}
-                style={styles.welcomeTitleLine}
-              >
-                Save a workout video.
+            <View style={styles.welcomeTopRow}>
+              <Text translate={false} style={styles.welcomeEyebrow}>
+                FITFO // CREATOR COMMUNITIES
               </Text>
-              <Text style={styles.welcomeTitleAccentLine}>
-                <Text style={styles.welcomeAccent}>Train it tomorrow.</Text>
-              </Text>
+              <View style={styles.welcomeStatusDot} />
             </View>
-            <View style={styles.welcomeVideoStage}>
-              <View style={styles.welcomeVideoCard}>
-                <VideoView
-                  allowsPictureInPicture={false}
-                  contentFit="contain"
-                  fullscreenOptions={{ enable: false }}
-                  nativeControls={false}
-                  player={workoutVideoPlayer}
-                  playsInline
-                  style={styles.welcomeVideo}
+
+            <View style={styles.welcomeBody}>
+              <View style={styles.wordmarkRow}>
+                <Image
+                  source={require("../../assets/vector-no-bg.png")}
+                  style={styles.wordmarkLogo}
+                  resizeMode="contain"
                 />
-                <LinearGradient
-                  colors={["rgba(0,0,0,0.02)", "transparent", "rgba(0,0,0,0.38)"]}
-                  pointerEvents="none"
-                  style={styles.welcomeVideoScrim}
-                />
+                <Text style={styles.wordmark}>
+                  Fit<Text style={styles.wordmarkAccent}>Fo</Text>
+                </Text>
+              </View>
+              <Text style={styles.welcomeHeadline}>
+                Join your{"\n"}creators’{"\n"}communities
+                <Text style={styles.welcomeAccent}>.</Text>
+              </Text>
+              <Text style={styles.welcomeSub}>
+                Train inside your favorite creators’ communities. Their exact
+                programs, coaching, and check-ins, all in one app.
+              </Text>
+
+              <View style={styles.specCard}>
+                {[
+                  { k: "COMMUNITY", v: "Your creator + their crew" },
+                  { k: "PROGRAMS", v: "Their exact training, weekly" },
+                  { k: "COACHING", v: "Check-ins, chat, guidance" },
+                ].map((row) => (
+                  <View key={row.k} style={styles.specRow}>
+                    <Text translate={false} style={styles.specKey}>
+                      {row.k}
+                    </Text>
+                    <Text style={styles.specVal}>{row.v}</Text>
+                  </View>
+                ))}
               </View>
             </View>
+
             <View style={styles.bottomStack}>
-              <PrimaryButton label="Get started" onPress={handleGetStarted} />
+              <PrimaryButton label="Begin" onPress={handleGetStarted} />
               <SecondaryButton label="Log in" onPress={() => onSelectMode("login")} />
-              <Text style={styles.welcomeTrust}>Works with TikTok and Instagram.</Text>
-              <Text style={styles.welcomeLegal}>By continuing you agree to the Terms and Privacy Policy.</Text>
+              <Text translate={false} style={styles.welcomeLegal}>
+                By continuing you agree to the Terms & Privacy Policy.
+              </Text>
             </View>
           </LinearGradient>
         </View>
 
+        {/* 01 / IDENTITY — biological sex + date of birth */}
         <StepSlide
           back={back}
-          canContinue={selectedLanguagePreloadStatus !== "loading"}
-          continueLabel={
-            selectedLanguagePreloadStatus === "loading"
-              ? languageScreenCopy.preparing
-              : languageScreenCopy.continue
-          }
+          canContinue={Boolean(sex) && hasValidBirthDate}
+          code="IDENTITY"
           index={1}
-          next={handleLanguageContinue}
-          title={languageScreenCopy.title}
-          subtitle={languageScreenCopy.subtitle}
-          translateCopy={false}
-          width={width}
-          overlay={
-            selectedLanguagePreloadStatus === "loading" ? (
-              <View style={styles.languageLoadingOverlay}>
-                <View style={styles.languageLoadingCard}>
-                  <ActivityIndicator color={colors.accent} size="large" />
-                  <Text translate={false} style={styles.languageLoadingText}>
-                    {languageScreenCopy.preparingBody}
-                  </Text>
-                </View>
-              </View>
-            ) : null
-          }
-        >
-          <View style={styles.languageList}>
-            {SUPPORTED_LANGUAGES.map((option) => {
-              const active = language === option.code;
-              return (
-                <Pressable
-                  accessibilityLabel={option.nativeName}
-                  accessibilityRole="button"
-                  key={option.code}
-                  onPress={() => {
-                    handleSelectLanguage(option.code);
-                  }}
-                  style={({ pressed }) => [
-                    styles.languageRow,
-                    active && styles.languageRowActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.languageCopy}>
-                    <Text translate={false} style={styles.languageNative}>
-                      {option.nativeName}
-                    </Text>
-                    {language === "en" ? (
-                      <Text translate={false} style={styles.languageEnglish}>
-                        {option.englishName}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={[styles.languageCheck, active && styles.languageCheckActive]}>
-                    {active ? (
-                      <Ionicons color={colors.onAccent} name="checkmark" size={15} />
-                    ) : null}
-                  </View>
-                </Pressable>
-              );
-            })}
-            {selectedLanguagePreloadStatus === "loading" ? (
-              <Text translate={false} style={styles.languageStatusText}>
-                {languageScreenCopy.preparingBody}
-              </Text>
-            ) : null}
-          </View>
-        </StepSlide>
-
-        <StepSlide
-          back={back}
-          canContinue={hasValidBirthDate}
-          index={2}
           next={next}
-          title="When's your birthday?"
-          subtitle="We'll use this for age-based defaults."
+          title="Establish identity."
+          subtitle="Calibrates baselines and load. Two inputs."
           width={width}
         >
+          <Text style={styles.fieldLabel}>Biological sex</Text>
+          <View style={styles.optionList}>
+            {sexOptions.map((option) => (
+              <OptionRow
+                key={option.value}
+                active={sex === option.value}
+                label={option.label}
+                onPress={() => setSex(option.value)}
+                sub={option.sub}
+              />
+            ))}
+          </View>
+
           <View style={styles.birthDateCard}>
-            <Text style={styles.fieldLabel}>Birthday</Text>
+            <Text style={styles.fieldLabel}>Date of birth</Text>
             <View style={styles.birthDateRow}>
-              <StatInput
-                label="Month"
-                onChange={setBirthMonth}
-                placeholder="1-12"
-                suffix=""
-                value={birthMonth}
-              />
-              <StatInput
-                label="Day"
-                onChange={setBirthDay}
-                placeholder="1-31"
-                suffix=""
-                value={birthDay}
-              />
-              <StatInput
-                label="Year"
-                onChange={setBirthYear}
-                placeholder={suggestedBirthYear}
-                suffix=""
-                value={birthYear}
-              />
+              <StatInput label="Month" onChange={setBirthMonth} placeholder="MM" suffix="" value={birthMonth} />
+              <StatInput label="Day" onChange={setBirthDay} placeholder="DD" suffix="" value={birthDay} />
+              <StatInput label="Year" onChange={setBirthYear} placeholder={suggestedBirthYear} suffix="" value={birthYear} />
             </View>
           </View>
           <View style={styles.ageCard}>
-            <Text style={styles.fieldLabel}>Your age</Text>
+            <Text style={styles.fieldLabel}>Age</Text>
             <View style={styles.ageWheelWindow}>
               <View pointerEvents="none" style={styles.ageWheelCenter} />
               <ScrollView
@@ -1446,40 +809,18 @@ export function AuthLandingScreen({
           </View>
         </StepSlide>
 
+        {/* 02 / BASELINE — objectives + measurements */}
         <StepSlide
           back={back}
-          canContinue={Boolean(sex)}
-          index={3}
+          canContinue={selectedGoals.length > 0 && hasValidWeight && hasValidHeight}
+          code="BASELINE"
+          index={2}
           next={next}
-          title="What's your sex?"
-          subtitle="Used for creator-style previews and personalization."
+          title="Define the objective."
+          subtitle="What you're optimizing for, and where you start."
           width={width}
         >
-          <View style={styles.optionList}>
-            {sexOptions.map((option) => (
-              <OptionRow
-                key={option.value}
-                active={sex === option.value}
-                label={option.label}
-                onPress={() => {
-                  setSex(option.value);
-                  next();
-                }}
-                sub={option.sub}
-              />
-            ))}
-          </View>
-        </StepSlide>
-
-        <StepSlide
-          back={back}
-          canContinue={selectedGoals.length > 0}
-          index={4}
-          next={next}
-          title="What drives you?"
-          subtitle="Pick all that fit. Fitfo will bias your setup around these goals."
-          width={width}
-        >
+          <Text style={styles.fieldLabel}>Targets</Text>
           <View style={styles.goalGrid}>
             {goals.map((goal) => {
               const active = selectedGoals.includes(goal.value);
@@ -1495,17 +836,7 @@ export function AuthLandingScreen({
               );
             })}
           </View>
-        </StepSlide>
 
-        <StepSlide
-          back={back}
-          canContinue={hasValidWeight && hasValidHeight}
-          index={5}
-          next={next}
-          title="Height and weight"
-          subtitle="This gives progress charts a baseline. You can edit it any time."
-          width={width}
-        >
           <View style={styles.measurementsStack}>
             <MeasurementUnitsToggle
               onChange={handleUnitSystemChange}
@@ -1515,21 +846,10 @@ export function AuthLandingScreen({
               {unitSystem === "metric" ? (
                 <>
                   <View style={styles.fieldGrid}>
-                    <StatInput
-                      decimal
-                      label="Weight"
-                      onChange={setWeightKg}
-                      suffix="kg"
-                      value={weightKg}
-                    />
+                    <StatInput decimal label="Weight" onChange={setWeightKg} suffix="kg" value={weightKg} />
                   </View>
                   <View style={styles.fieldGrid}>
-                    <StatInput
-                      label="Height"
-                      onChange={setHeightCm}
-                      suffix="cm"
-                      value={heightCm}
-                    />
+                    <StatInput label="Height" onChange={setHeightCm} suffix="cm" value={heightCm} />
                   </View>
                 </>
               ) : (
@@ -1547,13 +867,48 @@ export function AuthLandingScreen({
           </View>
         </StepSlide>
 
+        {/* 03 / PROTOCOL — experience + weekly frequency */}
+        <StepSlide
+          back={back}
+          canContinue
+          code="PROTOCOL"
+          index={3}
+          next={next}
+          title="Configure the protocol."
+          subtitle="Sets starting intensity and weekly structure."
+          width={width}
+        >
+          <Text style={styles.fieldLabel}>Experience</Text>
+          <View style={styles.optionList}>
+            {experienceOptions.map((option) => (
+              <OptionRow
+                key={option.value}
+                active={experienceLevel === option.value}
+                label={option.label}
+                meter={option.meter}
+                onPress={() => setExperienceLevel(option.value)}
+                sub={option.sub}
+              />
+            ))}
+          </View>
+          <Text style={styles.fieldLabel}>Weekly frequency</Text>
+          <DayFrequencySelector
+            value={daysPerWeek}
+            options={dayOptions}
+            onChange={setDaysPerWeek}
+          />
+          <Text style={styles.daySelectorSub}>{daysPerWeekSub(daysPerWeek)}</Text>
+        </StepSlide>
+
+        {/* 04 / HANDLE — username */}
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
-          index={6}
+          code="HANDLE"
+          index={4}
           next={next}
-          title="Pick your username."
-          subtitle="This handle is unique to you. We'll lock it in when you sign up."
+          title="Claim your handle."
+          subtitle="Your identifier on Fitfo. Locked when you sign up."
           width={width}
         >
           <View style={styles.usernameCard}>
@@ -1577,17 +932,9 @@ export function AuthLandingScreen({
               {usernameAvailability === "checking" ? (
                 <ActivityIndicator color={colors.accent} size="small" />
               ) : usernameAvailability === "available" ? (
-                <Ionicons
-                  color={colors.success}
-                  name="checkmark-circle"
-                  size={22}
-                />
+                <Ionicons color={colors.success} name="checkmark-circle" size={22} />
               ) : usernameAvailability === "taken" ? (
-                <Ionicons
-                  color={colors.error}
-                  name="close-circle"
-                  size={22}
-                />
+                <Ionicons color={colors.error} name="close-circle" size={22} />
               ) : null}
             </View>
             <Text
@@ -1604,347 +951,6 @@ export function AuthLandingScreen({
                 usernameAvailability,
               )}
             </Text>
-          </View>
-        </StepSlide>
-
-        <StepSlide
-          back={back}
-          canContinue
-          compact
-          index={7}
-          next={next}
-          showContinue={tryStage === "workout"}
-          title="Take it for a spin."
-          subtitle="Tap Share, choose Fitfo, and watch the workout appear."
-          width={width}
-        >
-          <View style={styles.tryPhoneShell}>
-            <View style={styles.tryPhoneScreen}>
-              <VideoView
-                allowsPictureInPicture={false}
-                contentFit="cover"
-                fullscreenOptions={{ enable: false }}
-                nativeControls={false}
-                player={tryDemoVideoPlayer}
-                playsInline
-                pointerEvents="none"
-                style={styles.tiktokVideo}
-              />
-              <LinearGradient
-                colors={["rgba(0,0,0,0.55)", "rgba(0,0,0,0.04)", "rgba(0,0,0,0.7)"]}
-                pointerEvents="none"
-                style={styles.tiktokScrim}
-              />
-
-              <View style={styles.tiktokStatus}>
-                <Text style={styles.tiktokTime}>8:57</Text>
-                <View style={styles.tiktokStatusIcons}>
-                  <Ionicons color="#FFFFFF" name="cellular" size={14} />
-                  <Ionicons color="#FFFFFF" name="wifi" size={14} />
-                  <Ionicons color="#FFFFFF" name="battery-full" size={18} />
-                </View>
-              </View>
-
-              <View style={styles.tiktokTabs}>
-                <Text style={styles.tiktokTabMuted}>Explore</Text>
-                <Text style={styles.tiktokTabMuted}>Following</Text>
-                <View style={styles.tiktokTabActiveWrap}>
-                  <Text style={styles.tiktokTabActive}>For You</Text>
-                  <View style={styles.tiktokTabUnderline} />
-                </View>
-                <Ionicons color="#FFFFFF" name="search" size={24} />
-              </View>
-
-              <View
-                style={[
-                  styles.tiktokSideRail,
-                  tryDemoTight && styles.tiktokSideRailTight,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.tiktokAvatar,
-                    tryDemoTight && styles.tiktokAvatarTight,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.tiktokAvatarText,
-                      tryDemoTight && styles.tiktokAvatarTextTight,
-                    ]}
-                  >
-                    {demoCreatorName[0]}
-                  </Text>
-                  <View
-                    style={[
-                      styles.tiktokAvatarPlus,
-                      tryDemoTight && styles.tiktokAvatarPlusTight,
-                    ]}
-                  >
-                    <Ionicons
-                      color="#FFFFFF"
-                      name="add"
-                      size={tryDemoTight ? 11 : 13}
-                    />
-                  </View>
-                </View>
-                <TikTokAction
-                  icon="heart"
-                  iconSize={tryDemoTight ? 26 : 30}
-                  label={demoLikeCountLabel}
-                  labelStyle={tryDemoTight ? styles.tiktokActionTextTight : undefined}
-                />
-                <TikTokAction
-                  icon="chatbubble-ellipses"
-                  iconSize={tryDemoTight ? 26 : 30}
-                  label="Add 1st"
-                  labelStyle={tryDemoTight ? styles.tiktokActionTextTight : undefined}
-                />
-                <TikTokAction
-                  icon="bookmark"
-                  iconSize={tryDemoTight ? 26 : 30}
-                  label="6"
-                  labelStyle={tryDemoTight ? styles.tiktokActionTextTight : undefined}
-                />
-                <Pressable
-                  hitSlop={12}
-                  onPress={openTryShareSheet}
-                  style={({ pressed }) => [
-                    styles.tiktokAction,
-                    styles.tiktokShareAction,
-                    tryStage === "tiktok" && styles.tiktokShareActionPrompt,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Ionicons
-                    color="#FFFFFF"
-                    name="arrow-redo"
-                    size={tryDemoTight ? 28 : 32}
-                  />
-                  <Text
-                    style={[
-                      styles.tiktokActionText,
-                      tryDemoTight && styles.tiktokActionTextTight,
-                    ]}
-                  >
-                    Share
-                  </Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.tiktokCaption}>
-                <Text style={styles.tiktokCreator}>{demoCreatorHandle}</Text>
-                <Text style={styles.tiktokCaptionText}>{demoCaption}</Text>
-              </View>
-
-              <View style={styles.tiktokBottomNav}>
-                <View style={styles.tiktokNavItem}>
-                  <Ionicons color="#FFFFFF" name="home" size={22} />
-                  <Text style={styles.tiktokNavTextActive}>Home</Text>
-                </View>
-                <View style={styles.tiktokNavItem}>
-                  <Ionicons color="rgba(255,255,255,0.72)" name="people-outline" size={22} />
-                  <Text style={styles.tiktokNavText}>Friends</Text>
-                </View>
-                <View style={styles.tiktokPostButton}>
-                  <Ionicons color="#050505" name="add" size={24} />
-                </View>
-                <View style={styles.tiktokNavItem}>
-                  <Ionicons color="rgba(255,255,255,0.72)" name="chatbox-outline" size={22} />
-                  <Text style={styles.tiktokNavText}>Inbox</Text>
-                </View>
-                <View style={styles.tiktokNavItem}>
-                  <Ionicons color="rgba(255,255,255,0.72)" name="person-outline" size={22} />
-                  <Text style={styles.tiktokNavText}>Profile</Text>
-                </View>
-              </View>
-
-              {tryStage === "tiktok" ? (
-                <View
-                  pointerEvents="box-none"
-                  style={[
-                    styles.tapShareCallout,
-                    tryDemoTight && styles.tapShareCalloutTight,
-                  ]}
-                >
-                  <Text style={styles.tapShareTitle}>Tap Share</Text>
-                  <Text style={styles.tapShareBody}>Start like you would in TikTok.</Text>
-                </View>
-              ) : null}
-
-              {tryStage === "share" ? (
-                <View style={styles.tiktokShareSheet}>
-                  <View style={styles.shareSheetHandle} />
-                  <View style={styles.shareSheetHeader}>
-                    <Ionicons color="#FFFFFF" name="search" size={24} />
-                    <Text style={styles.shareSheetTitle}>Send to</Text>
-                    <Pressable onPress={() => setTryStage("tiktok")} hitSlop={10}>
-                      <Ionicons color="#FFFFFF" name="close" size={26} />
-                    </Pressable>
-                  </View>
-                  <View style={styles.shareContactRow}>
-                    {["Maya", "Sam", "Ari", "Dev"].map((name) => (
-                      <View key={name} style={styles.shareContact}>
-                        <View style={styles.shareContactAvatar}>
-                          <Text style={styles.shareContactInitial}>{name[0]}</Text>
-                        </View>
-                        <Text numberOfLines={1} style={styles.shareContactName}>{name}</Text>
-                      </View>
-                    ))}
-                  </View>
-                  <View style={styles.shareAppRow}>
-                    <ShareAppButton color={colors.isDark ? colors.surfaceStrong : colors.accent} icon="chatbubble" label="SMS" />
-                    <ShareAppButton color={colors.isDark ? colors.surfaceStrong : colors.accent} icon="link" label="Copy link" />
-                    <Pressable onPress={startTryImport} style={({ pressed }) => [styles.fitfoShareButton, pressed && styles.pressed]}>
-                      <View style={styles.fitfoShareIcon}>
-                        <Image resizeMode="cover" source={FITFO_APP_ICON} style={styles.fitfoShareLogoImage} />
-                      </View>
-                      <Text style={styles.fitfoShareText}>Fitfo</Text>
-                    </Pressable>
-                    <ShareAppButton color={colors.isDark ? colors.surfaceStrong : colors.accent} icon="logo-instagram" label="Instagram" />
-                  </View>
-                  <Text style={styles.fitfoPrompt}>Tap Fitfo to import this workout.</Text>
-                </View>
-              ) : null}
-
-              {tryStage === "import" ? (
-                <View style={styles.importOverlay}>
-                  <View style={styles.importModal}>
-                    <View style={styles.importBadge}>
-                      <ActivityIndicator color={colors.onAccent} size="small" />
-                    </View>
-                    <Text style={styles.importTitle}>Importing to Fitfo</Text>
-                    <Text style={styles.importBody}>Reading caption, frames, and exercises...</Text>
-                    <View style={styles.importPulseRow}>
-                      <View style={[styles.importPulseDot, styles.importPulseDotHot]} />
-                      <View style={styles.importPulseDot} />
-                      <View style={styles.importPulseDot} />
-                    </View>
-                  </View>
-                </View>
-              ) : null}
-
-              {tryStage === "workout" ? (
-                <View style={styles.importedWorkoutSheet}>
-                  <View style={styles.importedTopBar}>
-                    <Pressable onPress={resetTryDemo} style={({ pressed }) => [styles.importedRoundButton, pressed && styles.pressed]}>
-                      <Ionicons color={colors.accent} name="chevron-back" size={20} />
-                    </Pressable>
-                    <Image resizeMode="cover" source={FITFO_APP_ICON} style={styles.importedLogo} />
-                    <View style={[styles.importedRoundButton, styles.importedCoachButton]}>
-                      <Ionicons color="#FFFFFF" name="barbell-outline" size={18} />
-                    </View>
-                  </View>
-
-                  <View style={styles.importedWorkoutContent}>
-                    <View style={styles.importedHeader}>
-                      <Text style={styles.importedKicker}>Current session</Text>
-                      <View style={styles.importedStatusPill}>
-                        <Ionicons color={colors.accent} name="checkmark-circle" size={13} />
-                        <Text style={styles.importedStatusText}>Imported</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.importedTitle}>{demoWorkoutTitle}</Text>
-                    <Text style={styles.importedSubtitle}>
-                      Imported from TikTok and tagged as {demoWorkoutTag}.
-                    </Text>
-                    <View style={styles.originalReelPill}>
-                      <Ionicons color={colors.accent} name="play-circle-outline" size={15} />
-                      <Text style={styles.originalReelText}>View original reel</Text>
-                      <Ionicons color={colors.accent} name="open-outline" size={13} />
-                    </View>
-                    <View style={styles.importedTimerCard}>
-                      <Text style={styles.importedTimerLabel}>Time elapsed</Text>
-                      <Text style={styles.importedTimerValue}>00:17</Text>
-                      <Text style={styles.importedTimerMeta}>0 of {demoTotalSets} sets logged</Text>
-                    </View>
-                    <ScrollView
-                      contentContainerStyle={styles.importedExerciseList}
-                      showsVerticalScrollIndicator={false}
-                      style={styles.importedExerciseScroll}
-                    >
-                      {demoExerciseNames.map((exercise) => (
-                        <View key={exercise.name} style={styles.importedExerciseCard}>
-                          <View style={styles.importedExerciseIcon}>
-                            <Ionicons
-                              color={colors.accent}
-                              name={isNicoletteDemo ? "body-outline" : "barbell-outline"}
-                              size={18}
-                            />
-                          </View>
-                          <View style={styles.importedExerciseCopy}>
-                            <Text numberOfLines={1} style={styles.importedExerciseName}>{exercise.name}</Text>
-                            <Text style={styles.importedExerciseSub}>Follow coach notes</Text>
-                          </View>
-                          <Text style={styles.importedSetPill}>
-                            {exercise.sets}x{exercise.reps}
-                          </Text>
-                          <View style={styles.importedTrash}>
-                            <Ionicons color={colors.accent} name="close" size={16} />
-                          </View>
-                        </View>
-                      ))}
-                    </ScrollView>
-                    <Pressable onPress={resetTryDemo} style={({ pressed }) => [styles.tryAgainButton, pressed && styles.pressed]}>
-                      <Ionicons color={colors.onAccent} name="refresh" size={18} />
-                      <Text style={styles.tryAgainText}>Try it again</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          </View>
-        </StepSlide>
-
-        <StepSlide
-          back={back}
-          canContinue
-          index={8}
-          next={next}
-          title="How experienced are you?"
-          subtitle="Sets the starting intensity for your community programs."
-          width={width}
-        >
-          <View style={styles.optionList}>
-            {experienceOptions.map((option) => (
-              <OptionRow
-                key={option.value}
-                active={experienceLevel === option.value}
-                label={option.label}
-                meter={option.meter}
-                onPress={() => {
-                  setExperienceLevel(option.value);
-                  next();
-                }}
-                sub={option.sub}
-              />
-            ))}
-          </View>
-        </StepSlide>
-
-        <StepSlide
-          back={back}
-          canContinue
-          index={9}
-          next={next}
-          title="How many days per week?"
-          subtitle="We'll shape your training week around this."
-          width={width}
-        >
-          <View style={styles.optionList}>
-            {dayOptions.map((option) => (
-              <OptionRow
-                key={option}
-                active={daysPerWeek === option}
-                label={`${option} days`}
-                onPress={() => {
-                  setDaysPerWeek(option);
-                  next();
-                }}
-                sub={daysPerWeekSub(option)}
-                weekDots={option}
-              />
-            ))}
           </View>
         </StepSlide>
 
@@ -2159,6 +1165,7 @@ function StepSlide({
   back,
   canContinue,
   children,
+  code,
   compact,
   continueLabel = "Continue",
   index,
@@ -2173,6 +1180,7 @@ function StepSlide({
   back: () => void;
   canContinue: boolean;
   children: ReactNode;
+  code?: string;
   compact?: boolean;
   continueLabel?: string;
   index: number;
@@ -2187,6 +1195,7 @@ function StepSlide({
   const { colors, styles } = useAuthTheme();
   const { height: stepWindowHeight } = useWindowDimensions();
   const onboardingTight = stepWindowHeight < 720;
+  const stepCode = String(index).padStart(2, "0");
   return (
     <View style={[styles.slide, { width }]}>
       <View
@@ -2197,9 +1206,14 @@ function StepSlide({
         ]}
       >
         <View style={styles.progressShell}>
-          <Text translate={false} style={styles.progressText}>
-            {index} / {ONBOARDING_STEP_COUNT}
-          </Text>
+          <View style={styles.progressEyebrowRow}>
+            <Text translate={false} style={styles.progressText}>
+              {stepCode}{code ? ` // ${code}` : ""}
+            </Text>
+            <Text translate={false} style={styles.progressCount}>
+              {index} / {ONBOARDING_STEP_COUNT}
+            </Text>
+          </View>
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${(index / ONBOARDING_STEP_COUNT) * 100}%` }]} />
           </View>
@@ -2308,46 +1322,6 @@ function SecondaryButton({
       <Text style={styles.secondaryButtonText}>{label}</Text>
       <Ionicons color={colors.text} name="log-in-outline" size={18} />
     </Pressable>
-  );
-}
-
-function TikTokAction({
-  icon,
-  iconSize = 30,
-  label,
-  labelStyle,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  iconSize?: number;
-  label: string;
-  labelStyle?: TextStyle;
-}) {
-  const { styles } = useAuthTheme();
-  return (
-    <View style={styles.tiktokAction}>
-      <Ionicons color="#FFFFFF" name={icon} size={iconSize} />
-      <Text style={[styles.tiktokActionText, labelStyle]}>{label}</Text>
-    </View>
-  );
-}
-
-function ShareAppButton({
-  color,
-  icon,
-  label,
-}: {
-  color: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-}) {
-  const { styles } = useAuthTheme();
-  return (
-    <View style={styles.shareAppButton}>
-      <View style={[styles.shareAppIcon, { backgroundColor: color }]}>
-        <Ionicons color="#FFFFFF" name={icon} size={24} />
-      </View>
-      <Text numberOfLines={2} style={styles.shareAppText}>{label}</Text>
-    </View>
   );
 }
 
@@ -2558,6 +1532,92 @@ function getProposedUsernameHint(
   return "Enter a username.";
 }
 
+// Weekly-frequency picker: a single segmented control you tap OR drag across.
+// Dragging maps the touch x-position to the nearest segment so users can slide
+// from 3 → 7 days in one gesture. Segments are pointer-transparent so the track
+// stays the gesture target and locationX is always relative to it.
+function DayFrequencySelector({
+  value,
+  options,
+  onChange,
+}: {
+  value: number;
+  options: readonly number[];
+  onChange: (value: number) => void;
+}) {
+  const { styles } = useAuthTheme();
+  const widthRef = useRef(0);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const selectFromX = useCallback(
+    (x: number) => {
+      const width = widthRef.current;
+      const count = optionsRef.current.length;
+      if (width <= 0 || count === 0) {
+        return;
+      }
+      const segment = width / count;
+      const index = Math.max(
+        0,
+        Math.min(count - 1, Math.floor(x / segment)),
+      );
+      const next = optionsRef.current[index];
+      if (next !== valueRef.current) {
+        onChange(next);
+      }
+    },
+    [onChange],
+  );
+
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      // Only hijack horizontal drags so a vertical swipe still scrolls the page.
+      onMoveShouldSetPanResponder: (_evt, gesture) =>
+        Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onPanResponderGrant: (evt) => selectFromX(evt.nativeEvent.locationX),
+      onPanResponderMove: (evt) => selectFromX(evt.nativeEvent.locationX),
+    }),
+  ).current;
+
+  return (
+    <View
+      style={styles.daySelector}
+      onLayout={(e) => {
+        widthRef.current = e.nativeEvent.layout.width;
+      }}
+      {...responder.panHandlers}
+    >
+      {options.map((option) => {
+        const active = option === value;
+        return (
+          <View
+            key={option}
+            pointerEvents="none"
+            style={[styles.daySegment, active && styles.daySegmentActive]}
+          >
+            <Text
+              translate={false}
+              style={[styles.dayNumber, active && styles.dayNumberActive]}
+            >
+              {option}
+            </Text>
+            <Text
+              translate={false}
+              style={[styles.dayUnit, active && styles.dayUnitActive]}
+            >
+              days
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function StatInput({
   decimal = false,
   label,
@@ -2632,339 +1692,6 @@ function Field({
   );
 }
 
-/**
- * Onboarding-only preview combining the multi-month custom program builder with
- * the calendar scheduling feature. Mirrors `ProgramBuilderCard` +
- * `CustomProgramBuilderModal`'s output: a generated split (e.g. PPL × 2), a
- * program progress bar, and this week dropped onto the calendar with the
- * next session highlighted.
- */
-function ProgramScheduleCard() {
-  const { colors, styles } = useAuthTheme();
-
-  type ProgramDay = {
-    label: string;
-    workout: string | null;
-    state: "done" | "today" | "queued" | "rest";
-  };
-
-  // Classic Push / Pull / Legs × 2 over a Mon-first week, with Thursday as
-  // the rest day — matches the 6-day default in `getDefaultProgramWeekdays`.
-  const programDays: ProgramDay[] = [
-    { label: "M", workout: "Push", state: "done" },
-    { label: "T", workout: "Pull", state: "done" },
-    { label: "W", workout: "Legs", state: "today" },
-    { label: "T", workout: null, state: "rest" },
-    { label: "F", workout: "Push", state: "queued" },
-    { label: "S", workout: "Pull", state: "queued" },
-    { label: "S", workout: "Legs", state: "queued" },
-  ];
-
-  return (
-    <View style={styles.programCard}>
-      <View style={styles.programHeader}>
-        <View style={styles.programEyebrowRow}>
-          <MaterialCommunityIcons
-            color={colors.accent}
-            name="target"
-            size={14}
-          />
-          <Text style={styles.programEyebrow}>Multi-month program</Text>
-        </View>
-        <View style={styles.programWeekBadge}>
-          <Text style={styles.programWeekBadgeText}>Month 2</Text>
-        </View>
-      </View>
-
-      <Text style={styles.programSplit}>Push / Pull / Legs × 2</Text>
-      <Text style={styles.programMeta}>6 days a week, built from your goals</Text>
-
-      <View style={styles.programProgressTrack}>
-        <View style={[styles.programProgressFill, { width: "30%" }]} />
-      </View>
-
-      <View style={styles.programInnerDivider} />
-
-      <View style={styles.programCalendarHeader}>
-        <Text style={styles.programCalendarCaps}>This week</Text>
-        <View style={styles.programLegendRow}>
-          <View style={styles.programLegendItem}>
-            <View style={[styles.programLegendDot, { backgroundColor: colors.accent }]} />
-            <Text style={styles.programLegendText}>Scheduled</Text>
-          </View>
-          <View style={styles.programLegendItem}>
-            <View style={[styles.programLegendDot, styles.programLegendDotRest]} />
-            <Text style={styles.programLegendText}>Rest</Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.programWeekRow}>
-        {programDays.map((day, index) => {
-          const isToday = day.state === "today";
-          const isDone = day.state === "done";
-          const isRest = day.state === "rest";
-          return (
-            <View
-              key={`${day.label}-${index}`}
-              style={[
-                styles.programDay,
-                isDone && styles.programDayDone,
-                isToday && styles.programDayToday,
-                isRest && styles.programDayRest,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.programDayLetter,
-                  isToday && styles.programDayLetterToday,
-                  isDone && styles.programDayLetterDone,
-                ]}
-              >
-                {day.label}
-              </Text>
-              {day.workout ? (
-                <Text
-                  style={[
-                    styles.programDayWorkout,
-                    isToday && styles.programDayWorkoutToday,
-                    isDone && styles.programDayWorkoutDone,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {day.workout}
-                </Text>
-              ) : (
-                <Text style={styles.programDayRestText}>·</Text>
-              )}
-              {isDone ? (
-                <View style={styles.programDayCheck}>
-                  <Ionicons color={colors.onAccent} name="checkmark" size={9} />
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-
-      <View style={styles.programTodayCard}>
-        <View style={styles.programTodayIcon}>
-          <Ionicons color={colors.onAccent} name="barbell" size={16} />
-        </View>
-        <View style={styles.programTodayCopy}>
-          <Text style={styles.programTodayKicker}>Up next · Today</Text>
-          <Text style={styles.programTodayTitle}>Legs · Session 1</Text>
-          <Text style={styles.programTodayMeta}>6:30 PM · 5 exercises</Text>
-        </View>
-        <View style={styles.programTodayBadge}>
-          <Ionicons color={colors.accent} name="notifications" size={11} />
-          <Text style={styles.programTodayBadgeText}>Reminder set</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/**
- * Onboarding-only preview combining a live `react-native-body-highlighter`
- * recovery silhouette with a mocked Personal Coach exchange. The chat
- * deliberately references the recovery state visible in the body figure so
- * users understand the coach is recovery-aware before they sign up.
- */
-function CoachRecoveryPreview() {
-  const { colors, styles } = useAuthTheme();
-  const { height: previewWindowHeight, width: previewWindowWidth } =
-    useWindowDimensions();
-  // Tall phones (Plus / Pro Max) get a second chat exchange. Standard / compact
-  // phones (anything ≤ 850pt) stay at one exchange so the whole card fits
-  // without scrolling — the slide intentionally hides the slide-level scroll.
-  const showSecondExchange = previewWindowHeight >= 850;
-
-  type DemoMuscleSlug =
-    | "chest"
-    | "deltoids"
-    | "biceps"
-    | "triceps"
-    | "abs"
-    | "obliques"
-    | "forearm"
-    | "quadriceps";
-
-  type DemoSlot = {
-    slug: DemoMuscleSlug;
-    stage: Exclude<RecoveryStage, "ready">;
-  };
-
-  // Mocked recovery snapshot: yesterday's push (chest / triceps / shoulders /
-  // abs) still cooking, Monday's pull (biceps / forearms) trainable, legs
-  // fully recovered. Matches the chat reply below so the demo reads cleanly.
-  const demoSlots: DemoSlot[] = [
-    { slug: "chest", stage: "recovering" },
-    { slug: "deltoids", stage: "recovering" },
-    { slug: "triceps", stage: "recovering" },
-    { slug: "abs", stage: "recovering" },
-    { slug: "obliques", stage: "recovering" },
-    { slug: "biceps", stage: "trainable" },
-    { slug: "forearm", stage: "trainable" },
-  ];
-
-  const bodyData = useMemo<ExtendedBodyPart[]>(
-    () =>
-      demoSlots.map((slot) => ({
-        slug: slot.slug as Slug,
-        color: RECOVERY_STAGE_META[slot.stage].color,
-      })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  // Same column scale logic as RecoveryMapScreen but tuned for a compact
-  // figure alongside the recovery summary list. Kept small so the whole card
-  // (map + chat) fits on one screen without scrolling.
-  const bodyColumnWidth = Math.max(88, Math.min(118, previewWindowWidth * 0.27));
-  const bodyScale = Math.max(0.44, Math.min(0.6, bodyColumnWidth / 200));
-
-  const recoveringRows: Array<{
-    label: string;
-    detail: string;
-    stage: Exclude<RecoveryStage, "ready">;
-  }> = [
-    { label: "Chest", detail: "18h", stage: "recovering" },
-    { label: "Triceps", detail: "18h", stage: "recovering" },
-    { label: "Biceps", detail: "54h", stage: "trainable" },
-  ];
-
-  const freshSummary = `${RECOVERY_MUSCLE_LABELS.back}, legs · ready`;
-
-  const defaultBodyFill = colors.isDark ? "#1F1D1B" : "#E5ECF7";
-  const defaultBodyStroke = colors.isDark ? "#3A3631" : "#C9D5E6";
-
-  return (
-    <View style={styles.coachPreviewCard}>
-      <View style={styles.coachPreviewMapSection}>
-        <View style={styles.coachPreviewSectionHeader}>
-          <View style={styles.coachPreviewEyebrowRow}>
-            <Ionicons color={colors.accent} name="pulse" size={13} />
-            <Text style={styles.coachPreviewEyebrow}>Recovery map</Text>
-          </View>
-          <View style={styles.coachPreviewLiveDot}>
-            <View style={styles.coachPreviewLiveDotInner} />
-            <Text style={styles.coachPreviewLiveText}>Live</Text>
-          </View>
-        </View>
-
-        <View style={styles.coachPreviewMapRow}>
-          <View style={[styles.coachPreviewBodyColumn, { width: bodyColumnWidth }]}>
-            <Body
-              border={defaultBodyStroke}
-              data={bodyData}
-              defaultFill={defaultBodyFill}
-              defaultStroke={defaultBodyStroke}
-              gender="male"
-              scale={bodyScale}
-              side="front"
-            />
-          </View>
-
-          <View style={styles.coachPreviewMusclesColumn}>
-            {recoveringRows.map((row) => {
-              const meta = RECOVERY_STAGE_META[row.stage];
-              return (
-                <View key={row.label} style={styles.coachPreviewMuscleRow}>
-                  <View
-                    style={[
-                      styles.coachPreviewMuscleDot,
-                      { backgroundColor: meta.color },
-                    ]}
-                  />
-                  <Text style={styles.coachPreviewMuscleLabel} numberOfLines={1}>
-                    {row.label}
-                  </Text>
-                  <Text style={styles.coachPreviewMuscleDetail} numberOfLines={1}>
-                    {row.detail}
-                  </Text>
-                </View>
-              );
-            })}
-            <View style={styles.coachPreviewFreshRow}>
-              <Ionicons
-                color={colors.success}
-                name="checkmark-circle"
-                size={12}
-              />
-              <Text style={styles.coachPreviewFreshText} numberOfLines={1}>
-                {freshSummary}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.coachPreviewDivider} />
-
-      <View style={styles.coachPreviewChatSection}>
-        <View style={styles.coachPreviewSectionHeader}>
-          <View style={styles.coachPreviewEyebrowRow}>
-            <View style={styles.coachPreviewStatusDot} />
-            <Text style={styles.coachPreviewChatTitle}>Personal coach</Text>
-          </View>
-          <Text style={styles.coachPreviewChatHint}>Sees your recovery</Text>
-        </View>
-
-        <View style={styles.coachPreviewMessages}>
-          <View style={styles.coachPreviewUserRow}>
-            <View style={styles.coachPreviewUserBubble}>
-              <Text style={styles.coachPreviewUserText}>
-                What should I train today?
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.coachPreviewAssistantRow}>
-            <View style={styles.coachPreviewAssistantBubble}>
-              <Text style={styles.coachPreviewAssistantText}>
-                Chest, triceps, and shoulders are still cooking from yesterday
-                (~<Text style={styles.coachPreviewAssistantBold}>62%</Text>).
-                Back and legs are{" "}
-                <Text style={styles.coachPreviewAssistantBold}>ready</Text>.
-                Pull or quad day fits.{" "}
-                <Text style={styles.coachPreviewCitation}>[1]</Text>
-              </Text>
-            </View>
-          </View>
-
-          {showSecondExchange ? (
-            <>
-              <View style={styles.coachPreviewUserRow}>
-                <View style={styles.coachPreviewUserBubble}>
-                  <Text style={styles.coachPreviewUserText}>
-                    Build me a 30-min pull session.
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.coachPreviewAssistantRow}>
-                <View style={styles.coachPreviewAssistantBubble}>
-                  <Text style={styles.coachPreviewAssistantText}>
-                    Lat pulldown{" "}
-                    <Text style={styles.coachPreviewAssistantBold}>3×10</Text>,
-                    barbell row{" "}
-                    <Text style={styles.coachPreviewAssistantBold}>3×8</Text>,
-                    face pull{" "}
-                    <Text style={styles.coachPreviewAssistantBold}>3×12</Text>.
-                    Keep RIR 1-2. Biceps are trainable, not fully recovered yet.{" "}
-                    <Text style={styles.coachPreviewCitation}>[2]</Text>
-                  </Text>
-                </View>
-              </View>
-            </>
-          ) : null}
-        </View>
-      </View>
-    </View>
-  );
-}
-
 function createAuthStyles(colors: AuthColors) {
   return StyleSheet.create({
   root: {
@@ -2978,74 +1705,102 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
   },
   welcome: {
-    backgroundColor: colors.welcomeBackground,
+    backgroundColor: colors.isDark ? "#000000" : colors.welcomeBackground,
     flex: 1,
     justifyContent: "space-between",
-    paddingBottom: Platform.OS === "ios" ? 24 : 18,
-    paddingHorizontal: 24,
-    paddingTop: Platform.OS === "ios" ? 28 : 22,
+    paddingBottom: Platform.OS === "ios" ? 28 : 20,
+    paddingHorizontal: 26,
+    paddingTop: Platform.OS === "ios" ? 30 : 24,
   },
-  centerCopy: {
+  welcomeTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  welcomeEyebrow: {
+    color: colors.textMuted,
+    fontFamily: MONO,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  welcomeStatusDot: {
+    backgroundColor: colors.accent,
+    borderRadius: 2,
+    height: 6,
+    width: 6,
+  },
+  welcomeBody: {
     alignItems: "flex-start",
-    gap: 12,
-    marginTop: 0,
+    gap: 18,
     width: "100%",
+  },
+  wordmarkRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 9,
+  },
+  wordmarkLogo: {
+    width: 28,
+    height: 28,
   },
   wordmark: {
     color: colors.text,
     fontFamily: F.black,
-    fontSize: 28,
-    letterSpacing: 0,
-    lineHeight: 32,
+    fontSize: 24,
+    letterSpacing: -0.5,
+    lineHeight: 28,
   },
   wordmarkAccent: {
     color: colors.accent,
   },
-  welcomeTitleLine: {
+  welcomeHeadline: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 38,
-    letterSpacing: 0,
-    lineHeight: 42,
+    fontSize: 44,
+    letterSpacing: -1.4,
+    lineHeight: 46,
     textAlign: "left",
     width: "100%",
   },
-  welcomeTitleAccentLine: {
-    color: colors.text,
-    fontFamily: F.display,
-    fontSize: 38,
-    letterSpacing: 0,
-    lineHeight: 42,
-    textAlign: "left",
+  welcomeSub: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 15,
+    lineHeight: 22,
+    maxWidth: 340,
+  },
+  specCard: {
+    borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
+    borderRadius: 4,
+    borderWidth: 1,
+    marginTop: 4,
     width: "100%",
+  },
+  specRow: {
+    alignItems: "center",
+    borderTopColor: colors.isDark ? "rgba(255,255,255,0.06)" : colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  specKey: {
+    color: colors.textMuted,
+    fontFamily: MONO,
+    fontSize: 11,
+    letterSpacing: 1,
+  },
+  specVal: {
+    color: colors.text,
+    flexShrink: 1,
+    fontFamily: F.semiBold,
+    fontSize: 13,
+    textAlign: "right",
   },
   welcomeAccent: {
     color: colors.accent,
     fontFamily: F.display,
-  },
-  welcomeVideoStage: {
-    alignItems: "center",
-    flex: 1,
-    flexBasis: 0,
-    justifyContent: "center",
-    maxHeight: 438,
-    minHeight: 220,
-    width: "100%",
-  },
-  welcomeVideoCard: {
-    aspectRatio: 306 / 438,
-    backgroundColor: "transparent",
-    borderRadius: 0,
-    height: "100%",
-    maxWidth: 306,
-    overflow: "hidden",
-  },
-  welcomeVideo: {
-    height: "100%",
-    width: "100%",
-  },
-  welcomeVideoScrim: {
-    ...StyleSheet.absoluteFillObject,
   },
   bodyText: {
     color: colors.textSecondary,
@@ -3074,7 +1829,7 @@ function createAuthStyles(colors: AuthColors) {
   themeModalCard: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 28,
+    borderRadius: 4,
     borderWidth: 1,
     gap: 16,
     padding: 22,
@@ -3101,17 +1856,11 @@ function createAuthStyles(colors: AuthColors) {
     flex: 0,
     marginTop: 4,
   },
-  welcomeTrust: {
-    color: colors.textSecondary,
-    fontFamily: F.medium,
-    fontSize: 12,
-    lineHeight: 17,
-    textAlign: "center",
-  },
   welcomeLegal: {
     color: colors.textMuted,
-    fontFamily: F.medium,
+    fontFamily: MONO,
     fontSize: 10,
+    letterSpacing: 0.5,
     textAlign: "center",
   },
   secondaryButton: {
@@ -3120,9 +1869,9 @@ function createAuthStyles(colors: AuthColors) {
     justifyContent: "center",
     gap: 10,
     minHeight: 50,
-    borderRadius: 999,
+    borderRadius: 4,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.isDark ? "rgba(255,255,255,0.12)" : colors.border,
     backgroundColor: "transparent",
     paddingHorizontal: 16,
   },
@@ -3134,59 +1883,69 @@ function createAuthStyles(colors: AuthColors) {
   stepSlide: {
     backgroundColor: colors.stepBackground,
     flex: 1,
-    gap: 14,
-    paddingBottom: Platform.OS === "ios" ? 24 : 20,
-    paddingHorizontal: 24,
-    paddingTop: 6,
+    gap: 12,
+    paddingBottom: Platform.OS === "ios" ? 20 : 16,
+    paddingHorizontal: 22,
+    paddingTop: 10,
     position: "relative",
   },
   stepSlideCompact: {
-    gap: 10,
+    gap: 8,
   },
   stepSlideTight: {
-    gap: 8,
-    paddingBottom: Platform.OS === "ios" ? 16 : 14,
+    gap: 6,
+    paddingBottom: Platform.OS === "ios" ? 14 : 12,
   },
   progressShell: {
     gap: 6,
   },
+  progressEyebrowRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
   progressText: {
     color: colors.accent,
-    fontFamily: F.bold,
+    fontFamily: MONO,
     fontSize: 11,
-    letterSpacing: 1.8,
-    textTransform: "uppercase",
+    letterSpacing: 1.2,
+  },
+  progressCount: {
+    color: colors.textMuted,
+    fontFamily: MONO,
+    fontSize: 11,
+    letterSpacing: 1,
   },
   progressTrack: {
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: colors.surfaceMuted,
+    height: 2,
+    borderRadius: 0,
+    backgroundColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.surfaceMuted,
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
-    borderRadius: 999,
+    borderRadius: 0,
     backgroundColor: colors.accent,
   },
   stepHeader: {
-    gap: 10,
+    gap: 6,
   },
   stepTitle: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 36,
-    letterSpacing: -1,
-    lineHeight: 39,
+    fontSize: 29,
+    letterSpacing: -0.8,
+    lineHeight: 33,
     textAlign: "left",
   },
   stepTitleTight: {
-    fontSize: 28,
+    fontSize: 25,
     letterSpacing: -0.5,
-    lineHeight: 32,
+    lineHeight: 29,
   },
   stepSubtitleTight: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
   },
   stepBody: {
     flex: 1,
@@ -3202,9 +1961,10 @@ function createAuthStyles(colors: AuthColors) {
   },
   stepBodyScrollContent: {
     flexGrow: 1,
+    gap: 12,
     justifyContent: "center",
-    paddingBottom: 8,
-    paddingTop: 4,
+    paddingBottom: 6,
+    paddingTop: 2,
   },
   stepBodyScrollContentCompact: {
     justifyContent: "flex-start",
@@ -3214,22 +1974,24 @@ function createAuthStyles(colors: AuthColors) {
     gap: 10,
   },
   backButton: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 52,
+    height: 52,
+    borderRadius: 4,
+    borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: "transparent",
   },
   primaryButton: {
     alignItems: "center",
     backgroundColor: colors.accent,
-    borderRadius: 999,
+    borderRadius: 4,
     flex: 1,
     flexDirection: "row",
     gap: 10,
     justifyContent: "center",
-    minHeight: 58,
+    minHeight: 52,
     paddingHorizontal: 22,
   },
   primaryButtonDisabled: {
@@ -3245,13 +2007,12 @@ function createAuthStyles(colors: AuthColors) {
     transform: [{ scale: 0.98 }],
   },
   birthDateCard: {
-    gap: 10,
-    borderRadius: 28,
+    gap: 8,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    padding: 16,
-    marginBottom: 12,
+    padding: 13,
   },
   birthDateRow: {
     flexDirection: "row",
@@ -3259,16 +2020,16 @@ function createAuthStyles(colors: AuthColors) {
   },
   ageCard: {
     alignItems: "center",
-    gap: 12,
-    borderRadius: 28,
+    gap: 8,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    paddingVertical: 20,
+    paddingVertical: 12,
     overflow: "hidden",
   },
   ageWheelWindow: {
-    height: 84,
+    height: 58,
     justifyContent: "center",
     width: "100%",
   },
@@ -3276,9 +2037,9 @@ function createAuthStyles(colors: AuthColors) {
     alignSelf: "center",
     backgroundColor: colors.accentSoft,
     borderColor: colors.accentBorderStrong,
-    borderRadius: 18,
+    borderRadius: 4,
     borderWidth: 1,
-    height: 62,
+    height: 48,
     position: "absolute",
     width: AGE_ITEM_WIDTH,
   },
@@ -3288,8 +2049,8 @@ function createAuthStyles(colors: AuthColors) {
   },
   ageWheelItem: {
     width: AGE_ITEM_WIDTH,
-    height: 58,
-    borderRadius: 18,
+    height: 46,
+    borderRadius: 4,
     alignItems: "center",
     justifyContent: "center",
     opacity: 0.42,
@@ -3300,13 +2061,13 @@ function createAuthStyles(colors: AuthColors) {
   ageWheelText: {
     color: colors.textMuted,
     fontFamily: F.black,
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 17,
+    lineHeight: 21,
   },
   ageWheelTextActive: {
     color: colors.accent,
-    fontSize: 26,
-    lineHeight: 30,
+    fontSize: 24,
+    lineHeight: 28,
   },
   mutedCaps: {
     color: colors.textMuted,
@@ -3321,7 +2082,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   languageRow: {
     minHeight: 68,
-    borderRadius: 20,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -3386,7 +2147,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 28,
+    borderRadius: 4,
     borderWidth: 1,
     gap: 12,
     justifyContent: "center",
@@ -3415,18 +2176,18 @@ function createAuthStyles(colors: AuthColors) {
     textAlign: "center",
   },
   optionList: {
-    gap: 10,
+    gap: 8,
   },
   optionRow: {
-    minHeight: 78,
-    borderRadius: 20,
+    minHeight: 58,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    padding: 16,
+    gap: 12,
+    padding: 12,
   },
   optionRowActive: {
     borderColor: colors.accent,
@@ -3464,7 +2225,7 @@ function createAuthStyles(colors: AuthColors) {
   meter: {
     width: 42,
     height: 42,
-    borderRadius: 14,
+    borderRadius: 4,
     backgroundColor: colors.surfaceMuted,
     flexDirection: "row",
     gap: 4,
@@ -3498,7 +2259,7 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     gap: 10,
     alignItems: "center",
-    borderRadius: 12,
+    borderRadius: 4,
     backgroundColor: colors.surfaceMuted,
     padding: 10,
   },
@@ -3523,17 +2284,63 @@ function createAuthStyles(colors: AuthColors) {
     flexWrap: "wrap",
     gap: 10,
   },
+  daySelector: {
+    flexDirection: "row",
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: 4,
+    gap: 4,
+  },
+  daySegment: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    borderRadius: 4,
+    backgroundColor: "transparent",
+  },
+  daySegmentActive: {
+    backgroundColor: colors.accent,
+  },
+  dayNumber: {
+    color: colors.text,
+    fontFamily: F.black,
+    fontSize: 20,
+    lineHeight: 24,
+  },
+  dayNumberActive: {
+    color: colors.onAccent,
+  },
+  dayUnit: {
+    color: colors.textMuted,
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    marginTop: 2,
+  },
+  dayUnitActive: {
+    color: colors.onAccent,
+  },
+  daySelectorSub: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   goalChip: {
     width: "48%",
-    minHeight: 62,
-    borderRadius: 18,
+    minHeight: 50,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    padding: 12,
+    padding: 11,
   },
   goalChipActive: {
     backgroundColor: colors.accent,
@@ -3542,7 +2349,7 @@ function createAuthStyles(colors: AuthColors) {
   goalText: {
     flex: 1,
     color: colors.text,
-    fontFamily: F.black,
+    fontFamily: F.bold,
     fontSize: 13,
     lineHeight: 17,
   },
@@ -3550,21 +2357,21 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.onAccent,
   },
   statsCard: {
-    gap: 16,
-    borderRadius: 26,
+    gap: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    padding: 18,
+    padding: 14,
   },
   measurementsStack: {
-    gap: 16,
+    gap: 12,
   },
   settingToggleRow: {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.border,
-    borderRadius: 18,
+    borderRadius: 4,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3584,7 +2391,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     flexShrink: 0,
     height: 36,
@@ -3616,7 +2423,7 @@ function createAuthStyles(colors: AuthColors) {
   unitsCard: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 22,
+    borderRadius: 4,
     borderWidth: 1,
     gap: 14,
     padding: 16,
@@ -3638,7 +2445,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.border,
-    borderRadius: 14,
+    borderRadius: 4,
     borderWidth: 1,
     flexShrink: 0,
     height: 44,
@@ -3680,7 +2487,7 @@ function createAuthStyles(colors: AuthColors) {
   unitsPreviewRow: {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 14,
+    borderRadius: 4,
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 10,
@@ -3726,15 +2533,15 @@ function createAuthStyles(colors: AuthColors) {
   },
   usernameCard: {
     gap: 10,
-    borderRadius: 28,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    padding: 18,
+    padding: 14,
   },
   usernameInputShell: {
-    minHeight: 58,
-    borderRadius: 18,
+    minHeight: 50,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceMuted,
@@ -3753,7 +2560,7 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.text,
     fontFamily: F.bold,
     fontSize: 18,
-    paddingVertical: 12,
+    paddingVertical: 10,
   },
   usernameHint: {
     color: colors.textMuted,
@@ -3775,8 +2582,8 @@ function createAuthStyles(colors: AuthColors) {
     textTransform: "uppercase",
   },
   statInputShell: {
-    minHeight: 54,
-    borderRadius: 15,
+    minHeight: 46,
+    borderRadius: 4,
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
@@ -3789,8 +2596,8 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
     color: colors.text,
     fontFamily: F.black,
-    fontSize: 18,
-    paddingVertical: 12,
+    fontSize: 17,
+    paddingVertical: 9,
   },
   statSuffix: {
     color: colors.textSecondary,
@@ -3933,7 +2740,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   tiktokShareAction: {
     borderColor: "transparent",
-    borderRadius: 18,
+    borderRadius: 4,
     borderWidth: 1,
     paddingHorizontal: 4,
     paddingVertical: 5,
@@ -4018,7 +2825,7 @@ function createAuthStyles(colors: AuthColors) {
   tapShareCallout: {
     backgroundColor: "rgba(8, 8, 8, 0.78)",
     borderColor: colors.accentBorderStrong,
-    borderRadius: 16,
+    borderRadius: 4,
     borderWidth: 1,
     maxWidth: "46%",
     paddingHorizontal: 12,
@@ -4167,7 +2974,7 @@ function createAuthStyles(colors: AuthColors) {
   importBadge: {
     width: 64,
     height: 64,
-    borderRadius: 22,
+    borderRadius: 4,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
@@ -4183,7 +2990,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surface,
     borderColor: colors.accentBorder,
-    borderRadius: 24,
+    borderRadius: 4,
     borderWidth: 1,
     gap: 10,
     padding: 18,
@@ -4317,7 +3124,7 @@ function createAuthStyles(colors: AuthColors) {
   importedTimerCard: {
     alignItems: "center",
     backgroundColor: colors.accent,
-    borderRadius: 17,
+    borderRadius: 4,
     gap: 2,
     marginTop: 2,
     paddingVertical: 9,
@@ -4352,7 +3159,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 18,
+    borderRadius: 4,
     borderWidth: 1,
     flexDirection: "row",
     gap: 9,
@@ -4362,7 +3169,7 @@ function createAuthStyles(colors: AuthColors) {
   importedExerciseIcon: {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 12,
+    borderRadius: 4,
     height: 35,
     justifyContent: "center",
     width: 35,
@@ -4420,7 +3227,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   featureCard: {
     gap: 14,
-    borderRadius: 26,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -4430,7 +3237,7 @@ function createAuthStyles(colors: AuthColors) {
     alignSelf: "stretch",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 22,
+    borderRadius: 4,
     borderWidth: 1,
     overflow: "hidden",
   },
@@ -4565,7 +3372,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   coachPreviewUserBubble: {
     backgroundColor: colors.accent,
-    borderRadius: 14,
+    borderRadius: 4,
     borderTopRightRadius: 5,
     maxWidth: "88%",
     paddingHorizontal: 11,
@@ -4582,7 +3389,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   coachPreviewAssistantBubble: {
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 14,
+    borderRadius: 4,
     borderTopLeftRadius: 5,
     maxWidth: "94%",
     paddingHorizontal: 11,
@@ -4607,7 +3414,7 @@ function createAuthStyles(colors: AuthColors) {
     alignSelf: "stretch",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: 22,
+    borderRadius: 4,
     borderWidth: 1,
     overflow: "hidden",
     paddingBottom: 12,
@@ -4721,7 +3528,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     flex: 1,
     gap: 2,
@@ -4785,7 +3592,7 @@ function createAuthStyles(colors: AuthColors) {
   programTodayCard: {
     alignItems: "center",
     backgroundColor: colors.accent,
-    borderRadius: 16,
+    borderRadius: 4,
     flexDirection: "row",
     gap: 11,
     marginTop: 12,
@@ -4847,14 +3654,14 @@ function createAuthStyles(colors: AuthColors) {
   calendarDay: {
     flex: 1,
     minHeight: 62,
-    borderRadius: 14,
+    borderRadius: 4,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceMuted,
   },
   calendarDayTight: {
     minHeight: 50,
-    borderRadius: 12,
+    borderRadius: 4,
   },
   calendarDayActive: {
     backgroundColor: colors.accent,
@@ -4877,7 +3684,7 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderRadius: 16,
+    borderRadius: 4,
     backgroundColor: colors.accentSoft,
     borderWidth: 1,
     borderColor: colors.accentBorder,
@@ -4895,7 +3702,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   smallStat: {
     flex: 1,
-    borderRadius: 18,
+    borderRadius: 4,
     backgroundColor: colors.surfaceMuted,
     padding: 16,
   },
@@ -4913,7 +3720,7 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 7,
-    borderRadius: 18,
+    borderRadius: 4,
     backgroundColor: colors.surfaceMuted,
     padding: 16,
   },
@@ -4959,14 +3766,14 @@ function createAuthStyles(colors: AuthColors) {
   },
   tabs: {
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 16,
+    borderRadius: 4,
     flexDirection: "row",
     marginTop: 24,
     padding: 4,
   },
   tab: {
     alignItems: "center",
-    borderRadius: 12,
+    borderRadius: 4,
     flex: 1,
     justifyContent: "center",
     minHeight: 48,
@@ -4984,7 +3791,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   authCard: {
     backgroundColor: colors.surface,
-    borderRadius: 26,
+    borderRadius: 4,
     borderColor: colors.border,
     borderWidth: 1,
     gap: 16,
@@ -5014,7 +3821,7 @@ function createAuthStyles(colors: AuthColors) {
   fieldShell: {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 14,
+    borderRadius: 4,
     flexDirection: "row",
     gap: 10,
     minHeight: 56,
@@ -5028,7 +3835,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   noticeCard: {
     backgroundColor: colors.noticeSoft,
-    borderRadius: 14,
+    borderRadius: 4,
     padding: 14,
   },
   noticeText: {
@@ -5039,7 +3846,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   errorCard: {
     backgroundColor: colors.errorSoft,
-    borderRadius: 14,
+    borderRadius: 4,
     padding: 14,
   },
   errorText: {
@@ -5051,7 +3858,7 @@ function createAuthStyles(colors: AuthColors) {
   submitBtn: {
     alignItems: "center",
     backgroundColor: colors.accent,
-    borderRadius: 14,
+    borderRadius: 4,
     flexDirection: "row",
     gap: 10,
     justifyContent: "center",

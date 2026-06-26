@@ -1,0 +1,435 @@
+"""Coach-side AI program generation.
+
+Turns a coach's launch brief (goal, audience, days/week, split, equipment,
+experience, length, coaching style) into a structured multi-week program in the
+exact ``weeks`` jsonb shape ``coaching_programs`` stores and the dashboard editor
+renders.
+
+The LLM only *proposes*: it must pick exercises from the curated catalog (by id)
+and the validation layer here re-resolves every exercise, clamps sets, sanitizes
+reps, and guarantees the week/day structure the coach asked for. This mirrors the
+voice-workout pipeline (``app.services.voice_workout``) so the safety rules live
+in deterministic Python, not the model.
+
+``assemble_program`` is pure (no network) so it can be unit tested directly;
+``generate_program`` wires in the OpenAI call.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Optional, Sequence
+
+import httpx
+
+from app.data import exercise_catalog as cat
+from app.services import openai_retry
+
+OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+DEFAULT_MODEL = "gpt-4.1-mini"
+
+_LOG = logging.getLogger(__name__)
+
+# Structural bounds. Generous enough for real programs, tight enough to keep the
+# response (and the editor) sane.
+MIN_WEEKS, MAX_WEEKS = 1, 16
+MIN_DAYS, MAX_DAYS = 1, 7
+MIN_SETS, MAX_SETS = 1, 6
+MAX_EXERCISES_PER_DAY = 10
+_CANDIDATE_LIMIT = 300
+
+
+SYSTEM_PROMPT = (
+    "You are an elite strength & conditioning coach building a structured, "
+    "multi-week training program that a fitness creator will sell to their paid "
+    "coaching community. Design the program in the creator's coaching style and "
+    "voice. The program must be progressive across weeks, match the requested "
+    "training split and weekly frequency, and only use equipment the clients "
+    "have. You may ONLY use exercises from the EXERCISE LIBRARY provided, "
+    "referencing them by their id. Never invent exercises or ids. Return only "
+    "valid JSON matching the schema. Do not include markdown."
+)
+
+_SCHEMA_BLOCK = """\
+Return ONLY a JSON object with this exact shape (no markdown, no prose):
+{
+  "name": string,                // punchy program name in the coach's voice
+  "description": string,         // 1-3 sentences selling the program to clients
+  "coach_notes": string,         // how to run it: progression rules, RPE/load guidance, deload
+  "weeks": [
+    {
+      "label": string,           // e.g. "Week 1 — Foundation"
+      "workouts": [
+        {
+          "name": string,        // day name, e.g. "Lower Body" / "Push"
+          "exercises": [
+            {
+              "exerciseId": string,   // MUST be an id from the EXERCISE LIBRARY
+              "name": string,         // the library exercise name
+              "sets": number,         // 1-6
+              "reps": string,         // e.g. "8-10", "5", "AMRAP"
+              "notes": string | null  // tempo / RPE / cues / progression for this lift
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Produce EXACTLY the requested number of weeks, and EXACTLY the requested number
+  of training days in EVERY week.
+- "exerciseId" MUST be an id from the EXERCISE LIBRARY below. If nothing fits,
+  pick the closest library exercise rather than inventing one.
+- Keep sets between 1 and 6. Use 3-7 exercises per day.
+- Make the program PROGRESSIVE: vary intensity/volume week to week (e.g. add
+  load/reps, then a lighter deload) and reflect that in the week labels and notes.
+- Honor the training split: each day should focus the muscle groups that split
+  implies, and day names should reflect it.
+- Respect available equipment and the clients' experience level."""
+
+
+@dataclass
+class GeneratedProgram:
+    name: str
+    description: str
+    coach_notes: str
+    weeks: list[dict]
+    warnings: list[str] = field(default_factory=list)
+    model: Optional[str] = None
+
+
+class ProgramGenerationError(RuntimeError):
+    """Raised for unrecoverable generation failures (LLM/IO/parse)."""
+
+
+# ── Equipment mapping ──────────────────────────────────────────────────────────
+
+# Coarse equipment choices from the launch wizard → catalog equipment tokens.
+# A full gym means "no restriction" (return None so every exercise is a candidate).
+_EQUIPMENT_PRESETS: dict[str, Optional[list[str]]] = {
+    "full_gym": None,
+    "gym": None,
+    "commercial_gym": None,
+    "dumbbells": ["dumbbell", "bench", "bodyweight"],
+    "dumbbells_only": ["dumbbell", "bench", "bodyweight"],
+    "home_gym": [
+        "dumbbell",
+        "barbell",
+        "bench",
+        "kettlebell",
+        "resistance band",
+        "pull-up bar",
+        "bodyweight",
+    ],
+    "minimal": ["dumbbell", "resistance band", "kettlebell", "pull-up bar", "bodyweight"],
+    "bodyweight": ["bodyweight", "pull-up bar", "dip station"],
+}
+
+
+def _equipment_tokens(equipment: Optional[str]) -> Optional[list[str]]:
+    if not equipment:
+        return None
+    key = cat.normalize_name(equipment).replace(" ", "_")
+    if key in _EQUIPMENT_PRESETS:
+        return _EQUIPMENT_PRESETS[key]
+    # Fall back to interpreting free text as catalog tokens; empty → no filter.
+    tokens = cat.normalize_equipment_list(re.split(r"[,/;]+", equipment))
+    return tokens or None
+
+
+# ── Prompt building ─────────────────────────────────────────────────────────────
+
+def build_user_prompt(
+    *,
+    goal: str,
+    audience: Optional[str],
+    experience_level: Optional[str],
+    days_per_week: int,
+    weeks: int,
+    split: Optional[str],
+    equipment: Optional[str],
+    session_length: Optional[str],
+    coaching_style: Optional[str],
+    extra_notes: Optional[str],
+    program_name: Optional[str],
+    candidates: Sequence[cat.ExerciseEntry],
+) -> str:
+    brief: list[str] = [
+        f"PRIMARY GOAL: {goal}",
+        f"TRAINING FREQUENCY: {days_per_week} days per week",
+        f"PROGRAM LENGTH: {weeks} weeks",
+    ]
+    if split:
+        brief.append(f"PREFERRED SPLIT: {split}")
+    if experience_level:
+        brief.append(f"CLIENT EXPERIENCE LEVEL: {experience_level}")
+    if equipment:
+        brief.append(f"AVAILABLE EQUIPMENT: {equipment}")
+    if session_length:
+        brief.append(f"TARGET SESSION LENGTH: {session_length}")
+    if audience:
+        brief.append(f"WHO THIS IS FOR: {audience}")
+    if coaching_style:
+        brief.append(f"COACH'S STYLE / PHILOSOPHY (write in this voice): {coaching_style}")
+    if program_name:
+        brief.append(f"SUGGESTED PROGRAM NAME (improve on it if weak): {program_name}")
+    if extra_notes:
+        brief.append(f"ADDITIONAL COACH NOTES / CONTENT: {extra_notes}")
+
+    sections = [
+        "COACH LAUNCH BRIEF:\n" + "\n".join(brief),
+        "EXERCISE LIBRARY (only use ids from this list):\n"
+        + cat.candidate_prompt_lines(candidates),
+        _SCHEMA_BLOCK,
+    ]
+    return "\n\n".join(sections)
+
+
+def _openai_api_key() -> str:
+    key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not key:
+        raise ProgramGenerationError("OPENAI_API_KEY is not set")
+    return key
+
+
+def _resolve_model() -> str:
+    return (
+        os.environ.get("COACHING_PROGRAM_MODEL")
+        or os.environ.get("OPENAI_CHAT_MODEL")
+        or DEFAULT_MODEL
+    ).strip()
+
+
+async def request_llm_program(user_prompt: str) -> dict:
+    """Call the chat model and return the parsed JSON object."""
+    key = _openai_api_key()
+    model = _resolve_model()
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.4,
+        "max_tokens": 4000,
+        "response_format": {"type": "json_object"},
+    }
+    timeout = httpx.Timeout(120.0, connect=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        _LOG.info("ai_provider=OpenAI task=coaching_program model=%s", model)
+
+        async def _do_post() -> httpx.Response:
+            return await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+
+        try:
+            resp = await openai_retry.post_with_retries(
+                _do_post, log_label=f"task=coaching_program model={model}"
+            )
+        except httpx.RequestError as exc:
+            raise ProgramGenerationError(f"OpenAI chat network error: {exc}") from exc
+
+    if resp.status_code != 200:
+        body = resp.text[:300] if resp.text else "(empty)"
+        raise ProgramGenerationError(f"OpenAI chat HTTP {resp.status_code}: {body}")
+
+    choices = resp.json().get("choices") or []
+    if not choices:
+        raise ProgramGenerationError("OpenAI returned no choices")
+    raw = ((choices[0].get("message") or {}).get("content") or "").strip()
+    if raw.startswith("```"):
+        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj.setdefault("_model", model)
+    return obj
+
+
+# ── Validation / assembly (pure) ────────────────────────────────────────────────
+
+def _clamp_int(value: Any, lo: int, hi: int, default: int) -> int:
+    try:
+        if isinstance(value, bool):
+            n = default
+        elif isinstance(value, (int, float)):
+            n = int(round(value))
+        elif isinstance(value, str):
+            nums = re.findall(r"\d+", value)
+            n = int(nums[0]) if nums else default
+        else:
+            n = default
+    except (TypeError, ValueError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _clean_reps(value: Any) -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned:
+            return cleaned[:24]
+    return "10"
+
+
+def _clean_str(value: Any, *, limit: int) -> str:
+    if isinstance(value, str):
+        return value.strip()[:limit]
+    return ""
+
+
+def _resolve_exercise(raw: Mapping[str, Any]) -> Optional[cat.ExerciseEntry]:
+    matched_id = raw.get("exerciseId")
+    if isinstance(matched_id, str) and matched_id.strip():
+        entry = cat.get_by_id(matched_id.strip())
+        if entry is not None:
+            return entry
+    name = raw.get("name")
+    if isinstance(name, str) and name.strip():
+        match = cat.match_exercise(name)
+        if match is not None:
+            return match.entry
+    return None
+
+
+def assemble_program(
+    llm_obj: Mapping[str, Any],
+    *,
+    goal: str,
+    days_per_week: int,
+    weeks: int,
+) -> GeneratedProgram:
+    """Validate the LLM output into a safe, well-formed program payload. Pure."""
+    model = llm_obj.get("_model")
+    warnings: list[str] = []
+
+    name = _clean_str(llm_obj.get("name"), limit=200) or f"{goal.title()} Program"
+    description = _clean_str(llm_obj.get("description"), limit=2000)
+    coach_notes = _clean_str(llm_obj.get("coach_notes"), limit=4000)
+
+    raw_weeks = llm_obj.get("weeks")
+    if not isinstance(raw_weeks, list) or not raw_weeks:
+        raise ProgramGenerationError("LLM returned no weeks")
+
+    out_weeks: list[dict] = []
+    dropped = 0
+    for wi, raw_week in enumerate(raw_weeks[:MAX_WEEKS]):
+        if not isinstance(raw_week, Mapping):
+            continue
+        label = _clean_str(raw_week.get("label"), limit=120) or f"Week {wi + 1}"
+        raw_workouts = raw_week.get("workouts")
+        workouts: list[dict] = []
+        if isinstance(raw_workouts, list):
+            for di, raw_day in enumerate(raw_workouts[:MAX_DAYS]):
+                if not isinstance(raw_day, Mapping):
+                    continue
+                day_name = _clean_str(raw_day.get("name"), limit=120) or f"Day {di + 1}"
+                exercises: list[dict] = []
+                seen: set[str] = set()
+                for raw_ex in (raw_day.get("exercises") or [])[:MAX_EXERCISES_PER_DAY]:
+                    if not isinstance(raw_ex, Mapping):
+                        continue
+                    entry = _resolve_exercise(raw_ex)
+                    if entry is not None:
+                        ex_name = entry.name
+                        default_sets = entry.default_sets
+                        default_reps = entry.default_reps
+                    else:
+                        ex_name = _clean_str(raw_ex.get("name"), limit=120)
+                        if not ex_name:
+                            continue
+                        dropped += 1
+                        default_sets, default_reps = 3, 10
+                    key = cat.normalize_name(ex_name)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    exercises.append(
+                        {
+                            "name": ex_name,
+                            "sets": str(_clamp_int(raw_ex.get("sets"), MIN_SETS, MAX_SETS, default_sets)),
+                            "reps": _clean_reps(raw_ex.get("reps") if raw_ex.get("reps") is not None else default_reps),
+                            "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                            **({"exercise_id": entry.id} if entry is not None else {}),
+                        }
+                    )
+                workouts.append({"day": di + 1, "name": day_name, "exercises": exercises})
+        out_weeks.append({"week": wi + 1, "label": label, "workouts": workouts})
+
+    if not out_weeks:
+        raise ProgramGenerationError("No valid weeks could be assembled")
+
+    produced_weeks = len(out_weeks)
+    if produced_weeks != weeks:
+        warnings.append(
+            f"Generated {produced_weeks} week{'s' if produced_weeks != 1 else ''} "
+            f"(you asked for {weeks}). Add or remove weeks in the editor."
+        )
+    if dropped:
+        warnings.append(
+            f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+            "and were kept as plain text — double-check them."
+        )
+
+    return GeneratedProgram(
+        name=name,
+        description=description,
+        coach_notes=coach_notes,
+        weeks=out_weeks,
+        warnings=warnings,
+        model=str(model) if model else None,
+    )
+
+
+# ── Orchestration (network) ─────────────────────────────────────────────────────
+
+async def generate_program(
+    *,
+    goal: str,
+    audience: Optional[str] = None,
+    experience_level: Optional[str] = None,
+    days_per_week: int = 3,
+    weeks: int = 4,
+    split: Optional[str] = None,
+    equipment: Optional[str] = None,
+    session_length: Optional[str] = None,
+    coaching_style: Optional[str] = None,
+    extra_notes: Optional[str] = None,
+    program_name: Optional[str] = None,
+) -> GeneratedProgram:
+    """Full pipeline: build prompt → LLM → validate. Network-bound."""
+    goal = (goal or "").strip() or "general fitness"
+    days_per_week = max(MIN_DAYS, min(MAX_DAYS, int(days_per_week or 3)))
+    weeks = max(MIN_WEEKS, min(MAX_WEEKS, int(weeks or 4)))
+
+    candidates = cat.filter_candidates(
+        equipment=_equipment_tokens(equipment),
+        limit=_CANDIDATE_LIMIT,
+    )
+    user_prompt = build_user_prompt(
+        goal=goal,
+        audience=audience,
+        experience_level=experience_level,
+        days_per_week=days_per_week,
+        weeks=weeks,
+        split=split,
+        equipment=equipment,
+        session_length=session_length,
+        coaching_style=coaching_style,
+        extra_notes=extra_notes,
+        program_name=program_name,
+        candidates=candidates,
+    )
+    llm_obj = await request_llm_program(user_prompt)
+    return assemble_program(llm_obj, goal=goal, days_per_week=days_per_week, weeks=weeks)

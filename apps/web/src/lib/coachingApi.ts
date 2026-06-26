@@ -1434,3 +1434,47 @@ export function updateProgram(
     body: patch,
   });
 }
+
+// ─── AI program generation (coach launch wizard) ─────────────────────────
+
+/** A coach's launch brief — the inputs the AI turns into a full program. */
+export interface ProgramGenerateInput {
+  goal: string;
+  audience?: string;
+  experience_level?: string;
+  days_per_week?: number;
+  weeks?: number;
+  split?: string;
+  equipment?: string;
+  session_length?: string;
+  coaching_style?: string;
+  extra_notes?: string;
+  program_name?: string;
+}
+
+/**
+ * AI-generated program draft (NOT persisted server-side). `weeks` matches the
+ * `CoachProgram` shape so it drops straight into the editor; the coach reviews,
+ * edits, then publishes.
+ */
+export interface GeneratedProgram {
+  name: string;
+  description: string;
+  coach_notes: string;
+  weeks: ProgramWeek[];
+  warnings: string[];
+  model: string | null;
+}
+
+/**
+ * Generate a full multi-week program from the coach's launch brief. The model
+ * proposes; the API validates every exercise against the catalog and guarantees
+ * the requested structure. Slower than CRUD calls — expect a few seconds.
+ */
+export function generateProgram(input: ProgramGenerateInput): Promise<GeneratedProgram> {
+  return request<GeneratedProgram>(`/programs/generate`, {
+    auth: "coach",
+    method: "POST",
+    body: input,
+  });
+}

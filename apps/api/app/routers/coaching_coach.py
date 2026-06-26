@@ -16,6 +16,7 @@ from app.services import (
     coaching_client,
     coaching_cohort,
     coaching_live,
+    coaching_program_ai,
     coaching_programs,
     coaching_public,
     supabase_db,
@@ -45,6 +46,22 @@ class ProgramUpdateRequest(BaseModel):
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
     metadata: Optional[Dict[str, Any]] = None
+
+
+class ProgramGenerateRequest(BaseModel):
+    """A coach's launch brief — the inputs the AI turns into a full program."""
+
+    goal: str = Field(..., min_length=1, max_length=80)
+    audience: Optional[str] = Field(default=None, max_length=600)
+    experience_level: Optional[str] = Field(default=None, max_length=40)
+    days_per_week: int = Field(default=3, ge=1, le=7)
+    weeks: int = Field(default=4, ge=1, le=16)
+    split: Optional[str] = Field(default=None, max_length=80)
+    equipment: Optional[str] = Field(default=None, max_length=120)
+    session_length: Optional[str] = Field(default=None, max_length=40)
+    coaching_style: Optional[str] = Field(default=None, max_length=2000)
+    extra_notes: Optional[str] = Field(default=None, max_length=4000)
+    program_name: Optional[str] = Field(default=None, max_length=200)
 
 
 class ProgramAssignRequest(BaseModel):
@@ -792,6 +809,48 @@ def list_programs(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load programs: {exc}") from exc
+
+
+@router.post("/programs/generate")
+async def generate_program(
+    body: ProgramGenerateRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Generate a full multi-week program from the coach's launch brief.
+
+    The LLM proposes; the service validates every exercise against the catalog
+    and guarantees the requested week/day structure. Returns a draft the coach
+    reviews and edits before publishing — nothing is persisted here.
+    """
+    try:
+        result = await coaching_program_ai.generate_program(
+            goal=body.goal,
+            audience=body.audience,
+            experience_level=body.experience_level,
+            days_per_week=body.days_per_week,
+            weeks=body.weeks,
+            split=body.split,
+            equipment=body.equipment,
+            session_length=body.session_length,
+            coaching_style=body.coaching_style,
+            extra_notes=body.extra_notes,
+            program_name=body.program_name,
+        )
+    except coaching_program_ai.ProgramGenerationError as exc:
+        _LOG.warning("coaching program generation failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Could not generate program: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — surface a clean message to the UI
+        _LOG.exception("coaching program generation crashed")
+        raise HTTPException(status_code=500, detail=f"Could not generate program: {exc}") from exc
+
+    return {
+        "name": result.name,
+        "description": result.description,
+        "coach_notes": result.coach_notes,
+        "weeks": result.weeks,
+        "warnings": result.warnings,
+        "model": result.model,
+    }
 
 
 @router.post("/programs", status_code=201)

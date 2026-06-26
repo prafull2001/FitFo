@@ -71,6 +71,57 @@ def profile_has_active_pro_bonus(profile: Mapping[str, Any]) -> bool:
     return datetime.now(timezone.utc) < expires_at
 
 
+def _coaching_entitlement_grants_pro(row: Mapping[str, Any]) -> bool:
+    """Whether a single coaching entitlement row should grant Fitfo Pro.
+
+    Pro is granted while the entitlement is active, plus a grace window: a member
+    who cancels keeps Pro through the billing period they already paid for
+    ("finish the month"). The grace is scoped to ``cancel_at_period_end`` so that
+    refund/immediate revokes and failed payments (``past_due``) drop Pro right
+    away instead of coasting on a period that was never paid for.
+    """
+    if row.get("access_active"):
+        return True
+    if not row.get("cancel_at_period_end"):
+        return False
+    period_end = _parse_utc_datetime(row.get("current_period_end"))
+    return period_end is not None and datetime.now(timezone.utc) < period_end
+
+
+def profile_has_active_coaching_entitlement(profile: Mapping[str, Any]) -> bool:
+    """True when this profile holds a Pro-granting coaching entitlement.
+
+    Members who join a coach's community — whether they redeemed an access code
+    or paid via Stripe — get Fitfo Pro for as long as that entitlement grants it,
+    so coached clients unlock Pro features without a separate purchase. A
+    cancelled member keeps Pro until the end of the paid period (see
+    :func:`_coaching_entitlement_grants_pro`); once the period ends the webhook
+    flips ``access_active`` off and Pro is no longer granted by this path.
+
+    The lookup is best-effort: any error resolves to ``False`` so auth/profile
+    responses never fail if the coaching store is unavailable.
+    """
+    profile_id = str(profile.get("id") or "").strip()
+    if not profile_id:
+        return False
+    try:
+        from app.services.coaching_db import get_coaching_supabase
+
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("access_active, cancel_at_period_end, current_period_end")
+            .eq("profile_id", profile_id)
+            .limit(50)
+            .execute()
+            .data
+            or []
+        )
+        return any(_coaching_entitlement_grants_pro(row) for row in rows)
+    except Exception:
+        return False
+
+
 def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
     """True when this account should be treated as Pro on the backend."""
     if profile.get("creator_pass_redeemed_at"):
@@ -99,6 +150,11 @@ def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
             env_phone_variants.update(_phone_variants(phone))
         if phone_variants & env_phone_variants:
             return True
+
+    # Coached members get Pro for the life of their coaching entitlement. Checked
+    # last so the cheap in-memory checks above short-circuit before any DB I/O.
+    if profile_has_active_coaching_entitlement(profile):
+        return True
 
     return False
 

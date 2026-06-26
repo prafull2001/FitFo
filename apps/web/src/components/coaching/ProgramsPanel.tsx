@@ -1,33 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CircleCheck,
-  LayoutTemplate,
-  Megaphone,
+  Loader2,
   Plus,
-  Search,
+  Sparkles,
   Trash2,
-  Users,
-  Wand2,
   X,
 } from "lucide-react";
 
 import {
-  assignTemplate,
   assignTemplateBulk,
   createProgram,
-  fetchClientDeepDive,
-  fetchClientPrograms,
-  fetchTemplates,
-  updateProgram,
+  generateProgram,
   type BulkAssignResult,
-  type ClientDeepDive,
   type CoachProgram,
   type CohortClient,
+  type GeneratedProgram,
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
@@ -71,62 +63,7 @@ const primaryBtn =
 const ghostBtn =
   "inline-flex items-center gap-2 rounded-[13px] border border-border-soft px-5 py-3 text-sm font-medium text-text-secondary transition hover:text-text-primary";
 
-function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
-  return c.preferred_name || c.name || "Unnamed";
-}
-
-function clientInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
-
-function clientSubline(c: CohortClient): string {
-  return [c.tier, c.status, c.email].filter(Boolean).join(" · ") || "On your roster";
-}
-
-function asList(v: unknown): string[] {
-  if (Array.isArray(v)) {
-    return v.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
-  }
-  if (typeof v === "string" && v.trim()) {
-    return v
-      .split(/[,;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-  return [];
-}
-
-function titleCase(s: string): string {
-  return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
-}
-
-function templateMeta(t: CoachProgram): string {
-  const weeks = t.weeks?.length ?? 0;
-  const days = t.weeks?.[0]?.workouts?.length ?? 0;
-  if (!weeks) return "Template";
-  return `${weeks} week${weeks === 1 ? "" : "s"} · ${days} day${days === 1 ? "" : "s"}/wk`;
-}
-
-/** Global starter templates (coach_id null) are the seeded library everyone gets. */
-function isStarter(t: CoachProgram): boolean {
-  return !t.coach_id;
-}
-
-function scaffold(weeks: number, daysPerWeek: number): DraftWeek[] {
-  return Array.from({ length: Math.max(1, weeks) }, (_, wi) => ({
-    label: `Week ${wi + 1}`,
-    workouts: Array.from({ length: Math.max(1, daysPerWeek) }, (_, di) => ({
-      name: `Day ${di + 1}`,
-      exercises: [emptyExercise()],
-    })),
-  }));
-}
-
-function programToWeeks(p: CoachProgram): DraftWeek[] {
+function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[] {
   return (p.weeks ?? []).map((w, wi) => ({
     label: w.label || `Week ${w.week ?? wi + 1}`,
     workouts: (w.workouts ?? []).map((d, di) => ({
@@ -178,91 +115,108 @@ function clampNum(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+// ── Launch brief (the wizard questions) ───────────────────────────────────
+interface Brief {
+  goal: string;
+  audience: string;
+  experience: string;
+  daysPerWeek: number;
+  weeks: number;
+  split: string;
+  equipment: string;
+  sessionLength: string;
+  coachingStyle: string;
+  extraNotes: string;
+  programName: string;
+}
+
+const emptyBrief = (): Brief => ({
+  goal: "",
+  audience: "",
+  experience: "intermediate",
+  daysPerWeek: 4,
+  weeks: 6,
+  split: "",
+  equipment: "full_gym",
+  sessionLength: "",
+  coachingStyle: "",
+  extraNotes: "",
+  programName: "",
+});
+
+interface Choice {
+  value: string;
+  label: string;
+  hint?: string;
+}
+
+const GOALS: Choice[] = [
+  { value: "muscle_gain", label: "Muscle gain", hint: "Hypertrophy & size" },
+  { value: "fat_loss", label: "Fat loss", hint: "Lean out, keep muscle" },
+  { value: "strength", label: "Strength", hint: "Get strong on the big lifts" },
+  { value: "athlete", label: "Athletic performance", hint: "Power, speed, conditioning" },
+  { value: "beginner", label: "Beginner foundations", hint: "Build the basics" },
+  { value: "general", label: "General fitness", hint: "Look & feel better" },
+];
+
+const EXPERIENCE: Choice[] = [
+  { value: "beginner", label: "Beginner" },
+  { value: "intermediate", label: "Intermediate" },
+  { value: "advanced", label: "Advanced" },
+];
+
+const SPLITS: Choice[] = [
+  { value: "", label: "Let AI decide" },
+  { value: "full_body", label: "Full body" },
+  { value: "upper_lower", label: "Upper / Lower" },
+  { value: "push_pull_legs", label: "Push / Pull / Legs" },
+  { value: "body_part", label: "Body-part split" },
+];
+
+const EQUIPMENT: Choice[] = [
+  { value: "full_gym", label: "Full gym" },
+  { value: "dumbbells", label: "Dumbbells + bench" },
+  { value: "home_gym", label: "Home gym" },
+  { value: "minimal", label: "Minimal / bands" },
+  { value: "bodyweight", label: "Bodyweight only" },
+];
+
+const SESSION_LENGTHS: Choice[] = [
+  { value: "", label: "Flexible" },
+  { value: "30 minutes", label: "~30 min" },
+  { value: "45 minutes", label: "~45 min" },
+  { value: "60 minutes", label: "~60 min" },
+  { value: "75+ minutes", label: "75+ min" },
+];
+
+/** Map an AI-generated program (CoachProgram-shaped weeks) into an editor draft. */
+function generatedToDraft(result: GeneratedProgram): Draft {
+  const description = [result.description?.trim(), result.coach_notes?.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    id: null,
+    name: result.name,
+    description,
+    weeks: programToWeeks({ weeks: result.weeks }),
+  };
+}
+
 export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const [step, setStep] = useState<Step>("start");
-  const [clientId, setClientId] = useState<string>(clients[0]?.id ?? "");
-  const [weeksCount, setWeeksCount] = useState(4);
-  const [daysPerWeek, setDaysPerWeek] = useState(3);
+  const [brief, setBrief] = useState<Brief>(emptyBrief);
 
-  const [existingActive, setExistingActive] = useState<CoachProgram | null>(null);
-  const [clientDive, setClientDive] = useState<ClientDeepDive | null>(null);
-  const [diveLoading, setDiveLoading] = useState(false);
-  const diveCache = useRef<Map<string, ClientDeepDive>>(new Map());
   const [draft, setDraft] = useState<Draft>({ id: null, name: "", description: "", weeks: [] });
   const [activeWeek, setActiveWeek] = useState(0);
-  const [templates, setTemplates] = useState<CoachProgram[]>([]);
+  const [genWarnings, setGenWarnings] = useState<string[]>([]);
+  const [generating, setGenerating] = useState(false);
 
-  // "client" = one client's plan; "community" = broadcast to the whole roster.
-  // The audience toggle is temporarily disabled — every plan is a community
-  // broadcast for now. Restore `setTarget` + <TargetToggle> to bring it back.
-  const [target] = useState<"client" | "community">("community");
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const communitySize = clients.length;
-
-  // Templates (global starter library + the coach's own) power the template-led path.
-  useEffect(() => {
-    let cancelled = false;
-    fetchTemplates()
-      .then((r) => {
-        if (!cancelled) setTemplates(r.templates);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!clientId) {
-      setExistingActive(null);
-      return;
-    }
-    let cancelled = false;
-    fetchClientPrograms(clientId)
-      .then((r) => {
-        if (!cancelled) setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [clientId]);
-
-  // Pull the selected client's linked FitFo data (goals, intake, training
-  // history) so the coach builds informed. Cached per client for snappy switching.
-  useEffect(() => {
-    if (!clientId) {
-      setClientDive(null);
-      return;
-    }
-    const cached = diveCache.current.get(clientId);
-    if (cached) {
-      setClientDive(cached);
-      return;
-    }
-    let cancelled = false;
-    setDiveLoading(true);
-    setClientDive(null);
-    fetchClientDeepDive(clientId)
-      .then((d) => {
-        if (cancelled) return;
-        diveCache.current.set(clientId, d);
-        setClientDive(d);
-      })
-      .catch(() => {
-        if (!cancelled) setClientDive(null);
-      })
-      .finally(() => {
-        if (!cancelled) setDiveLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [clientId]);
 
   const mutate = (fn: (d: Draft) => void) => {
     setDraft((prev) => {
@@ -272,115 +226,44 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     });
   };
 
-  const beginBuild = () => {
-    setError(null);
-    if (target === "client" && !clientId) {
-      setError("Pick a client to build their plan.");
+  // Heart of the launch flow: turn the coach's brief into a structured program.
+  const generate = async () => {
+    if (generating) return;
+    if (!brief.goal) {
+      setError("Pick a goal so the AI knows what to build.");
       return;
     }
-    setDraft({
-      id: null,
-      name: "",
-      description: "",
-      weeks: scaffold(weeksCount, daysPerWeek),
-    });
-    setActiveWeek(0);
-    setStep("build");
-  };
-
-  // Template-led, one tap: clone a starter into the client's active program.
-  const assignStarter = async (template: CoachProgram) => {
-    if (saving) return;
-    if (!clientId) {
-      setError("Pick a client first.");
-      return;
-    }
-    setSaving(true);
+    setGenerating(true);
     setError(null);
+    setGenWarnings([]);
     try {
-      const created = await assignTemplate({ template_id: template.id, client_id: clientId });
-      setDraft({
-        id: created.id,
-        name: created.name,
-        description: created.description ?? "",
-        weeks: programToWeeks(created),
+      const result = await generateProgram({
+        goal: brief.goal,
+        audience: brief.audience.trim() || undefined,
+        experience_level: brief.experience || undefined,
+        days_per_week: brief.daysPerWeek,
+        weeks: brief.weeks,
+        split: brief.split || undefined,
+        equipment: brief.equipment || undefined,
+        session_length: brief.sessionLength || undefined,
+        coaching_style: brief.coachingStyle.trim() || undefined,
+        extra_notes: brief.extraNotes.trim() || undefined,
+        program_name: brief.programName.trim() || undefined,
       });
-      try {
-        const r = await fetchClientPrograms(clientId);
-        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-      } catch {
-        // Non-blocking.
-      }
-      setStep("done");
+      setDraft(generatedToDraft(result));
+      setGenWarnings(result.warnings ?? []);
+      setActiveWeek(0);
+      setStep("build");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to send program.");
+      setError(e instanceof Error ? e.message : "Couldn't generate the program. Try again.");
     } finally {
-      setSaving(false);
+      setGenerating(false);
     }
   };
 
-  // Community broadcast, one tap: send a template as-is to the whole roster.
-  const broadcastStarter = async (template: CoachProgram) => {
-    if (saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const res = await assignTemplateBulk({ template_id: template.id });
-      setBulkResult(res);
-      setDraft({ id: null, name: template.name, description: template.description ?? "", weeks: [] });
-      setStep("done");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to send program.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Template-led, then tweak: load the starter into the editor as a fresh draft.
-  // Works for both targets — publish() decides client vs. community broadcast.
-  const customizeStarter = (template: CoachProgram) => {
-    setError(null);
-    if (target === "client" && !clientId) {
-      setError("Pick a client first.");
-      return;
-    }
-    setDraft({
-      id: null,
-      name: template.name,
-      description: template.description ?? "",
-      weeks: programToWeeks(template),
-    });
-    setActiveWeek(0);
-    setStep("build");
-  };
-
-  const editExisting = () => {
-    if (!existingActive) return;
-    setError(null);
-    setDraft({
-      id: existingActive.id,
-      name: existingActive.name,
-      description: existingActive.description ?? "",
-      weeks: programToWeeks(existingActive),
-    });
-    setActiveWeek(0);
-    setStep("build");
-  };
-
-  const viewPrograms = async () => {
-    if (clientId) {
-      try {
-        const r = await fetchClientPrograms(clientId);
-        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-      } catch {
-        // Non-blocking.
-      }
-    }
-    setDraft({ id: null, name: "", description: "", weeks: [] });
-    setStep("start");
-    setError(null);
-  };
-
+  // Approve the reviewed draft. With a roster, broadcast it to the community;
+  // with zero clients (the from-scratch creator), save it to the library so it's
+  // ready to launch (presale / invite wiring comes next).
   const publish = async () => {
     if (saving) return;
     if (!draft.name.trim()) {
@@ -388,60 +271,27 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       setStep("build");
       return;
     }
-
-    // Community broadcast: send the edited plan to the whole roster at once.
-    if (target === "community") {
-      setSaving(true);
-      setError(null);
-      try {
-        const res = await assignTemplateBulk({
-          name: draft.name.trim(),
-          description: draft.description.trim(),
-          weeks: draftToWeeks(draft),
-        });
-        setBulkResult(res);
-        setStep("done");
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to send programs.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-
-    if (!clientId) {
-      setError("Pick a client first.");
-      setStep("start");
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      let created: CoachProgram;
-      if (draft.id) {
-        created = await updateProgram(draft.id, {
+      if (communitySize > 0) {
+        const res = await assignTemplateBulk({
           name: draft.name.trim(),
           description: draft.description.trim(),
           weeks,
         });
+        setBulkResult(res);
       } else {
-        created = await createProgram({
-          client_id: clientId,
+        const created = await createProgram({
           name: draft.name.trim(),
           description: draft.description.trim(),
           weeks,
-          status: "active",
+          is_template: true,
         });
+        setDraft((d) => ({ ...d, id: created.id }));
+        setBulkResult(null);
       }
-
-      try {
-        const r = await fetchClientPrograms(clientId);
-        setExistingActive(r.programs.find((p) => p.status === "active") ?? null);
-      } catch {
-        // Non-blocking.
-      }
-      setDraft((d) => ({ ...d, id: created.id }));
       setStep("done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to publish.");
@@ -451,18 +301,15 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   };
 
   const resetFlow = () => {
+    setBrief(emptyBrief());
     setDraft({ id: null, name: "", description: "", weeks: [] });
+    setGenWarnings([]);
     setBulkResult(null);
     setStep("start");
     setError(null);
   };
 
   const totals = useMemo(() => countTotals(draft), [draft]);
-  const targetLabel =
-    target === "community"
-      ? "your community"
-      : clientLabel(clients.find((c) => c.id === clientId) ?? {});
-  const editingExisting = Boolean(draft.id && step === "build");
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -476,26 +323,12 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
       ) : null}
 
       {step === "start" ? (
-        <StartStep
-          clients={clients}
-          clientId={clientId}
-          setClientId={setClientId}
-          weeksCount={weeksCount}
-          setWeeksCount={setWeeksCount}
-          daysPerWeek={daysPerWeek}
-          setDaysPerWeek={setDaysPerWeek}
-          existingActive={existingActive}
-          clientDive={clientDive}
-          diveLoading={diveLoading}
-          templates={templates}
-          saving={saving}
-          target={target}
+        <LaunchBriefStep
+          brief={brief}
+          setBrief={setBrief}
+          generating={generating}
           communitySize={communitySize}
-          onEditExisting={editExisting}
-          onBegin={beginBuild}
-          onAssignStarter={(t) => void assignStarter(t)}
-          onBroadcastStarter={(t) => void broadcastStarter(t)}
-          onCustomizeStarter={customizeStarter}
+          onGenerate={() => void generate()}
         />
       ) : step === "build" ? (
         <BuildStep
@@ -503,8 +336,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           activeWeek={activeWeek}
           setActiveWeek={setActiveWeek}
           mutate={mutate}
-          targetLabel={targetLabel}
-          editingExisting={editingExisting}
+          warnings={genWarnings}
           onBack={() => setStep("start")}
           onReview={() => {
             if (!draft.name.trim()) {
@@ -520,19 +352,17 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           draft={draft}
           totals={totals}
           saving={saving}
-          publishLabel={target === "community" ? `Send to all ${communitySize}` : "Publish & assign"}
+          publishLabel={communitySize > 0 ? `Approve & send to all ${communitySize}` : "Approve & save"}
           onBack={() => setStep("build")}
           onPublish={() => void publish()}
         />
       ) : (
         <DoneStep
-          target={target}
-          targetLabel={targetLabel}
+          communitySize={communitySize}
           name={draft.name}
           bulkResult={bulkResult}
           onAnother={resetFlow}
           onEdit={() => setStep("build")}
-          onViewPrograms={() => void viewPrograms()}
         />
       )}
     </div>
@@ -541,9 +371,9 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
 
 function Stepper({ step }: { step: Step }) {
   const steps: { key: Step; label: string }[] = [
-    { key: "start", label: "Start" },
-    { key: "build", label: "Build" },
-    { key: "review", label: "Review" },
+    { key: "start", label: "Build" },
+    { key: "build", label: "Review" },
+    { key: "review", label: "Launch" },
   ];
   const order: Step[] = ["start", "build", "review", "done"];
   const idx = order.indexOf(step);
@@ -586,545 +416,262 @@ function Stepper({ step }: { step: Step }) {
   );
 }
 
-type Approach = "" | "custom" | "template";
+// ── Step 1: Launch brief wizard ────────────────────────────────────────────
 
-function StartStep(props: {
-  clients: CohortClient[];
-  clientId: string;
-  setClientId: (id: string) => void;
-  weeksCount: number;
-  setWeeksCount: (n: number) => void;
-  daysPerWeek: number;
-  setDaysPerWeek: (n: number) => void;
-  existingActive: CoachProgram | null;
-  clientDive: ClientDeepDive | null;
-  diveLoading: boolean;
-  templates: CoachProgram[];
-  saving: boolean;
-  target: "client" | "community";
+const BRIEF_SCREENS = ["Goal", "Training", "Equipment", "Your voice"] as const;
+
+function LaunchBriefStep(props: {
+  brief: Brief;
+  setBrief: (updater: (b: Brief) => Brief) => void;
+  generating: boolean;
   communitySize: number;
-  onEditExisting: () => void;
-  onBegin: () => void;
-  onAssignStarter: (t: CoachProgram) => void;
-  onBroadcastStarter: (t: CoachProgram) => void;
-  onCustomizeStarter: (t: CoachProgram) => void;
+  onGenerate: () => void;
 }) {
-  const {
-    clients,
-    clientId,
-    setClientId,
-    weeksCount,
-    setWeeksCount,
-    daysPerWeek,
-    setDaysPerWeek,
-    existingActive,
-    clientDive,
-    diveLoading,
-    templates,
-    saving,
-    target,
-    communitySize,
-    onEditExisting,
-    onBegin,
-    onAssignStarter,
-    onBroadcastStarter,
-    onCustomizeStarter,
-  } = props;
+  const { brief, setBrief, generating, communitySize, onGenerate } = props;
+  const [sub, setSub] = useState(0);
+  const set = <K extends keyof Brief>(key: K, value: Brief[K]) =>
+    setBrief((b) => ({ ...b, [key]: value }));
 
-  const [approach, setApproach] = useState<Approach>("");
-  const isCommunity = target === "community";
-  const [clientQuery, setClientQuery] = useState("");
-  const noClients = clients.length === 0;
-  const filteredClients = useMemo(() => {
-    const q = clientQuery.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter((c) =>
-      `${clientLabel(c)} ${c.email ?? ""} ${c.tier ?? ""}`.toLowerCase().includes(q),
-    );
-  }, [clients, clientQuery]);
-
-  const selectedClient = clients.find((c) => c.id === clientId) ?? null;
-  // Client mode needs a chosen client; community mode targets the whole roster.
-  const showBuildOptions = isCommunity ? communitySize > 0 : Boolean(clientId);
-  const clientName = selectedClient ? clientLabel(selectedClient) : "your client";
-  // One-tap send action flips with the target.
-  const sendHandler = isCommunity ? onBroadcastStarter : onAssignStarter;
-  const sendLabel = isCommunity ? `Send to all ${communitySize}` : "Send";
-
-  const changeApproach = (
-    <button
-      type="button"
-      onClick={() => setApproach("")}
-      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-text-muted transition hover:text-text-primary"
-    >
-      <ArrowLeft size={14} /> Change approach
-    </button>
-  );
-
-  // Step 2: how do they want to build it? Custom when they know, template when they don't.
-  const approachChooser = (
-    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-      <ApproachCard
-        icon={<Wand2 size={20} strokeWidth={1.8} />}
-        title={isCommunity ? "Build & broadcast" : "Personalized protocol"}
-        subtitle={
-          isCommunity
-            ? "Build one plan from scratch and send it to everyone."
-            : `Build ${clientName}'s plan from scratch around their data.`
-        }
-        onClick={() => setApproach("custom")}
-      />
-      <ApproachCard
-        icon={<LayoutTemplate size={20} strokeWidth={1.8} />}
-        title="Starter template"
-        subtitle={
-          isCommunity
-            ? "Pick a ready-made plan and send it to everyone."
-            : "Pick a ready-made plan. Send as-is or tweak it first."
-        }
-        onClick={() => setApproach("template")}
-      />
-    </div>
-  );
-
-  const customSection = (
-    <div className={panelCard}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3
-            className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Plan length
-          </h3>
-          <p className="mt-1 text-[13.5px] text-text-muted">
-            {isCommunity
-              ? `Set the shape of the plan. You'll edit it, then send it to all ${communitySize}.`
-              : `Set the shape of ${clientName}'s plan. You'll edit every week and day next.`}
-          </p>
-        </div>
-        {changeApproach}
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-end gap-5">
-        <NumberStepper label="Weeks" max={24} min={1} onChange={setWeeksCount} value={weeksCount} />
-        <NumberStepper
-          label="Days / week"
-          max={7}
-          min={1}
-          onChange={setDaysPerWeek}
-          value={daysPerWeek}
-        />
-        <p className="min-w-[160px] flex-1 text-[13px] leading-relaxed text-text-muted">
-          We&apos;ll scaffold{" "}
-          <span className="font-semibold text-text-secondary">
-            {weeksCount} week{weeksCount === 1 ? "" : "s"} × {daysPerWeek} day
-            {daysPerWeek === 1 ? "" : "s"}
-          </span>
-          . Edit everything next.
-        </p>
-      </div>
-
-      <div className="mt-6 flex justify-end">
-        <button type="button" onClick={onBegin} className={primaryBtn}>
-          Start building
-          <ArrowRight size={18} strokeWidth={2.2} />
-        </button>
-      </div>
-    </div>
-  );
-
-  const templateSection = (
-    <div className={panelCard}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3
-            className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Starter templates
-          </h3>
-          <p className="mt-1 text-[13.5px] text-text-muted">
-            {isCommunity
-              ? `Send one to all ${communitySize}, or customize it first.`
-              : `Send one straight to ${clientName}, or customize it first.`}
-          </p>
-        </div>
-        {changeApproach}
-      </div>
-
-      {templates.length === 0 ? (
-        <p className="mt-4 rounded-2xl border border-dashed border-border-soft px-5 py-6 text-center text-[13.5px] text-text-muted">
-          No templates yet. Use a personalized protocol instead.
-        </p>
-      ) : (
-        <div className="mt-4 flex flex-col gap-2.5">
-          {templates.map((t) => (
-            <div
-              key={t.id}
-              className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft bg-bg px-3.5 py-3"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-surface-muted text-text-muted">
-                <LayoutTemplate size={17} strokeWidth={1.7} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate text-[14.5px] font-semibold text-text-primary">
-                    {t.name}
-                  </span>
-                  {isStarter(t) ? (
-                    <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-primary-bright">
-                      Starter
-                    </span>
-                  ) : null}
-                </span>
-                <span className="block truncate text-[12.5px] text-text-muted">
-                  {templateMeta(t)}
-                </span>
-              </span>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onCustomizeStarter(t)}
-                  disabled={saving}
-                  className="rounded-[10px] border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary disabled:opacity-50"
-                >
-                  Customize
-                </button>
-                <button
-                  type="button"
-                  onClick={() => sendHandler(t)}
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-1.5 text-[13px] font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saving ? "Sending…" : sendLabel}
-                  {!saving ? <ArrowRight size={15} strokeWidth={2.4} /> : null}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  const last = BRIEF_SCREENS.length - 1;
+  const canNext = sub !== 0 || Boolean(brief.goal);
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
-      {/* Lead with the audience: pick who this is for, then how to build it. */}
       <div>
         <h2
           className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          {isCommunity ? "Send to your community" : "Who's it for?"}
+          Build your coaching program
         </h2>
         <p className="mt-1 text-sm text-text-muted">
-          {isCommunity
-            ? `One plan goes live for all ${communitySize} client${communitySize === 1 ? "" : "s"} on your roster.`
-            : "Pick a client, then build their plan around their FitFo data."}
+          Answer a few questions and FitFo drafts a full multi-week program in your style —
+          {communitySize > 0
+            ? ` ready to send to your ${communitySize} member${communitySize === 1 ? "" : "s"}.`
+            : " ready to launch your paid community, even before you have a single client."}
         </p>
       </div>
 
-      {isCommunity ? (
-        communitySize === 0 ? (
-          <div className={panelCard}>
-            <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
-              <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
-                <Users size={22} strokeWidth={1.6} />
-              </div>
-              <p
-                className="text-[17px] font-semibold text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                No clients yet
-              </p>
-              <p className="mt-1 text-sm text-text-muted">
-                Add clients to your roster to broadcast a program to them.
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className={panelCard}>
-            <div className="flex items-center gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-primary/15 text-primary-bright">
-                <Megaphone size={20} strokeWidth={1.8} />
-              </span>
-              <div>
-                <p className="text-[15.5px] font-semibold text-text-primary">
-                  {communitySize} active client{communitySize === 1 ? "" : "s"}
-                </p>
-                <p className="text-[13px] text-text-muted">
-                  Whatever you send replaces each client&apos;s current active program.
-                </p>
-              </div>
-            </div>
-          </div>
-        )
-      ) : noClients ? (
-        <div className={panelCard}>
-          <div className="rounded-[18px] border border-dashed border-border-soft px-6 py-8 text-center">
-            <div className="mx-auto mb-3.5 flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-muted">
-              <Users size={22} strokeWidth={1.6} />
-            </div>
-            <p
-              className="text-[17px] font-semibold text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              No clients yet
-            </p>
-            <p className="mt-1 text-sm text-text-muted">
-              Add a client to your roster to start building their plan.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className={panelCard}>
-            <div className="flex items-baseline justify-between gap-3">
-              <h3
-                className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Your clients
-              </h3>
-              <span className="text-[13px] text-text-muted">
-                {clients.length} client{clients.length === 1 ? "" : "s"}
-              </span>
-            </div>
-
-            <div className="relative mt-4">
-              <Search
-                size={17}
-                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
-              />
-              <input
-                value={clientQuery}
-                onChange={(e) => setClientQuery(e.target.value)}
-                placeholder="Search clients…"
-                className="w-full rounded-[13px] border border-border-soft bg-bg py-3 pl-11 pr-4 text-[14.5px] text-text-primary outline-none transition focus:border-primary"
-              />
-            </div>
-
-            <div className="mt-3 flex max-h-[300px] flex-col gap-2 overflow-y-auto pr-0.5">
-              {filteredClients.map((c) => {
-                const selected = c.id === clientId;
-                const name = clientLabel(c);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setClientId(c.id)}
-                    className={`flex items-center gap-3 rounded-[14px] border px-3.5 py-3 text-left transition ${
-                      selected
-                        ? "border-primary/50 bg-primary/10"
-                        : "border-border-soft bg-bg hover:border-primary/25"
-                    }`}
-                  >
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold ${
-                        selected
-                          ? "bg-primary/20 text-primary-bright"
-                          : "bg-surface-muted text-text-secondary"
-                      }`}
-                    >
-                      {clientInitials(name)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14.5px] font-semibold text-text-primary">
-                        {name}
-                      </span>
-                      <span className="block truncate text-[12.5px] text-text-muted">
-                        {clientSubline(c)}
-                      </span>
-                    </span>
-                    {selected ? (
-                      <CircleCheck size={20} className="shrink-0 text-primary" />
-                    ) : null}
-                  </button>
-                );
-              })}
-              {filteredClients.length === 0 ? (
-                <p className="py-4 text-center text-[13.5px] text-text-muted">
-                  No clients match &ldquo;{clientQuery}&rdquo;.
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          {selectedClient ? (
-            <ClientContextCard
-              client={selectedClient}
-              dive={clientDive}
-              loading={diveLoading}
-              existingActive={existingActive}
-              onEditExisting={onEditExisting}
+      {/* Sub-step progress */}
+      <div className="flex items-center gap-2">
+        {BRIEF_SCREENS.map((label, i) => (
+          <div key={label} className="flex flex-1 flex-col gap-1.5">
+            <span
+              className={`h-1 rounded-full transition ${
+                i <= sub ? "bg-primary" : "bg-border-soft"
+              }`}
             />
-          ) : null}
-        </>
-      )}
-
-      {showBuildOptions ? (
-        <div className="pb-2">
-          {approach === "" ? approachChooser : approach === "custom" ? customSection : templateSection}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function ApproachCard(props: {
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      className="group flex flex-col gap-3 rounded-3xl border border-border-soft bg-surface p-6 text-left transition hover:border-primary/40 hover:bg-primary/4"
-    >
-      <span className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-surface-muted text-text-secondary transition group-hover:bg-primary/15 group-hover:text-primary-bright">
-        {props.icon}
-      </span>
-      <span>
-        <span
-          className="flex items-center gap-1.5 text-[17px] font-semibold text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {props.title}
-          <ArrowRight
-            size={17}
-            strokeWidth={2.2}
-            className="text-text-muted transition group-hover:translate-x-0.5 group-hover:text-primary-bright"
-          />
-        </span>
-        <span className="mt-1 block text-[13.5px] leading-relaxed text-text-muted">
-          {props.subtitle}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-function ClientContextCard(props: {
-  client: CohortClient;
-  dive: ClientDeepDive | null;
-  loading: boolean;
-  existingActive: CoachProgram | null;
-  onEditExisting: () => void;
-}) {
-  const { client, dive, loading, existingActive, onEditExisting } = props;
-  const name = clientLabel(client);
-  const onboarding = dive?.mobile?.onboarding ?? null;
-  const linked = Boolean(dive?.mobile);
-
-  const goals = asList(onboarding?.goals);
-  const experience = onboarding?.experience_level
-    ? titleCase(String(onboarding.experience_level))
-    : null;
-  const split = onboarding?.training_split ? titleCase(String(onboarding.training_split)) : null;
-  const days = typeof onboarding?.days_per_week === "number" ? onboarding.days_per_week : null;
-  const age = typeof onboarding?.age === "number" ? onboarding.age : null;
-  const sex = onboarding?.sex ? titleCase(String(onboarding.sex)) : null;
-  const latestWeight =
-    dive?.mobile?.body_weight?.find((b) => b.weight_lbs != null)?.weight_lbs ??
-    (typeof onboarding?.weight_lbs === "number" ? onboarding.weight_lbs : null);
-  const adherence = client.adherence?.workout_adherence_pct;
-  const meta = [
-    split ? `${split} split` : null,
-    [sex, age ? `${age}y` : null].filter(Boolean).join(", ") || null,
-    latestWeight != null ? `${Math.round(latestWeight)} lb` : null,
-  ].filter(Boolean) as string[];
-
-  return (
-    <div className={panelCard}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h3
-          className="text-lg font-semibold tracking-[-0.2px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {name}&apos;s profile
-        </h3>
-        <span className="text-[12.5px] text-text-muted">
-          {loading ? "Loading…" : linked ? "From their FitFo app" : "Not linked"}
-        </span>
+            <span
+              className={`text-[11px] font-semibold uppercase tracking-wide ${
+                i === sub ? "text-text-secondary" : "text-text-muted"
+              }`}
+            >
+              {label}
+            </span>
+          </div>
+        ))}
       </div>
 
-      {loading ? (
-        <p className="mt-4 text-sm text-text-muted">Pulling {name}&apos;s training data…</p>
-      ) : (
-        <>
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <Stat label="This week" value={`${client.workouts_this_week} done`} />
-            <Stat
-              label="Adherence"
-              value={adherence == null ? "—" : `${Math.round(adherence)}%`}
-            />
-            <Stat label="Trains" value={days ? `${days}×/wk` : "—"} />
-            <Stat label="Level" value={experience ?? "—"} />
+      <div className={panelCard}>
+        {sub === 0 ? (
+          <div className="space-y-6">
+            <Question
+              title="What's the goal?"
+              subtitle="The outcome this program delivers for your community."
+            >
+              <ChoiceGrid
+                options={GOALS}
+                value={brief.goal}
+                onChange={(v) => set("goal", v)}
+              />
+            </Question>
+            <Question
+              title="Who is this for?"
+              subtitle="Optional — describe your ideal client so the program fits them."
+            >
+              <textarea
+                value={brief.audience}
+                onChange={(e) => set("audience", e.target.value)}
+                placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
+                rows={3}
+                className={`${fieldInput} w-full resize-none`}
+              />
+            </Question>
           </div>
-
-          {goals.length ? (
-            <div className="mt-4">
-              <p className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted">
-                Goals
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {goals.map((g) => (
-                  <span
-                    key={g}
-                    className="rounded-full border border-border-soft bg-surface-muted px-3 py-1 text-[12.5px] text-text-secondary"
-                  >
-                    {titleCase(g)}
-                  </span>
-                ))}
+        ) : sub === 1 ? (
+          <div className="space-y-6">
+            <Question title="Experience level" subtitle="Who you're programming for.">
+              <Chips options={EXPERIENCE} value={brief.experience} onChange={(v) => set("experience", v)} />
+            </Question>
+            <Question title="How often do they train?" subtitle="Days per week and how long the program runs.">
+              <div className="flex flex-wrap items-end gap-5">
+                <NumberStepper label="Days / week" min={1} max={7} value={brief.daysPerWeek} onChange={(n) => set("daysPerWeek", n)} />
+                <NumberStepper label="Weeks" min={1} max={16} value={brief.weeks} onChange={(n) => set("weeks", n)} />
               </div>
-            </div>
-          ) : null}
+            </Question>
+            <Question title="Preferred split" subtitle="How you like to organize the training week.">
+              <Chips options={SPLITS} value={brief.split} onChange={(v) => set("split", v)} />
+            </Question>
+          </div>
+        ) : sub === 2 ? (
+          <div className="space-y-6">
+            <Question title="What equipment do they have?" subtitle="The program only uses what your clients can access.">
+              <Chips options={EQUIPMENT} value={brief.equipment} onChange={(v) => set("equipment", v)} />
+            </Question>
+            <Question title="Session length" subtitle="Roughly how long each workout should take.">
+              <Chips options={SESSION_LENGTHS} value={brief.sessionLength} onChange={(v) => set("sessionLength", v)} />
+            </Question>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <Question
+              title="Your coaching style"
+              subtitle="How you coach — FitFo writes the program notes in your voice."
+            >
+              <textarea
+                value={brief.coachingStyle}
+                onChange={(e) => set("coachingStyle", e.target.value)}
+                placeholder="e.g. High intensity, progressive overload, big focus on form and mind-muscle connection. I keep it simple and sustainable."
+                rows={3}
+                className={`${fieldInput} w-full resize-none`}
+              />
+            </Question>
+            <Question
+              title="Your method or content"
+              subtitle="Optional — paste TikTok/IG captions or describe your signature method to bake it in."
+            >
+              <textarea
+                value={brief.extraNotes}
+                onChange={(e) => set("extraNotes", e.target.value)}
+                placeholder="Paste captions, notes, or describe the principles you always coach by…"
+                rows={4}
+                className={`${fieldInput} w-full resize-none`}
+              />
+            </Question>
+            <Question title="Program name" subtitle="Optional — leave blank and AI will name it for you.">
+              <input
+                value={brief.programName}
+                onChange={(e) => set("programName", e.target.value)}
+                placeholder="e.g. The 6-Week Recomp"
+                className={`${fieldInput} w-full`}
+              />
+            </Question>
+          </div>
+        )}
+      </div>
 
-          {meta.length ? (
-            <p className="mt-3 text-[13px] text-text-secondary">{meta.join(" · ")}</p>
-          ) : null}
+      <div className="flex items-center justify-between gap-3 pb-2">
+        <button
+          type="button"
+          onClick={() => setSub((s) => Math.max(0, s - 1))}
+          disabled={sub === 0 || generating}
+          className={`${ghostBtn} disabled:opacity-40`}
+        >
+          <ArrowLeft size={16} /> Back
+        </button>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft bg-bg px-4 py-3">
-            {existingActive ? (
+        {sub < last ? (
+          <button
+            type="button"
+            onClick={() => canNext && setSub((s) => Math.min(last, s + 1))}
+            disabled={!canNext}
+            className={primaryBtn}
+          >
+            Continue <ArrowRight size={18} strokeWidth={2.2} />
+          </button>
+        ) : (
+          <button type="button" onClick={onGenerate} disabled={generating} className={primaryBtn}>
+            {generating ? (
               <>
-                <span className="text-[13.5px] text-text-secondary">
-                  Current program:{" "}
-                  <span className="font-semibold text-text-primary">{existingActive.name}</span>.
-                  Building will replace it.
-                </span>
-                <button
-                  type="button"
-                  onClick={onEditExisting}
-                  className="ml-auto rounded-[10px] border border-primary/40 px-3 py-1.5 text-[13px] font-semibold text-primary-bright transition hover:bg-primary/10"
-                >
-                  Edit current
-                </button>
+                <Loader2 size={18} className="animate-spin" /> Generating your program…
               </>
             ) : (
-              <span className="text-[13.5px] text-text-muted">No active program yet.</span>
+              <>
+                <Sparkles size={18} strokeWidth={2.1} /> Generate program
+              </>
             )}
-          </div>
-
-          {!linked ? (
-            <p className="mt-3 text-[12.5px] text-text-muted">
-              {name} hasn&apos;t linked their FitFo app account, so goals and training history
-              aren&apos;t available yet.
-            </p>
-          ) : null}
-        </>
-      )}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Question(props: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className="mt-0.5 truncate text-[15px] font-semibold text-text-primary">{value}</p>
+    <div>
+      <h3
+        className="text-[17px] font-semibold tracking-[-0.2px] text-text-primary"
+        style={{ fontFamily: "var(--font-display)" }}
+      >
+        {props.title}
+      </h3>
+      {props.subtitle ? (
+        <p className="mt-1 text-[13.5px] text-text-muted">{props.subtitle}</p>
+      ) : null}
+      <div className="mt-3.5">{props.children}</div>
+    </div>
+  );
+}
+
+function ChoiceGrid(props: {
+  options: Choice[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {props.options.map((opt) => {
+        const selected = opt.value === props.value;
+        return (
+          <button
+            key={opt.value || "default"}
+            type="button"
+            onClick={() => props.onChange(opt.value)}
+            className={`flex items-center gap-3 rounded-[14px] border px-4 py-3.5 text-left transition ${
+              selected
+                ? "border-primary/50 bg-primary/10"
+                : "border-border-soft bg-bg hover:border-primary/25"
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14.5px] font-semibold text-text-primary">{opt.label}</span>
+              {opt.hint ? (
+                <span className="block truncate text-[12.5px] text-text-muted">{opt.hint}</span>
+              ) : null}
+            </span>
+            {selected ? <Check size={18} className="shrink-0 text-primary" /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Chips(props: {
+  options: Choice[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {props.options.map((opt) => {
+        const selected = opt.value === props.value;
+        return (
+          <button
+            key={opt.value || "default"}
+            type="button"
+            onClick={() => props.onChange(opt.value)}
+            className={`rounded-full border px-4 py-2 text-[13.5px] font-semibold transition ${
+              selected
+                ? "border-primary/50 bg-primary/15 text-primary-bright"
+                : "border-border-soft bg-bg text-text-secondary hover:border-primary/25 hover:text-text-primary"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1134,32 +681,28 @@ function BuildStep(props: {
   activeWeek: number;
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: Draft) => void) => void;
-  targetLabel: string;
-  editingExisting: boolean;
+  warnings: string[];
   onBack: () => void;
   onReview: () => void;
 }) {
-  const {
-    draft,
-    activeWeek,
-    setActiveWeek,
-    mutate,
-    targetLabel,
-    editingExisting,
-    onBack,
-    onReview,
-  } = props;
+  const { draft, activeWeek, setActiveWeek, mutate, warnings, onBack, onReview } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
 
   return (
     <div className="space-y-5">
-      {editingExisting ? (
-        <div className="flex items-center gap-3 rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
-          <span className="text-primary-bright">✎</span>
-          Editing{" "}
-          <span className="font-semibold text-text-primary">{targetLabel}</span>
-          {"'s active program. Changes go live when you publish."}
+      <div className="flex items-center gap-3 rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
+        <Sparkles size={16} className="shrink-0 text-primary-bright" />
+        FitFo drafted this from your brief. Review and edit anything — then approve it.
+      </div>
+
+      {warnings.length ? (
+        <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-200/90">
+          <ul className="list-disc space-y-1 pl-4">
+            {warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
@@ -1170,6 +713,13 @@ function BuildStep(props: {
           placeholder="Untitled program"
           className="w-full border-none bg-transparent text-[32px] font-semibold tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
           style={{ fontFamily: "var(--font-display)" }}
+        />
+        <textarea
+          value={draft.description}
+          onChange={(e) => mutate((d) => void (d.description = e.target.value))}
+          placeholder="Program description & coaching notes…"
+          rows={3}
+          className="mt-1 w-full resize-none border-none bg-transparent text-[14.5px] leading-relaxed text-text-secondary outline-none placeholder:text-text-muted/60"
         />
       </div>
 
@@ -1377,7 +927,7 @@ function BuildStep(props: {
 
       <div className="flex items-center justify-between gap-3 pt-2">
         <button type="button" onClick={onBack} className={ghostBtn}>
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={16} /> Back to brief
         </button>
         <button type="button" onClick={onReview} className={primaryBtn}>
           Review <ArrowRight size={18} strokeWidth={2.2} />
@@ -1406,6 +956,11 @@ function ReviewStep(props: {
         >
           {draft.name || "Untitled program"}
         </h2>
+        {draft.description.trim() ? (
+          <p className="mt-2 max-w-2xl whitespace-pre-line text-[14.5px] leading-relaxed text-text-secondary">
+            {draft.description}
+          </p>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2.5">
           <SummaryChip>
             <b className="text-text-primary">{totals.weeks}</b> weeks
@@ -1471,7 +1026,7 @@ function ReviewStep(props: {
           <ArrowLeft size={16} /> Back
         </button>
         <button type="button" onClick={onPublish} disabled={saving} className={primaryBtn}>
-          {saving ? "Publishing…" : publishLabel}
+          {saving ? "Saving…" : publishLabel}
           {!saving ? <ArrowRight size={18} strokeWidth={2.2} /> : null}
         </button>
       </div>
@@ -1480,16 +1035,14 @@ function ReviewStep(props: {
 }
 
 function DoneStep(props: {
-  target: "client" | "community";
-  targetLabel: string;
+  communitySize: number;
   name: string;
   bulkResult: BulkAssignResult | null;
   onAnother: () => void;
   onEdit: () => void;
-  onViewPrograms: () => void;
 }) {
-  const { target, targetLabel, name, bulkResult, onAnother, onEdit, onViewPrograms } = props;
-  const isCommunity = target === "community";
+  const { communitySize, name, bulkResult, onAnother, onEdit } = props;
+  const broadcasted = communitySize > 0;
   const sentCount = bulkResult?.assigned_count ?? 0;
   const failedCount = bulkResult?.failed_count ?? 0;
 
@@ -1502,36 +1055,24 @@ function DoneStep(props: {
         className="max-w-lg text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        {isCommunity
+        {broadcasted
           ? `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
-          : `“${name}” is now ${targetLabel}'s active program.`}
+          : `“${name}” is ready to launch.`}
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
-        {isCommunity
+        {broadcasted
           ? `It's live in their apps now and replaced each one's previous active program.${
               failedCount ? ` ${failedCount} couldn't be sent — try again.` : ""
             }`
-          : `${targetLabel} can see it in their app now. It replaced any previously active program.`}
+          : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        {isCommunity ? (
-          <button type="button" onClick={onAnother} className={primaryBtn}>
-            <Plus size={17} /> Send another
-          </button>
-        ) : (
-          <>
-            <button type="button" onClick={onViewPrograms} className={primaryBtn}>
-              View programs
-              <ArrowRight size={18} strokeWidth={2.2} />
-            </button>
-            <button type="button" onClick={onAnother} className={ghostBtn}>
-              <Plus size={17} /> Make another
-            </button>
-            <button type="button" onClick={onEdit} className={ghostBtn}>
-              Keep editing
-            </button>
-          </>
-        )}
+        <button type="button" onClick={onAnother} className={primaryBtn}>
+          <Plus size={17} /> Build another
+        </button>
+        <button type="button" onClick={onEdit} className={ghostBtn}>
+          Keep editing
+        </button>
       </div>
     </div>
   );

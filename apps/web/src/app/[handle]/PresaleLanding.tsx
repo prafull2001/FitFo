@@ -17,6 +17,12 @@ import {
 import { BundledCreators } from "./BundledCreators";
 import type { BundledCreator } from "./creatorBundles";
 import { communityNameFor, type CoachingDuo } from "./coachingDuos";
+import {
+  CountryPicker,
+  countryByCode,
+  isValidE164,
+  toE164,
+} from "@/components/coaching/phoneInput";
 
 export type PresaleLandingProps = {
   handle: string;
@@ -144,6 +150,7 @@ export function PresaleLanding({
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [countryCode, setCountryCode] = useState("US");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -222,8 +229,9 @@ export function PresaleLanding({
       setError("Enter your name.");
       return;
     }
-    if (phone.trim().length < 7) {
-      setError("Enter a valid phone number.");
+    const e164 = toE164(phone, countryByCode(countryCode).dial);
+    if (!isValidE164(e164)) {
+      setError("Enter a valid phone number with area code.");
       return;
     }
     setStatus("loading");
@@ -232,7 +240,7 @@ export function PresaleLanding({
       await joinPresale({
         handle,
         name: name.trim(),
-        phone: phone.trim(),
+        phone: e164,
         source: "storefront",
       });
       track("presale_phone_submitted", {
@@ -467,12 +475,14 @@ export function PresaleLanding({
             brandName={brandName}
             name={name}
             phone={phone}
+            countryCode={countryCode}
             status={status}
             error={error}
             launchWhen={launchWhen}
             founding={founding}
             onName={setName}
             onPhone={setPhone}
+            onCountry={setCountryCode}
             onSubmit={onSubmit}
             onClose={closeModal}
           />
@@ -543,27 +553,33 @@ function PresaleModal({
   brandName,
   name,
   phone,
+  countryCode,
   status,
   error,
   launchWhen,
   founding,
   onName,
   onPhone,
+  onCountry,
   onSubmit,
   onClose,
 }: {
   brandName: string;
   name: string;
   phone: string;
+  countryCode: string;
   status: "idle" | "loading" | "done";
   error: string | null;
   launchWhen: string | null;
   founding: string | null;
   onName: (v: string) => void;
   onPhone: (v: string) => void;
+  onCountry: (v: string) => void;
   onSubmit: (e: FormEvent) => void;
   onClose: () => void;
 }) {
+  const [countryOpen, setCountryOpen] = useState(false);
+  const country = countryByCode(countryCode);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm sm:p-6"
@@ -610,15 +626,30 @@ function PresaleModal({
             autoFocus
             className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
           />
-          <input
-            value={phone}
-            onChange={(e) => onPhone(e.target.value)}
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="Phone number"
-            required
-            className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
-          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setCountryOpen(true)}
+              aria-haspopup="dialog"
+              aria-label={`Country: ${country.name} (+${country.dial})`}
+              className="flex h-[52px] shrink-0 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-muted px-3.5 text-[15px] text-text-primary outline-none transition hover:bg-white/[0.06] focus:border-primary"
+            >
+              <span className="text-[17px] leading-none">{country.flag}</span>
+              <span className="font-medium">+{country.dial}</span>
+              <span aria-hidden className="text-[9px] text-text-muted">
+                ▼
+              </span>
+            </button>
+            <input
+              value={phone}
+              onChange={(e) => onPhone(e.target.value)}
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="Phone number"
+              required
+              className="h-[52px] w-full flex-1 rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+            />
+          </div>
 
           {error ? <p className="text-[13px] text-red-400">{error}</p> : null}
 
@@ -652,6 +683,17 @@ function PresaleModal({
           </p>
         </form>
       </div>
+
+      {countryOpen ? (
+        <CountryPicker
+          selected={country}
+          onSelect={(code) => {
+            onCountry(code);
+            setCountryOpen(false);
+          }}
+          onClose={() => setCountryOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

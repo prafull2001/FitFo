@@ -2,8 +2,10 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from app.services import fitfo_pro_access
+from tests.coaching_fakes import FakeSupabase
 
 
 class FitfoProBypassTests(unittest.TestCase):
@@ -77,6 +79,146 @@ class FitfoProBypassTests(unittest.TestCase):
             "creator_code_trial_expires_at": "2020-01-01T00:00:00Z",
         }
         self.assertFalse(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
+
+    def test_active_coaching_entitlement_grants_bypass(self) -> None:
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "client-1",
+                        "access_active": True,
+                    }
+                ]
+            }
+        )
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", return_value=db
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertTrue(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+            self.assertTrue(
+                fitfo_pro_access.profile_has_fitfo_pro_bypass(profile)
+            )
+            self.assertTrue(
+                fitfo_pro_access.embed_fitfo_pro_bypass(profile)["fitfo_pro_bypass"]
+            )
+
+    def test_inactive_coaching_entitlement_does_not_grant_bypass(self) -> None:
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "client-1",
+                        "access_active": False,
+                    }
+                ]
+            }
+        )
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", return_value=db
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertFalse(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+            self.assertFalse(
+                fitfo_pro_access.profile_has_fitfo_pro_bypass(profile)
+            )
+
+    def test_cancelled_member_keeps_pro_until_period_end(self) -> None:
+        # Cancelled (access_active off) but the paid period hasn't ended yet:
+        # Pro stays on through the month they already paid for.
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "client-1",
+                        "access_active": False,
+                        "status": "cancelled",
+                        "cancel_at_period_end": True,
+                        "current_period_end": "2999-01-01T00:00:00Z",
+                    }
+                ]
+            }
+        )
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", return_value=db
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertTrue(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+            self.assertTrue(
+                fitfo_pro_access.profile_has_fitfo_pro_bypass(profile)
+            )
+
+    def test_cancelled_member_loses_pro_after_period_end(self) -> None:
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "client-1",
+                        "access_active": False,
+                        "status": "cancelled",
+                        "cancel_at_period_end": True,
+                        "current_period_end": "2020-01-01T00:00:00Z",
+                    }
+                ]
+            }
+        )
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", return_value=db
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertFalse(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+
+    def test_past_due_member_does_not_get_grace_window(self) -> None:
+        # Failed payment: no cancel_at_period_end, so no "finish the month" grace
+        # even if a stale period_end is still in the future.
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "client-1",
+                        "access_active": False,
+                        "status": "past_due",
+                        "cancel_at_period_end": False,
+                        "current_period_end": "2999-01-01T00:00:00Z",
+                    }
+                ]
+            }
+        )
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", return_value=db
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertFalse(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+
+    def test_coaching_lookup_failure_is_non_fatal(self) -> None:
+        def _boom() -> None:
+            raise RuntimeError("coaching store unavailable")
+
+        with patch(
+            "app.services.coaching_db.get_coaching_supabase", side_effect=_boom
+        ):
+            profile = {"id": "client-1", "email": None, "phone": None}
+            self.assertFalse(
+                fitfo_pro_access.profile_has_active_coaching_entitlement(profile)
+            )
+            self.assertFalse(
+                fitfo_pro_access.profile_has_fitfo_pro_bypass(profile)
+            )
 
 
 if __name__ == "__main__":

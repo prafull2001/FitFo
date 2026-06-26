@@ -7,7 +7,7 @@ resolve the linked coaching data and accept the client's write-backs.
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -126,6 +126,27 @@ def claim_coaching(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not claim code: {exc}") from exc
+
+
+@router.get("/claim/preview")
+def preview_claim_code(
+    code: str = Query(..., min_length=1, max_length=64),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Look up a claim code and return the coach/community it links to, WITHOUT
+    redeeming it. Lets onboarding confirm who the user is joining before claim."""
+    try:
+        return coaching_client.preview_claim_code(profile_id, code)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="code_required")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="invalid_code")
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="code_already_claimed")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not preview code: {exc}") from exc
 
 
 @router.post("/workout-complete")

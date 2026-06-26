@@ -307,6 +307,41 @@ def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
+    """Resolve a claim code to the coach/community it links to, WITHOUT claiming.
+
+    Used by mobile onboarding so the user can confirm who they're joining before
+    redeeming. Raises the same errors as :func:`claim_entitlement`.
+    """
+    normalized = (code or "").strip().upper().replace("-", "").replace(" ", "")
+    if not normalized:
+        raise ValueError("code_required")
+
+    supa = get_coaching_supabase()
+    ent = (
+        supa.table("coaching_entitlements")
+        .select("id, coach_id, profile_id, access_active, status")
+        .eq("claim_code", normalized)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not ent:
+        raise LookupError("invalid_code")
+    entitlement = ent[0]
+
+    existing_profile = entitlement.get("profile_id")
+    already_mine = bool(existing_profile) and existing_profile == profile_id
+    if existing_profile and not already_mine:
+        raise PermissionError("code_already_claimed")
+
+    return {
+        "coach": _coach_public(entitlement.get("coach_id")),
+        "already_claimed_by_me": already_mine,
+        "status": entitlement.get("status"),
+    }
+
+
 def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     """Redeem a claim code: attach the entitlement to this FitFo profile and
     create/link the coach's roster row (coaching_clients). Idempotent for the

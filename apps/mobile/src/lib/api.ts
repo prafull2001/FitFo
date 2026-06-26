@@ -1396,25 +1396,31 @@ export async function getCoachingCoaches(): Promise<CoachingCoachesResponse> {
   return request<CoachingCoachesResponse>("/coaching/coaches");
 }
 
-export interface CoachStorefrontApi {
-  coach_id: string;
-  handle: string | null;
-  brand_name: string | null;
-  name: string | null;
-  public_profile?: { profile_photo_url?: string | null } & Record<string, unknown>;
-  share_photo_url?: string | null;
+export interface CoachClaimPreview {
+  coach: {
+    id: string;
+    name: string | null;
+    handle: string | null;
+    brand_name: string | null;
+    photo_url: string | null;
+    bio: string | null;
+  } | null;
+  already_claimed_by_me: boolean;
+  status: string | null;
 }
 
 /**
- * Public storefront for a coach/community handle (the same payload that powers
- * fitfo.app/<handle>). Used to show who a new user is joining during invite-led
- * onboarding, before they've authenticated. No auth required.
+ * Resolve an access (claim) code to the coach/community it links to, WITHOUT
+ * redeeming it. Lets onboarding confirm who the user is joining before they
+ * claim. Requires the FitFo profile token.
  */
-export async function getCoachStorefront(
-  handle: string,
-): Promise<CoachStorefrontApi> {
-  return request<CoachStorefrontApi>(
-    `/coaching/storefront/${encodeURIComponent(handle)}`,
+export async function getCoachClaimPreview(
+  accessToken: string,
+  code: string,
+): Promise<CoachClaimPreview> {
+  return request<CoachClaimPreview>(
+    `/coaching/client/claim/preview?code=${encodeURIComponent(code)}`,
+    { accessToken },
   );
 }
 

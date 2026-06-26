@@ -39,7 +39,7 @@ const FALLBACK_ANNUAL_PRICE = "$39.99";
 const FALLBACK_MONTHLY_PRICE = "$5.99";
 
 const BENEFITS: ReadonlyArray<string> = [
-  "Import workouts from TikTok & Instagram in seconds",
+  "Import workouts from TikTok & Instagram",
   "Auto-structured routines with sets, reps, and rest",
   "AI coach that guides every session",
   "Track real progress over time, not folders of clips",
@@ -71,6 +71,11 @@ interface PaywallScreenProps {
   onUnlocked: () => void;
   /** Returns to the required onboarding / trial explainer before checkout. */
   onBackToOnboarding?: () => void;
+  /**
+   * Contextual headline/subtitle when the paywall is opened from a soft gate
+   * (e.g. hitting a free cap). Falls back to the default pitch when omitted.
+   */
+  reason?: { title: string; subtitle: string } | null;
   themeMode?: ThemeMode;
 }
 
@@ -145,6 +150,7 @@ export function PaywallScreen({
   onPurchasePackage,
   onRestorePurchases,
   onUnlocked,
+  reason = null,
   themeMode = "dark",
 }: PaywallScreenProps) {
   const posthog = usePostHog();
@@ -604,10 +610,19 @@ export function PaywallScreen({
           />
         </View>
         <Text style={styles.eyebrow}>Fitfo Pro</Text>
-        <Text style={styles.title}>Unlock Fitfo</Text>
+        <Text style={styles.title}>{reason?.title ?? "Do more with Pro"}</Text>
         <Text style={styles.subtitle}>
-          Turn TikToks into structured workouts you actually train.
+          {reason?.subtitle ??
+            "Fitfo is free to use, always. Pro just unlocks the power features below."}
         </Text>
+        <View style={styles.freePill}>
+          <Ionicons
+            color={theme.colors.primary}
+            name="checkmark-circle"
+            size={13}
+          />
+          <Text style={styles.freePillText}>Free to use · Pro is optional</Text>
+        </View>
       </View>
 
       <View style={styles.benefitList}>
@@ -926,6 +941,26 @@ export function PaywallScreen({
         <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
       ) : null}
 
+      {onBackToOnboarding ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Keep using Fitfo free"
+          disabled={busy}
+          onPress={() => {
+            posthog.capture("paywall_continue_free");
+            onBackToOnboarding();
+          }}
+          style={({ pressed }) => [
+            styles.continueFree,
+            pressed ? styles.continueFreePressed : null,
+          ]}
+        >
+          <Text style={styles.continueFreeText}>
+            Not now, keep using Fitfo free
+          </Text>
+        </Pressable>
+      ) : null}
+
       <View style={styles.footerRow}>
         <Pressable
           accessibilityRole="link"
@@ -1058,6 +1093,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "600",
       textAlign: "center",
       maxWidth: 320,
+    },
+    freePill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginTop: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.30)"
+          : "rgba(71, 88, 240, 0.24)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.10)"
+          : "rgba(71, 88, 240, 0.08)",
+    },
+    freePillText: {
+      color: theme.colors.textPrimary,
+      fontSize: 11.5,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
     },
     benefitList: {
       gap: 8,
@@ -1423,6 +1484,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       lineHeight: 16,
       textAlign: "center",
+    },
+    continueFree: {
+      marginTop: 10,
+      minHeight: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : "rgba(18, 25, 48, 0.04)",
+    },
+    continueFreePressed: {
+      opacity: 0.75,
+    },
+    continueFreeText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     footerRow: {
       flexDirection: "row",

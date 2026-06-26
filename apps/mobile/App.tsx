@@ -64,6 +64,7 @@ import {
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
+import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
 import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
 import { WelcomeBackModal } from "./src/components/WelcomeBackModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
@@ -102,7 +103,6 @@ import {
   readPendingIngestJob,
   writePendingIngestJob,
 } from "./src/lib/ingestJobStorage";
-import { getStoredThemeMode, storeThemeMode } from "./src/lib/themeStorage";
 import {
   getStoredMeasurementUnit,
   storeMeasurementUnit,
@@ -275,9 +275,11 @@ import { RecoveryMapScreen } from "./src/screens/RecoveryMapScreen";
 import { LogsScreen } from "./src/screens/LogsScreen";
 import { OtpVerificationScreen } from "./src/screens/OtpVerificationScreen";
 import { PaywallScreen } from "./src/screens/PaywallScreen";
+import { EntitlementsProvider } from "./src/context/EntitlementsContext";
 import { ViewPlansScreen } from "./src/screens/ViewPlansScreen";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
+import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
 import { FitnessProfileScreen } from "./src/screens/FitnessProfileScreen";
 import { V2MigrationScreen } from "./src/screens/V2MigrationScreen";
@@ -500,9 +502,69 @@ interface ScheduledConfirmationState {
   origin: "share" | "manual";
 }
 
-const AUTH_LANDING_AUTH_INDEX = 11;
+const AUTH_LANDING_AUTH_INDEX = 5;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
+
+/**
+ * Contextual copy for the Fitfo Pro upgrade sheet. In the freemium model we
+ * never hard-wall the app; instead we surface this sheet at high-intent moments
+ * (hitting a free cap, reaching for a Pro-only feature). Leading with the
+ * specific reason converts far better than a generic pitch, so every soft gate
+ * passes a key here. `generic` is the catch-all fallback.
+ */
+type UpgradePromptKey =
+  | "generic"
+  | "import_limit"
+  | "save_limit"
+  | "schedule_limit"
+  | "program_generation"
+  | "ai_coach"
+  | "history"
+  | "full_program"
+  | "sample_workout";
+
+const UPGRADE_PROMPTS: Record<
+  UpgradePromptKey,
+  { title: string; subtitle: string }
+> = {
+  generic: {
+    title: "Unlock Fitfo Pro",
+    subtitle: "Your full performance OS — unlimited imports, AI coaching, and your complete history.",
+  },
+  import_limit: {
+    title: "You're out of free imports",
+    subtitle: "You've used your free imports this month. Go Pro for unlimited TikTok & Instagram imports.",
+  },
+  save_limit: {
+    title: "Your free library is full",
+    subtitle: "Free saves only so many workouts. Go Pro to build an unlimited library.",
+  },
+  schedule_limit: {
+    title: "Plan your whole week",
+    subtitle: "Free covers one active plan. Go Pro to schedule multiple programs and a full calendar.",
+  },
+  program_generation: {
+    title: "Generate full programs",
+    subtitle: "Turn your style into multi-week programming. Pro builds it, adapts it, and keeps it on track.",
+  },
+  ai_coach: {
+    title: "Keep coaching, unlimited",
+    subtitle: "You've used your free AI coach messages. Go Pro for unlimited coaching, every session.",
+  },
+  history: {
+    title: "See your full progress",
+    subtitle: "Free shows your recent history. Go Pro for complete history, strength charts, and trends.",
+  },
+  full_program: {
+    title: "Unlock the full program",
+    subtitle: "Free gives you a preview. Go Pro to unlock every week, every session, and follow the whole plan.",
+  },
+  sample_workout: {
+    title: "You've tried your free workout",
+    subtitle: "Free includes one sample session. Go Pro to train every workout, every day.",
+  },
+};
 
 function waitForAddWorkoutModalDismissal() {
   return new Promise<void>((resolve) => {
@@ -517,6 +579,7 @@ function isLiveWorkoutDeepLink(rawUrl: string | null | undefined): boolean {
     normalized.startsWith("fitfo:///workout/live")
   );
 }
+
 
 function getOnboardingReviewPayload(
   profile: UserProfile | null,
@@ -621,7 +684,8 @@ export default function App() {
   const splashLogoSize = Math.round(
     Math.min(176, Math.max(120, windowWidth * 0.38)),
   );
-  const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
+  // Fitfo is dark-only. The mode stays fixed so colors are consistent app-wide.
+  const themeMode: ThemeMode = "dark";
   // Measurement-unit preference is hydrated from AsyncStorage on launch (set
   // during onboarding's height/weight step) and threaded into the workout flow
   // so the set-card weight input shows kg vs lb correctly for the user.
@@ -683,18 +747,6 @@ export default function App() {
     // brand moment doesn't flash by even when auth restore is instant.
     const timeout = setTimeout(() => setIsMinSplashDone(true), 2000);
     return () => clearTimeout(timeout);
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void getStoredThemeMode().then((stored) => {
-      if (alive && stored) {
-        setThemeMode(stored);
-      }
-    });
-    return () => {
-      alive = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -789,10 +841,6 @@ export default function App() {
     };
   }, []);
 
-  const handleThemeModeChange = useCallback((mode: ThemeMode) => {
-    setThemeMode(mode);
-    void storeThemeMode(mode);
-  }, []);
   const [isResendingOtp, setIsResendingOtp] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("saved");
   const hubPreviousTabRef = useRef<AppTab>("saved");
@@ -803,6 +851,16 @@ export default function App() {
   const [isReferralsVisible, setIsReferralsVisible] = useState(false);
   // Invite code captured at signup, redeemed once the new account has a token.
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(null);
+  // After a new signup finishes onboarding we surface the "Join your community"
+  // step, where the user enters the access code their coach DM'd them.
+  const [pendingCommunityJoin, setPendingCommunityJoin] = useState(false);
+  const [isClaimingCommunity, setIsClaimingCommunity] = useState(false);
+  // After joining a coach's community, confirm the Fitfo Pro grant. Holds the
+  // coach name for the confirmation copy; null means the modal is hidden.
+  const [coachProUnlock, setCoachProUnlock] = useState<{
+    coachName: string | null;
+  } | null>(null);
+  const [communityJoinError, setCommunityJoinError] = useState<string | null>(null);
   const [inboxNotifications, setInboxNotifications] = useState<InboxNotification[]>(
     [],
   );
@@ -901,6 +959,10 @@ export default function App() {
   } | null>(null);
   const [isRemovingSavedWorkout, setIsRemovingSavedWorkout] = useState(false);
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
+  // Which soft gate opened the upgrade sheet, so the paywall can lead with
+  // context ("You've hit your free limit") instead of a generic pitch.
+  const [upgradePromptKey, setUpgradePromptKey] =
+    useState<UpgradePromptKey>("generic");
   const [isCustomProgramBuilderVisible, setIsCustomProgramBuilderVisible] =
     useState(false);
   const [isCustomProgramVisible, setIsCustomProgramVisible] = useState(false);
@@ -1157,7 +1219,10 @@ export default function App() {
     isAccountBillingBypass ||
     isServerProBypass ||
     revenueCat.hasPro;
-  const hasAppAccess = hasProAccess;
+  // Freemium: `hasProAccess` / `hasBillingAccess` mean "this user pays for Fitfo
+  // Pro" and gate premium features. They no longer gate the app itself — that is
+  // `hasAppAccess` below, which is true for anyone who finished onboarding.
+  const isPro = hasProAccess;
   const hasBillingAccess = hasProAccess;
   const activationAnalyticsContext = useMemo(
     () => ({
@@ -1173,6 +1238,17 @@ export default function App() {
   const needsUsername = Boolean(
     currentUser && userPastOnboarding && !currentUser.username?.trim(),
   );
+  // Freemium: a user can tap "keep using Fitfo free" on the Pro screen to enter
+  // the app without paying, so the Pro page never traps them. Persisted per user.
+  const [freeAppAccessGranted, setFreeAppAccessGranted] = useState(false);
+  // Freemium gate: the app is free to use once a user finishes onboarding and
+  // picks a username (or explicitly continues free). Fitfo Pro is sold via
+  // contextual upgrade prompts, not a hard wall, so this is decoupled from
+  // `hasProAccess`.
+  const hasAppAccess =
+    Boolean(currentUser) &&
+    (userPastOnboarding || freeAppAccessGranted) &&
+    !needsUsername;
   // One-time v2 welcome + missing-info wizard for pre-v2 users. Gated by the
   // hydrated state machine (not live profile fields) and suppressed during the
   // brand-new signup flow.
@@ -1271,6 +1347,44 @@ export default function App() {
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
 
+  const freeAccessStorageKey = currentUser?.id
+    ? `@fitfo:free-access-granted:v1:${currentUser.id}`
+    : null;
+
+  // Hydrate the "continued free" grant so the Pro gate doesn't replay on every
+  // relaunch once a user has chosen to skip into the free app.
+  useEffect(() => {
+    if (!freeAccessStorageKey) {
+      setFreeAppAccessGranted(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const flag = await AsyncStorage.getItem(freeAccessStorageKey);
+        if (!cancelled) {
+          setFreeAppAccessGranted(flag === "1");
+        }
+      } catch {
+        if (!cancelled) {
+          setFreeAppAccessGranted(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [freeAccessStorageKey]);
+
+  // "Keep using Fitfo free" on the Pro screen: enter the app without paying.
+  const handleContinueFree = useCallback(() => {
+    setFreeAppAccessGranted(true);
+    if (freeAccessStorageKey) {
+      void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
+    }
+    posthog.capture("paywall_continue_free_to_app");
+  }, [freeAccessStorageKey, posthog]);
+
   const handleCreatorPassRedeemed = useCallback(async () => {
     if (!accessToken?.trim()) {
       return;
@@ -1279,9 +1393,23 @@ export default function App() {
     setCurrentUser(response.profile);
   }, [accessToken]);
 
-  const openUpgradePrompt = useCallback((_message?: string) => {
-    setIsUpgradePaywallVisible(true);
-  }, []);
+  /**
+   * Open the contextual Fitfo Pro upgrade sheet. Pass the soft gate that
+   * triggered it so the paywall can lead with the right reason. No-ops for
+   * users who already have Pro (nothing to upsell). Instrumented so we can see
+   * which gates actually drive conversion and tune the free caps from data.
+   */
+  const openUpgradePrompt = useCallback(
+    (key: UpgradePromptKey = "generic") => {
+      if (isPro) {
+        return;
+      }
+      setUpgradePromptKey(key);
+      setIsUpgradePaywallVisible(true);
+      posthog.capture("upgrade_prompt_shown", { reason: key });
+    },
+    [isPro],
+  );
 
   const handleDismissPostPaywallWelcome = useCallback(async () => {
     const userId = currentUser?.id;
@@ -2072,16 +2200,83 @@ export default function App() {
     [accessToken, loadCoachingMe],
   );
 
+  // Joining a coach's community grants Fitfo Pro for the life of the
+  // entitlement (server-computed). Refresh the profile so `fitfo_pro_bypass`
+  // flips on right away and the app unlocks Pro without waiting for relaunch.
+  const refreshProfileAfterClaim = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+    try {
+      const response = await getCurrentUser(accessToken);
+      setCurrentUser(response.profile);
+      await storeAuthSession(accessToken, response.profile);
+    } catch {
+      // Non-fatal: the grant still applies on the next profile refresh.
+    }
+  }, [accessToken]);
+
   const handleClaimCoachingCode = useCallback(
     async (code: string) => {
       if (!accessToken) {
         return;
       }
-      await claimCoaching(accessToken, code);
+      const result = await claimCoaching(accessToken, code);
       void loadCoachingMe(accessToken);
+      void refreshProfileAfterClaim();
+      setCoachProUnlock({
+        coachName:
+          result?.coach?.brand_name || result?.coach?.name || null,
+      });
     },
-    [accessToken, loadCoachingMe],
+    [accessToken, loadCoachingMe, refreshProfileAfterClaim],
   );
+
+  // Onboarding "Join your community" step: redeem the access code the coach DM'd
+  // the user, link them to the community, then drop into the app.
+  const handleClaimCommunityCode = useCallback(
+    async (code: string) => {
+      if (!accessToken || isClaimingCommunity) {
+        return;
+      }
+      setIsClaimingCommunity(true);
+      setCommunityJoinError(null);
+      try {
+        const result = await claimCoaching(accessToken, code);
+        posthog.capture("coaching_community_claimed", {
+          user_id: currentUser?.id,
+          source: "onboarding",
+        });
+        void loadCoachingMe(accessToken);
+        await refreshProfileAfterClaim();
+        setPendingCommunityJoin(false);
+        setCoachProUnlock({
+          coachName:
+            result?.coach?.brand_name || result?.coach?.name || null,
+        });
+      } catch (error) {
+        setCommunityJoinError(
+          error instanceof Error
+            ? error.message
+            : "Couldn't join with that code. Try again.",
+        );
+      } finally {
+        setIsClaimingCommunity(false);
+      }
+    },
+    [
+      accessToken,
+      currentUser?.id,
+      isClaimingCommunity,
+      loadCoachingMe,
+      refreshProfileAfterClaim,
+    ],
+  );
+
+  const handleSkipCommunityJoin = useCallback(() => {
+    setCommunityJoinError(null);
+    setPendingCommunityJoin(false);
+  }, []);
 
   const handleOpenComposer = useCallback(
     (
@@ -2252,6 +2447,13 @@ export default function App() {
         }
       }
       setProposedUsername(null);
+
+      // New signups land on the "Join your community" step next, where they
+      // enter the access code their coach DM'd them (the core flow).
+      if (isInitialOnboarding) {
+        setPendingCommunityJoin(true);
+      }
+
       return finalProfile;
     },
     [authLandingOnboardingPayload, loadBodyWeightEntries, proposedUsername],
@@ -3028,7 +3230,7 @@ export default function App() {
         scheduleAddWorkoutCleanup();
       } catch (error) {
         if (error instanceof ApiError && error.status === 402) {
-          openUpgradePrompt(error.message);
+          openUpgradePrompt("schedule_limit");
           return;
         }
         setSubmitError(
@@ -3104,7 +3306,7 @@ export default function App() {
       scheduleAddWorkoutCleanup();
     } catch (error) {
       if (error instanceof ApiError && error.status === 402) {
-        openUpgradePrompt(error.message);
+        openUpgradePrompt("save_limit");
         return;
       }
       setSubmitError(
@@ -3833,7 +4035,7 @@ export default function App() {
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 402) {
-          openUpgradePrompt(error.message);
+          openUpgradePrompt("schedule_limit");
           return;
         }
         const message =
@@ -5342,7 +5544,6 @@ export default function App() {
     };
   }, [activeSession, handleResumeActiveWorkout]);
 
-
   const handleUpdateFullName = useCallback(
     async (fullName: string) => {
       const trimmed = fullName.trim();
@@ -5867,7 +6068,6 @@ export default function App() {
           onLogout={handleLogout}
           onDeleteAccount={handleDeleteAccount}
           onManageSubscription={handleManageSubscription}
-          onThemeModeChange={handleThemeModeChange}
           onEditOnboarding={() => setIsFitnessProfileVisible(true)}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
@@ -6427,6 +6627,11 @@ export default function App() {
     >
     <SafeAreaProvider>
     <GestureHandlerRootView style={styles.flexRoot}>
+    <EntitlementsProvider
+      isPro={isPro}
+      userId={currentUser?.id ?? null}
+      onPromptUpgrade={(key) => openUpgradePrompt(key as UpgradePromptKey)}
+    >
       <SafeAreaView style={styles.safeArea}>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
@@ -6487,7 +6692,6 @@ export default function App() {
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
               onProposedUsernameChange={setProposedUsername}
               onSelectMode={handleSelectModeFromOnboardingReview}
-              onThemeModeChange={handleThemeModeChange}
               onUnitSystemChange={handleUnitSystemChange}
               themeMode={themeMode}
             />
@@ -6520,7 +6724,20 @@ export default function App() {
               onSubmit={handleSaveUsername}
               themeMode={themeMode}
             />
-          ) : isBillingCheckPending ? (
+          ) : pendingCommunityJoin ? (
+            <JoinCommunityScreen
+              accessToken={accessToken}
+              error={communityJoinError}
+              isSubmitting={isClaimingCommunity}
+              onClaim={handleClaimCommunityCode}
+              onSkip={handleSkipCommunityJoin}
+              themeMode={themeMode}
+            />
+          ) : isBillingCheckPending && !hasAppAccess ? (
+            // Freemium: the app is free once onboarded, so this billing-check
+            // splash and the paywall branch below are inert for normal users
+            // (`hasAppAccess` is true here). They remain wired so Pro can still
+            // be surfaced as a pushed upsell rather than a hard wall.
             <View style={styles.loadingScreen}>
               <FitfoLoadingAnimation
                 caption="checking access"
@@ -6563,6 +6780,7 @@ export default function App() {
                 accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
+                onBackToOnboarding={handleContinueFree}
                 onCreatorPassRedeemed={handleCreatorPassRedeemed}
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
@@ -6745,7 +6963,6 @@ export default function App() {
             onLogin={handleLogin}
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
             onProposedUsernameChange={setProposedUsername}
-            onThemeModeChange={handleThemeModeChange}
             onUnitSystemChange={handleUnitSystemChange}
             onSelectMode={(mode) => {
               setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
@@ -6936,12 +7153,26 @@ export default function App() {
         onCreateWorkout={handleOpenAddWorkout}
       />
 
+      <CoachProUnlockedModal
+        themeMode={themeMode}
+        visible={coachProUnlock != null}
+        coachName={coachProUnlock?.coachName}
+        onDismiss={() => setCoachProUnlock(null)}
+      />
+
       {isUpgradePaywallVisible ? (
         <View style={styles.upgradePaywallOverlay}>
           <PaywallScreen
             accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
+            reason={UPGRADE_PROMPTS[upgradePromptKey]}
+            onBackToOnboarding={() => {
+              setIsUpgradePaywallVisible(false);
+              posthog.capture("upgrade_prompt_dismissed", {
+                reason: upgradePromptKey,
+              });
+            }}
             onCreatorPassRedeemed={handleCreatorPassRedeemed}
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
@@ -6976,6 +7207,7 @@ export default function App() {
         warnings={voiceWorkoutCreatedWarnings ?? []}
       />
     </SafeAreaView>
+    </EntitlementsProvider>
     </GestureHandlerRootView>
     </SafeAreaProvider>
     </PostHogProvider>
