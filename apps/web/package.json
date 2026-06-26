@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "generate:assets": "node scripts/generate-og.cjs"
+    "generate:assets": "node scripts/generate-og.cjs && node scripts/generate-og-jacob-nuno.cjs"
   },
   "dependencies": {
     "@fitfo/coach-profile": "workspace:*",
