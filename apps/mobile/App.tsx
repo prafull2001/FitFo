@@ -408,7 +408,7 @@ function buildScheduleWorkoutOptions(
   initialTarget: ScheduleWorkoutTarget,
 ): ScheduleWorkoutTarget[] {
   const fromSaved = savedWorkouts
-    .filter((routine) => !isManualWorkoutInProgress(routine.badgeLabel))
+    .filter((routine) => !isManualWorkoutInProgress(routine))
     .map(buildScheduleTargetFromSavedRoutine);
 
   const initialIndex = fromSaved.findIndex(
@@ -2244,7 +2244,7 @@ export default function App() {
       try {
         const result = await claimCoaching(accessToken, code);
         posthog.capture("coaching_community_claimed", {
-          user_id: currentUser?.id,
+          user_id: currentUser?.id ?? null,
           source: "onboarding",
         });
         void loadCoachingMe(accessToken);
@@ -3352,11 +3352,14 @@ export default function App() {
 
   const handleManageSubscription = useCallback(async (): Promise<boolean> => {
     if (!revenueCat.hasPro) {
-      return proceedToCustomerCenter();
+      // Free users have no subscription to manage — open the paywall so they can
+      // upgrade. The paywall has a back control to return here if they decline.
+      openUpgradePrompt("generic");
+      return true;
     }
     setIsManageProMenuVisible(true);
     return true;
-  }, [proceedToCustomerCenter, revenueCat.hasPro]);
+  }, [openUpgradePrompt, revenueCat.hasPro]);
 
   const handleManageProMenuSelect = useCallback((action: ManageProMenuAction) => {
     setIsManageProMenuVisible(false);

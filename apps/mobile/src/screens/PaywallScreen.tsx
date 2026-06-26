@@ -594,7 +594,7 @@ export function PaywallScreen({
       {onBackToOnboarding ? (
         <View style={styles.topBar}>
           <Pressable
-            accessibilityLabel="Back to onboarding"
+            accessibilityLabel="Go back"
             accessibilityRole="button"
             hitSlop={8}
             onPress={onBackToOnboarding}
@@ -603,7 +603,7 @@ export function PaywallScreen({
               pressed ? styles.closeButtonPressed : null,
             ]}
           >
-            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+            <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
           </Pressable>
         </View>
       ) : null}
