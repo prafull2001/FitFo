@@ -522,8 +522,8 @@ export function CoachDashboard() {
                   <p id="coach-profile-menu-title" className="truncate text-sm font-semibold text-text-primary">
                     {(coach?.name as string) || coachName}
                   </p>
-                  {(coach?.email as string) ? (
-                    <p className="truncate text-xs text-text-muted">{coach.email as string}</p>
+                  {typeof coach?.email === "string" && coach.email ? (
+                    <p className="truncate text-xs text-text-muted">{coach.email}</p>
                   ) : null}
                 </div>
               </div>
