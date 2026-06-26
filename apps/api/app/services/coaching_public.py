@@ -840,6 +840,9 @@ def start_2on1_presale_checkout(
         "phone": cleaned_phone,
         "source": (source or "").strip() or "jacob-and-nuno",
         "name": (name or "").strip(),
+        # Email is set client-side via Checkout.updateEmail — do NOT pass
+        # customer_email on the Session or Stripe rejects a second update.
+        "buyer_email": cleaned_email,
     }
     base = stripe_billing.public_web_url()
     slug = (source or "").strip() or "jacob-and-nuno"
@@ -857,7 +860,7 @@ def start_2on1_presale_checkout(
             "currency": "usd",
             "name": "2:1 Coaching Application — Jacob & Nuno",
         },
-        customer_email=cleaned_email,
+        customer_email=None,
         success_url=return_url,
         cancel_url=cancel_url,
         return_url=return_url,
@@ -890,7 +893,7 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
 
     email = (session.get("customer_details") or {}).get("email") or session.get(
         "customer_email"
-    )
+    ) or metadata.get("buyer_email")
     cleaned_email = str(email).strip().lower() if email else None
     name = (metadata.get("name") or "").strip() or None
     source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
