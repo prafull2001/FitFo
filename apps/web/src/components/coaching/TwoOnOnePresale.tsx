@@ -104,10 +104,7 @@ function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
   if (!stats) return null;
   const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
   return (
-    <div
-      className="fo-2o1-rise mt-6 w-full max-w-[280px]"
-      style={{ animationDelay: "0.14s" }}
-    >
+    <div className="fo-2o1-rise w-full max-w-[280px]" style={{ animationDelay: "0.14s" }}>
       <div
         className="rounded-2xl px-5 py-4 text-center"
         style={{
@@ -385,7 +382,7 @@ function StepItem({
   return (
     <li
       ref={ref}
-      className={`fo-reveal relative flex gap-4 pb-7 last:pb-0${inView ? " is-in" : ""}`}
+      className={`fo-reveal relative flex gap-4 pb-8 last:pb-0${inView ? " is-in" : ""}`}
       style={{ transitionDelay: `${index * 0.1}s` }}
     >
       <span
@@ -499,7 +496,7 @@ export function TwoOnOnePresale({
 
       {/* NAV: centered logo */}
       <header className="absolute inset-x-0 top-0 z-30">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-8 py-6">
+        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-6 py-5 sm:px-8">
           <Link
             href="/coaching"
             aria-label="FitFo coaching home"
@@ -528,43 +525,49 @@ export function TwoOnOnePresale({
         </div>
       </header>
 
-      {/* HERO */}
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-[1080px] flex-col items-center justify-center px-6 pb-[64px] pt-[68px] text-center">
-        <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
-          <span
-            className="h-2 w-2 rounded-full bg-[#ff6a2c]"
-            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-          />
-          Presale now open
-        </span>
+      <div className="relative z-10 mx-auto w-full max-w-[640px] px-5 pb-40 pt-[72px] sm:px-6 sm:pt-20">
+        {/* HERO */}
+        <section className="flex flex-col items-center text-center">
+          <div className="flex flex-col items-center gap-4">
+            <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
+              <span
+                className="h-2 w-2 rounded-full bg-[#ff6a2c]"
+                style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+              />
+              Presale now open
+            </span>
+            <SpotsCounter stats={stats} />
+          </div>
 
-        <SpotsCounter stats={stats} />
+          <div
+            className="fo-2o1-rise mt-8 flex w-full flex-col items-center gap-4 sm:mt-10"
+            style={{ animationDelay: "0.06s" }}
+          >
+            <h1
+              className="text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#f7f6f5]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              <span className="block">Two coaches.</span>
+              <span className="fo-2o1-gradient-text mt-1 block pb-[0.08em] sm:mt-1.5">
+                One mission: you.
+              </span>
+            </h1>
+            <p
+              className="max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
+              style={{ animationDelay: "0.12s", textWrap: "pretty" }}
+            >
+              <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
+              <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
+              your training plan, review your progress, and keep you accountable
+              every week.
+            </p>
+          </div>
 
-        <h1
-          className="fo-2o1-rise mt-10 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#f7f6f5] sm:mt-12"
-          style={{ fontFamily: DISPLAY_FONT, animationDelay: "0.06s" }}
-        >
-          <span className="block">Two coaches.</span>
-          <span className="fo-2o1-gradient-text mt-1 block pb-[0.08em] sm:mt-1.5">
-            One mission: you.
-          </span>
-        </h1>
-
-        <p
-          className="fo-2o1-rise mt-5 max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
-          style={{ animationDelay: "0.12s", textWrap: "pretty" }}
-        >
-          <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
-          <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
-          your training plan, review your progress, and keep you accountable
-          every week.
-        </p>
-
-        {/* duo composition */}
-        <div
-          className="fo-2o1-rise relative mt-[34px] flex items-center justify-center gap-[clamp(12px,2vw,28px)]"
-          style={{ animationDelay: "0.18s" }}
-        >
+          {/* duo composition */}
+          <div
+            className="fo-2o1-rise relative mt-10 flex items-center justify-center gap-[clamp(12px,2vw,28px)] sm:mt-12"
+            style={{ animationDelay: "0.18s" }}
+          >
           <span
             aria-hidden
             className="absolute left-1/2 top-1/2 z-0 h-[130%] w-[118%] -translate-x-1/2 -translate-y-1/2 rounded-full"
@@ -613,29 +616,27 @@ export function TwoOnOnePresale({
               +
             </span>
           </div>
-        </div>
+          </div>
 
-        {/* more coaches coming */}
-        <div
-          className="fo-2o1-pulse mt-[30px] inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]"
-        >
-          <span
-            className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
-            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-          />
-          <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
-          <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
-        </div>
+          <div className="fo-2o1-pulse mt-8 inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
+              style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+            />
+            <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
+            <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
+          </div>
+        </section>
 
         {/* what you get */}
-        <div
-          className="fo-2o1-rise mt-[34px] w-full max-w-[440px] rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-[clamp(20px,4vw,26px)] text-left"
+        <section
+          className="fo-2o1-rise mt-16 w-full rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-5 text-left sm:mt-20 sm:p-6"
           style={{ animationDelay: "0.24s" }}
         >
-          <p className="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
+          <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
             What you get
           </p>
-          <ul className="grid gap-3">
+          <ul className="grid gap-3.5">
             {INCLUDED.map((item) => (
               <li
                 key={item}
@@ -652,25 +653,23 @@ export function TwoOnOnePresale({
               </li>
             ))}
           </ul>
-        </div>
-      </main>
+        </section>
 
-      {/* HOW IT WORKS + WHAT HAPPENS NEXT */}
-      <section className="relative z-10 mx-auto w-full max-w-[640px] px-6 pb-[180px]">
-        <Reveal className="text-center">
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-            How it works
-          </p>
-          <h2
-            className="mt-2 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-            style={{ fontFamily: DISPLAY_FONT }}
-          >
-            Three steps to start
-          </h2>
-        </Reveal>
+        {/* HOW IT WORKS */}
+        <section className="mt-16 sm:mt-20">
+          <Reveal className="text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+              How it works
+            </p>
+            <h2
+              className="mt-3 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              Three steps to start
+            </h2>
+          </Reveal>
 
-        {/* steps — connected timeline */}
-        <ol className="relative mx-auto mt-9 max-w-[420px]">
+          <ol className="relative mx-auto mt-10 max-w-[420px]">
           <span
             aria-hidden
             className="absolute bottom-[28px] left-[19px] top-[14px] w-px"
@@ -682,66 +681,65 @@ export function TwoOnOnePresale({
           {STEPS.map((step, i) => (
             <StepItem key={step.title} step={step} index={i} />
           ))}
-        </ol>
+          </ol>
 
-        {/* deposit — highlighted gradient callout */}
-        <Reveal delay={0.05}>
-          <div
-            className="relative mt-12 overflow-hidden rounded-[22px] p-[clamp(22px,4vw,30px)] text-center"
-            style={{
-              border: "1px solid rgba(255,138,76,.3)",
-              background:
-                "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
-              boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
-            }}
-          >
-            <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-              🔒 Card on file
-            </span>
-            <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15.5px,2.2vw,18px)] font-semibold leading-snug text-[#f5f5f4]">
-              Save your card to apply.{" "}
-              <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
-              <span className="text-[#ff8a4c]">$100 deposit</span> only if you
-              commit after approval.
-            </p>
-          </div>
-        </Reveal>
-
-        {/* who it's for — animated horizontal marquee */}
-        <Reveal delay={0.05} className="mt-10">
-          <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
-            Who it&apos;s for
-          </p>
-          <div
-            className="fo-marquee group relative mt-4 overflow-hidden"
-            style={{
-              maskImage:
-                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-              WebkitMaskImage:
-                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-            }}
-          >
-            <div className="fo-marquee-track flex w-max">
-              {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
-                <span
-                  key={`${tag}-${i}`}
-                  className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
-                >
-                  {tag}
-                </span>
-              ))}
+          <Reveal delay={0.05} className="mt-12">
+            <div
+              className="relative overflow-hidden rounded-[22px] p-6 text-center sm:p-7"
+              style={{
+                border: "1px solid rgba(255,138,76,.3)",
+                background:
+                  "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
+                boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
+              }}
+            >
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+                🔒 Card on file
+              </span>
+              <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15px,2.2vw,17px)] font-semibold leading-snug text-[#f5f5f4]">
+                Save your card to apply.{" "}
+                <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
+                <span className="text-[#ff8a4c]">$100 deposit</span> only if you
+                commit after approval.
+              </p>
             </div>
-          </div>
-        </Reveal>
+          </Reveal>
 
-        <Reveal delay={0.05}>
-          <p className="mt-10 text-center font-bold text-[12.5px] text-[#ffffff]">
-            {presaleFull
-              ? "All 200 spots are claimed. Join the waitlist by applying anyway."
-              : "Spots are limited to 200 founding members."}
-          </p>
-        </Reveal>
-      </section>
+          <Reveal delay={0.05} className="mt-12">
+            <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
+              Who it&apos;s for
+            </p>
+            <div
+              className="fo-marquee group relative mt-4 overflow-hidden"
+              style={{
+                maskImage:
+                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+                WebkitMaskImage:
+                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+              }}
+            >
+              <div className="fo-marquee-track flex w-max">
+                {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
+                  <span
+                    key={`${tag}-${i}`}
+                    className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </Reveal>
+
+          <Reveal delay={0.05}>
+            <p className="mt-12 text-center font-bold text-[12.5px] text-[#ffffff]">
+              {presaleFull
+                ? "All 200 spots are claimed. Join the waitlist by applying anyway."
+                : "Spots are limited to 200 founding members."}
+            </p>
+          </Reveal>
+        </section>
+      </div>
 
       {/* sticky CTA bar — frosted glass */}
       <div
