@@ -7,7 +7,9 @@ import {
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -424,10 +426,19 @@ export function VoiceWorkoutButton({
         permission = await requestRecordingPermissionsAsync();
       }
       if (!permission.granted) {
-        const msg =
-          "Microphone access is off. Enable it in Settings to create a workout by voice.";
-        setSheetVisible(true);
-        reportError(msg);
+        // Denied (or permanently denied — Android stops prompting after "Don't
+        // allow"). Send the user straight to the app's settings to flip it on.
+        Alert.alert(
+          "Microphone access needed",
+          "FitFo needs microphone access to create a workout by voice. Turn it on for FitFo in Settings.",
+          [
+            { text: "Not now", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () => void Linking.openSettings(),
+            },
+          ],
+        );
         return;
       }
 
