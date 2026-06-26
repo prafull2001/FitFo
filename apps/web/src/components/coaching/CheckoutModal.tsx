@@ -9,6 +9,10 @@ import {
 } from "@/lib/coachingApi";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
 type CheckoutModalProps = {
   /** Offer-based checkout. Omit when doing the flat coaching purchase. */
   offer?: StorefrontOffer;
@@ -19,36 +23,54 @@ type CheckoutModalProps = {
 };
 
 export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutModalProps) {
+  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
+    buyerEmail?: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const title = offer?.name ?? coaching?.title ?? "Coaching";
+  const needsEmailFirst = Boolean(coaching);
 
-  const beginCheckout = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = coaching
-        ? await startCoachingCheckout(coaching.handle)
-        : await startCheckout(offer!.id);
-      setSession({
-        clientSecret: res.client_secret,
-        publishableKey: res.publishable_key,
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start checkout.");
-    } finally {
-      setLoading(false);
-    }
-  }, [offer, coaching]);
+  const beginCheckout = useCallback(
+    async (buyerEmail?: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = coaching
+          ? await startCoachingCheckout(coaching.handle, { email: buyerEmail })
+          : await startCheckout(offer!.id);
+        setSession({
+          clientSecret: res.client_secret,
+          publishableKey: res.publishable_key,
+          buyerEmail: buyerEmail?.trim(),
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not start checkout.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [offer, coaching],
+  );
 
   useEffect(() => {
-    void beginCheckout();
-  }, [beginCheckout]);
+    if (!needsEmailFirst) {
+      void beginCheckout();
+    }
+  }, [beginCheckout, needsEmailFirst]);
+
+  const beginWithEmail = () => {
+    const trimmed = email.trim();
+    if (!isValidEmail(trimmed)) {
+      setError("Enter a valid email so we can send your access code.");
+      return;
+    }
+    void beginCheckout(trimmed);
+  };
 
   return (
     <div
@@ -83,7 +105,53 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
               Preparing checkout…
             </div>
           ) : null}
-          {error ? (
+
+          {needsEmailFirst && !session && !loading ? (
+            <form
+              className="grid gap-4"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                beginWithEmail();
+              }}
+            >
+              <p className="text-[14px] leading-relaxed text-text-secondary">
+                Enter your email so we can send your access code after checkout.
+              </p>
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="you@email.com"
+                aria-invalid={Boolean(error)}
+                className={`h-[46px] rounded-xl border bg-surface-muted px-3.5 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted focus:ring-1 ${
+                  error
+                    ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+                    : "border-border-soft focus:border-primary focus:ring-primary/45"
+                }`}
+              />
+              {error ? (
+                <p className="text-[13px] text-red-300" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex h-[48px] items-center justify-center rounded-full bg-primary px-6 text-[15px] font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                Continue to payment
+              </button>
+            </form>
+          ) : null}
+
+          {error && session === null && !needsEmailFirst ? (
             <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-[14px] text-red-300">
               {error}
               <button
@@ -95,10 +163,13 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
               </button>
             </div>
           ) : null}
+
           {session ? (
             <CoachingCheckoutForm
               clientSecret={session.clientSecret}
               publishableKey={session.publishableKey}
+              handle={coaching?.handle}
+              buyerEmail={session.buyerEmail}
             />
           ) : null}
         </div>
