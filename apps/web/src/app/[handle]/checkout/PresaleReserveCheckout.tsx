@@ -14,9 +14,12 @@ import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm
 export function PresaleReserveCheckout({
   handle,
   coachId,
+  coachName,
 }: {
   handle: string;
   coachId?: string | null;
+  /** Coach (or community) name, used to make the reservation copy concrete. */
+  coachName?: string | null;
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -60,8 +63,19 @@ export function PresaleReserveCheckout({
     );
   }
 
+  const reservingFor = (coachName || "").trim();
+
   return (
     <div className="grid gap-4">
+      <div className="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3.5 text-[13px] leading-relaxed text-text-secondary">
+        You&apos;re reserving a spot for{" "}
+        <span className="font-semibold text-text-primary">
+          {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+        </span>
+        . Your FitFo account and onboarding instructions will be sent before
+        launch.
+      </div>
+
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -113,7 +127,7 @@ export function PresaleReserveCheckout({
       />
 
       <p className="text-center text-[12px] leading-relaxed text-text-muted">
-        To cancel, email{" "}
+        You can cancel anytime before launch by emailing{" "}
         <a
           href="mailto:support@fitfo.app"
           className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"

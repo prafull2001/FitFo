@@ -466,6 +466,7 @@ export function PresaleLanding({
           <PresaleReserveModal
             handle={handle}
             coachId={coachId}
+            coachName={launchSubject}
             launchWhen={launchWhen}
             founding={founding}
             onClose={closeModal}
@@ -495,12 +496,14 @@ export function PresaleLanding({
 function PresaleReserveModal({
   handle,
   coachId,
+  coachName,
   launchWhen,
   founding,
   onClose,
 }: {
   handle: string;
   coachId?: string | null;
+  coachName?: string | null;
   launchWhen: string | null;
   founding: string | null;
   onClose: () => void;
@@ -542,7 +545,11 @@ function PresaleReserveModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
-          <PresaleReserveCheckout handle={handle} coachId={coachId} />
+          <PresaleReserveCheckout
+            handle={handle}
+            coachId={coachId}
+            coachName={coachName}
+          />
         </div>
       </div>
     </div>
