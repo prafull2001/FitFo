@@ -929,6 +929,21 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         publishableKey: checkout.publishable_key,
       });
       setStep("checkout");
+      // Best-effort lead + SMS; card save also stamps the row via webhook.
+      void join2on1Presale({
+        name: name.trim() || undefined,
+        phone: e164,
+        email: trimmedEmail,
+        source,
+      })
+        .then(() => {
+          track("presale_phone_submitted", {
+            handle: source,
+            source,
+            offer: "2on1",
+          });
+        })
+        .catch(() => {});
     } catch (err) {
       const msg =
         err instanceof CoachingApiError && err.message === "presale_full"
@@ -1007,23 +1022,11 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   clientSecret={session.clientSecret}
                   publishableKey={session.publishableKey}
                   handle={source}
+                  emailPrefilledOnSession
                   presaleReserve={{
                     name,
                     phone: e164Phone,
                     email: email.trim(),
-                    onBeforeConfirm: async () => {
-                      await join2on1Presale({
-                        name: name.trim() || undefined,
-                        phone: e164Phone,
-                        email: email.trim(),
-                        source,
-                      });
-                      track("presale_phone_submitted", {
-                        handle: source,
-                        source,
-                        offer: "2on1",
-                      });
-                    },
                   }}
                 />
               </div>
