@@ -105,33 +105,37 @@ function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
   const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
   return (
     <div
-      className="fo-2o1-rise mt-6 flex w-full max-w-[340px] flex-col items-center gap-3"
+      className="fo-2o1-rise mt-6 w-full max-w-[280px]"
       style={{ animationDelay: "0.14s" }}
     >
-      <div className="flex items-baseline justify-center gap-1.5 text-[#f5f5f4]">
-        <span
-          className="text-[clamp(28px,5vw,36px)] font-bold tabular-nums tracking-[-0.03em]"
-          style={{ fontFamily: DISPLAY_FONT }}
-        >
-          {stats.count}
-        </span>
-        <span className="text-[15px] font-medium text-[#71717a]">/ {stats.max}</span>
-      </div>
-      <p className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#ff8a4c]">
-        {stats.full ? "All spots claimed" : "Spots claimed"}
-      </p>
       <div
-        className="h-[6px] w-full overflow-hidden rounded-full"
-        style={{ background: "rgba(255,255,255,.08)" }}
+        className="rounded-2xl px-5 py-4 text-center"
+        style={{
+          border: "1px solid rgba(255,255,255,.08)",
+          background: "rgba(255,255,255,.03)",
+        }}
       >
+        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71717a]">
+          {stats.full ? "All spots claimed" : "Spots claimed"}
+        </p>
+        <div className="mt-2 flex items-baseline justify-center gap-1">
+          <span
+            className="text-[26px] font-bold tabular-nums tracking-[-0.02em] text-[#f5f5f4]"
+            style={{ fontFamily: DISPLAY_FONT }}
+          >
+            {stats.count}
+          </span>
+          <span className="text-[13px] font-medium text-[#52525b]">/ {stats.max}</span>
+        </div>
         <div
-          className="h-full rounded-full transition-all duration-700"
-          style={{
-            width: `${pct}%`,
-            background: "linear-gradient(90deg,#ff5a14,#ff8a4c)",
-            boxShadow: "0 0 12px rgba(255,90,20,.55)",
-          }}
-        />
+          className="mt-3 h-[3px] w-full overflow-hidden rounded-full"
+          style={{ background: "rgba(255,255,255,.06)" }}
+        >
+          <div
+            className="h-full rounded-full bg-[#ff5a14] transition-all duration-700"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
       </div>
     </div>
   );
@@ -695,7 +699,7 @@ export function TwoOnOnePresale({
               🔒 Card on file
             </span>
             <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15.5px,2.2vw,18px)] font-semibold leading-snug text-[#f5f5f4]">
-              Save your card to apply —{" "}
+              Save your card to apply.{" "}
               <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
               <span className="text-[#ff8a4c]">$100 deposit</span> only if you
               commit after approval.
@@ -733,8 +737,8 @@ export function TwoOnOnePresale({
         <Reveal delay={0.05}>
           <p className="mt-10 text-center font-bold text-[12.5px] text-[#ffffff]">
             {presaleFull
-              ? "All 200 spots are claimed — join the waitlist by applying anyway."
-              : "Spots are limited — only 200 founding members."}
+              ? "All 200 spots are claimed. Join the waitlist by applying anyway."
+              : "Spots are limited to 200 founding members."}
           </p>
         </Reveal>
       </section>
@@ -985,8 +989,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
 
           {step === "checkout" && session ? (
             <div className="text-left">
-              <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
-                <span className="text-sm">✦</span>
+              <div className="text-center text-[#ff8a4c]">
                 <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
                   $0 today
                 </span>
@@ -998,7 +1001,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Save your card to apply
               </h2>
               <p className="mt-[9px] text-center text-sm leading-relaxed text-[#a1a1aa]">
-                Your card secures your spot — you won&apos;t be charged until you
+                Your card secures your spot. You won&apos;t be charged until you
                 commit after approval.
               </p>
               <div className="mt-[22px]">
@@ -1039,8 +1042,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
             </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-center">
-              <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
-                <span className="text-sm">✦</span>
+              <div className="text-center text-[#ff8a4c]">
                 <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
                   Card on file · $0 today
                 </span>
@@ -1052,7 +1054,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Apply for 2:1 Coaching
               </h2>
               <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
-                Add your details, then save a card to apply. No charge today — we&apos;ll
+                Add your details, then save a card to apply. No charge today. We&apos;ll
                 text and email you when your spot opens.
               </p>
 
@@ -1303,7 +1305,7 @@ function Confirmation({ onDone }: { onDone: () => void }) {
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         Your card is on file and you won&apos;t be charged today. We&apos;ll text
-        and email you when your 2:1 spot opens — $100 deposit only if you commit
+        and email you when your 2:1 spot opens. $100 deposit only if you commit
         after approval.
       </p>
       <button
