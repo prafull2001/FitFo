@@ -242,9 +242,6 @@ function CreatorCard({ creator, index }: { creator: Creator; index: number }) {
       >
         {creator.name}
       </p>
-      <p className="mt-1 text-[12px] font-semibold uppercase tracking-[0.14em] text-primary-bright">
-        {creator.role}
-      </p>
       <p className="mt-1.5 text-[13px] text-white/45">{creator.handle}</p>
 
       {/* Animated follower count */}

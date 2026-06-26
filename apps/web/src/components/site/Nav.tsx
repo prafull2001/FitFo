@@ -77,8 +77,15 @@ export function Nav() {
           </span>
         </Link>
 
-        {/* 3-line menu trigger — opens the nav modal */}
-        <NavMenu links={NAV_LINKS} />
+        {/* 3-line menu trigger — opens the nav modal; hidden once scrolled */}
+        <div
+          className={`transition-all duration-300 ease-out ${
+            scrolled ? "pointer-events-none opacity-0" : "opacity-100"
+          }`}
+          aria-hidden={scrolled}
+        >
+          <NavMenu links={NAV_LINKS} />
+        </div>
       </div>
     </header>
   );
