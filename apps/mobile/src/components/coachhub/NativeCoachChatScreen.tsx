@@ -228,9 +228,11 @@ export function NativeCoachChatScreen({
         title={title}
         onBack={onBack}
       />
-      <View style={s.subheader}>
-        <View style={s.onlineDot} />
-        <Text style={s.subheaderText}>{refreshing ? "Updating…" : subtitle}</Text>
+      <View style={s.subheaderWrap}>
+        <View style={s.subheader}>
+          <View style={s.onlineDot} />
+          <Text style={s.subheaderText}>{refreshing ? "Updating…" : subtitle}</Text>
+        </View>
       </View>
       {body}
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
@@ -274,9 +276,20 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    subheader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 14 },
+    subheaderWrap: { alignItems: "center", marginTop: 12, paddingBottom: 16 },
+    subheader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      paddingVertical: 7,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(18,18,18,0.04)",
+    },
     onlineDot: { width: 6, height: 6, borderRadius: 999, backgroundColor: c.success },
-    subheaderText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
+    subheaderText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary, letterSpacing: 0.1 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     errorState: {
       flex: 1,
