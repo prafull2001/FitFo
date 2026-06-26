@@ -986,7 +986,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         .catch(() => {});
     } catch (err) {
       const msg =
-        err instanceof CoachingApiError && err.message === "presale_full"
+        err instanceof CoachingApiError && err.code === "presale_full"
           ? "All 200 spots are claimed."
           : "Something went wrong. Try again.";
       setError(msg);

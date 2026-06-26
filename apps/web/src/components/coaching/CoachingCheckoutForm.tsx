@@ -130,8 +130,8 @@ function isEmailLockedOnSessionError(message: string): boolean {
 /** Persist buyer email on the Checkout Session when it isn't locked yet. */
 async function ensureSessionEmail(
   session: {
-    customerDetails?: { email?: string | null } | null;
-    updateEmail: (email: string) => Promise<{ type: string; error?: { message?: string } }>;
+    email?: string | null;
+    updateEmail: (email: string | null) => Promise<{ type: string; error?: { message?: string } }>;
   },
   email: string,
 ): Promise<string | null> {
@@ -140,7 +140,7 @@ async function ensureSessionEmail(
     return "Enter a valid email so we can send your access code.";
   }
 
-  const existing = session.customerDetails?.email?.trim();
+  const existing = session.email?.trim();
   // Email is already on the session (set at creation or by Link) — never call
   // updateEmail again or Stripe returns 500 on confirm.
   if (existing) {
@@ -200,11 +200,7 @@ function PaymentForm({
 
   const emailLocked =
     Boolean(buyerEmail?.trim()) ||
-    Boolean(
-      checkout.type !== "loading" &&
-        checkout.type !== "error" &&
-        checkout.checkout.customerDetails?.email?.trim(),
-    );
+    (checkout.type === "success" && Boolean(checkout.checkout.email?.trim()));
 
   if (checkout.type === "loading") {
     return (
@@ -225,7 +221,7 @@ function PaymentForm({
 
   const session = checkout.checkout;
   const amount = session.total.total.amount;
-  const sessionEmail = session.customerDetails?.email?.trim() ?? "";
+  const sessionEmail = session.email?.trim() ?? "";
 
   const resolveConfirmEmail = () =>
     presaleReserve?.email.trim() ||

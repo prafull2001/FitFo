@@ -91,44 +91,64 @@ export function EmbeddedCoachingCheckout({
         </div>
       </div>
 
-      <div className="mt-5 grid gap-1.5">
-        <label
-          htmlFor="checkout-intro-email"
-          className="text-[12px] font-medium text-text-muted"
-        >
-          Email
-        </label>
-        <input
-          id="checkout-intro-email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@email.com"
-          className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
-        />
-      </div>
-
-      {error ? (
-        <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
-          {error}
-        </div>
-      ) : null}
-
-      <button
-        type="button"
-        disabled={starting}
-        onClick={() => void begin()}
-        className="mt-6 flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+      <form
+        className="mt-5"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void begin();
+        }}
       >
-        {starting ? (
-          <Loader2 size={20} className="animate-spin" />
-        ) : (
-          "Continue to payment"
-        )}
-      </button>
+        <div className="grid gap-1.5">
+          <label
+            htmlFor="checkout-intro-email"
+            className="text-[12px] font-medium text-text-muted"
+          >
+            Email
+          </label>
+          <input
+            id="checkout-intro-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="you@email.com"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "checkout-intro-email-error" : undefined}
+            className={`h-[46px] rounded-xl border bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:ring-1 ${
+              error
+                ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+                : "border-white/8 focus:border-primary focus:ring-primary/45"
+            }`}
+          />
+          {error ? (
+            <p
+              id="checkout-intro-email-error"
+              className="text-[13px] leading-relaxed text-red-300"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
+        </div>
+
+        <button
+          type="submit"
+          disabled={starting}
+          className="mt-6 flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {starting ? (
+            <Loader2 size={20} className="animate-spin" />
+          ) : (
+            "Continue to payment"
+          )}
+        </button>
+      </form>
     </div>
   );
 }

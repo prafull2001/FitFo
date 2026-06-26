@@ -20,13 +20,47 @@ const COACH_PASSCODE_KEY = "fca.coach_passcode";
 const COACH_TOKEN_KEY = "fca.coach_token";
 
 export class CoachingApiError extends Error {
+  /** Raw API detail before friendly formatting (e.g. `presale_full`). */
+  readonly code: string;
+
   constructor(
     public status: number,
     message: string,
   ) {
-    super(message);
+    const code = message.trim();
+    super(formatCoachingApiError(code));
     this.name = "CoachingApiError";
+    this.code = code;
   }
+}
+
+const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
+  email_required: "Enter a valid email so we can send your access code.",
+  coach_required: "This checkout link is missing coach information.",
+  coach_not_found: "This coach page could not be found.",
+  billing_unavailable: "Payments are temporarily unavailable. Please try again soon.",
+  coaching_price_unavailable: "Coaching isn't available for purchase right now.",
+  presale_full: "This coaching group is full.",
+};
+
+/** Turn FastAPI `detail` codes into copy buyers can act on. */
+export function formatCoachingApiError(message: string): string {
+  const trimmed = message.trim();
+  return COACHING_API_ERROR_MESSAGES[trimmed] ?? trimmed;
+}
+
+function extractApiErrorDetail(parsed: unknown): string {
+  if (typeof parsed !== "object" || parsed === null) return "";
+  const detail = (parsed as { detail?: unknown; error?: unknown }).detail
+    ?? (parsed as { error?: unknown }).error;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0];
+    if (typeof first === "object" && first !== null && "msg" in first) {
+      return String((first as { msg: unknown }).msg);
+    }
+  }
+  return "";
 }
 
 function readStorage(key: string): string | null {
@@ -124,8 +158,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     const text = await res.text().catch(() => "");
     let message = `HTTP ${res.status}`;
     try {
-      const parsed = JSON.parse(text);
-      message = parsed.detail || parsed.error || message;
+      const parsed = JSON.parse(text) as unknown;
+      const detail = extractApiErrorDetail(parsed);
+      if (detail) message = detail;
     } catch {
       if (text) message = text;
     }
