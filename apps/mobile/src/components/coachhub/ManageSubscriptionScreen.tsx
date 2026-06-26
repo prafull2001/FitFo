@@ -180,10 +180,11 @@ export function ManageSubscriptionScreen({
           </View>
         ) : (
           <Pressable
-            style={s.cancelLink}
+            style={({ pressed }) => [s.cancelLink, pressed ? s.cancelLinkPressed : null]}
             onPress={() => setConfirming(true)}
             accessibilityRole="button"
           >
+            <Ionicons name="close-circle-outline" size={18} color={c.error} />
             <Text style={s.cancelLinkText}>Cancel membership</Text>
           </Pressable>
         )}
@@ -235,8 +236,21 @@ function createStyles(mode: ThemeMode) {
       fontSize: 14,
       color: mode === "dark" ? "#1a1208" : "#fff",
     },
-    cancelLink: { paddingVertical: 16, alignItems: "center" },
-    cancelLinkText: { fontFamily: F.medium, fontSize: 14, color: c.textMuted },
+    cancelLink: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      alignSelf: "stretch",
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.error,
+      backgroundColor: c.errorSoft,
+    },
+    cancelLinkPressed: { opacity: 0.88 },
+    cancelLinkText: { fontFamily: F.bold, fontSize: 14, color: c.error },
     confirmCard: { gap: 10, paddingVertical: 18, paddingHorizontal: 16 },
     confirmTitle: {
       fontFamily: F.bold,

@@ -9,6 +9,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 
@@ -294,6 +295,9 @@ export function ProgramsPanel({
   const [error, setError] = useState<string | null>(null);
 
   const [selectedClientId, setSelectedClientId] = useState<string | null>(initialClientId ?? null);
+  const [programTarget, setProgramTarget] = useState<ProgramTarget>(
+    initialClientId ? "client" : "community",
+  );
   const [loadingClient, setLoadingClient] = useState(false);
   const lastLoadedClientRef = useRef<string | null>(null);
 
@@ -305,6 +309,7 @@ export function ProgramsPanel({
 
   const selectClient = async (client: CohortClient) => {
     lastLoadedClientRef.current = client.id;
+    setProgramTarget("client");
     setSelectedClientId(client.id);
     setLoadingClient(true);
     setError(null);
@@ -316,6 +321,13 @@ export function ProgramsPanel({
     } finally {
       setLoadingClient(false);
     }
+  };
+
+  const selectCommunity = () => {
+    lastLoadedClientRef.current = null;
+    setProgramTarget("community");
+    setSelectedClientId(null);
+    setError(null);
   };
 
   useEffect(() => {
@@ -341,7 +353,7 @@ export function ProgramsPanel({
       setError("Pick a goal so the AI knows what to build.");
       return;
     }
-    if (communitySize > 0 && !selectedClientId) {
+    if (communitySize > 0 && programTarget === "client" && !selectedClientId) {
       setError("Pick a client to build this program for.");
       return;
     }
@@ -363,7 +375,7 @@ export function ProgramsPanel({
         instagram_handle: brief.instagram.trim().replace(/^@+/, "") || undefined,
         tiktok_handle: brief.tiktok.trim().replace(/^@+/, "") || undefined,
         program_name: brief.programName.trim() || undefined,
-        client_id: selectedClientId || undefined,
+        client_id: programTarget === "client" ? selectedClientId || undefined : undefined,
       });
       setDraft(generatedToDraft(result));
       setGenWarnings(result.warnings ?? []);
@@ -431,15 +443,19 @@ export function ProgramsPanel({
     setStep("start");
     setError(null);
     lastLoadedClientRef.current = null;
-    if (clients.length === 1) {
+    if (initialClientId) {
+      setProgramTarget("client");
+    } else if (clients.length === 1) {
+      setProgramTarget("client");
       void selectClient(clients[0]);
     } else {
+      setProgramTarget("community");
       setSelectedClientId(null);
     }
   };
 
   const publishLabel =
-    selectedClient && communitySize > 0
+    programTarget === "client" && selectedClient && communitySize > 0
       ? `Approve & send to ${clientDisplayName(selectedClient)}`
       : communitySize > 0
         ? `Approve & send to all ${communitySize}`
@@ -466,8 +482,10 @@ export function ProgramsPanel({
           communitySize={communitySize}
           clients={clients}
           selectedClientId={selectedClientId}
+          programTarget={programTarget}
           loadingClient={loadingClient}
           onSelectClient={(c) => void selectClient(c)}
+          onSelectCommunity={selectCommunity}
           onGenerate={() => void generate()}
         />
       ) : step === "build" ? (
@@ -561,6 +579,8 @@ function Stepper({ step }: { step: Step }) {
 
 const BRIEF_SCREENS = ["Goal", "Training", "Equipment", "Your voice"] as const;
 
+type ProgramTarget = "client" | "community";
+
 function LaunchBriefStep(props: {
   brief: Brief;
   setBrief: (updater: (b: Brief) => Brief) => void;
@@ -568,8 +588,10 @@ function LaunchBriefStep(props: {
   communitySize: number;
   clients: CohortClient[];
   selectedClientId: string | null;
+  programTarget: ProgramTarget;
   loadingClient: boolean;
   onSelectClient: (client: CohortClient) => void;
+  onSelectCommunity: () => void;
   onGenerate: () => void;
 }) {
   const {
@@ -579,8 +601,10 @@ function LaunchBriefStep(props: {
     communitySize,
     clients,
     selectedClientId,
+    programTarget,
     loadingClient,
     onSelectClient,
+    onSelectCommunity,
     onGenerate,
   } = props;
   const [sub, setSub] = useState(0);
@@ -590,8 +614,12 @@ function LaunchBriefStep(props: {
   const last = BRIEF_SCREENS.length - 1;
   const canNext =
     sub !== 0 ||
-    (Boolean(brief.goal) && (clients.length === 0 || Boolean(selectedClientId)));
+    (Boolean(brief.goal) &&
+      (clients.length === 0 ||
+        programTarget === "community" ||
+        Boolean(selectedClientId)));
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
+  const isCommunityProgram = programTarget === "community";
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
@@ -604,11 +632,13 @@ function LaunchBriefStep(props: {
         </h2>
         <p className="mt-1 text-sm text-text-muted">
           Answer a few questions and FitFo drafts a full multi-week program in your style —
-          {selectedClient
+          {selectedClient && !isCommunityProgram
             ? ` personalized for ${clientDisplayName(selectedClient)}.`
-            : communitySize > 0
-              ? " pick a client below to personalize it."
-              : " ready to launch your paid community, even before you have a single client."}
+            : communitySize > 0 && isCommunityProgram
+              ? ` shared with your whole community (${communitySize} member${communitySize === 1 ? "" : "s"}).`
+              : communitySize > 0
+                ? " pick a client or your whole community below."
+                : " ready to launch your paid community, even before you have a single client."}
         </p>
       </div>
 
@@ -638,11 +668,42 @@ function LaunchBriefStep(props: {
             {clients.length > 0 ? (
               <Question
                 title="Who is this for?"
-                subtitle="Pick a client — we'll load their intake and profile to personalize the program."
+                subtitle="Personalize for one client, or build one shared program for your whole community."
               >
                 <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={loadingClient || generating}
+                    onClick={onSelectCommunity}
+                    className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
+                      isCommunityProgram
+                        ? "border-primary bg-primary/10"
+                        : "border-border-soft bg-bg hover:border-primary/40"
+                    } disabled:opacity-60`}
+                  >
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                        isCommunityProgram
+                          ? "bg-primary text-black"
+                          : "bg-surface-muted text-text-secondary"
+                      }`}
+                    >
+                      <Users size={18} strokeWidth={2.2} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-text-primary">
+                        Whole community
+                      </span>
+                      <span className="block text-[12px] text-text-muted">
+                        One program for all {communitySize} member{communitySize === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                    {isCommunityProgram ? (
+                      <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
+                    ) : null}
+                  </button>
                   {clients.map((c) => {
-                    const active = c.id === selectedClientId;
+                    const active = !isCommunityProgram && c.id === selectedClientId;
                     return (
                       <button
                         key={c.id}
@@ -684,9 +745,11 @@ function LaunchBriefStep(props: {
             <Question
               title="What's the goal?"
               subtitle={
-                selectedClient
+                selectedClient && !isCommunityProgram
                   ? "Confirm or adjust the goal for this client."
-                  : "The outcome this program delivers."
+                  : isCommunityProgram
+                    ? "The outcome this community program delivers."
+                    : "The outcome this program delivers."
               }
             >
               <ChoiceGrid
@@ -695,7 +758,7 @@ function LaunchBriefStep(props: {
                 onChange={(v) => set("goal", v)}
               />
             </Question>
-            {selectedClient && brief.audience ? (
+            {selectedClient && !isCommunityProgram && brief.audience ? (
               <Question
                 title="Client context"
                 subtitle="Pulled from their intake — edit if you want the AI to see something different."
@@ -703,6 +766,19 @@ function LaunchBriefStep(props: {
                 <textarea
                   value={brief.audience}
                   onChange={(e) => set("audience", e.target.value)}
+                  rows={3}
+                  className={`${fieldInput} w-full resize-none`}
+                />
+              </Question>
+            ) : isCommunityProgram ? (
+              <Question
+                title="Community context"
+                subtitle="Optional — describe your community so the shared program fits them."
+              >
+                <textarea
+                  value={brief.audience}
+                  onChange={(e) => set("audience", e.target.value)}
+                  placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
                   rows={3}
                   className={`${fieldInput} w-full resize-none`}
                 />
