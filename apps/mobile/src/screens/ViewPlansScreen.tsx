@@ -11,6 +11,11 @@ import {
   View,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
+import {
+  MANAGE_SUBSCRIPTIONS_PATH,
+  STORE_PRICING_NAME,
+  SUBSCRIPTION_ACCOUNT,
+} from "../lib/storeCopy";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
@@ -202,8 +207,8 @@ export function ViewPlansScreen({
         Alert.alert(
           "Subscriptions unavailable",
           nativeOk
-            ? "Add your RevenueCat API key to this build to load App Store prices and subscribe."
-            : "Use a development or production build to subscribe with Apple. You can still try Restore if you already purchased.",
+            ? `Add your RevenueCat API key to this build to load ${STORE_PRICING_NAME} prices and subscribe.`
+            : "Use a development or production build to subscribe. You can still try Restore if you already purchased.",
         );
       }
       return;
@@ -231,7 +236,7 @@ export function ViewPlansScreen({
       if (!sdkOk) {
         Alert.alert(
           "Restore unavailable",
-          "Connect the subscription SDK in this build, or restore from a TestFlight / App Store install.",
+          "Connect the subscription SDK in this build, or restore from a previous install.",
         );
       }
       return;
@@ -245,7 +250,7 @@ export function ViewPlansScreen({
       } else {
         Alert.alert(
           "No active subscription found",
-          "We could not find an active Fitfo Pro subscription on this Apple ID.",
+          `We could not find an active Fitfo Pro subscription on this ${SUBSCRIPTION_ACCOUNT}.`,
         );
       }
     } finally {
@@ -316,8 +321,8 @@ export function ViewPlansScreen({
           </Text>
         ) : !nativeOk ? (
           <Text style={styles.hint}>
-            Apple checkout isn&apos;t available in Expo Go. Open this build in TestFlight or a dev
-            client to subscribe.
+            In-app purchases aren&apos;t available in Expo Go. Open this build in a dev client or
+            production build to subscribe.
           </Text>
         ) : null}
 
@@ -326,7 +331,7 @@ export function ViewPlansScreen({
         {offeringLoading && sdkOk ? (
           <View style={styles.loadingRow}>
             <ActivityIndicator color={theme.colors.primary} size="small" />
-            <Text style={styles.loadingText}>Loading App Store pricing…</Text>
+            <Text style={styles.loadingText}>{`Loading ${STORE_PRICING_NAME} pricing…`}</Text>
           </View>
         ) : null}
 
@@ -421,8 +426,7 @@ export function ViewPlansScreen({
         </Pressable>
 
         <Text style={styles.finePrint}>
-          7-day free trial where eligible. After that, your plan renews until you cancel in
-          Settings → Apple ID → Subscriptions.
+          {`7-day free trial where eligible. After that, your plan renews until you cancel in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
         </Text>
       </ScrollView>
     </View>

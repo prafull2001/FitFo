@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -14,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
+import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../theme";
@@ -190,7 +192,23 @@ export function OtpVerificationScreen({
             )}
           </Pressable>
 
-          <Text style={styles.legalText}>Privacy Policy & Terms</Text>
+          <Text style={styles.legalText}>
+            <Text
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(PRIVACY_URL)}
+              style={{ color: theme.colors.primary, textDecorationLine: "underline" }}
+            >
+              Privacy Policy
+            </Text>
+            {" & "}
+            <Text
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(TERMS_URL)}
+              style={{ color: theme.colors.primary, textDecorationLine: "underline" }}
+            >
+              Terms
+            </Text>
+          </Text>
         </View>
         </ScrollView>
       </TouchableWithoutFeedback>

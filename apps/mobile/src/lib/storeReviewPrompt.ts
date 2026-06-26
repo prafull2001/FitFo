@@ -3,6 +3,7 @@ import { Alert, InteractionManager } from "react-native";
 import * as StoreReview from "expo-store-review";
 
 import { posthog } from "./posthog";
+import { STORE_REVIEW_NAME } from "./storeCopy";
 import {
   getStoreReviewPromptStorageKey,
   STORE_REVIEW_PROMPT_DELAY_MS,
@@ -59,7 +60,7 @@ export async function maybePromptStoreReviewAfterWorkout(options: {
 
         Alert.alert(
           "Enjoying Fitfo?",
-          "If this session helped, would you mind leaving a quick App Store review? It helps other lifters find us.",
+          `If this session helped, would you mind leaving a quick ${STORE_REVIEW_NAME}? It helps other lifters find us.`,
           [
             {
               text: "Not Now",

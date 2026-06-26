@@ -13,6 +13,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -28,7 +29,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
-import { Ionicons } from "@expo/vector-icons";
+import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -734,8 +736,24 @@ export function AuthLandingScreen({
             <View style={styles.bottomStack}>
               <PrimaryButton label="Begin" onPress={handleGetStarted} />
               <SecondaryButton label="Log in" onPress={() => onSelectMode("login")} />
-              <Text translate={false} style={styles.welcomeLegal}>
-                By continuing you agree to the Terms & Privacy Policy.
+              <Text style={styles.welcomeLegal}>
+                By continuing you agree to the{" "}
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => void Linking.openURL(TERMS_URL)}
+                  style={{ color: colors.accent, textDecorationLine: "underline" }}
+                >
+                  Terms
+                </Text>
+                {" and "}
+                <Text
+                  accessibilityRole="link"
+                  onPress={() => void Linking.openURL(PRIVACY_URL)}
+                  style={{ color: colors.accent, textDecorationLine: "underline" }}
+                >
+                  Privacy Policy
+                </Text>
+                .
               </Text>
             </View>
           </LinearGradient>
@@ -1066,7 +1084,23 @@ export function AuthLandingScreen({
                 </Pressable>
               </View>
             </View>
-            <Text style={styles.legal}>Privacy Policy & Terms</Text>
+            <Text style={styles.legal}>
+              <Text
+                accessibilityRole="link"
+                onPress={() => void Linking.openURL(PRIVACY_URL)}
+                style={{ color: colors.accent, textDecorationLine: "underline" }}
+              >
+                Privacy Policy
+              </Text>
+              {" & "}
+              <Text
+                accessibilityRole="link"
+                onPress={() => void Linking.openURL(TERMS_URL)}
+                style={{ color: colors.accent, textDecorationLine: "underline" }}
+              >
+                Terms
+              </Text>
+            </Text>
           </ScrollView>
         </View>
       </ScrollView>
