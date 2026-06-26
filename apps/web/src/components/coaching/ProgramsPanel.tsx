@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,8 +15,10 @@ import {
 import {
   assignTemplateBulk,
   createProgram,
+  fetchClientDeepDive,
   generateProgram,
   type BulkAssignResult,
+  type ClientDeepDive,
   type CoachProgram,
   type CohortClient,
   type GeneratedProgram,
@@ -148,6 +150,71 @@ const emptyBrief = (): Brief => ({
   programName: "",
 });
 
+function clientDisplayName(c: { preferred_name?: string | null; name?: string | null; email?: string | null }): string {
+  return c.preferred_name?.trim() || c.name?.trim() || c.email?.trim() || "Client";
+}
+
+function mapIntakeGoal(primary?: string | null): string {
+  const g = (primary || "").toLowerCase();
+  if (g.includes("muscle") || g.includes("hypertrophy") || g.includes("gain")) return "muscle_gain";
+  if (g.includes("fat") || g.includes("loss") || g.includes("recomp") || g.includes("lean")) return "fat_loss";
+  if (g.includes("strength")) return "strength";
+  if (g.includes("athlete") || g.includes("sport") || g.includes("performance")) return "athlete";
+  if (g.includes("beginner") || g.includes("foundation")) return "beginner";
+  return "";
+}
+
+function mapIntakeEquipment(equipment: unknown): string {
+  const items = Array.isArray(equipment) ? equipment.map(String) : equipment ? [String(equipment)] : [];
+  const joined = items.join(" ").toLowerCase();
+  if (!joined || joined.includes("full") || joined.includes("commercial")) return "full_gym";
+  if (joined.includes("bodyweight") && items.length === 1) return "bodyweight";
+  if (joined.includes("dumbbell")) return "dumbbells";
+  if (joined.includes("band") || joined.includes("minimal")) return "minimal";
+  if (joined.includes("home")) return "home_gym";
+  return "full_gym";
+}
+
+function mapSessionLength(minutes?: number | null): string {
+  if (!minutes) return "";
+  if (minutes <= 35) return "30 minutes";
+  if (minutes <= 50) return "45 minutes";
+  if (minutes <= 65) return "60 minutes";
+  return "75+ minutes";
+}
+
+function buildAudienceFromDeepDive(d: ClientDeepDive, c: CohortClient): string {
+  const intake = d.intake;
+  const parts: string[] = [clientDisplayName(c)];
+  if (intake?.primary_goal) parts.push(`Primary goal: ${intake.primary_goal.replace(/_/g, " ")}`);
+  if (intake?.motivation) parts.push(intake.motivation);
+  if (intake?.extra?.goal_detail) parts.push(String(intake.extra.goal_detail));
+  if (intake?.injuries) parts.push(`Limitations: ${intake.injuries}`);
+  const onboarding = d.mobile?.onboarding as { age?: number } | undefined;
+  if (onboarding?.age) parts.push(`Age ${onboarding.age}`);
+  return parts.join(". ");
+}
+
+function prefillBriefFromIntake(brief: Brief, d: ClientDeepDive): Brief {
+  const intake = d.intake;
+  if (!intake) return brief;
+  const next = { ...brief };
+  const mappedGoal = mapIntakeGoal(intake.primary_goal);
+  if (mappedGoal) next.goal = mappedGoal;
+  if (intake.experience_level) next.experience = intake.experience_level;
+  if (intake.sessions_per_week) next.daysPerWeek = clampNum(intake.sessions_per_week, 1, 7);
+  next.equipment = mapIntakeEquipment(
+    intake.equipment ?? (d.mobile?.onboarding as { available_equipment?: unknown } | undefined)?.available_equipment,
+  );
+  if (intake.time_per_session) next.sessionLength = mapSessionLength(intake.time_per_session);
+  const notes = [
+    intake.extra?.extra_notes,
+    intake.injuries ? `Injuries: ${intake.injuries}` : null,
+  ].filter(Boolean);
+  if (notes.length) next.extraNotes = notes.join("\n");
+  return next;
+}
+
 interface Choice {
   value: string;
   label: string;
@@ -206,7 +273,13 @@ function generatedToDraft(result: GeneratedProgram): Draft {
   };
 }
 
-export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
+export function ProgramsPanel({
+  clients,
+  initialClientId,
+}: {
+  clients: CohortClient[];
+  initialClientId?: string | null;
+}) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
 
@@ -220,7 +293,38 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(initialClientId ?? null);
+  const [loadingClient, setLoadingClient] = useState(false);
+  const lastLoadedClientRef = useRef<string | null>(null);
+
   const communitySize = clients.length;
+  const selectedClient = useMemo(
+    () => clients.find((c) => c.id === selectedClientId) ?? null,
+    [clients, selectedClientId],
+  );
+
+  const selectClient = async (client: CohortClient) => {
+    lastLoadedClientRef.current = client.id;
+    setSelectedClientId(client.id);
+    setLoadingClient(true);
+    setError(null);
+    try {
+      const deep = await fetchClientDeepDive(client.id);
+      setBrief((b) => prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load client profile.");
+    } finally {
+      setLoadingClient(false);
+    }
+  };
+
+  useEffect(() => {
+    const id = initialClientId ?? (clients.length === 1 ? clients[0]?.id : null);
+    if (!id || lastLoadedClientRef.current === id) return;
+    const client = clients.find((c) => c.id === id);
+    if (!client) return;
+    void selectClient(client);
+  }, [initialClientId, clients]);
 
   const mutate = (fn: (d: Draft) => void) => {
     setDraft((prev) => {
@@ -235,6 +339,10 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     if (generating) return;
     if (!brief.goal) {
       setError("Pick a goal so the AI knows what to build.");
+      return;
+    }
+    if (communitySize > 0 && !selectedClientId) {
+      setError("Pick a client to build this program for.");
       return;
     }
     setGenerating(true);
@@ -255,6 +363,7 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
         instagram_handle: brief.instagram.trim().replace(/^@+/, "") || undefined,
         tiktok_handle: brief.tiktok.trim().replace(/^@+/, "") || undefined,
         program_name: brief.programName.trim() || undefined,
+        client_id: selectedClientId || undefined,
       });
       setDraft(generatedToDraft(result));
       setGenWarnings(result.warnings ?? []);
@@ -281,7 +390,15 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      if (communitySize > 0) {
+      if (selectedClientId) {
+        const res = await assignTemplateBulk({
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+          client_ids: [selectedClientId],
+        });
+        setBulkResult(res);
+      } else if (communitySize > 0) {
         const res = await assignTemplateBulk({
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -313,7 +430,20 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
     setBulkResult(null);
     setStep("start");
     setError(null);
+    lastLoadedClientRef.current = null;
+    if (clients.length === 1) {
+      void selectClient(clients[0]);
+    } else {
+      setSelectedClientId(null);
+    }
   };
+
+  const publishLabel =
+    selectedClient && communitySize > 0
+      ? `Approve & send to ${clientDisplayName(selectedClient)}`
+      : communitySize > 0
+        ? `Approve & send to all ${communitySize}`
+        : "Approve & save";
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
@@ -334,6 +464,10 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           setBrief={setBrief}
           generating={generating}
           communitySize={communitySize}
+          clients={clients}
+          selectedClientId={selectedClientId}
+          loadingClient={loadingClient}
+          onSelectClient={(c) => void selectClient(c)}
           onGenerate={() => void generate()}
         />
       ) : step === "build" ? (
@@ -358,13 +492,14 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           draft={draft}
           totals={totals}
           saving={saving}
-          publishLabel={communitySize > 0 ? `Approve & send to all ${communitySize}` : "Approve & save"}
+          publishLabel={publishLabel}
           onBack={() => setStep("build")}
           onPublish={() => void publish()}
         />
       ) : (
         <DoneStep
           communitySize={communitySize}
+          clientName={selectedClient ? clientDisplayName(selectedClient) : null}
           name={draft.name}
           bulkResult={bulkResult}
           onAnother={resetFlow}
@@ -431,15 +566,32 @@ function LaunchBriefStep(props: {
   setBrief: (updater: (b: Brief) => Brief) => void;
   generating: boolean;
   communitySize: number;
+  clients: CohortClient[];
+  selectedClientId: string | null;
+  loadingClient: boolean;
+  onSelectClient: (client: CohortClient) => void;
   onGenerate: () => void;
 }) {
-  const { brief, setBrief, generating, communitySize, onGenerate } = props;
+  const {
+    brief,
+    setBrief,
+    generating,
+    communitySize,
+    clients,
+    selectedClientId,
+    loadingClient,
+    onSelectClient,
+    onGenerate,
+  } = props;
   const [sub, setSub] = useState(0);
   const set = <K extends keyof Brief>(key: K, value: Brief[K]) =>
     setBrief((b) => ({ ...b, [key]: value }));
 
   const last = BRIEF_SCREENS.length - 1;
-  const canNext = sub !== 0 || Boolean(brief.goal);
+  const canNext =
+    sub !== 0 ||
+    (Boolean(brief.goal) && (clients.length === 0 || Boolean(selectedClientId)));
+  const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
@@ -452,9 +604,11 @@ function LaunchBriefStep(props: {
         </h2>
         <p className="mt-1 text-sm text-text-muted">
           Answer a few questions and FitFo drafts a full multi-week program in your style —
-          {communitySize > 0
-            ? ` ready to send to your ${communitySize} member${communitySize === 1 ? "" : "s"}.`
-            : " ready to launch your paid community, even before you have a single client."}
+          {selectedClient
+            ? ` personalized for ${clientDisplayName(selectedClient)}.`
+            : communitySize > 0
+              ? " pick a client below to personalize it."
+              : " ready to launch your paid community, even before you have a single client."}
         </p>
       </div>
 
@@ -481,9 +635,59 @@ function LaunchBriefStep(props: {
       <div className={panelCard}>
         {sub === 0 ? (
           <div className="space-y-6">
+            {clients.length > 0 ? (
+              <Question
+                title="Who is this for?"
+                subtitle="Pick a client — we'll load their intake and profile to personalize the program."
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {clients.map((c) => {
+                    const active = c.id === selectedClientId;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={loadingClient || generating}
+                        onClick={() => onSelectClient(c)}
+                        className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
+                          active
+                            ? "border-primary bg-primary/10"
+                            : "border-border-soft bg-bg hover:border-primary/40"
+                        } disabled:opacity-60`}
+                      >
+                        <span
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                            active ? "bg-primary text-black" : "bg-surface-muted text-text-secondary"
+                          }`}
+                        >
+                          {clientDisplayName(c).slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-semibold text-text-primary">
+                            {clientDisplayName(c)}
+                          </span>
+                          {c.email ? (
+                            <span className="block truncate text-[12px] text-text-muted">{c.email}</span>
+                          ) : null}
+                        </span>
+                        {active && loadingClient ? (
+                          <Loader2 size={16} className="shrink-0 animate-spin text-primary" />
+                        ) : active ? (
+                          <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Question>
+            ) : null}
             <Question
               title="What's the goal?"
-              subtitle="The outcome this program delivers for your community."
+              subtitle={
+                selectedClient
+                  ? "Confirm or adjust the goal for this client."
+                  : "The outcome this program delivers."
+              }
             >
               <ChoiceGrid
                 options={GOALS}
@@ -491,18 +695,32 @@ function LaunchBriefStep(props: {
                 onChange={(v) => set("goal", v)}
               />
             </Question>
-            <Question
-              title="Who is this for?"
-              subtitle="Optional — describe your ideal client so the program fits them."
-            >
-              <textarea
-                value={brief.audience}
-                onChange={(e) => set("audience", e.target.value)}
-                placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
-                rows={3}
-                className={`${fieldInput} w-full resize-none`}
-              />
-            </Question>
+            {selectedClient && brief.audience ? (
+              <Question
+                title="Client context"
+                subtitle="Pulled from their intake — edit if you want the AI to see something different."
+              >
+                <textarea
+                  value={brief.audience}
+                  onChange={(e) => set("audience", e.target.value)}
+                  rows={3}
+                  className={`${fieldInput} w-full resize-none`}
+                />
+              </Question>
+            ) : clients.length === 0 ? (
+              <Question
+                title="Who is this for?"
+                subtitle="Optional — describe your ideal client so the program fits them."
+              >
+                <textarea
+                  value={brief.audience}
+                  onChange={(e) => set("audience", e.target.value)}
+                  placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
+                  rows={3}
+                  className={`${fieldInput} w-full resize-none`}
+                />
+              </Question>
+            ) : null}
           </div>
         ) : sub === 1 ? (
           <div className="space-y-6">
@@ -1071,12 +1289,13 @@ function ReviewStep(props: {
 
 function DoneStep(props: {
   communitySize: number;
+  clientName: string | null;
   name: string;
   bulkResult: BulkAssignResult | null;
   onAnother: () => void;
   onEdit: () => void;
 }) {
-  const { communitySize, name, bulkResult, onAnother, onEdit } = props;
+  const { communitySize, clientName, name, bulkResult, onAnother, onEdit } = props;
   const broadcasted = communitySize > 0;
   const sentCount = bulkResult?.assigned_count ?? 0;
   const failedCount = bulkResult?.failed_count ?? 0;
@@ -1091,7 +1310,9 @@ function DoneStep(props: {
         style={{ fontFamily: "var(--font-display)" }}
       >
         {broadcasted
-          ? `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
+          ? clientName
+            ? `“${name}” sent to ${clientName}.`
+            : `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
           : `“${name}” is ready to launch.`}
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">

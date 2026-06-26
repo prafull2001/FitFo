@@ -48,6 +48,13 @@ function createStyles(mode: ThemeMode) {
       borderBottomColor: theme.colors.borderSoft,
     },
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-    title: { flex: 1, textAlign: "center", fontFamily: F.display, fontSize: 18, color: theme.colors.textPrimary },
+    title: {
+      flex: 1,
+      textAlign: "center",
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.3,
+      color: theme.colors.textPrimary,
+    },
   });
 }

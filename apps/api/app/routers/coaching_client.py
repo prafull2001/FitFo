@@ -17,6 +17,7 @@ from app.services import (
     coaching_client,
     coaching_hub,
     coaching_plan_delivery,
+    coaching_programs,
     coaching_subscription,
     supabase_db,
 )
@@ -31,10 +32,26 @@ _CHECKIN_MAX_PHOTOS = 6
 router = APIRouter(prefix="/coaching/client", tags=["coaching-client"])
 
 
+class WorkoutLogEntry(BaseModel):
+    exercise_name: str = Field(..., min_length=1, max_length=200)
+    set_number: int = Field(..., ge=1, le=20)
+    reps: Optional[int] = Field(default=None, ge=0, le=100)
+    weight_lbs: Optional[float] = Field(default=None, ge=0, le=2000)
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
 class WorkoutCompleteRequest(BaseModel):
     week: Optional[int] = None
     day: Optional[int] = None
     name: Optional[str] = Field(default=None, max_length=200)
+    program_id: Optional[str] = None
+    duration_min: Optional[int] = Field(default=None, ge=1, le=600)
+    started_at: Optional[str] = None
+    logs: Optional[List[WorkoutLogEntry]] = None
+
+
+class ScheduleProgramRequest(BaseModel):
+    week: Optional[int] = Field(default=1, ge=1, le=52)
 
 
 class ClaimRequest(BaseModel):
@@ -156,7 +173,14 @@ def workout_complete(
 ) -> Dict[str, Any]:
     try:
         return coaching_client.complete_workout(
-            profile_id, week=body.week, day=body.day, name=body.name
+            profile_id,
+            week=body.week,
+            day=body.day,
+            name=body.name,
+            program_id=body.program_id,
+            duration_min=body.duration_min,
+            started_at=body.started_at,
+            logs=[entry.model_dump() for entry in (body.logs or [])],
         )
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
@@ -164,6 +188,38 @@ def workout_complete(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not record workout: {exc}") from exc
+
+
+@router.post("/schedule-program")
+def schedule_program(
+    body: ScheduleProgramRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Put the member's current coaching program week on their FitFo calendar."""
+    from app.services.coaching_program_schedule import schedule_program_week
+
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise PermissionError("not_linked")
+        program = coaching_programs.list_client_programs(client["id"])
+        active = next((p for p in program if p.get("status") == "active"), program[0] if program else None)
+        if not active:
+            raise LookupError("no_program")
+        rows = schedule_program_week(
+            profile_id=profile_id,
+            program=active,
+            week_number=body.week or 1,
+        )
+        return {"scheduled_count": len(rows), "scheduled": rows}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="no_program")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not schedule program: {exc}") from exc
 
 
 @router.post("/intake")

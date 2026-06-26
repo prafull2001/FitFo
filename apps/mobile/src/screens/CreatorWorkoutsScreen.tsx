@@ -35,6 +35,8 @@ import {
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
+import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
+import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 
 interface CreatorWorkoutsScreenProps {
   /** Omit when this is the root experience of the Coaching tab. */
@@ -522,27 +524,11 @@ export function CreatorWorkoutsScreen({
       showsVerticalScrollIndicator={false}
     >
       {isCoachingTab ? (
-        <View style={styles.coachingHeader}>
-          {onBack ? (
-            <Pressable
-              accessibilityLabel="Back to coaching"
-              accessibilityRole="button"
-              hitSlop={12}
-              onPress={onBack}
-              style={({ pressed }) => [
-                styles.coachingBackButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={22} />
-            </Pressable>
-          ) : null}
-          <View style={styles.coachingHeaderCopy}>
-            <Text style={styles.coachingEyebrow}>Your Community</Text>
-            <Text style={styles.coachingTitle}>Coaches</Text>
-            
-          </View>
-        </View>
+        <CoachingPageHeader
+          eyebrow="Your community"
+          title="Coaches"
+          themeMode={themeMode}
+        />
       ) : (
         <View style={styles.headerRow}>
           {onBack ? (
@@ -674,9 +660,9 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingHorizontal: 20,
-      paddingTop: 20,
-      gap: 12,
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      gap: COACHING_PAGE.gap,
     },
     headerRow: {
       flexDirection: "row",
@@ -699,42 +685,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.8,
-    },
-    coachingHeader: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 8,
-      paddingHorizontal: 2,
-      paddingTop: 8,
-      paddingBottom: 6,
-    },
-    coachingHeaderCopy: {
-      flex: 1,
-      gap: 4,
-    },
-    coachingBackButton: {
-      width: 32,
-      height: 32,
-      alignItems: "center",
-      justifyContent: "center",
-      marginLeft: -4,
-      marginTop: 2,
-    },
-    coachingEyebrow: {
-      color: accent,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    coachingTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -1.4,
     },
     coachingSubtitle: {
       color: theme.colors.textSecondary,

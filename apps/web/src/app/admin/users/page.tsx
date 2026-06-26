@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -456,51 +455,13 @@ export default function AdminUsersPage() {
 
   return (
     <main className="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-col gap-6 border-b border-border-soft pb-8 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-start gap-4">
-          <Image
-            src={SITE_LOGO_SRC}
-            alt=""
-            width={48}
-            height={48}
-            className="mt-0.5 rounded-xl"
-          />
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-              Internal
-            </p>
-            <h1
-              className="mt-1 text-3xl font-bold text-text-primary sm:text-4xl"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Users
-            </h1>
-            <p className="mt-2 max-w-xl text-sm text-text-secondary">
-              Supabase profiles, Instagram handles, subscription state, imports,
-              and workout history in one searchable view.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/admin/dashboard"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            App health
-          </Link>
-          <Link
-            href="/admin/notifications"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            Notifications
-          </Link>
-          <Link
-            href="/admin/review"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            Corpus review
-          </Link>
-        </div>
+      <div className="border-b border-border-soft pb-8">
+        <h1
+          className="text-3xl font-bold text-text-primary sm:text-4xl"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Users
+        </h1>
       </div>
 
       <div className="mt-8 grid gap-3 lg:grid-cols-[minmax(280px,1fr)_auto] lg:items-end">

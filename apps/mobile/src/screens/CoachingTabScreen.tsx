@@ -1,0 +1,342 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import * as FileSystem from "expo-file-system/legacy";
+
+import { Text } from "../components/LocalizedText";
+import { CoachHub } from "../components/coachhub/CoachHub";
+import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
+import {
+  CoachingSectionNav,
+  type CoachingSection,
+} from "../components/coaching/CoachingSectionNav";
+import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
+import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
+import { F } from "../lib/fonts";
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
+import { useCoachingHub } from "../hooks/useCoachingHub";
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
+import { getTheme, type ThemeMode } from "../theme";
+import type {
+  CoachingClientMe,
+  CoachingIntakeSubmission,
+  SavedRoutinePreview,
+} from "../types";
+import { CreatorWorkoutsScreen } from "./CreatorWorkoutsScreen";
+
+interface CoachingTabScreenProps {
+  section: CoachingSection;
+  onSectionChange: (section: CoachingSection) => void;
+  me: CoachingClientMe;
+  accessToken: string;
+  coachingLoading?: boolean;
+  onRefresh: () => void;
+  onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
+  onStartCoachingWorkout?: (args: {
+    workout: import("../types").CoachingProgramWorkout;
+    weekNumber: number;
+    program: import("../types").CoachingProgram;
+    clientId: string;
+  }) => void;
+  onScheduleCoachingProgramWeek?: () => Promise<void>;
+  onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onRequestPlanChanges: (request: string) => Promise<void>;
+  onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
+  onCoachingImmersiveChange?: (immersive: boolean) => void;
+  onOpenWorkout: (routine: SavedRoutinePreview) => void;
+  onStartSession: (routine: SavedRoutinePreview) => void;
+  themeMode?: ThemeMode;
+  userId: string;
+  userAvatarUrl?: string | null;
+  userDisplayName?: string | null;
+  availableEquipment?: string[] | null;
+}
+
+export function CoachingTabScreen({
+  section,
+  onSectionChange,
+  me,
+  accessToken,
+  coachingLoading = false,
+  onRefresh,
+  onCompleteWorkout,
+  onStartCoachingWorkout,
+  onScheduleCoachingProgramWeek,
+  onSubmitIntake,
+  onRequestPlanChanges,
+  onOpenCoachProfile,
+  onCoachingImmersiveChange,
+  onOpenWorkout,
+  onStartSession,
+  themeMode = "dark",
+  userId,
+  userAvatarUrl = null,
+  userDisplayName = null,
+  availableEquipment = null,
+}: CoachingTabScreenProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+  const tabBarScrollPad = useTabBarScrollPadding();
+  const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
+  const { catalog: coachingCoaches } = useCoachingCoaches();
+  const [immersive, setImmersive] = useState(false);
+
+  const hubEntitlements = hub?.activeEntitlements ?? [];
+  const hasHub = hubEntitlements.length > 0;
+  const planDelivery = me.plan_delivery ?? null;
+  const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
+
+  const waitingForHub = hubLoading && hub === null && !hubError;
+
+  const refreshAllRef = useRef<() => void>(() => {});
+  refreshAllRef.current = () => {
+    refetchHub();
+    onRefresh();
+  };
+
+  const refreshAll = useCallback(() => {
+    refreshAllRef.current();
+  }, []);
+
+  const downloadNutritionPlan = async () => {
+    const markdown = planDelivery?.nutrition_markdown?.trim();
+    if (!markdown) return;
+    try {
+      const uri = `${FileSystem.documentDirectory ?? ""}fitfo-nutrition-plan.md`;
+      await FileSystem.writeAsStringAsync(uri, markdown, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      const Share = (await import("react-native-share")).default;
+      await Share.open({
+        url: uri,
+        type: "text/markdown",
+        title: "FitFo Nutrition Plan",
+        failOnCancel: false,
+      });
+    } catch {
+      // Non-fatal — user can retry from the plan screen.
+    }
+  };
+
+  const handleImmersiveChange = (next: boolean) => {
+    setImmersive(next);
+    onCoachingImmersiveChange?.(next);
+  };
+
+  const hubCoachProfileHandler = useMemo(() => {
+    if (!onOpenCoachProfile) return undefined;
+    return ({ id, handle }: { id: string; handle: string | null }) => {
+      const normalized = handle?.replace(/^@/, "").toLowerCase();
+      const match = coachingCoaches.find(
+        (coach) =>
+          coach.id === id ||
+          (Boolean(normalized) &&
+            coach.handle.replace(/^@/, "").toLowerCase() === normalized),
+      );
+      if (match) {
+        onOpenCoachProfile(match);
+      }
+    };
+  }, [coachingCoaches, onOpenCoachProfile]);
+
+  // Refresh when switching tabs — not on every parent re-render.
+  useEffect(() => {
+    if (section !== "hub" && section !== "plan") {
+      return;
+    }
+    refreshAllRef.current();
+  }, [section]);
+
+  useEffect(() => {
+    if (section !== "hub" && section !== "plan") {
+      return;
+    }
+    const preparing = !me.program && !planDelivery;
+    const intervalMs =
+      section === "plan" && preparing ? 15_000 : section === "hub" && preparing ? 20_000 : 30_000;
+    const id = setInterval(() => refreshAllRef.current(), intervalMs);
+    return () => clearInterval(id);
+  }, [me.program, planDelivery, section]);
+
+  const showSectionNav = !immersive;
+
+  const renderHub = () => {
+    if (waitingForHub) {
+      return (
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.colors.primary} />
+          <Text style={styles.loadingText}>Loading…</Text>
+        </View>
+      );
+    }
+
+    if (hubError) {
+      return (
+        <ScrollView
+          contentContainerStyle={[styles.emptyContent, { paddingBottom: tabBarScrollPad }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.emptyTitle}>Couldn&apos;t load hub</Text>
+          <Text style={styles.emptyBody}>{hubError}</Text>
+        </ScrollView>
+      );
+    }
+
+    if (!hasHub) {
+      return (
+        <ScrollView
+          contentContainerStyle={[styles.emptyContent, { paddingBottom: tabBarScrollPad }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.emptyTitle}>Almost ready</Text>
+          <Text style={styles.emptyBody}>Your hub will appear here automatically.</Text>
+        </ScrollView>
+      );
+    }
+
+    return (
+      <CoachHub
+        accessToken={accessToken}
+        entitlements={hubEntitlements}
+        themeMode={themeMode}
+        onImmersiveChange={handleImmersiveChange}
+        program={me.program ?? null}
+        currentWeek={me.current_week ?? null}
+        planDelivery={planDelivery}
+        recentSessions={me.recent_sessions}
+        clientId={me.client?.id ?? null}
+        onCompleteWorkout={onCompleteWorkout}
+        onStartCoachingWorkout={onStartCoachingWorkout}
+        onScheduleCoachingProgramWeek={onScheduleCoachingProgramWeek}
+        onRequestPlanChanges={onRequestPlanChanges}
+        onDownloadNutrition={() => void downloadNutritionPlan()}
+        onRefresh={refreshAll}
+        onOpenDiscover={() => onSectionChange("discover")}
+        onViewCoachProfile={hubCoachProfileHandler}
+      />
+    );
+  };
+
+  const renderPlan = () => {
+    const needsIntake = !me.program && !planDelivery;
+
+    if (needsIntake) {
+      return (
+        <ScrollView
+          contentContainerStyle={[styles.planContent, { paddingBottom: tabBarScrollPad }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <CoachingPageHeader eyebrow="Your coaching" title="Training plan" themeMode={themeMode} />
+          <CoachingIntakeCard
+            clientId={me.client?.id}
+            coachName={coachName}
+            completed={Boolean(me.client?.intake_completed_at)}
+            onSubmit={onSubmitIntake}
+            themeMode={themeMode}
+          />
+        </ScrollView>
+      );
+    }
+
+    return (
+      <HubPlanScreen
+        embedded
+        themeMode={themeMode}
+        coachName={coachName}
+        program={me.program ?? null}
+        currentWeek={me.current_week ?? null}
+        planDelivery={planDelivery}
+        recentSessions={me.recent_sessions}
+        clientId={me.client?.id ?? null}
+        onRefresh={refreshAll}
+        onStartWorkout={onStartCoachingWorkout}
+        onScheduleWeek={onScheduleCoachingProgramWeek}
+        onCompleteWorkout={onCompleteWorkout}
+        onRequestPlanChanges={onRequestPlanChanges}
+        onDownloadNutrition={() => void downloadNutritionPlan()}
+      />
+    );
+  };
+
+  const renderDiscover = () => (
+    <CreatorWorkoutsScreen
+      onOpenCreator={onOpenCoachProfile}
+      onOpenWorkout={onOpenWorkout}
+      onStartSession={onStartSession}
+      themeMode={themeMode}
+      userId={userId}
+      userAvatarUrl={userAvatarUrl}
+      userDisplayName={userDisplayName}
+      availableEquipment={availableEquipment}
+      variant="coaching"
+    />
+  );
+
+  return (
+    <View style={styles.container}>
+      {showSectionNav ? (
+        <CoachingSectionNav
+          section={section}
+          onSectionChange={onSectionChange}
+          themeMode={themeMode}
+        />
+      ) : null}
+      <View style={styles.body}>
+        {section === "hub" ? renderHub() : null}
+        {section === "plan" ? renderPlan() : null}
+        {section === "discover" ? renderDiscover() : null}
+      </View>
+    </View>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    body: {
+      flex: 1,
+    },
+    center: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      paddingHorizontal: 24,
+    },
+    loadingText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+    },
+    emptyContent: {
+      flexGrow: 1,
+      paddingHorizontal: 24,
+      paddingTop: 48,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+    },
+    emptyTitle: {
+      fontFamily: F.bold,
+      fontSize: 22,
+      color: theme.colors.textPrimary,
+      textAlign: "center",
+    },
+    emptyBody: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+    },
+    planContent: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: 4,
+      gap: COACHING_PAGE.gap,
+    },
+  });

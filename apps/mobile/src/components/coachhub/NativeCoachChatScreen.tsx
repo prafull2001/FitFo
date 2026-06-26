@@ -39,6 +39,41 @@ function formatTime(value: string | null): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+const CHAT_ERROR_MESSAGES: Record<string, string> = {
+  chat_unavailable:
+    "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
+  no_entitlement: "You don't have access to this coach's messaging.",
+  not_linked: "Link your coaching account before opening chat.",
+  client_not_linked: "Your coaching account isn't fully linked yet. Try again in a moment.",
+};
+
+function formatCoachingChatError(error: unknown): string {
+  const raw =
+    error instanceof Error && error.message.trim()
+      ? error.message.trim()
+      : "Couldn't load messages.";
+
+  const mapped = CHAT_ERROR_MESSAGES[raw];
+  if (mapped) return mapped;
+
+  const withoutPrefix = raw.replace(/^whop_error_\d+:\s*/i, "");
+  if (withoutPrefix !== raw) {
+    try {
+      const parsed = JSON.parse(withoutPrefix) as {
+        error?: { message?: string };
+        message?: string;
+      };
+      const nested = parsed.error?.message ?? parsed.message;
+      if (typeof nested === "string" && nested.trim()) return nested.trim();
+    } catch {
+      // fall through
+    }
+    if (withoutPrefix.trim()) return withoutPrefix.trim();
+  }
+
+  return raw;
+}
+
 export function NativeCoachChatScreen({
   accessToken,
   coachId,
@@ -77,7 +112,7 @@ export function NativeCoachChatScreen({
         setError(null);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
-        setError(cause instanceof Error ? cause.message : "Couldn’t load messages.");
+        setError(formatCoachingChatError(cause));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -104,7 +139,7 @@ export function NativeCoachChatScreen({
       setError(null);
       scrollToBottom();
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t send that message.");
+      setError(formatCoachingChatError(cause));
     } finally {
       setSending(false);
     }
@@ -120,10 +155,18 @@ export function NativeCoachChatScreen({
     }
     if (error && messages.length === 0) {
       return (
-        <View style={s.center}>
-          <Ionicons name="chatbubble-ellipses-outline" size={30} color={theme.colors.textMuted} />
+        <View style={s.errorState}>
+          <View style={s.errorIconWrap}>
+            <Ionicons name="chatbubble-ellipses-outline" size={26} color={theme.colors.textSecondary} />
+          </View>
+          <Text style={s.errorTitle}>Couldn't load chat</Text>
           <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryButton} onPress={() => void load()}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void load()}
+            style={({ pressed }) => [s.retryButton, pressed ? s.retryButtonPressed : null]}
+          >
+            <Ionicons name="refresh" size={16} color={theme.colors.textPrimary} />
             <Text style={s.retryText}>Try again</Text>
           </Pressable>
         </View>
@@ -184,7 +227,6 @@ export function NativeCoachChatScreen({
         themeMode={themeMode}
         title={title}
         onBack={onBack}
-        rightAction={{ icon: "refresh", onPress: () => void load(true) }}
       />
       <View style={s.subheader}>
         <View style={s.onlineDot} />
@@ -192,6 +234,7 @@ export function NativeCoachChatScreen({
       </View>
       {body}
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
+      {!loading && !(error && messages.length === 0) ? (
       <View style={s.composerShell}>
         <View style={s.composer}>
           <TextInput
@@ -221,6 +264,7 @@ export function NativeCoachChatScreen({
           </Pressable>
         </View>
       </View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -230,13 +274,56 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    subheader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 12 },
+    subheader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 14 },
     onlineDot: { width: 6, height: 6, borderRadius: 999, backgroundColor: c.success },
     subheaderText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
-    center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 28 },
-    errorText: { fontFamily: F.regular, fontSize: 14, color: c.textSecondary, textAlign: "center", lineHeight: 20 },
-    retryButton: { borderWidth: 1, borderColor: c.borderSoft, borderRadius: 999, paddingVertical: 9, paddingHorizontal: 16 },
-    retryText: { fontFamily: F.semiBold, fontSize: 13, color: c.textPrimary },
+    center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28 },
+    errorState: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 32,
+      paddingBottom: 24,
+    },
+    errorIconWrap: {
+      width: 56,
+      height: 56,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+      marginBottom: 18,
+    },
+    errorTitle: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      color: c.textPrimary,
+      textAlign: "center",
+      marginBottom: 10,
+    },
+    errorText: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      color: c.textSecondary,
+      textAlign: "center",
+      lineHeight: 21,
+      maxWidth: 300,
+      marginBottom: 24,
+    },
+    retryButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 13,
+      paddingHorizontal: 22,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
+    },
+    retryButtonPressed: { opacity: 0.88 },
+    retryText: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
     messages: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 20, gap: 14 },
     emptyMessages: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     emptyState: { alignItems: "center", maxWidth: 290 },
@@ -257,7 +344,16 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     messageTextMine: { color: c.primarySoftText },
     timestamp: { fontFamily: F.medium, fontSize: 10, color: c.textMuted, marginTop: 4, marginLeft: 3 },
     timestampMine: { marginRight: 3 },
-    inlineError: { fontFamily: F.medium, fontSize: 12, color: c.error, paddingHorizontal: 18, paddingBottom: 6 },
+    inlineError: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.error,
+      textAlign: "center",
+      paddingHorizontal: 24,
+      paddingTop: 4,
+      paddingBottom: 8,
+    },
     composerShell: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Math.max(bottomInset, 12), backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
     composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, borderWidth: 1, borderColor: c.borderSoft, borderRadius: 20, paddingLeft: 14, paddingVertical: 6, paddingRight: 6, backgroundColor: c.background },
     input: { flex: 1, maxHeight: 110, minHeight: 38, paddingTop: 9, paddingBottom: 8, color: c.textPrimary, fontFamily: F.regular, fontSize: 15, lineHeight: 20 },

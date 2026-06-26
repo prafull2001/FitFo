@@ -120,6 +120,7 @@ import {
   createScheduledWorkout,
   createWorkoutPost,
   fetchCoachingClientMe,
+  scheduleCoachingProgramWeek,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
@@ -218,6 +219,10 @@ import {
   formatPersonalRecordLiftLine,
 } from "./src/lib/fitfo";
 import {
+  coachingLogsFromSession,
+  coachingWorkoutToPlan,
+} from "./src/lib/coachingProgramPlan";
+import {
   ensureStarterWorkoutsSeeded,
   getFirstHubTipModalBody,
   getFirstHubTipModalTitle,
@@ -280,6 +285,13 @@ import { ViewPlansScreen } from "./src/screens/ViewPlansScreen";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
+import {
+  clearCommunityJoinPending,
+  isCommunityJoinPending,
+  isCommunityJoinSkipped,
+  markCommunityJoinPending,
+  markCommunityJoinSkipped,
+} from "./src/lib/communityJoinPrompt";
 import { UsernameScreen } from "./src/screens/UsernameScreen";
 import { FitnessProfileScreen } from "./src/screens/FitnessProfileScreen";
 import { V2MigrationScreen } from "./src/screens/V2MigrationScreen";
@@ -291,6 +303,8 @@ import {
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
+import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
+import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
   NotificationsScreen,
@@ -870,6 +884,7 @@ export default function App() {
     useState(false);
   const [isCoachingDiscoveryVisible, setIsCoachingDiscoveryVisible] =
     useState(false);
+  const [coachingSection, setCoachingSection] = useState<CoachingSection>("hub");
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -1272,6 +1287,54 @@ export default function App() {
    * explainer (the paywall itself still gates access until purchase).
    */
   const [hasSeenTrialExplainer, setHasSeenTrialExplainer] = useState(false);
+
+  // Restore the post-onboarding access-code step if the app was closed mid-flow.
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !accessToken ||
+      !currentUser?.id ||
+      !currentUser.onboarding ||
+      needsUsername
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      if (await isCommunityJoinSkipped(currentUser.id)) {
+        return;
+      }
+      if (!(await isCommunityJoinPending(currentUser.id))) {
+        return;
+      }
+      try {
+        const me = await fetchCoachingClientMe(accessToken);
+        if (cancelled) {
+          return;
+        }
+        if (me.linked) {
+          await clearCommunityJoinPending(currentUser.id);
+          return;
+        }
+        setPendingCommunityJoin(true);
+      } catch {
+        if (!cancelled) {
+          setPendingCommunityJoin(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    accessToken,
+    currentUser?.id,
+    currentUser?.onboarding,
+    isAuthReady,
+    needsUsername,
+  ]);
 
   const needsBillingVerification =
     Boolean(currentUser && userPastOnboarding) &&
@@ -2168,6 +2231,12 @@ export default function App() {
     }
   }, []);
 
+  const refreshCoachingMe = useCallback(() => {
+    if (accessToken) {
+      void loadCoachingMe(accessToken);
+    }
+  }, [accessToken, loadCoachingMe]);
+
   const handleCompleteCoachingWorkout = useCallback(
     async (args: { week: number; day: number; name: string }) => {
       if (!accessToken) {
@@ -2177,6 +2246,46 @@ export default function App() {
       void loadCoachingMe(accessToken);
     },
     [accessToken, loadCoachingMe],
+  );
+
+  const handleScheduleCoachingProgramWeek = useCallback(async () => {
+    if (!accessToken) return;
+    const week = coachingMe?.current_week ?? 1;
+    await scheduleCoachingProgramWeek(accessToken, week);
+    await loadScheduledWorkouts(accessToken);
+    void loadCoachingMe(accessToken);
+  }, [accessToken, coachingMe?.current_week, loadCoachingMe, loadScheduledWorkouts]);
+
+  const handleStartCoachingWorkout = useCallback(
+    (args: {
+      workout: import("./src/types").CoachingProgramWorkout;
+      weekNumber: number;
+      program: import("./src/types").CoachingProgram;
+      clientId: string;
+    }) => {
+      const plan = coachingWorkoutToPlan(args.workout, {
+        programName: args.program.name,
+        weekNumber: args.weekNumber,
+      });
+      const day = args.workout.day ?? 1;
+      workoutAnalyticsSourceRef.current = "coaching_program";
+      activeSessionFirstSetLoggedRef.current = false;
+      setActiveSession({
+        ...createActiveSessionFromPlan(plan, { title: plan.title ?? args.workout.name }),
+        coachingContext: {
+          programId: args.program.id,
+          week: args.weekNumber,
+          day,
+          clientId: args.clientId,
+        },
+      });
+      setActiveTab("logs");
+      setIsActiveWorkoutVisible(true);
+      setSelectedCompletedWorkout(null);
+      setWorkoutCelebration(null);
+      setWorkoutPreviewRoutine(null);
+    },
+    [],
   );
 
   const handleSubmitCoachingIntake = useCallback(
@@ -2225,6 +2334,8 @@ export default function App() {
       const result = await claimCoaching(accessToken, code);
       void loadCoachingMe(accessToken);
       void refreshProfileAfterClaim();
+      setCoachingSection("hub");
+      setActiveTab("coaching");
       setCoachProUnlock({
         coachName:
           result?.coach?.brand_name || result?.coach?.name || null,
@@ -2250,7 +2361,12 @@ export default function App() {
         });
         void loadCoachingMe(accessToken);
         await refreshProfileAfterClaim();
+        if (currentUser?.id) {
+          void clearCommunityJoinPending(currentUser.id);
+        }
         setPendingCommunityJoin(false);
+        setCoachingSection("hub");
+        setActiveTab("coaching");
         setCoachProUnlock({
           coachName:
             result?.coach?.brand_name || result?.coach?.name || null,
@@ -2277,7 +2393,10 @@ export default function App() {
   const handleSkipCommunityJoin = useCallback(() => {
     setCommunityJoinError(null);
     setPendingCommunityJoin(false);
-  }, []);
+    if (currentUser?.id) {
+      void markCommunityJoinSkipped(currentUser.id);
+    }
+  }, [currentUser?.id]);
 
   const handleOpenComposer = useCallback(
     (
@@ -2449,10 +2568,10 @@ export default function App() {
       }
       setProposedUsername(null);
 
-      // New signups land on the "Join your community" step next, where they
-      // enter the access code their coach DM'd them (the core flow).
+      // New signups land on the access-code step next (after username if needed).
       if (isInitialOnboarding) {
         setPendingCommunityJoin(true);
+        void markCommunityJoinPending(finalProfile.id);
       }
 
       return finalProfile;
@@ -2566,6 +2685,7 @@ export default function App() {
   useEffect(() => {
     if (activeTab !== "coaching") {
       setCoachingHubImmersive(false);
+      setCoachingSection("hub");
     }
   }, [activeTab]);
 
@@ -4665,6 +4785,22 @@ export default function App() {
           streakDays,
           requestPermission: true,
         });
+
+        const coachingCtx = session.coachingContext;
+        if (coachingCtx && accessToken) {
+          const durationMin = durationSec > 0 ? Math.max(1, Math.round(durationSec / 60)) : undefined;
+          void completeCoachingWorkout(accessToken, {
+            week: coachingCtx.week,
+            day: coachingCtx.day,
+            name: session.title,
+            program_id: coachingCtx.programId,
+            duration_min: durationMin,
+            started_at: new Date(session.startedAt).toISOString(),
+            logs: coachingLogsFromSession(session),
+          }).then(() => {
+            void loadCoachingMe(accessToken);
+          });
+        }
       } catch (error) {
         finishingWorkoutStartedAtRef.current = null;
         setCompletedWorkoutsError(
@@ -4681,6 +4817,7 @@ export default function App() {
       completedWorkoutsLoaded,
       currentUser?.id,
       loadLatestLiftSnapshots,
+      loadCoachingMe,
       loadScheduledWorkouts,
       markHubTourComplete,
       savedWorkouts,
@@ -6348,15 +6485,52 @@ export default function App() {
         );
       }
 
+      if (coachingLoading && !coachingMe) {
+        return (
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <ActivityIndicator color={getTheme(themeMode).colors.primary} />
+          </View>
+        );
+      }
+
+      const isLinkedMember = Boolean(coachingMe?.linked);
+
+      if (isLinkedMember) {
+        return (
+          <CoachingTabScreen
+            section={coachingSection}
+            onSectionChange={setCoachingSection}
+            me={coachingMe!}
+            accessToken={accessToken ?? ""}
+            coachingLoading={coachingLoading}
+            onRefresh={refreshCoachingMe}
+            onCompleteWorkout={handleCompleteCoachingWorkout}
+            onStartCoachingWorkout={handleStartCoachingWorkout}
+            onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
+            onSubmitIntake={handleSubmitCoachingIntake}
+            onRequestPlanChanges={handleRequestCoachingPlanChanges}
+            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onCoachingImmersiveChange={setCoachingHubImmersive}
+            onOpenWorkout={handleOpenSavedRoutine}
+            onStartSession={handleStartSessionWithPreview}
+            themeMode={themeMode}
+            userId={currentUser.id}
+            userAvatarUrl={currentUser.avatar_url ?? null}
+            userDisplayName={currentUser.full_name ?? null}
+            availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+          />
+        );
+      }
+
       const shouldShowCoachingDiscovery =
         isCoachingDiscoveryVisible ||
-        (!coachingMe?.linked && !isCoachingConnectionVisible);
+        (!isCoachingConnectionVisible && !coachingMe?.linked);
 
       if (shouldShowCoachingDiscovery) {
         return (
           <CreatorWorkoutsScreen
             onBack={
-              coachingMe?.linked
+              isCoachingDiscoveryVisible
                 ? () => setIsCoachingDiscoveryVisible(false)
                 : undefined
             }

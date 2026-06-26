@@ -62,6 +62,7 @@ class ProgramGenerateRequest(BaseModel):
     coaching_style: Optional[str] = Field(default=None, max_length=2000)
     extra_notes: Optional[str] = Field(default=None, max_length=4000)
     program_name: Optional[str] = Field(default=None, max_length=200)
+    client_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class ProgramAssignRequest(BaseModel):
@@ -904,6 +905,13 @@ async def generate_program(
     and guarantees the requested week/day structure. Returns a draft the coach
     reviews and edits before publishing — nothing is persisted here.
     """
+    client_context: Optional[str] = None
+    if body.client_id:
+        deep = coaching_cohort.get_client_deep_dive(coach, body.client_id)
+        if deep is None:
+            raise HTTPException(status_code=404, detail="client_not_found")
+        client_context = coaching_program_ai.format_client_context(deep)
+
     try:
         result = await coaching_program_ai.generate_program(
             goal=body.goal,
@@ -917,6 +925,7 @@ async def generate_program(
             coaching_style=body.coaching_style,
             extra_notes=body.extra_notes,
             program_name=body.program_name,
+            client_context=client_context,
         )
     except coaching_program_ai.ProgramGenerationError as exc:
         _LOG.warning("coaching program generation failed: %s", exc)

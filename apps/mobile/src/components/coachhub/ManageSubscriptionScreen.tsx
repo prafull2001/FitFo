@@ -10,6 +10,7 @@ import {
   reactivateCoachingSubscription,
   type CoachingHubEntitlement,
 } from "../../lib/api";
+import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface ManageSubscriptionScreenProps {
@@ -37,7 +38,9 @@ export function ManageSubscriptionScreen({
   onChanged,
 }: ManageSubscriptionScreenProps) {
   const theme = getTheme(themeMode);
+  const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
+  const c = theme.colors;
 
   const sub = entitlement.subscription;
   const isSubscription = !!sub?.isSubscription;
@@ -87,33 +90,34 @@ export function ManageSubscriptionScreen({
 
   const endingSoon = cancelPending || done === "cancelled";
 
+  const statusLabel = !isSubscription
+    ? "One-time purchase"
+    : endingSoon
+      ? periodEnd
+        ? `Ends ${periodEnd}`
+        : "Ending soon"
+      : periodEnd
+        ? `Renews ${periodEnd}`
+        : "Active";
+
   return (
     <View style={s.container}>
       <HubScreenHeader themeMode={themeMode} title="Manage Membership" onBack={onBack} />
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        <View style={s.card}>
-          <Text style={s.eyebrow}>{coachName}</Text>
-          <Text style={s.plan}>{planLabel}</Text>
-
-          <View style={s.statusRow}>
-            <View style={[s.statusDot, endingSoon ? s.statusDotWarn : s.statusDotOk]} />
-            <Text style={s.statusText}>
-              {!isSubscription
-                ? "One-time purchase"
-                : endingSoon
-                  ? periodEnd
-                    ? `Ends on ${periodEnd}`
-                    : "Ending at the end of the period"
-                  : periodEnd
-                    ? `Renews on ${periodEnd}`
-                    : "Active"}
+        <View style={[shared.card, shared.cardMuted, s.membershipCard]}>
+          <Text style={shared.eyebrow}>{coachName}</Text>
+          <Text style={shared.cardTitle}>{planLabel}</Text>
+          <View style={shared.statusRow}>
+            <View style={[shared.statusDot, endingSoon ? s.statusDotWarn : null]} />
+            <Text style={[shared.subtitle, s.statusText, !endingSoon ? s.statusTextActive : null]}>
+              {statusLabel}
             </Text>
           </View>
         </View>
 
         {!isSubscription ? (
           <View style={s.note}>
-            <Ionicons name="information-circle-outline" size={18} color={theme.colors.textMuted} />
+            <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
             <Text style={s.noteText}>
               This was a one-time purchase, so there&apos;s no recurring subscription to cancel. Your
               access stays as-is.
@@ -122,29 +126,29 @@ export function ManageSubscriptionScreen({
         ) : endingSoon ? (
           <>
             <View style={s.note}>
-              <Ionicons name="time-outline" size={18} color={theme.colors.textSecondary} />
+              <Ionicons name="time-outline" size={18} color={c.textSecondary} />
               <Text style={s.noteText}>
                 Your membership won&apos;t renew. You&apos;ll keep full access
                 {periodEnd ? ` until ${periodEnd}` : " until the end of your billing period"}.
               </Text>
             </View>
             <Pressable
-              style={[s.primaryBtn, busy ? s.btnDisabled : null]}
+              style={[shared.primaryBtn, s.fullWidthBtn, busy ? s.btnDisabled : null]}
               onPress={doResume}
               disabled={busy}
               accessibilityRole="button"
             >
               {busy ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={theme.mode === "dark" ? "#1a1208" : "#fff"} />
               ) : (
-                <Text style={s.primaryBtnText}>Resume membership</Text>
+                <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>Resume membership</Text>
               )}
             </Pressable>
           </>
         ) : confirming ? (
-          <View style={s.confirmCard}>
+          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
             <Text style={s.confirmTitle}>Cancel your membership?</Text>
-            <Text style={s.confirmBody}>
+            <Text style={shared.cardBody}>
               You&apos;ll keep access{periodEnd ? ` until ${periodEnd}` : " until your period ends"},
               then it won&apos;t renew. You can resume anytime before then.
             </Text>
@@ -153,7 +157,7 @@ export function ManageSubscriptionScreen({
               value={reason}
               onChangeText={setReason}
               placeholder="Help your coach improve — tell them why"
-              placeholderTextColor={theme.colors.textMuted}
+              placeholderTextColor={c.textMuted}
               multiline
               style={s.reasonInput}
               maxLength={1000}
@@ -165,7 +169,7 @@ export function ManageSubscriptionScreen({
               accessibilityRole="button"
             >
               {busy ? (
-                <ActivityIndicator color={theme.colors.error} />
+                <ActivityIndicator color={c.error} />
               ) : (
                 <Text style={s.dangerBtnText}>Confirm cancellation</Text>
               )}
@@ -192,83 +196,85 @@ export function ManageSubscriptionScreen({
 
 function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
+  const c = theme.colors;
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: theme.colors.background },
-    content: { padding: 16, gap: 16 },
-    card: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 16,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-      padding: 18,
-      gap: 6,
+    container: { flex: 1, backgroundColor: c.background },
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: 32,
+      gap: COACHING_PAGE.gap,
     },
-    eyebrow: {
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      letterSpacing: 0.5,
-      textTransform: "uppercase",
-      color: theme.colors.primary,
-    },
-    plan: { fontFamily: F.display, fontSize: 22, color: theme.colors.textPrimary },
-    statusRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
-    statusDot: { width: 8, height: 8, borderRadius: 4 },
-    statusDotOk: { backgroundColor: "#22C55E" },
-    statusDotWarn: { backgroundColor: theme.colors.primary },
-    statusText: { fontFamily: F.medium, fontSize: 14, color: theme.colors.textSecondary },
+    membershipCard: { gap: 6, paddingVertical: 18, paddingHorizontal: 16 },
+    statusDotWarn: { backgroundColor: c.primary },
+    statusText: { marginTop: 2 },
+    statusTextActive: { color: c.textPrimary, fontFamily: F.medium },
     note: {
       flexDirection: "row",
       gap: 10,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderRadius: 12,
-      padding: 14,
+      borderRadius: COACHING_PAGE.cardRadius,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      padding: COACHING_PAGE.cardPad,
     },
-    noteText: { flex: 1, fontFamily: F.regular, fontSize: 13, lineHeight: 19, color: theme.colors.textSecondary },
-    primaryBtn: {
-      backgroundColor: theme.colors.primary,
-      borderRadius: 999,
-      paddingVertical: 15,
-      alignItems: "center",
+    noteText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textSecondary,
     },
-    primaryBtnText: { fontFamily: F.semiBold, fontSize: 15, color: "#fff" },
-    cancelLink: { paddingVertical: 14, alignItems: "center" },
-    cancelLinkText: { fontFamily: F.medium, fontSize: 14, color: theme.colors.textMuted },
-    confirmCard: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 16,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-      padding: 18,
-      gap: 10,
+    fullWidthBtn: {
+      alignSelf: "stretch",
+      justifyContent: "center",
+      paddingVertical: 14,
+      borderRadius: 14,
     },
-    confirmTitle: { fontFamily: F.display, fontSize: 17, color: theme.colors.textPrimary },
-    confirmBody: { fontFamily: F.regular, fontSize: 13, lineHeight: 19, color: theme.colors.textSecondary },
-    reasonLabel: { fontFamily: F.semiBold, fontSize: 12, color: theme.colors.textSecondary, marginTop: 4 },
-    reasonInput: {
-      minHeight: 72,
-      borderRadius: 12,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 12,
-      fontFamily: F.regular,
+    fullWidthBtnText: {
       fontSize: 14,
-      color: theme.colors.textPrimary,
+      color: mode === "dark" ? "#1a1208" : "#fff",
+    },
+    cancelLink: { paddingVertical: 16, alignItems: "center" },
+    cancelLinkText: { fontFamily: F.medium, fontSize: 14, color: c.textMuted },
+    confirmCard: { gap: 10, paddingVertical: 18, paddingHorizontal: 16 },
+    confirmTitle: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      letterSpacing: -0.35,
+      color: c.textPrimary,
+    },
+    reasonLabel: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textSecondary,
+      marginTop: 4,
+    },
+    reasonInput: {
+      minHeight: 88,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      padding: 12,
+      fontFamily: F.medium,
+      fontSize: 14,
+      color: c.textPrimary,
       textAlignVertical: "top",
     },
     dangerBtn: {
-      borderRadius: 999,
-      paddingVertical: 15,
+      borderRadius: 14,
+      paddingVertical: 14,
       alignItems: "center",
-      backgroundColor: theme.colors.errorSoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.error,
+      backgroundColor: c.errorSoft,
+      borderWidth: 1,
+      borderColor: c.error,
       marginTop: 4,
     },
-    dangerBtnText: { fontFamily: F.semiBold, fontSize: 15, color: theme.colors.error },
+    dangerBtnText: { fontFamily: F.bold, fontSize: 14, color: c.error },
     ghostBtn: { paddingVertical: 12, alignItems: "center" },
-    ghostText: { fontFamily: F.medium, fontSize: 14, color: theme.colors.textSecondary },
+    ghostText: { fontFamily: F.medium, fontSize: 14, color: c.textSecondary },
     btnDisabled: { opacity: 0.6 },
-    error: { fontFamily: F.medium, fontSize: 13, color: theme.colors.error, textAlign: "center" },
+    error: { fontFamily: F.medium, fontSize: 13, color: c.error, textAlign: "center" },
   });
 }

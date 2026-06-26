@@ -5,24 +5,23 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import { formatPlanEta, type PlanCardState } from "../../lib/coachHub";
+import { formatPlanEta, type PlanCardState, type PlanProgressSummary } from "../../lib/coachHub";
+import {
+  coachingCardGlowColors,
+  createCoachingPageStyles,
+} from "../coaching/coachingTabStyles";
 
 interface HubPlanCardProps {
   themeMode: ThemeMode;
   state: PlanCardState;
-  /** Open the plan detail (this week's sessions + nutrition). */
+  /** Week/session progress shown on the card when available. */
+  progress?: PlanProgressSummary | null;
   onViewPlan: () => void;
-  /** Re-fetch the hub payload while the plan is being built. */
-  onCheckStatus: () => void;
 }
 
-/**
- * Top-of-hub "Your Plan" card. Mirrors the building / training-plan states from
- * the Coaching Hub design, driven by the member's real plan + program data.
- * Renders nothing when there is no plan to show yet.
- */
-export function HubPlanCard({ themeMode, state, onViewPlan, onCheckStatus }: HubPlanCardProps) {
+export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: HubPlanCardProps) {
   const theme = getTheme(themeMode);
+  const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
   const c = theme.colors;
 
@@ -30,118 +29,97 @@ export function HubPlanCard({ themeMode, state, onViewPlan, onCheckStatus }: Hub
     return null;
   }
 
-  if (state.kind === "building") {
-    const eta = formatPlanEta(state.expectedAt);
-    return (
-      <View style={[s.card, s.cardBuilding]}>
-        <View style={s.headerRow}>
-          <View style={s.iconWrap}>
-            <Ionicons name="hourglass-outline" size={20} color={c.primary} />
-          </View>
-          <Badge themeMode={themeMode} label="In progress" tone="due" />
-        </View>
-        <Text style={s.title}>{state.revision ? "Updating your plan" : "Building your plan"}</Text>
-        <Text style={s.body}>
-          Your coach is putting together your workouts and nutrition. This usually takes 24–48 hours
-          — check back soon and it'll appear right here.
-        </Text>
-        {eta ? (
-          <View style={s.etaRow}>
-            <View style={s.etaDot} />
-            <Text style={s.etaText}>Expected by {eta}</Text>
-          </View>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          onPress={onCheckStatus}
-          style={({ pressed }) => [s.textBtn, pressed ? s.pressed : null]}
-        >
-          <Ionicons name="refresh" size={16} color={c.primary} />
-          <Text style={s.textBtnLabel}>Check status</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   if (state.kind === "failed") {
     return (
-      <View style={s.card}>
-        <View style={s.headerRow}>
-          <View style={s.iconWrap}>
-            <Ionicons name="alert-circle-outline" size={20} color={c.primary} />
+      <View style={[shared.card, shared.cardMuted]}>
+        <View style={s.topRow}>
+          <View style={[s.icon, s.iconMuted]}>
+            <Ionicons color={c.primary} name="alert-circle-outline" size={19} />
           </View>
+          <Text style={[s.title, { flex: 1 }]}>Plan needs attention</Text>
         </View>
-        <Text style={s.title}>Plan needs attention</Text>
-        <Text style={s.body}>
-          We hit a snag preparing your plan. Your coaching team has been notified — tap to retry.
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onCheckStatus}
-          style={({ pressed }) => [s.textBtn, pressed ? s.pressed : null]}
-        >
-          <Ionicons name="refresh" size={16} color={c.primary} />
-          <Text style={s.textBtnLabel}>Refresh</Text>
-        </Pressable>
       </View>
     );
   }
 
-  // ready
-  const { progress, nutritionReady } = state;
-  const hasProgram = Boolean(progress);
-  const badgeLabel = progress ? `Week ${progress.weekNumber} of ${progress.totalWeeks}` : "Plan ready";
-  const body = progress
-    ? `${progress.programName}, built by your coach. ${progress.sessionsDoneThisWeek} of ${progress.sessionsThisWeek} session${progress.sessionsThisWeek === 1 ? "" : "s"} done this week.`
-    : nutritionReady
-      ? "Your workouts are scheduled and your nutrition plan is ready to view."
-      : "Your coaching plan is ready to view.";
+  const isBuilding = state.kind === "building";
+  const eta = isBuilding ? formatPlanEta(state.expectedAt) : null;
+  const cardProgress = state.kind === "ready" ? state.progress : progress;
+  const weekPct =
+    cardProgress && cardProgress.totalWeeks > 0
+      ? Math.round((cardProgress.weekNumber / cardProgress.totalWeeks) * 100)
+      : null;
+  const barPct = cardProgress?.progressPct ?? weekPct ?? 0;
 
   return (
-    <View style={s.card}>
-      <View style={s.headerRow}>
-        <View style={s.iconWrap}>
-          <Ionicons name="barbell-outline" size={20} color={c.primary} />
-        </View>
-        <Badge themeMode={themeMode} label={badgeLabel} tone="neutral" />
-      </View>
-      <Text style={s.title}>{hasProgram ? "Your Training Plan" : "Your Coaching Plan"}</Text>
-      <Text style={s.body}>{body}</Text>
+    <View style={[shared.card, s.planCard]}>
+      <LinearGradient
+        colors={coachingCardGlowColors(themeMode)}
+        pointerEvents="none"
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0.3, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
 
-      {progress && progress.sessionsThisWeek > 0 ? (
-        <View style={s.progressRow}>
+      <View style={s.topRow}>
+        <View style={s.icon}>
+          <Ionicons
+            color={modeIconColor(themeMode)}
+            name={isBuilding ? "hourglass-outline" : "barbell-outline"}
+            size={19}
+          />
+        </View>
+        <View style={s.copy}>
+          <Text style={s.title}>
+            {isBuilding ? (state.revision ? "Updating your plan" : "Building your plan") : "Your plan"}
+          </Text>
+          {isBuilding && eta ? <Text style={s.meta}>Ready by {eta}</Text> : null}
+          {!isBuilding && cardProgress ? (
+            <Text style={s.meta}>{cardProgress.programName}</Text>
+          ) : null}
+        </View>
+        <Badge
+          themeMode={themeMode}
+          label={isBuilding ? "In progress" : cardProgress ? `Week ${cardProgress.weekNumber}` : "Ready"}
+          tone={isBuilding ? "due" : "neutral"}
+        />
+      </View>
+
+      {cardProgress ? (
+        <View style={s.progressBlock}>
+          <View style={s.progressLabels}>
+            <Text style={s.progressLabel}>
+              Week {cardProgress.weekNumber} of {cardProgress.totalWeeks}
+            </Text>
+            <Text style={s.progressPct}>{barPct}%</Text>
+          </View>
           <View style={s.progressTrack}>
             <LinearGradient
               colors={[c.primary, c.primaryBright]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={[s.progressFill, { width: `${Math.max(progress.progressPct, 4)}%` }]}
+              style={[s.progressFill, { width: `${Math.max(barPct, 3)}%` }]}
             />
           </View>
-          <Text style={s.progressPct}>{progress.progressPct}%</Text>
         </View>
       ) : null}
 
-      <View style={s.ctaRow}>
+      {!isBuilding ? (
         <Pressable
           accessibilityRole="button"
           onPress={onViewPlan}
-          style={({ pressed }) => [s.primaryBtn, pressed ? s.pressed : null]}
+          style={({ pressed }) => [shared.primaryBtn, s.cta, pressed ? s.pressed : null]}
         >
-          <Text style={s.primaryBtnText}>View plan →</Text>
+          <Text style={shared.primaryBtnText}>View plan</Text>
+          <Ionicons color={c.surface} name="arrow-forward" size={16} />
         </Pressable>
-        {hasProgram ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onViewPlan}
-            style={({ pressed }) => [s.secondaryBtn, pressed ? s.pressed : null]}
-          >
-            <Text style={s.secondaryBtnText}>Today's session</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      ) : null}
     </View>
   );
+}
+
+function modeIconColor(mode: ThemeMode): string {
+  return mode === "dark" ? "#1a1208" : "#fff";
 }
 
 function Badge({
@@ -153,10 +131,11 @@ function Badge({
   label: string;
   tone: "neutral" | "due";
 }) {
+  const shared = createCoachingPageStyles(getTheme(themeMode));
   const s = createStyles(themeMode);
   return (
-    <View style={[s.badge, tone === "due" ? s.badgeDue : s.badgeNeutral]}>
-      <Text style={[s.badgeText, tone === "due" ? s.badgeTextDue : null]}>{label}</Text>
+    <View style={[shared.pill, tone === "due" ? s.badgeDue : s.badgeNeutral]}>
+      <Text style={[shared.pillText, tone === "due" ? s.pillTextDue : s.pillTextNeutral]}>{label}</Text>
     </View>
   );
 }
@@ -165,93 +144,69 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    card: {
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      padding: 18,
-      gap: 10,
+    planCard: {
+      gap: 14,
+      paddingVertical: 16,
+      paddingHorizontal: 16,
     },
-    cardBuilding: {
-      borderColor: mode === "dark" ? "rgba(255,111,34,0.38)" : "rgba(71,88,240,0.32)",
-    },
-    headerRow: {
+    topRow: {
       flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
+      alignItems: "flex-start",
+      gap: 12,
     },
-    iconWrap: {
+    copy: { flex: 1, gap: 3, paddingTop: 1 },
+    icon: {
       width: 40,
       height: 40,
       borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
+      backgroundColor: c.primary,
+    },
+    iconMuted: {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
     },
-    title: { fontFamily: F.display, fontSize: 19, color: c.textPrimary },
-    body: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
-    etaRow: {
+    title: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      letterSpacing: -0.4,
+      color: c.textPrimary,
+    },
+    meta: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    progressBlock: { gap: 8 },
+    progressLabels: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 9,
-      marginTop: 4,
-      paddingVertical: 11,
-      paddingHorizontal: 13,
-      borderRadius: 14,
-      backgroundColor: c.surfaceMuted,
+      justifyContent: "space-between",
     },
-    etaDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.primaryBright },
-    etaText: { fontFamily: F.semiBold, fontSize: 12.5, color: c.textSecondary },
-    progressRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
+    progressLabel: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    progressPct: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.primary,
+    },
     progressTrack: {
-      flex: 1,
-      height: 7,
+      height: 8,
       borderRadius: 999,
-      backgroundColor: c.surfaceStrong,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(18,18,18,0.08)",
       overflow: "hidden",
     },
     progressFill: { height: "100%", borderRadius: 999 },
-    progressPct: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
-    ctaRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 6 },
-    primaryBtn: {
-      backgroundColor: c.primary,
-      paddingVertical: 12,
-      paddingHorizontal: 18,
-      borderRadius: 999,
-      alignItems: "center",
+    cta: { alignSelf: "flex-start" },
+    pressed: { opacity: 0.88 },
+    badgeNeutral: {},
+    badgeDue: {
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)",
     },
-    primaryBtnText: {
-      fontFamily: F.bold,
-      fontSize: 14,
-      color: mode === "dark" ? "#1a1208" : "#fff",
-    },
-    secondaryBtn: { paddingVertical: 12, paddingHorizontal: 6 },
-    secondaryBtnText: { fontFamily: F.semiBold, fontSize: 14, color: c.primary },
-    textBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 7,
-      alignSelf: "flex-start",
-      paddingVertical: 6,
-      marginTop: 2,
-    },
-    textBtnLabel: { fontFamily: F.bold, fontSize: 14, color: c.primary },
-    pressed: { opacity: 0.85 },
-    badge: {
-      paddingVertical: 5,
-      paddingHorizontal: 10,
-      borderRadius: 999,
-    },
-    badgeNeutral: { backgroundColor: c.surfaceMuted },
-    badgeDue: { backgroundColor: mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)" },
-    badgeText: {
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
-      color: c.textSecondary,
-    },
-    badgeTextDue: { color: c.primaryBright },
+    pillTextDue: { color: c.primaryBright, textTransform: "none", letterSpacing: 0 },
+    pillTextNeutral: { textTransform: "none", letterSpacing: 0 },
   });
 }

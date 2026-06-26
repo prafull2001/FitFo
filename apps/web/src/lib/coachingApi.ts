@@ -1547,6 +1547,8 @@ export interface ProgramGenerateInput {
   /** Coach's TikTok handle (no leading @) — used to ingest their content. */
   tiktok_handle?: string;
   program_name?: string;
+  /** When set, the API loads this client's intake + profile for the LLM prompt. */
+  client_id?: string;
 }
 
 /**

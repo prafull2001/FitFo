@@ -191,6 +191,36 @@ class CoachLinkTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
 
 
+class SearchProfilesServiceTests(unittest.TestCase):
+    def test_empty_query_returns_no_results(self):
+        from app.services import coaching_client as svc
+
+        self.assertEqual(svc.search_profiles(""), [])
+        self.assertEqual(svc.search_profiles("   "), [])
+
+    def test_single_character_uses_db_rpc(self):
+        from app.services import coaching_client as svc
+
+        class _Rpc:
+            def __init__(self):
+                self.kwargs = None
+
+            def execute(self):
+                return type("R", (), {"data": [{"id": "p1", "username": "a", "full_name": "Alex", "avatar_url": None, "rank": 90}]})()
+
+        class _Supa:
+            def rpc(self, name, kwargs):
+                self.last = (name, kwargs)
+                return _Rpc()
+
+        supa = _Supa()
+        with patch("app.services.supabase_db.get_supabase", return_value=supa):
+            out = svc.search_profiles("a", limit=5)
+        self.assertEqual(supa.last[0], "search_fitfo_profiles")
+        self.assertEqual(supa.last[1]["search_query"], "a")
+        self.assertEqual(out[0]["username"], "a")
+
+
 # ── Link resolution service ─────────────────────────────────────────────
 class LinkServiceTests(unittest.TestCase):
     def test_link_resolves_username_to_profile(self):

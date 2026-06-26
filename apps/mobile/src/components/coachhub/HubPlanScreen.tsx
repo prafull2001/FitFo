@@ -7,7 +7,13 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { formatPlanEta } from "../../lib/coachHub";
+import {
+  parseCoachingSessionNotes,
+  sessionKeyForCoachingWorkout,
+} from "../../lib/coachingProgramPlan";
 import type { CoachingPlanDelivery, CoachingProgram, CoachingProgramWorkout } from "../../types";
+import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
+import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 
 interface HubPlanScreenProps {
   themeMode: ThemeMode;
@@ -15,10 +21,19 @@ interface HubPlanScreenProps {
   program: CoachingProgram | null;
   currentWeek: number | null;
   planDelivery: CoachingPlanDelivery | null;
-  recentSessions?: { id: string; day?: number | null; completed_at: string | null }[];
-  onBack: () => void;
+  recentSessions?: { id: string; day?: number | null; completed_at: string | null; notes?: string | null }[];
+  /** When true, hides the back chevron (used as a top-level coaching tab). */
+  embedded?: boolean;
+  onBack?: () => void;
   onRefresh: () => void;
-  onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
+  clientId?: string | null;
+  onStartWorkout?: (args: {
+    workout: CoachingProgramWorkout;
+    weekNumber: number;
+    program: CoachingProgram;
+    clientId: string;
+  }) => void;
+  onScheduleWeek?: () => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
   onDownloadNutrition?: () => void;
 }
@@ -34,8 +49,12 @@ export function HubPlanScreen({
   currentWeek,
   planDelivery,
   recentSessions,
+  embedded = false,
   onBack,
   onRefresh,
+  clientId,
+  onStartWorkout,
+  onScheduleWeek,
   onCompleteWorkout,
   onRequestPlanChanges,
   onDownloadNutrition,
@@ -50,16 +69,35 @@ export function HubPlanScreen({
   const weekNumber = totalWeeks ? Math.min(Math.max(currentWeek ?? 1, 1), totalWeeks) : 0;
   const thisWeek = totalWeeks ? weeks[weekNumber - 1] : null;
 
-  const completedDays = new Set(
-    (recentSessions ?? []).filter((x) => Boolean(x.completed_at) && x.day != null).map((x) => x.day as number),
+  const completedKeys = new Set(
+    (recentSessions ?? [])
+      .filter((x) => Boolean(x.completed_at))
+      .map((x) => {
+        const meta = parseCoachingSessionNotes(x.notes);
+        const week = meta.week ?? weekNumber;
+        const day = meta.day ?? x.day;
+        return day != null ? sessionKeyForCoachingWorkout(week, day) : null;
+      })
+      .filter(Boolean) as string[],
   );
 
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
+  const [schedulingWeek, setSchedulingWeek] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
   const [changeNote, setChangeNote] = useState("");
   const [changeBusy, setChangeBusy] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
+
+  const scheduleWeek = async () => {
+    if (!onScheduleWeek || schedulingWeek) return;
+    setSchedulingWeek(true);
+    try {
+      await onScheduleWeek();
+    } finally {
+      setSchedulingWeek(false);
+    }
+  };
 
   const markDone = async (dayIdx: number, workout: CoachingProgramWorkout) => {
     if (!onCompleteWorkout || busy[dayIdx] || done[dayIdx]) return;
@@ -99,21 +137,39 @@ export function HubPlanScreen({
 
   return (
     <View style={s.container}>
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={s.iconBtn} hitSlop={10}>
-          <Ionicons name="chevron-back" size={24} color={c.textPrimary} />
-        </Pressable>
-        <Text style={s.headerTitle} numberOfLines={1}>
-          Your Plan
-        </Text>
-        <Pressable accessibilityRole="button" onPress={onRefresh} style={s.iconBtn} hitSlop={10}>
-          <Ionicons name="refresh" size={20} color={c.primary} />
-        </Pressable>
-      </View>
+      {embedded ? (
+        <View style={s.embeddedHeader}>
+          <CoachingPageHeader
+            eyebrow="Your coaching"
+            title="Training plan"
+            themeMode={themeMode}
+          />
+        </View>
+      ) : (
+        <View style={s.header}>
+          {onBack ? (
+            <Pressable accessibilityRole="button" onPress={onBack} style={s.iconBtn} hitSlop={10}>
+              <Ionicons name="chevron-back" size={24} color={c.textPrimary} />
+            </Pressable>
+          ) : (
+            <View style={s.iconBtn} />
+          )}
+          <Text style={s.headerTitle} numberOfLines={1}>
+            Your plan
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onRefresh} style={s.iconBtn} hitSlop={10}>
+            <Ionicons name="refresh" size={20} color={c.primary} />
+          </Pressable>
+        </View>
+      )}
 
       <ScrollView
         style={s.scroll}
-        contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[
+          s.content,
+          embedded ? s.contentEmbedded : null,
+          { paddingBottom: tabBarScrollPad },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {thisWeek ? (
@@ -122,13 +178,33 @@ export function HubPlanScreen({
               <Text style={s.eyebrow}>
                 Week {weekNumber} of {totalWeeks}
               </Text>
-              <Text style={s.sectionTitle}>{thisWeek.label || program?.name || "This week"}</Text>
+              <View style={s.sectionTitleRow}>
+                <Text style={[s.sectionTitle, { flex: 1 }]}>
+                  {thisWeek.label || program?.name || "This week"}
+                </Text>
+                {onScheduleWeek ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={schedulingWeek}
+                    onPress={() => void scheduleWeek()}
+                    style={s.scheduleWeekBtn}
+                  >
+                    {schedulingWeek ? (
+                      <ActivityIndicator color={c.primary} size="small" />
+                    ) : (
+                      <Text style={s.scheduleWeekText}>Schedule week</Text>
+                    )}
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
             <View style={s.dayList}>
               {thisWeek.workouts.map((workout, di) => {
                 const dayNumber = workout.day ?? di + 1;
-                const isDone = done[di] || completedDays.has(dayNumber);
+                const sessionKey = sessionKeyForCoachingWorkout(weekNumber, dayNumber);
+                const isDone = done[di] || completedKeys.has(sessionKey);
                 const isRest = (workout.exercises?.length ?? 0) === 0;
+                const canStart = Boolean(onStartWorkout && program && clientId && !isRest);
                 return (
                   <View key={di} style={s.dayCard}>
                     <View style={s.dayHead}>
@@ -137,19 +213,34 @@ export function HubPlanScreen({
                       </Text>
                       {isRest ? (
                         <Text style={s.restTag}>Rest</Text>
+                      ) : isDone ? (
+                        <Text style={s.doneTag}>Done ✓</Text>
+                      ) : canStart ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            onStartWorkout!({
+                              workout,
+                              weekNumber,
+                              program: program!,
+                              clientId: clientId!,
+                            })
+                          }
+                          style={s.startBtn}
+                        >
+                          <Text style={s.startBtnText}>Start</Text>
+                        </Pressable>
                       ) : (
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy[di] || isDone || !onCompleteWorkout}
+                          disabled={busy[di] || !onCompleteWorkout}
                           onPress={() => markDone(di, workout)}
-                          style={[s.doneBtn, isDone ? s.doneBtnDone : null]}
+                          style={s.startBtn}
                         >
                           {busy[di] ? (
                             <ActivityIndicator color={c.surface} size="small" />
                           ) : (
-                            <Text style={[s.doneBtnText, isDone ? s.doneBtnTextDone : null]}>
-                              {isDone ? "Done ✓" : "Mark done"}
-                            </Text>
+                            <Text style={s.startBtnText}>Mark done</Text>
                           )}
                         </Pressable>
                       )}
@@ -257,9 +348,7 @@ export function HubPlanScreen({
 
         {!thisWeek && !nutritionMarkdown ? (
           <View style={s.empty}>
-            <Text style={s.emptyText}>
-              {coachName} is still preparing your plan. Check back soon — it'll appear here.
-            </Text>
+            <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
           </View>
         ) : null}
       </ScrollView>
@@ -280,8 +369,13 @@ function Macro({ themeMode, label, value }: { themeMode: ThemeMode; label: strin
 function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
+  const shared = createCoachingPageStyles(theme);
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
+    embeddedHeader: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: 4,
+    },
     header: {
       flexDirection: "row",
       alignItems: "center",
@@ -293,43 +387,45 @@ function createStyles(mode: ThemeMode) {
       borderBottomColor: c.borderSoft,
     },
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-    headerTitle: { flex: 1, textAlign: "center", fontFamily: F.display, fontSize: 18, color: c.textPrimary },
+    headerTitle: { flex: 1, textAlign: "center", fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     scroll: { flex: 1 },
-    content: { paddingHorizontal: 18, paddingTop: 16, gap: 18 },
+    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 16, gap: COACHING_PAGE.gap },
+    contentEmbedded: { paddingTop: 0 },
     section: {
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      padding: 18,
+      ...shared.card,
+      ...shared.cardMuted,
       gap: 14,
     },
     sectionHead: { gap: 3 },
-    eyebrow: {
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: c.primary,
+    sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    eyebrow: shared.eyebrow,
+    sectionTitle: { ...shared.cardTitle, fontSize: 20 },
+    scheduleWeekBtn: {
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      minWidth: 108,
+      alignItems: "center",
     },
-    sectionTitle: { fontFamily: F.display, fontSize: 20, color: c.textPrimary },
+    scheduleWeekText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
     dayList: { gap: 12 },
     dayCard: { borderRadius: 16, backgroundColor: c.surfaceMuted, padding: 14, gap: 8 },
     dayHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
     dayName: { flex: 1, fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
     restTag: { fontFamily: F.bold, fontSize: 12, color: c.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-    doneBtn: {
+    doneTag: { fontFamily: F.bold, fontSize: 12, color: c.success },
+    startBtn: {
       borderRadius: 999,
       backgroundColor: c.primary,
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      minWidth: 92,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      minWidth: 72,
       alignItems: "center",
       justifyContent: "center",
     },
-    doneBtnDone: { backgroundColor: c.surfaceStrong },
-    doneBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
-    doneBtnTextDone: { color: c.success },
+    startBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
     exList: { gap: 6 },
     exRow: { gap: 1 },
     exName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
@@ -406,13 +502,10 @@ function createStyles(mode: ThemeMode) {
     },
     changeError: { fontFamily: F.medium, fontSize: 12, color: c.error },
     empty: {
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      padding: 22,
+      ...shared.card,
+      ...shared.cardMuted,
       alignItems: "center",
     },
-    emptyText: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary, textAlign: "center" },
+    emptyText: { ...shared.cardBody, textAlign: "center" },
   });
 }

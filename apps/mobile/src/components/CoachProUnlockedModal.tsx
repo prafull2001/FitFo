@@ -1,9 +1,5 @@
-import { useEffect, useRef } from "react";
-import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import {
-  Animated,
-  Easing,
   Modal,
   Platform,
   Pressable,
@@ -29,30 +25,6 @@ export function CoachProUnlockedModal({
 }: CoachProUnlockedModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const iconScale = useRef(new Animated.Value(0.7)).current;
-  const iconOpacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!visible) {
-      iconScale.setValue(0.7);
-      iconOpacity.setValue(0);
-      return;
-    }
-    Animated.parallel([
-      Animated.timing(iconOpacity, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      }),
-      Animated.spring(iconScale, {
-        toValue: 1,
-        friction: 5,
-        tension: 120,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [iconOpacity, iconScale, visible]);
 
   const byLine = coachName ? `Unlocked by ${coachName}` : "Unlocked by your coach";
 
@@ -89,22 +61,6 @@ export function CoachProUnlockedModal({
         <View pointerEvents="box-none" style={styles.cardRail}>
           <View style={styles.card}>
             <View style={styles.cardInner}>
-              <Animated.View
-                style={[
-                  styles.headerIcon,
-                  {
-                    opacity: iconOpacity,
-                    transform: [{ scale: iconScale }],
-                  },
-                ]}
-              >
-                <Ionicons
-                  color={theme.colors.primary}
-                  name="sparkles"
-                  size={22}
-                />
-              </Animated.View>
-
               <Text translate={false} style={styles.eyebrow}>
                 {byLine}
               </Text>
@@ -173,16 +129,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 24,
       paddingTop: 24,
       paddingBottom: 20,
-    },
-    headerIcon: {
-      height: 44,
-      width: 44,
-      borderRadius: 13,
-      alignItems: "center",
-      justifyContent: "center",
-      alignSelf: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 16,
     },
     eyebrow: {
       color: theme.colors.primaryBright,

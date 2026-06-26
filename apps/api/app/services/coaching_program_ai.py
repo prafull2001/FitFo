@@ -145,6 +145,130 @@ def _equipment_tokens(equipment: Optional[str]) -> Optional[list[str]]:
 
 # ── Prompt building ─────────────────────────────────────────────────────────────
 
+def _as_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    text = str(value).strip()
+    return [text] if text else []
+
+
+def format_client_context(deep: Mapping[str, Any]) -> str:
+    """Turn a coach deep-dive payload into LLM-readable client context."""
+    client = deep.get("client") if isinstance(deep.get("client"), dict) else {}
+    intake = deep.get("intake") if isinstance(deep.get("intake"), dict) else {}
+    mobile = deep.get("mobile") if isinstance(deep.get("mobile"), dict) else {}
+    profile = mobile.get("profile") if isinstance(mobile.get("profile"), dict) else {}
+    onboarding = mobile.get("onboarding") if isinstance(mobile.get("onboarding"), dict) else {}
+
+    name = (
+        client.get("preferred_name")
+        or client.get("name")
+        or profile.get("full_name")
+        or "Client"
+    )
+    lines: list[str] = [f"Name: {name}"]
+
+    age = onboarding.get("age")
+    if age:
+        lines.append(f"Age: {age}")
+    sex = onboarding.get("sex")
+    if sex:
+        lines.append(f"Sex: {sex}")
+    height = onboarding.get("height_inches")
+    if height:
+        lines.append(f"Height (in): {height}")
+
+    weights = deep.get("weight") if isinstance(deep.get("weight"), list) else []
+    if weights:
+        latest = weights[0]
+        if isinstance(latest, dict) and latest.get("weight_lbs") is not None:
+            lines.append(f"Latest weight (lbs): {latest['weight_lbs']}")
+
+    goal_statement = client.get("goal_statement")
+    if goal_statement:
+        lines.append(f"Stated goal: {goal_statement}")
+
+    primary_goal = intake.get("primary_goal")
+    if primary_goal:
+        lines.append(f"Primary goal (intake): {primary_goal}")
+    goals = _as_list(intake.get("goals"))
+    if goals:
+        lines.append(f"Goals: {', '.join(goals)}")
+
+    motivation = intake.get("motivation")
+    intake_extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    goal_detail = intake_extra.get("goal_detail")
+    if motivation or goal_detail:
+        lines.append(f"Motivation / goal detail: {motivation or goal_detail}")
+
+    timeframe = intake_extra.get("goal_timeframe")
+    if timeframe:
+        lines.append(f"Goal timeframe: {timeframe}")
+
+    experience = intake.get("experience_level") or onboarding.get("experience_level")
+    if experience:
+        lines.append(f"Experience level: {experience}")
+
+    sessions = intake.get("sessions_per_week") or onboarding.get("days_per_week")
+    if sessions:
+        lines.append(f"Preferred training days per week: {sessions}")
+
+    training_days = _as_list(intake_extra.get("training_days"))
+    if training_days:
+        lines.append(f"Available training days: {', '.join(training_days)}")
+
+    time_per_session = intake.get("time_per_session")
+    if time_per_session:
+        lines.append(f"Time per session (minutes): {time_per_session}")
+
+    equipment = _as_list(intake.get("equipment")) or _as_list(onboarding.get("available_equipment"))
+    if equipment:
+        lines.append(f"Equipment: {', '.join(equipment)}")
+
+    injuries = intake.get("injuries")
+    if injuries:
+        lines.append(f"Injuries / limitations: {injuries}")
+
+    restrictions = _as_list(intake.get("food_restrictions")) or _as_list(
+        intake_extra.get("food_restrictions")
+    )
+    if restrictions:
+        lines.append(f"Food restrictions: {', '.join(restrictions)}")
+
+    nutrition = intake_extra.get("nutrition_support")
+    if nutrition:
+        lines.append(f"Nutrition support preference: {nutrition}")
+
+    extra_notes = intake_extra.get("extra_notes")
+    if extra_notes:
+        lines.append(f"Client notes: {extra_notes}")
+
+    lifts = mobile.get("lifts") if isinstance(mobile.get("lifts"), list) else []
+    lift_lines = []
+    for row in lifts[:12]:
+        if not isinstance(row, dict):
+            continue
+        ex = row.get("exercise_name")
+        weight = row.get("weight_lbs")
+        reps = row.get("reps")
+        if ex and weight is not None:
+            lift_lines.append(f"{ex}: {weight} lbs x {reps or '?'} reps")
+    if lift_lines:
+        lines.append("Recent lifts:\n  - " + "\n  - ".join(lift_lines))
+
+    completed = mobile.get("completed_workouts") if isinstance(mobile.get("completed_workouts"), list) else []
+    if completed:
+        lines.append(f"Completed workouts on record: {len(completed)}")
+
+    program = deep.get("program") if isinstance(deep.get("program"), dict) else None
+    if program and program.get("name"):
+        lines.append(f"Current program: {program['name']}")
+
+    return "\n".join(lines)
+
+
 def build_user_prompt(
     *,
     goal: str,
@@ -158,6 +282,7 @@ def build_user_prompt(
     coaching_style: Optional[str],
     extra_notes: Optional[str],
     program_name: Optional[str],
+    client_context: Optional[str] = None,
     candidates: Sequence[cat.ExerciseEntry],
 ) -> str:
     brief: list[str] = [
@@ -184,10 +309,19 @@ def build_user_prompt(
 
     sections = [
         "COACH LAUNCH BRIEF:\n" + "\n".join(brief),
-        "EXERCISE LIBRARY (only use ids from this list):\n"
-        + cat.candidate_prompt_lines(candidates),
-        _SCHEMA_BLOCK,
     ]
+    if client_context:
+        sections.append(
+            "SPECIFIC CLIENT PROFILE (program is for this individual — honor their "
+            "constraints, injuries, equipment, and experience):\n" + client_context
+        )
+    sections.extend(
+        [
+            "EXERCISE LIBRARY (only use ids from this list):\n"
+            + cat.candidate_prompt_lines(candidates),
+            _SCHEMA_BLOCK,
+        ]
+    )
     return "\n\n".join(sections)
 
 
@@ -407,6 +541,7 @@ async def generate_program(
     coaching_style: Optional[str] = None,
     extra_notes: Optional[str] = None,
     program_name: Optional[str] = None,
+    client_context: Optional[str] = None,
 ) -> GeneratedProgram:
     """Full pipeline: build prompt → LLM → validate. Network-bound."""
     goal = (goal or "").strip() or "general fitness"
@@ -429,6 +564,7 @@ async def generate_program(
         coaching_style=coaching_style,
         extra_notes=extra_notes,
         program_name=program_name,
+        client_context=client_context,
         candidates=candidates,
     )
     llm_obj = await request_llm_program(user_prompt)

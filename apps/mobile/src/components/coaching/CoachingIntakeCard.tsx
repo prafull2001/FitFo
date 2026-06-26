@@ -516,21 +516,6 @@ export function CoachingIntakeCard({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.stepIcon}>
-                <Ionicons
-                  color={theme.colors.surface}
-                  name={
-                    step === 0
-                      ? "flag-outline"
-                      : step === 1
-                        ? "barbell-outline"
-                        : step === 2
-                          ? "nutrition-outline"
-                          : "sparkles-outline"
-                  }
-                  size={22}
-                />
-              </View>
               <Text style={styles.modalTitle}>
                 {step === 0
                   ? "Start with the destination."
@@ -794,16 +779,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 22,
       paddingBottom: 22,
       gap: 10,
-    },
-    stepIcon: {
-      height: 44,
-      width: 44,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      marginBottom: 2,
-      ...theme.shadows.primary,
     },
     modalTitle: {
       color: theme.colors.textPrimary,

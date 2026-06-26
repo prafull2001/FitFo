@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -19,10 +18,6 @@ import {
 const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "1" ||
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
-
-const APP_HEALTH_DASHBOARD_ENABLED =
-  process.env.NEXT_PUBLIC_APP_HEALTH_DASHBOARD_ENABLED === "1" ||
-  process.env.NEXT_PUBLIC_APP_HEALTH_DASHBOARD_ENABLED === "true";
 
 type StatusFilter = "pending" | "needs_review" | "approved" | "rejected";
 
@@ -219,22 +214,8 @@ export default function AdminReviewPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
-      <header className="shrink-0 mb-6">
+      <header className="shrink-0 mb-6 border-b border-border-soft pb-5">
         <h1 className="font-display text-3xl font-bold">Corpus review</h1>
-        <p className="mt-2 text-text-secondary">
-          Approve, reject, or edit creator chunks before they enter retrieval.
-        </p>
-        {APP_HEALTH_DASHBOARD_ENABLED ? (
-          <p className="mt-3 text-sm">
-            <Link
-              href="/admin/dashboard"
-              className="font-medium text-primary hover:underline"
-            >
-              App health dashboard →
-            </Link>{" "}
-            <span className="text-text-muted">PostHog · Shot · store links</span>
-          </p>
-        ) : null}
       </header>
 
       <section className="shrink-0 mb-6 rounded-2xl border border-border bg-surface p-5">

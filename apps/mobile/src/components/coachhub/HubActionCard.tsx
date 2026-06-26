@@ -5,6 +5,10 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
+import {
+  coachingCardGlowColors,
+  createCoachingPageStyles,
+} from "../coaching/coachingTabStyles";
 
 export type HubBadgeTone = "neutral" | "live" | "success" | "due";
 
@@ -19,13 +23,11 @@ interface HubActionCardProps {
   themeMode: ThemeMode;
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
-  body: string;
+  body?: string;
   badge?: { label: string; tone?: HubBadgeTone };
   primary?: HubCta;
   secondary?: { label: string; onPress: () => void };
-  /** The check-in card — slightly larger, gradient surface. */
   prominent?: boolean;
-  /** Live-now — urgent orange glow. */
   urgent?: boolean;
 }
 
@@ -41,45 +43,48 @@ export function HubActionCard({
   urgent = false,
 }: HubActionCardProps) {
   const theme = getTheme(themeMode);
+  const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
 
-  const Card = ({ children }: { children: React.ReactNode }) =>
-    prominent || urgent ? (
-      <LinearGradient
-        colors={
-          urgent
-            ? [theme.colors.primary, theme.colors.primaryBright]
-            : [theme.colors.surfaceStrong, theme.colors.surface]
-        }
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[s.card, urgent ? s.cardUrgent : s.cardProminent]}
-      >
-        {children}
-      </LinearGradient>
-    ) : (
-      <View style={s.card}>{children}</View>
-    );
+  const showGlow = prominent && !urgent;
+  const iconOnPrimary = prominent && !urgent;
 
   return (
-    <Card>
-      <View style={s.headerRow}>
-        <View style={[s.iconWrap, urgent ? s.iconWrapUrgent : null]}>
+    <View style={[shared.card, urgent ? s.cardUrgent : null, !prominent && !urgent ? shared.cardMuted : null]}>
+      {showGlow ? (
+        <LinearGradient
+          colors={coachingCardGlowColors(themeMode)}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+      {urgent ? (
+        <LinearGradient
+          colors={[theme.colors.primary, theme.colors.primaryBright]}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+
+      <View style={s.topRow}>
+        <View style={[s.icon, !iconOnPrimary && !urgent ? s.iconMuted : null, urgent ? s.iconUrgent : null]}>
           <Ionicons
             name={icon}
-            size={20}
-            color={urgent ? "#fff" : theme.colors.primary}
+            size={19}
+            color={iconOnPrimary || urgent ? theme.colors.surface : theme.colors.primary}
           />
         </View>
-        {badge ? <Badge themeMode={themeMode} label={badge.label} tone={badge.tone ?? "neutral"} /> : null}
+        <Text style={[s.title, urgent ? s.textOnUrgent : null]} numberOfLines={1}>
+          {title}
+        </Text>
+        {badge ? <Badge themeMode={themeMode} label={badge.label} tone={badge.tone ?? "neutral"} urgent={urgent} /> : null}
       </View>
 
-      <Text style={[s.title, urgent ? s.titleUrgent : null]} numberOfLines={2}>
-        {title}
-      </Text>
-      <Text style={[s.body, urgent ? s.bodyUrgent : null]} numberOfLines={3}>
-        {body}
-      </Text>
+      {body ? (
+        <Text style={[s.body, urgent ? s.bodyOnUrgent : null]} numberOfLines={2}>
+          {body}
+        </Text>
+      ) : null}
 
       {primary || secondary ? (
         <View style={s.ctaRow}>
@@ -89,13 +94,13 @@ export function HubActionCard({
               disabled={primary.disabled || primary.loading}
               onPress={primary.onPress}
               style={({ pressed }) => [
-                s.primaryBtn,
+                shared.primaryBtn,
                 urgent ? s.primaryBtnUrgent : null,
-                primary.disabled ? s.primaryBtnDisabled : null,
+                primary.disabled ? s.btnDisabled : null,
                 pressed ? s.pressed : null,
               ]}
             >
-              <Text style={[s.primaryBtnText, urgent ? s.primaryBtnTextUrgent : null]}>
+              <Text style={[shared.primaryBtnText, urgent ? s.primaryBtnTextUrgent : null]}>
                 {primary.label}
               </Text>
             </Pressable>
@@ -113,7 +118,7 @@ export function HubActionCard({
           ) : null}
         </View>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
@@ -121,12 +126,15 @@ function Badge({
   themeMode,
   label,
   tone,
+  urgent,
 }: {
   themeMode: ThemeMode;
   label: string;
   tone: HubBadgeTone;
+  urgent: boolean;
 }) {
   const theme = getTheme(themeMode);
+  const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
   const toneStyle =
     tone === "live"
@@ -136,18 +144,19 @@ function Badge({
         : tone === "due"
           ? s.badgeDue
           : s.badgeNeutral;
-  const dotColor =
-    tone === "live"
-      ? "#fff"
-      : tone === "success"
-        ? theme.colors.success
-        : tone === "due"
-          ? theme.colors.primary
-          : theme.colors.textMuted;
   return (
-    <View style={[s.badge, toneStyle]}>
-      {tone === "live" ? <View style={[s.badgeDot, { backgroundColor: dotColor }]} /> : null}
-      <Text style={[s.badgeText, tone === "live" ? s.badgeTextLive : null]}>{label}</Text>
+    <View style={[shared.pill, toneStyle, urgent ? s.badgeOnUrgent : null]}>
+      {tone === "live" || tone === "due" ? (
+        <View
+          style={[
+            shared.pillDot,
+            tone === "live" && urgent ? { backgroundColor: "#fff" } : null,
+          ]}
+        />
+      ) : null}
+      <Text style={[shared.pillText, tone === "due" ? s.pillTextDue : null, urgent ? s.pillTextUrgent : null]}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -156,103 +165,69 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    card: {
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      padding: 18,
+    topRow: {
+      flexDirection: "row",
+      alignItems: "center",
       gap: 10,
     },
-    cardProminent: {
-      padding: 20,
-      borderColor: c.border,
+    icon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.primary,
+    },
+    iconMuted: {
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    iconUrgent: {
+      backgroundColor: "rgba(255,255,255,0.22)",
+    },
+    title: {
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.4,
+      color: c.textPrimary,
+    },
+    body: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textSecondary,
     },
     cardUrgent: {
       borderColor: "transparent",
       ...theme.shadows.primary,
     },
-    headerRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    iconWrap: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
-    },
-    iconWrapUrgent: {
-      backgroundColor: "rgba(255,255,255,0.18)",
-    },
-    title: {
-      fontFamily: F.display,
-      fontSize: 19,
-      color: c.textPrimary,
-    },
-    titleUrgent: { color: "#fff" },
-    body: {
-      fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 20,
-      color: c.textSecondary,
-    },
-    bodyUrgent: { color: "rgba(255,255,255,0.92)" },
+    textOnUrgent: { color: "#fff" },
+    bodyOnUrgent: { color: "rgba(255,255,255,0.92)" },
     ctaRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      marginTop: 4,
-    },
-    primaryBtn: {
-      backgroundColor: c.primary,
-      paddingVertical: 12,
-      paddingHorizontal: 18,
-      borderRadius: 999,
-      alignItems: "center",
+      gap: 10,
+      marginTop: 2,
     },
     primaryBtnUrgent: { backgroundColor: "#fff" },
-    primaryBtnDisabled: { opacity: 0.5 },
-    primaryBtnText: {
-      fontFamily: F.bold,
-      fontSize: 14,
-      color: mode === "dark" ? "#1a1208" : "#fff",
-    },
     primaryBtnTextUrgent: { color: c.primary },
-    secondaryBtn: {
-      paddingVertical: 12,
-      paddingHorizontal: 8,
-    },
+    btnDisabled: { opacity: 0.5 },
+    secondaryBtn: { paddingVertical: 9, paddingHorizontal: 4 },
     secondaryBtnText: {
-      fontFamily: F.semiBold,
-      fontSize: 14,
+      fontFamily: F.bold,
+      fontSize: 12,
       color: c.primary,
     },
     secondaryBtnTextUrgent: { color: "#fff" },
-    pressed: { opacity: 0.85 },
-    badge: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingVertical: 5,
-      paddingHorizontal: 10,
-      borderRadius: 999,
+    pressed: { opacity: 0.88 },
+    badgeNeutral: {},
+    badgeDue: {
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)",
     },
-    badgeNeutral: { backgroundColor: c.surfaceMuted },
-    badgeDue: { backgroundColor: mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)" },
     badgeSuccess: { backgroundColor: c.successSoft },
     badgeLive: { backgroundColor: "rgba(255,255,255,0.22)" },
-    badgeDot: { width: 7, height: 7, borderRadius: 999 },
-    badgeText: {
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
-      color: c.textSecondary,
-    },
-    badgeTextLive: { color: "#fff" },
+    badgeOnUrgent: { backgroundColor: "rgba(255,255,255,0.18)" },
+    pillTextDue: { color: c.primaryBright },
+    pillTextUrgent: { color: "#fff" },
   });
 }

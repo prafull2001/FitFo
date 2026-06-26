@@ -144,10 +144,7 @@ export default function AdminCoachDetailPage() {
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
         <header className="border-b border-border-soft pb-8">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">
-            Coaching admin
-          </p>
-          <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1
                 className="text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"

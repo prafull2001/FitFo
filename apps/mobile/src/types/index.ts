@@ -261,7 +261,7 @@ export interface CoachingClientMe {
   program?: CoachingProgram | null;
   plan_delivery?: CoachingPlanDelivery | null;
   current_week?: number | null;
-  recent_sessions?: { id: string; day?: number | null; completed_at: string | null }[];
+  recent_sessions?: { id: string; day?: number | null; completed_at: string | null; notes?: string | null }[];
   recent_checkins?: {
     id: string;
     date: string;
@@ -506,6 +506,13 @@ export interface ActiveSessionPreview {
   sourceJobId?: string | null;
   sourceUrl?: string | null;
   workoutPlan?: WorkoutPlan | null;
+  /** When set, finishing the session also writes back to the coach dashboard. */
+  coachingContext?: {
+    programId: string;
+    week: number;
+    day: number;
+    clientId: string;
+  };
 }
 
 export interface SavedWorkoutRecord {

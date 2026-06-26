@@ -27,8 +27,9 @@ export function AddClientModal({
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (!q) {
       setResults([]);
+      setSearching(false);
       return;
     }
     let cancelled = false;
@@ -44,7 +45,7 @@ export function AddClientModal({
         .finally(() => {
           if (!cancelled) setSearching(false);
         });
-    }, 250);
+    }, 200);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
@@ -108,9 +109,9 @@ export function AddClientModal({
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 py-3">
-          {query.trim().length < 2 ? (
+          {!query.trim() ? (
             <p className="px-3 py-8 text-center text-[13px] text-text-muted">
-              Type at least 2 characters to search.
+              Start typing a name or @username.
             </p>
           ) : searching ? (
             <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-text-muted">

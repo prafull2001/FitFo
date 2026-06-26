@@ -6,19 +6,25 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
-import { checkInBadgeLabel, liveBadgeLabel, planCardState } from "../../lib/coachHub";
+import {
+  checkInBadgeLabel,
+  liveBadgeLabel,
+  planCardState,
+  planProgressSummary,
+} from "../../lib/coachHub";
 import type { CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../../types";
-import { HubActionCard, type HubBadgeTone } from "./HubActionCard";
 import { HubPlanCard } from "./HubPlanCard";
 import { HubPlanScreen } from "./HubPlanScreen";
-import { CoachProfileMiniCard } from "./CoachProfileMiniCard";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
 import type { CoachingChatKind } from "../../lib/api";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
+import { HubCoachHeader } from "./HubCoachHeader";
+import { HubGridCard } from "./HubGridCard";
+import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 interface CoachHubProps {
   accessToken: string;
@@ -33,8 +39,16 @@ interface CoachHubProps {
   program?: CoachingProgram | null;
   currentWeek?: number | null;
   planDelivery?: CoachingPlanDelivery | null;
-  recentSessions?: { id: string; day?: number | null; completed_at: string | null }[];
+  recentSessions?: { id: string; day?: number | null; completed_at: string | null; notes?: string | null }[];
+  clientId?: string | null;
   onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
+  onStartCoachingWorkout?: (args: {
+    workout: import("../../types").CoachingProgramWorkout;
+    weekNumber: number;
+    program: import("../../types").CoachingProgram;
+    clientId: string;
+  }) => void;
+  onScheduleCoachingProgramWeek?: () => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
   onDownloadNutrition?: () => void;
 }
@@ -52,14 +66,15 @@ export function CoachHub({
   entitlements,
   themeMode,
   onRefresh,
-  onOpenDiscover,
-  onViewCoachProfile,
   onImmersiveChange,
   program = null,
   currentWeek = null,
   planDelivery = null,
   recentSessions,
+  clientId = null,
   onCompleteWorkout,
+  onStartCoachingWorkout,
+  onScheduleCoachingProgramWeek,
   onRequestPlanChanges,
   onDownloadNutrition,
 }: CoachHubProps) {
@@ -168,8 +183,11 @@ export function CoachHub({
         currentWeek={currentWeek}
         planDelivery={planDelivery}
         recentSessions={recentSessions}
+        clientId={clientId}
         onBack={goHub}
         onRefresh={onRefresh}
+        onStartWorkout={onStartCoachingWorkout}
+        onScheduleWeek={onScheduleCoachingProgramWeek}
         onCompleteWorkout={onCompleteWorkout}
         onRequestPlanChanges={onRequestPlanChanges}
         onDownloadNutrition={onDownloadNutrition}
@@ -181,13 +199,23 @@ export function CoachHub({
   const checkIn = active.checkIn;
   const live = active.live;
   const checkInSubmitted = checkIn.submittedThisWeek;
-  const liveTone: HubBadgeTone = live.status === "live" ? "live" : "neutral";
 
-  const liveCta = computeLiveCta(live, () => setView({ name: "live" }));
+  const planState =
+    selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
+  const planProgress =
+    selected === 0 ? planProgressSummary(program, currentWeek, recentSessions) : null;
 
-  // The "Your Plan" card only renders for the primary (first-selected) coach's
-  // plan data, which lives on the member payload rather than per-entitlement.
-  const planState = selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
+  const checkInSubtitle = checkInSubmitted
+    ? "Submitted this week"
+    : checkInBadgeLabel(checkIn).replace(/^Due /, "Due ");
+  const liveSubtitle = liveSubtitleText(live);
+  const livePrimary = computeLivePrimary(live, () => setView({ name: "live" }));
+
+  const checkInRingProgress = checkInSubmitted
+    ? 100
+    : checkIn.daysLeft != null
+      ? Math.max(20, Math.min(90, 100 - checkIn.daysLeft * 14))
+      : 72;
 
   return (
     <ScrollView
@@ -195,16 +223,7 @@ export function CoachHub({
       contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={s.header}>
-        <Text style={s.eyebrow}>Your Coaching</Text>
-        <Text style={s.title} numberOfLines={2}>
-          {multiple ? "Your Coaching" : `${coachName} Coaching`}
-        </Text>
-        <View style={s.subtitleRow}>
-          <View style={s.dot} />
-          <Text style={s.subtitle}>Active member • Private coaching access</Text>
-        </View>
-      </View>
+      <HubCoachHeader coach={active.coach} themeMode={themeMode} />
 
       {multiple ? (
         <ScrollView
@@ -232,122 +251,109 @@ export function CoachHub({
       <HubPlanCard
         themeMode={themeMode}
         state={planState}
+        progress={planProgress}
         onViewPlan={() => setView({ name: "plan" })}
-        onCheckStatus={onRefresh}
       />
 
-      <HubActionCard
-        themeMode={themeMode}
-        icon="checkmark-circle-outline"
-        title="Weekly Check-In"
-        prominent
-        badge={{
-          label: checkInBadgeLabel(checkIn),
-          tone: checkInSubmitted ? "success" : "due",
-        }}
-        body={
-          checkInSubmitted
-            ? "Your check-in is complete. Your next check-in opens Monday."
-            : "Upload your progress photos, weight, and notes so your coach can review your week."
-        }
-        primary={{
-          label: checkInSubmitted ? "View check-in →" : "Start check-in →",
-          onPress: () => setView({ name: "checkin" }),
-        }}
-      />
-
-      <HubActionCard
-        themeMode={themeMode}
-        icon="videocam-outline"
-        title="Live Coaching Calls"
-        urgent={live.status === "live"}
-        badge={{ label: liveBadgeLabel(live), tone: liveTone }}
-        body="Join private coach lives, chat during the call, and ask questions for your coach to answer."
-        primary={liveCta.primary}
-        secondary={liveCta.secondary}
-      />
-
-      <View style={s.twoUp}>
-        <HubLinkTile
+      <View style={s.gridRow}>
+        <HubGridCard
           themeMode={themeMode}
-          icon="chatbubble-ellipses-outline"
-          title={`Message ${coachName}`}
-          body="Form videos, nutrition, private questions."
-          linkLabel="Message coach"
-          onPress={() => openChat("direct")}
+          title="Check-in"
+          subtitle={checkInSubtitle}
+          primaryLabel={checkInSubmitted ? "View" : "Start"}
+          onPrimaryPress={() => setView({ name: "checkin" })}
+          ringProgress={checkInRingProgress}
+          ringComplete={checkInSubmitted}
+          primaryVariant="primary"
         />
-        <HubLinkTile
+        <HubGridCard
           themeMode={themeMode}
-          icon="people-outline"
-          title="Member Community"
-          body={`Chat with everyone in ${coachName}'s group.`}
-          linkLabel="Open community"
-          onPress={() => openChat("community")}
+          title="Live calls"
+          subtitle={liveSubtitle}
+          primaryLabel={livePrimary.label}
+          onPrimaryPress={livePrimary.onPress}
+          icon="videocam-outline"
+          primaryVariant="secondary"
         />
       </View>
 
-      <CoachProfileMiniCard
-        themeMode={themeMode}
-        coach={active.coach}
-        onViewProfile={
-          onViewCoachProfile
-            ? () => onViewCoachProfile({ id: active.coach.id, handle: active.coach.handle })
-            : undefined
-        }
-      />
+      <View style={s.linkList}>
+        {[
+          {
+            key: "message",
+            icon: "chatbubble-outline" as const,
+            title: "Message coach",
+            onPress: () => openChat("direct"),
+          },
+          {
+            key: "community",
+            icon: "people-outline" as const,
+            title: "Community",
+            onPress: () => openChat("community"),
+          },
+        ].map((row, index, rows) => (
+          <HubLinkRow
+            key={row.key}
+            themeMode={themeMode}
+            icon={row.icon}
+            title={row.title}
+            onPress={row.onPress}
+            isLast={index === rows.length - 1}
+          />
+        ))}
+      </View>
 
       <Pressable
-        style={s.manageRow}
-        onPress={() => setView({ name: "manage" })}
         accessibilityRole="button"
+        onPress={() => setView({ name: "manage" })}
+        style={({ pressed }) => [s.membershipLink, pressed ? s.pressed : null]}
       >
-        <View style={s.manageIcon}>
-          <Ionicons name="card-outline" size={18} color={theme.colors.textSecondary} />
-        </View>
-        <View style={s.discoverCopy}>
-          <Text style={s.manageTitle}>Manage membership</Text>
-          <Text style={s.manageBody} numberOfLines={1}>
-            {active.subscription?.cancelAtPeriodEnd
-              ? "Ends at period end — tap to resume"
-              : "View billing or cancel anytime"}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+        <Ionicons name="card-outline" size={16} color={theme.colors.textSecondary} />
+        <Text style={s.membershipText}>Membership</Text>
+        <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
       </Pressable>
-
-      {onOpenDiscover ? (
-        <Pressable style={s.discover} onPress={onOpenDiscover} accessibilityRole="button">
-          <View style={s.discoverIcon}>
-            <Ionicons name="compass-outline" size={20} color={theme.colors.textSecondary} />
-          </View>
-          <View style={s.discoverCopy}>
-            <Text style={s.discoverTitle}>Discover more coaches</Text>
-            <Text style={s.discoverBody} numberOfLines={2}>
-              Explore other coaching options on FitFo.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} />
-        </Pressable>
-      ) : null}
     </ScrollView>
   );
 }
 
-/** Compact half-width tile used for the Message / Community two-up row. */
-function HubLinkTile({
+function liveSubtitleText(live: CoachingHubEntitlement["live"]): string {
+  if (live.status === "live") return "Live now";
+  if (live.status === "scheduled") {
+    const label = liveBadgeLabel(live);
+    return label.startsWith("Next:") ? label.replace("Next: ", "") : label;
+  }
+  if (live.status === "replay") return "Replay available";
+  return "None scheduled";
+}
+
+function computeLivePrimary(
+  live: CoachingHubEntitlement["live"],
+  openLive: () => void,
+): { label: string; onPress: () => void } {
+  if (live.status === "live") {
+    return {
+      label: "Join live",
+      onPress: live.joinUrl ? () => void Linking.openURL(live.joinUrl as string) : openLive,
+    };
+  }
+  if (live.status === "replay" && live.replayUrl) {
+    return { label: "Replay", onPress: () => void Linking.openURL(live.replayUrl as string) };
+  }
+  return { label: "Schedule", onPress: openLive };
+}
+
+function HubLinkRow({
   themeMode,
   icon,
   title,
-  body,
-  linkLabel,
   onPress,
+  isLast = false,
 }: {
   themeMode: ThemeMode;
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
-  body: string;
-  linkLabel: string;
   onPress: () => void;
+  isLast?: boolean;
 }) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -355,55 +361,21 @@ function HubLinkTile({
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [s.tile, pressed ? s.tilePressed : null]}
+      style={({ pressed }) => [
+        s.linkRow,
+        isLast ? s.linkRowLast : null,
+        pressed ? s.pressed : null,
+      ]}
     >
-      <View style={s.tileIcon}>
-        <Ionicons name={icon} size={20} color={theme.colors.primary} />
+      <View style={s.linkIcon}>
+        <Ionicons name={icon} size={18} color={theme.colors.textMuted} />
       </View>
-      <Text style={s.tileTitle} numberOfLines={2}>
+      <Text style={s.linkTitle} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={s.tileBody} numberOfLines={2}>
-        {body}
-      </Text>
-      <View style={s.tileSpacer} />
-      <View style={s.tileLink}>
-        <Text style={s.tileLinkText}>{linkLabel}</Text>
-        <Ionicons name="arrow-forward" size={14} color={theme.colors.primary} />
-      </View>
+      <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
     </Pressable>
   );
-}
-
-function computeLiveCta(
-  live: CoachingHubEntitlement["live"],
-  openLive: () => void,
-): {
-  primary: { label: string; onPress: () => void };
-  secondary?: { label: string; onPress: () => void };
-} {
-  if (live.status === "live") {
-    return {
-      primary: {
-        label: "Join live →",
-        onPress: live.joinUrl ? () => void Linking.openURL(live.joinUrl as string) : openLive,
-      },
-      secondary: { label: "Ask question", onPress: openLive },
-    };
-  }
-  if (live.status === "replay" && live.replayUrl) {
-    return {
-      primary: { label: "Watch replay", onPress: () => void Linking.openURL(live.replayUrl as string) },
-      secondary: { label: "View schedule", onPress: openLive },
-    };
-  }
-  if (live.status === "scheduled") {
-    return {
-      primary: { label: "View schedule", onPress: openLive },
-      secondary: { label: "Ask question", onPress: openLive },
-    };
-  }
-  return { primary: { label: "View schedule", onPress: openLive } };
 }
 
 function createStyles(mode: ThemeMode) {
@@ -411,20 +383,12 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    content: { paddingHorizontal: 18, paddingTop: 8, gap: 14 },
-    header: { gap: 6, marginBottom: 2 },
-    eyebrow: {
-      fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
-      color: c.primary,
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: 4,
+      gap: 12,
     },
-    title: { fontFamily: F.display, fontSize: 30, color: c.textPrimary, lineHeight: 34 },
-    subtitleRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-    dot: { width: 7, height: 7, borderRadius: 999, backgroundColor: c.success },
-    subtitle: { fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
-    coachChips: { gap: 8, paddingVertical: 2 },
+    coachChips: { gap: 8, paddingVertical: 2, marginTop: -6 },
     chip: {
       paddingVertical: 8,
       paddingHorizontal: 16,
@@ -434,75 +398,65 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
     },
     chipActive: { backgroundColor: c.primary, borderColor: c.primary },
-    chipText: { fontFamily: F.semiBold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
+    chipText: { fontFamily: F.bold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
     chipTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
-    twoUp: { flexDirection: "row", gap: 12 },
-    tile: {
+    gridRow: {
+      flexDirection: "row",
+      gap: 10,
+      alignItems: "stretch",
+    },
+    linkList: {
+      borderRadius: COACHING_PAGE.cardRadius,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      overflow: "hidden",
+      ...theme.shadows.card,
+    },
+    linkRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 16,
+      paddingHorizontal: COACHING_PAGE.cardPad,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.borderSoft,
+    },
+    linkRowPressed: { opacity: 0.88 },
+    linkRowLast: { borderBottomWidth: 0 },
+    linkIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
+    },
+    linkTitle: {
       flex: 1,
-      minHeight: 172,
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      padding: 16,
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: c.textPrimary,
     },
-    tilePressed: { opacity: 0.9 },
-    tileIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 11,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
-    },
-    tileTitle: { fontFamily: F.display, fontSize: 16, color: c.textPrimary, marginTop: 11, lineHeight: 19 },
-    tileBody: { fontFamily: F.regular, fontSize: 12.5, lineHeight: 17, color: c.textMuted, marginTop: 5 },
-    tileSpacer: { flex: 1 },
-    tileLink: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 12 },
-    tileLinkText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
-    discover: {
+    membershipLink: {
+      alignSelf: "stretch",
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surfaceMuted,
+      justifyContent: "center",
+      gap: 8,
+      marginTop: 4,
+      paddingVertical: 13,
+      paddingHorizontal: 16,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: c.borderSoft,
-      padding: 14,
-      marginTop: 2,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
-    discoverIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.surface,
+    membershipText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: c.textPrimary,
     },
-    discoverCopy: { flex: 1, gap: 2 },
-    discoverTitle: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    discoverBody: { fontFamily: F.regular, fontSize: 13, color: c.textSecondary },
-    manageRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      marginTop: 2,
-    },
-    manageIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.surfaceMuted,
-    },
-    manageTitle: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
-    manageBody: { fontFamily: F.regular, fontSize: 12, color: c.textMuted },
+    pressed: { opacity: 0.88 },
   });
 }

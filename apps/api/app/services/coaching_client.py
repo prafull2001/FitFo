@@ -90,7 +90,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
     sessions = (
         get_coaching_supabase()
         .table("coaching_workout_sessions")
-        .select("id, day, completed_at")
+        .select("id, day, completed_at, notes")
         .eq("client_id", cid)
         .order("completed_at", desc=True)
         .limit(30)
@@ -136,22 +136,101 @@ def complete_workout(
     week: Optional[int],
     day: Optional[int],
     name: Optional[str],
+    program_id: Optional[str] = None,
+    duration_min: Optional[int] = None,
+    started_at: Optional[str] = None,
+    logs: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
+    """Record a finished coaching workout with optional set-by-set logs for the coach."""
+    import json
+
     client = get_client_by_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
+
+    client_id = client["id"]
+    meta = {
+        k: v
+        for k, v in {
+            "week": week,
+            "day": day,
+            "name": name,
+            "program_id": program_id,
+        }.items()
+        if v is not None
+    }
+    notes = json.dumps(meta) if meta else (name or None)
+
     payload: Dict[str, Any] = {
-        "client_id": client["id"],
+        "client_id": client_id,
         "completed_at": "now()",
+        "notes": notes,
     }
     if day is not None:
         payload["day"] = day
-    if name:
-        payload["notes"] = name
+    if duration_min is not None:
+        payload["duration_min"] = max(1, int(duration_min))
+    if started_at:
+        payload["started_at"] = started_at
+
     res = get_coaching_supabase().table("coaching_workout_sessions").insert(payload).execute()
     if not res.data:
         raise RuntimeError("Failed to record workout")
-    return res.data[0]
+    session = res.data[0]
+    session_id = session["id"]
+
+    log_rows: List[Dict[str, Any]] = []
+    for entry in logs or []:
+        if not isinstance(entry, dict):
+            continue
+        exercise_name = str(entry.get("exercise_name") or "").strip()
+        if not exercise_name:
+            continue
+        set_number = int(entry.get("set_number") or 1)
+        row: Dict[str, Any] = {
+            "session_id": session_id,
+            "client_id": client_id,
+            "exercise_name": exercise_name[:200],
+            "set_number": max(1, set_number),
+            "completed": True,
+        }
+        if entry.get("reps") is not None:
+            row["reps"] = int(entry["reps"])
+        if entry.get("weight_lbs") is not None:
+            row["weight_lbs"] = float(entry["weight_lbs"])
+        if entry.get("notes"):
+            row["notes"] = str(entry["notes"])[:500]
+        log_rows.append(row)
+
+    if log_rows:
+        get_coaching_supabase().table("coaching_workout_logs").insert(log_rows).execute()
+
+    the_date = date.today().isoformat()
+    get_coaching_supabase().table("coaching_daily_checkins").upsert(
+        {
+            "client_id": client_id,
+            "date": the_date,
+            "workout_completed": "yes",
+        },
+        on_conflict="client_id,date",
+    ).execute()
+
+    try:
+        from app.services import coaching_notifications
+
+        display = client.get("preferred_name") or client.get("name") or "Client"
+        workout_label = name or (f"Day {day}" if day else "workout")
+        coaching_notifications.notify_coach_workout_completed(
+            coach_id=str(client.get("coach_id")),
+            client_id=client_id,
+            client_name=str(display),
+            workout_name=str(workout_label),
+            log_count=len(log_rows),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {**session, "logs_recorded": len(log_rows)}
 
 
 def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -487,20 +566,28 @@ def attach_entitlement_to_profile(
 def search_profiles(query: str, limit: int = 10) -> List[Dict[str, Any]]:
     """Typeahead over FitFo profiles by username or full name (coach linking)."""
     q = (query or "").strip()
-    if len(q) < 2:
+    if not q:
         return []
-    safe = q.replace("%", " ").replace(",", " ")
     from app.services.supabase_db import get_supabase
 
     res = (
         get_supabase()
-        .table("profiles")
-        .select("id, username, full_name, avatar_url")
-        .or_(f"username.ilike.%{safe}%,full_name.ilike.%{safe}%")
-        .limit(limit)
+        .rpc(
+            "search_fitfo_profiles",
+            {"search_query": q, "result_limit": max(1, min(limit, 25))},
+        )
         .execute()
     )
-    return list(res.data or [])
+    rows = list(res.data or [])
+    return [
+        {
+            "id": row["id"],
+            "username": row.get("username"),
+            "full_name": row.get("full_name"),
+            "avatar_url": row.get("avatar_url"),
+        }
+        for row in rows
+    ]
 
 
 def link_profile_to_client(

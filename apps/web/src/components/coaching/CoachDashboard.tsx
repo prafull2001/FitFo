@@ -136,6 +136,7 @@ export function CoachDashboard() {
   const [navOpen, setNavOpen] = useState(false);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
+  const [programClientId, setProgramClientId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -489,6 +490,11 @@ export function CoachDashboard() {
               <ClientProfileScreen
                 client={selected}
                 onBack={() => setSelected(null)}
+                onBuildProgram={() => {
+                  setProgramClientId(selected.id);
+                  setSelected(null);
+                  setView("programs");
+                }}
               />
             ) : loading && !overview ? (
               <p className="text-text-muted">Loading cohort…</p>
@@ -520,7 +526,7 @@ export function CoachDashboard() {
                 />
               </div>
             ) : view === "programs" ? (
-              <ProgramsPanel clients={overview.clients} />
+              <ProgramsPanel clients={overview.clients} initialClientId={programClientId} />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={overview.clients}
@@ -830,9 +836,11 @@ function pctLabel(v: number | null): string {
 function ClientProfileScreen({
   client,
   onBack,
+  onBuildProgram,
 }: {
   client: CohortClient;
   onBack: () => void;
+  onBuildProgram?: () => void;
 }) {
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
@@ -893,14 +901,25 @@ function ClientProfileScreen({
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-4 gap-2.5">
-          <MiniStat label="Workouts/wk" value={String(client.workouts_this_week)} />
-          <MiniStat label="Adherence" value={pctLabel(adherencePctVal)} />
-          <MiniStat
-            label="Weight (lb)"
-            value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
-          />
-          <MiniStat label="Flags" value={String(client.review_flags.length)} />
+        <div className="flex flex-col items-end gap-3">
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="rounded-[13px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Build program
+            </button>
+          ) : null}
+          <div className="grid grid-cols-4 gap-2.5">
+            <MiniStat label="Workouts/wk" value={String(client.workouts_this_week)} />
+            <MiniStat label="Adherence" value={pctLabel(adherencePctVal)} />
+            <MiniStat
+              label="Weight (lb)"
+              value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
+            />
+            <MiniStat label="Flags" value={String(client.review_flags.length)} />
+          </div>
         </div>
       </div>
 

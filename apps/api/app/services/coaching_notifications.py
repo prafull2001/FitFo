@@ -118,6 +118,39 @@ def notify_coach_new_client(
         )
 
 
+def notify_coach_workout_completed(
+    *,
+    coach_id: str,
+    client_id: str,
+    client_name: str,
+    workout_name: str,
+    log_count: int,
+) -> None:
+    """Tell the coach their client finished a program workout."""
+    if not coach_id:
+        return
+    title = f"{client_name} finished a workout"
+    detail = workout_name
+    if log_count:
+        detail = f"{workout_name} · {log_count} sets logged"
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="workout_completed",
+        title=title,
+        body=detail,
+        link_path=f"/coaching/dashboard?client_id={client_id}",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=detail,
+            data={"type": "coaching_workout_completed", "client_id": client_id},
+        )
+
+
 def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their scheduled program and nutrition plan are ready."""
     title = "Your coaching plan is ready"

@@ -1,12 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 
 import {
   APP_STORE_ID,
   APP_STORE_URL,
-  SITE_LOGO_SRC,
 } from "@/lib/siteUrls";
 
 import {
@@ -118,9 +116,6 @@ export default function AppHealthDashboardPage() {
   const enabled = envFlagTruthy(
     process.env.NEXT_PUBLIC_APP_HEALTH_DASHBOARD_ENABLED,
   );
-  const corpusAdmin = envFlagTruthy(
-    process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED,
-  );
 
   const posthogEmbedRaw =
     process.env.NEXT_PUBLIC_POSTHOG_DASHBOARD_EMBED_URL?.trim() ?? "";
@@ -163,60 +158,13 @@ export default function AppHealthDashboardPage() {
 
   return (
     <main className="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-col gap-6 border-b border-border-soft pb-8 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-start gap-4">
-          <Image
-            src={SITE_LOGO_SRC}
-            alt=""
-            width={48}
-            height={48}
-            className="mt-0.5 rounded-xl"
-          />
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-              Internal
-            </p>
-            <h1
-              className="mt-1 text-3xl font-bold text-text-primary sm:text-4xl"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              App health
-            </h1>
-            <p className="mt-2 max-w-xl text-sm text-text-secondary">
-              Product analytics (PostHog) and your Shot workspace side by side.
-              Embeds use public share links only. Never paste private API keys
-              here.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/admin/users"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            Users
-          </Link>
-          <Link
-            href="/admin/notifications"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-          >
-            Notifications
-          </Link>
-          {corpusAdmin ? (
-            <Link
-              href="/admin/review"
-              className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-primary/35"
-            >
-              Corpus review
-            </Link>
-          ) : null}
-          <Link
-            href="/"
-            className="rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:border-border hover:text-text-primary"
-          >
-            Marketing site
-          </Link>
-        </div>
+      <div className="border-b border-border-soft pb-8">
+        <h1
+          className="text-3xl font-bold text-text-primary sm:text-4xl"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          App health
+        </h1>
       </div>
 
       <div className="mt-10 grid gap-8 lg:grid-cols-2">

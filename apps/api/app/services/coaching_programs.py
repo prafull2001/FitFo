@@ -169,7 +169,11 @@ def assign_template_to_client(
     res = get_coaching_supabase().table("coaching_programs").insert(payload).execute()
     if not res.data:
         raise RuntimeError("Failed to assign program")
-    return res.data[0]
+    assigned = res.data[0]
+    from app.services.coaching_program_schedule import sync_calendar_for_client_program
+
+    sync_calendar_for_client_program(client_id, assigned)
+    return assigned
 
 
 def list_active_client_ids(coach_id: str) -> List[str]:
@@ -252,6 +256,9 @@ def bulk_assign(
                 payload["start_date"] = start_date
             res = supa.table("coaching_programs").insert(payload).execute()
             if res.data:
+                from app.services.coaching_program_schedule import sync_calendar_for_client_program
+
+                sync_calendar_for_client_program(cid, res.data[0])
                 assigned.append(res.data[0])
             else:
                 failed.append(cid)

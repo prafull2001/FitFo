@@ -1145,12 +1145,37 @@ export async function claimCoaching(
 
 export async function completeCoachingWorkout(
   accessToken: string,
-  body: { week?: number; day?: number; name?: string },
+  body: {
+    week?: number;
+    day?: number;
+    name?: string;
+    program_id?: string;
+    duration_min?: number;
+    started_at?: string;
+    logs?: Array<{
+      exercise_name: string;
+      set_number: number;
+      reps?: number;
+      weight_lbs?: number;
+      notes?: string;
+    }>;
+  },
 ): Promise<unknown> {
   return request<unknown>("/coaching/client/workout-complete", {
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+  });
+}
+
+export async function scheduleCoachingProgramWeek(
+  accessToken: string,
+  week = 1,
+): Promise<{ scheduled_count: number }> {
+  return request<{ scheduled_count: number }>("/coaching/client/schedule-program", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ week }),
   });
 }
 

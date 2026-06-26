@@ -24,6 +24,7 @@ export type WorkoutAnalyticsSource =
   | "manual"
   | "creator"
   | "custom_program"
+  | "coaching_program"
   | "replay"
   | "unknown";
 

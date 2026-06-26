@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getCoachingHub, type CoachingHubResponse } from "../lib/api";
 
@@ -18,6 +18,11 @@ export function useCoachingHub(accessToken: string | null): UseCoachingHubResult
   const [loading, setLoading] = useState<boolean>(Boolean(accessToken));
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const hubRef = useRef<CoachingHubResponse | null>(null);
+
+  useEffect(() => {
+    hubRef.current = hub;
+  }, [hub]);
 
   const refetch = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -30,7 +35,10 @@ export function useCoachingHub(accessToken: string | null): UseCoachingHubResult
     }
 
     let cancelled = false;
-    setLoading(true);
+    const isInitialLoad = hubRef.current === null;
+    if (isInitialLoad) {
+      setLoading(true);
+    }
     setError(null);
 
     getCoachingHub(accessToken)
