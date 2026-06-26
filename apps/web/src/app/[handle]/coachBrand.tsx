@@ -2,6 +2,14 @@ import Image from "next/image";
 import { Globe } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
+import { NavMenu, type NavMenuLink } from "@/components/site/NavMenu";
+
+const COACH_NAV_LINKS: readonly NavMenuLink[] = [
+  { label: "Home", href: "/" },
+  { label: "For coaches", href: "/coaching" },
+  { label: "Help", href: "/support" },
+];
+
 export type SocialLinks = {
   instagram_url?: string;
   tiktok_url?: string;
@@ -174,19 +182,22 @@ export function CoachBrandPanel({
             />
             <span className="text-[16px] font-bold tracking-tight text-white">FitFo</span>
           </div>
-          {badgeLabel ? (
-            <span
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                <span
-                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
-                />
-                <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+          <div className="flex items-center gap-3">
+            {badgeLabel ? (
+              <span
+                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
+              >
+                <span className="relative flex h-1.5 w-1.5">
+                  <span
+                    className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
+                  />
+                  <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+                </span>
+                {badgeLabel}
               </span>
-              {badgeLabel}
-            </span>
-          ) : null}
+            ) : null}
+            <NavMenu links={COACH_NAV_LINKS} />
+          </div>
         </div>
 
         {/* Center */}
