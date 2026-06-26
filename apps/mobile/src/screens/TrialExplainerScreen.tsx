@@ -13,6 +13,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
+import {
+  AUTO_RENEW_CLAUSE,
+  BILLED_THROUGH,
+  MANAGE_SUBSCRIPTIONS_PATH,
+  TRIAL_REMINDER,
+} from "../lib/storeCopy";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface TrialExplainerScreenProps {
@@ -39,13 +45,13 @@ const TRIAL_TIMELINE: Array<{
     icon: "notifications-outline",
     marker: "Day 5",
     title: "We'll remind you before you're charged.",
-    body: "Apple sends a heads-up so the trial never sneaks up on you.",
+    body: TRIAL_REMINDER,
   },
   {
     icon: "card-outline",
     marker: "Day 7",
     title: "Trial ends. Subscription begins.",
-    body: "Cancel anytime in the first 7 days from Settings → Apple ID → Subscriptions and you won't be charged.",
+    body: `Cancel anytime in the first 7 days from ${MANAGE_SUBSCRIPTIONS_PATH} and you won't be charged.`,
   },
 ];
 
@@ -141,10 +147,7 @@ export function TrialExplainerScreen({
       </Pressable>
 
       <Text style={styles.finePrint}>
-        Fitfo Pro is an auto-renewing subscription billed monthly or annually
-        through your Apple ID. Subscriptions renew until cancelled at least 24
-        hours before the end of the current period. Manage anytime in Settings
-        → Apple ID → Subscriptions.
+        {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${BILLED_THROUGH}. ${AUTO_RENEW_CLAUSE} Manage anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
       </Text>
 
       <View style={styles.legalRow}>

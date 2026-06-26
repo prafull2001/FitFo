@@ -6,6 +6,7 @@ import Purchases, {
 } from "react-native-purchases";
 
 import { hasBillingBypassForUser } from "../lib/billingBypass";
+import { MANAGE_SUBSCRIPTIONS_PATH } from "../lib/storeCopy";
 import {
   APPLE_MANAGE_SUBSCRIPTIONS_URL,
   configureRevenueCat,
@@ -271,7 +272,7 @@ export function useRevenueCat(profile: UserProfile | null) {
         return true;
       } catch {
         setError(
-          "Unable to open subscription management. Open Settings → Apple ID → Subscriptions to cancel.",
+          `Unable to open subscription management. Open ${MANAGE_SUBSCRIPTIONS_PATH} to cancel.`,
         );
         return false;
       }

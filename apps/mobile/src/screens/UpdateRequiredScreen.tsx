@@ -11,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { F } from "../lib/fonts";
 import { getAppVersionPlatform, getNativeAppVersion } from "../lib/appVersion";
 import { getStoreUpdateUrl } from "../lib/storeUrls";
+import { STORE_NAME } from "../lib/storeCopy";
 import { getTheme, type ThemeMode } from "../theme";
 
 const APP_ICON = require("../../assets/vector-no-bg.png");
@@ -42,14 +43,14 @@ export function UpdateRequiredScreen({
         />
         <Text style={styles.title}>Update required</Text>
         <Text style={styles.body}>
-          Fitfo v2 is required. Update in the App Store to keep using Fitfo.
+          {`Fitfo v2 is required. Update in ${STORE_NAME} to keep using Fitfo.`}
         </Text>
         {currentVersion ? (
           <Text style={styles.versionMeta}>Installed version {currentVersion}</Text>
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Update FitFo in the App Store"
+          accessibilityLabel={`Update FitFo in ${STORE_NAME}`}
           onPress={handleUpdate}
           style={({ pressed }) => [
             styles.button,

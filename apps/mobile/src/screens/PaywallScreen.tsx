@@ -27,6 +27,14 @@ import {
 } from "../lib/creatorCodePass";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import {
+  AUTO_RENEW_CLAUSE,
+  BILLED_THROUGH,
+  MANAGE_SUBSCRIPTIONS_PATH,
+  STORE_NAME,
+  STORE_PRICING_NAME,
+  SUBSCRIPTION_ACCOUNT,
+} from "../lib/storeCopy";
+import {
   getPaywallPackages,
   isRevenueCatNativePaywallSupported,
   isRevenueCatSdkAvailable,
@@ -409,8 +417,8 @@ export function PaywallScreen({
       Alert.alert(
         "Subscriptions unavailable",
         nativeOk
-          ? "Add your RevenueCat API key to this build to load App Store prices and subscribe."
-          : "Use a development or production build to subscribe with Apple. You can still try Restore if you already purchased.",
+          ? `Add your RevenueCat API key to this build to load ${STORE_PRICING_NAME} prices and subscribe.`
+          : "Use a development or production build to subscribe. You can still try Restore if you already purchased.",
       );
       return;
     }
@@ -418,7 +426,7 @@ export function PaywallScreen({
     if (!selectedPackage) {
       Alert.alert(
         "Plan unavailable",
-        "We couldn't load that subscription option from the App Store. Please try again in a moment.",
+        `We couldn't load that subscription option from ${STORE_NAME}. Please try again in a moment.`,
       );
       return;
     }
@@ -480,7 +488,7 @@ export function PaywallScreen({
       }
       Alert.alert(
         "No active subscription found",
-        "We couldn't find an active Fitfo Pro subscription on this Apple ID.",
+        `We couldn't find an active Fitfo Pro subscription on this ${SUBSCRIPTION_ACCOUNT}.`,
       );
     } catch {
       Alert.alert(
@@ -513,7 +521,7 @@ export function PaywallScreen({
   const ctaLabel = (() => {
     if (!selectedPackage) {
       if (offeringLoading) {
-        return "Loading App Store pricing…";
+        return `Loading ${STORE_PRICING_NAME} pricing…`;
       }
       return "Pricing unavailable";
     }
@@ -695,20 +703,20 @@ export function PaywallScreen({
 
       {!sdkOk ? (
         <Text style={styles.hint}>
-          Apple checkout needs a development or App Store build. You can preview
+          Subscriptions need a development or production build. You can preview
           this screen in Expo Go.
         </Text>
       ) : !nativeOk ? (
         <Text style={styles.hint}>
-          Apple checkout isn&apos;t available in Expo Go. Open this build in
-          TestFlight or a dev client to subscribe.
+          In-app purchases aren&apos;t available in Expo Go. Open this build in a
+          dev client or production build to subscribe.
         </Text>
       ) : null}
 
       {offeringLoading && sdkOk ? (
         <View style={styles.loadingRow}>
           <ActivityIndicator color={theme.colors.primary} size="small" />
-          <Text style={styles.loadingText}>Loading App Store pricing…</Text>
+          <Text style={styles.loadingText}>{`Loading ${STORE_PRICING_NAME} pricing…`}</Text>
         </View>
       ) : null}
 
@@ -720,13 +728,11 @@ export function PaywallScreen({
             size={16}
           />
           <Text style={styles.pricingErrorText}>
-            Pricing unavailable. The App Store didn&apos;t return your
-            subscription options. Try again, or contact support if this keeps
-            happening.
+            {`Pricing unavailable. We couldn't load your subscription options from ${STORE_NAME}. Try again, or contact support if this keeps happening.`}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Retry loading App Store pricing"
+            accessibilityLabel={`Retry loading ${STORE_PRICING_NAME} pricing`}
             disabled={offeringLoading}
             onPress={() => {
               void loadPackages(null);
@@ -793,7 +799,7 @@ export function PaywallScreen({
                   </Text>
                 </>
               ) : offeringLoading ? (
-                <Text style={styles.planSubLabel}>Loading App Store price…</Text>
+                <Text style={styles.planSubLabel}>{`Loading ${STORE_PRICING_NAME} price…`}</Text>
               ) : (
                 <>
                   <Text style={styles.planPriceLarge}>
@@ -801,7 +807,7 @@ export function PaywallScreen({
                     <Text style={styles.planPricePeriod}>/year</Text>
                   </Text>
                   <Text style={[styles.planSubLabel, styles.planSubLabelUnavailable]}>
-                    Fallback price. Live App Store pricing loads when available.
+                    {`Fallback price. Live ${STORE_PRICING_NAME} pricing loads when available.`}
                   </Text>
                 </>
               )}
@@ -846,7 +852,7 @@ export function PaywallScreen({
                   </Text>
                 </>
               ) : offeringLoading ? (
-                <Text style={styles.planSubLabel}>Loading App Store price…</Text>
+                <Text style={styles.planSubLabel}>{`Loading ${STORE_PRICING_NAME} price…`}</Text>
               ) : (
                 <>
                   <Text style={styles.planPriceLarge}>
@@ -854,7 +860,7 @@ export function PaywallScreen({
                     <Text style={styles.planPricePeriod}>/month</Text>
                   </Text>
                   <Text style={[styles.planSubLabel, styles.planSubLabelUnavailable]}>
-                    Fallback price. Live App Store pricing loads when available.
+                    {`Fallback price. Live ${STORE_PRICING_NAME} pricing loads when available.`}
                   </Text>
                 </>
               )}
@@ -891,9 +897,8 @@ export function PaywallScreen({
                 free trial. Cancel anytime before it ends.
               </Text>
               <Text style={styles.trialSecondary}>
-                Free trial ends {trialEndLabel} (your first billing date).
-                Renews monthly until cancelled in Settings → Apple ID →
-                Subscriptions.
+                Free trial ends {trialEndLabel} (your first billing date). Renews
+                monthly until cancelled in {MANAGE_SUBSCRIPTIONS_PATH}.
               </Text>
             </>
           )}
@@ -976,10 +981,7 @@ export function PaywallScreen({
       ) : null}
 
       <Text style={styles.finePrint}>
-        Payment will be charged to your Apple ID at confirmation of purchase.
-        Subscriptions automatically renew unless cancelled at least 24 hours
-        before the end of the current period. Manage in Settings → Apple ID →
-        Subscriptions.
+        {`Payment will be charged to ${BILLED_THROUGH} at confirmation of purchase. ${AUTO_RENEW_CLAUSE} Manage in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
       </Text>
     </ScrollView>
   );
