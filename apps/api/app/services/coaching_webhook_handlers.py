@@ -91,8 +91,11 @@ def ensure_purchase_access_email(
 
     email = (ent.get("email") or "").strip().lower()
     if not email:
-        raw = (session.get("customer_details") or {}).get("email") or session.get(
-            "customer_email"
+        meta = session.get("metadata") or {}
+        raw = (
+            (session.get("customer_details") or {}).get("email")
+            or session.get("customer_email")
+            or meta.get("buyer_email")
         )
         email = str(raw).strip().lower() if raw else ""
         if email:
@@ -417,7 +420,9 @@ def fulfill_checkout_session(session: Mapping[str, Any]) -> None:
     insert is deduped by a unique index, and the receipt email only sends on the
     first fulfillment.
     """
-    if session.get("payment_status") in ("paid", "no_payment_required"):
+    status = session.get("status")
+    payment_status = session.get("payment_status")
+    if status == "complete" or payment_status in ("paid", "no_payment_required"):
         _grant_from_session(session)
 
 

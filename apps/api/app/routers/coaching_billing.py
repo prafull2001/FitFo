@@ -388,38 +388,73 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     }
 
 
-@router.get("/checkout/status")
-def checkout_status(session_id: str) -> Dict[str, Any]:
-    """Post-checkout poll for the success page.
-
-    Returns a terminal state as soon as the purchase can be confirmed — from the
-    recorded entitlement (webhook / synchronous fulfillment) OR, failing that,
-    directly from the Stripe Checkout Session, which is the source of truth for
-    "card saved / paid". The Stripe-truth fallback means the success page never
-    hangs on a delayed/misconfigured webhook or a transient entitlement-write
-    failure (e.g. a schema migration still rolling out).
-    """
+def _lookup_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
     from app.services import coaching_client
 
     try:
-        ent = coaching_client.get_entitlement_by_session(session_id)
-    except SupabaseNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return coaching_client.get_entitlement_by_session(session_id)
+    except SupabaseNotConfiguredError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - never fail the poll on lookup errors
+        _LOG.warning("entitlement lookup failed (%s): %s", session_id, exc)
+        return None
 
-    # Pull the Stripe session once and reuse it for both fulfillment and the
-    # source-of-truth confirmation below.
+
+def _entitlement_status_response(
+    ent: Dict[str, Any],
+    session: Optional[Dict[str, Any]],
+    meta: Dict[str, Any],
+) -> Dict[str, Any]:
+    from app.services.coaching_webhook_handlers import ensure_purchase_access_email
+
+    if ent.get("status") == "reserved":
+        return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
+
+    if ent.get("claim_code"):
+        if session is not None:
+            try:
+                ensure_purchase_access_email(session, ent)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "success-page access email failed (%s): %s",
+                    session.get("id"),
+                    exc,
+                )
+        return {
+            "ready": True,
+            "claim_code": ent["claim_code"],
+            "claimed": bool(ent.get("claimed_at")),
+            "linked": bool(ent.get("profile_id")),
+        }
+    return {"ready": False}
+
+
+def _attempt_checkout_fulfillment(
+    session_id: str,
+    session: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    from app.services.coaching_webhook_handlers import fulfill_checkout_session
+
+    if session is None:
+        return _lookup_entitlement_by_session(session_id)
     try:
-        session = stripe_billing.retrieve_checkout_session(session_id)
-    except Exception:  # noqa: BLE001 - best-effort; treated as "no session"
-        session = None
-    meta = (session.get("metadata") if session else None) or {}
+        fulfill_checkout_session(session)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "synchronous checkout fulfillment failed (%s): %s", session_id, exc
+        )
+    return _lookup_entitlement_by_session(session_id)
+
+
+def _checkout_status_payload(session_id: str) -> Dict[str, Any]:
+    """Resolve success-page state. Never raises — callers map errors to HTTP."""
+    ent = _lookup_entitlement_by_session(session_id)
+    session = stripe_billing.retrieve_checkout_session(session_id)
+    meta = stripe_billing.checkout_session_metadata(session)
 
     # 2:1 presale: cancel the hold subscription and stamp the lead (idempotent).
     if session is not None and str(meta.get("2on1_presale")) == "true":
-        settled = session.get("status") == "complete" or session.get(
-            "payment_status"
-        ) in ("paid", "no_payment_required")
-        if settled:
+        if stripe_billing.checkout_session_settled(session):
             try:
                 from app.services import coaching_public
 
@@ -438,96 +473,95 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
     # Fallback fulfillment: record/link the purchase synchronously so the buyer is
     # recorded even if Stripe's webhook is delayed or undelivered. Idempotent with
     # the webhook; also retries a previously-created but unlinked entitlement.
-    if session is not None and (
-        ent is None
-        or not ent.get("claim_code")
-        or not ent.get("profile_id")
-    ):
-        if (
+    if session is not None and stripe_billing.checkout_session_settled(session):
+        needs_fulfill = (
             ent is None
             or not ent.get("claim_code")
-            or bool(meta.get("fitfo_profile_id") or meta.get("fitfo_username"))
-        ):
-            try:
-                from app.services.coaching_webhook_handlers import (
-                    fulfill_checkout_session,
-                )
+            or (
+                not ent.get("profile_id")
+                and bool(meta.get("fitfo_profile_id") or meta.get("fitfo_username"))
+            )
+        )
+        if needs_fulfill:
+            ent = _attempt_checkout_fulfillment(session_id, session) or ent
 
-                fulfill_checkout_session(session)
-                ent = coaching_client.get_entitlement_by_session(session_id)
-            except SupabaseNotConfiguredError as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-            except Exception as exc:  # noqa: BLE001 - never fail the poll on fulfill error
-                _LOG.warning(
-                    "synchronous checkout fulfillment failed (%s): %s", session_id, exc
-                )
-
-    # Recorded reservation (card saved, charged at launch).
-    if ent is not None and ent.get("status") == "reserved":
-        return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
-
-    # Recorded paid purchase — claim code, or auto-linked to an existing account.
-    if ent is not None and ent.get("claim_code"):
-        if session is not None:
-            try:
-                from app.services.coaching_webhook_handlers import (
-                    ensure_purchase_access_email,
-                )
-
-                ensure_purchase_access_email(session, ent)
-            except Exception as exc:  # noqa: BLE001
-                _LOG.warning(
-                    "success-page access email failed (%s): %s", session_id, exc
-                )
-        return {
-            "ready": True,
-            "claim_code": ent["claim_code"],
-            "claimed": bool(ent.get("claimed_at")),
-            "linked": bool(ent.get("profile_id")),
-        }
+    if ent is not None and (ent.get("claim_code") or ent.get("status") == "reserved"):
+        return _entitlement_status_response(ent, session, meta)
 
     # No usable entitlement row yet. For a presale reservation, confirm straight
     # from Stripe so the page resolves even if the DB write is failing — the card
     # is saved and the launch-day charge / webhook will reconcile the row.
     if session is not None and str(meta.get("reserve")) == "true":
-        settled = session.get("status") == "complete" or session.get(
-            "payment_status"
-        ) in ("paid", "no_payment_required")
-        if settled:
+        if stripe_billing.checkout_session_settled(session):
             return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
 
-    # Still nothing settled (e.g. payment not completed yet) — keep polling.
+    # Stripe says the buyer paid but entitlement is still missing — one more
+    # fulfill + email attempt before we tell the buyer we'll email them.
+    if session is not None and stripe_billing.checkout_session_settled(session):
+        ent = _attempt_checkout_fulfillment(session_id, session) or ent
+        if ent is not None and (ent.get("claim_code") or ent.get("status") == "reserved"):
+            return _entitlement_status_response(ent, session, meta)
+        return {"ready": True, "paid": True}
+
     return {"ready": False}
+
+
+@router.get("/checkout/status")
+def checkout_status(session_id: str) -> Dict[str, Any]:
+    """Post-checkout poll for the success page.
+
+    Returns a terminal state as soon as the purchase can be confirmed — from the
+    recorded entitlement (webhook / synchronous fulfillment) OR, failing that,
+    directly from the Stripe Checkout Session, which is the source of truth for
+    "card saved / paid". The Stripe-truth fallback means the success page never
+    hangs on a delayed/misconfigured webhook or a transient entitlement-write
+    failure (e.g. a schema migration still rolling out).
+
+    This endpoint must never 500: the browser success page polls it every second
+    and a hard failure surfaces as a CORS error (no ACAO header on 5xx).
+    """
+    if not (session_id or "").strip():
+        return {"ready": False}
+    try:
+        return _checkout_status_payload(session_id.strip())
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("checkout status failed (%s): %s", session_id, exc)
+        return {"ready": False}
 
 
 @router.post("/checkout/send-access-email")
 def send_access_email(session_id: str = Query(...)) -> Dict[str, Any]:
     """Success-page fallback: fulfill if needed, email access code, return code."""
-    from app.services import coaching_client
-    from app.services.coaching_webhook_handlers import (
-        ensure_purchase_access_email,
-        fulfill_checkout_session,
-    )
+    if not (session_id or "").strip():
+        return {"ok": True, "ready": False}
 
+    session_id = session_id.strip()
     try:
-        session = stripe_billing.retrieve_checkout_session(session_id)
-    except Exception:  # noqa: BLE001
-        session = None
+        return _send_access_email_payload(session_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("send-access-email failed (%s): %s", session_id, exc)
+        return {"ok": True, "ready": False}
 
+
+def _send_access_email_payload(session_id: str) -> Dict[str, Any]:
+    from app.services import coaching_public
+
+    session = stripe_billing.retrieve_checkout_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session_not_found")
 
-    meta = (session.get("metadata") or {}) if session else {}
-    settled = session.get("status") == "complete" or session.get(
-        "payment_status"
-    ) in ("paid", "no_payment_required")
-    if not settled:
+    meta = stripe_billing.checkout_session_metadata(session)
+    if not stripe_billing.checkout_session_settled(session):
         return {"ok": True, "ready": False}
 
     if str(meta.get("2on1_presale")) == "true":
         try:
-            from app.services import coaching_public
-
             coaching_public.fulfill_2on1_presale_card_saved(session)
         except Exception as exc:  # noqa: BLE001
             _LOG.warning("2on1 presale fulfill failed (%s): %s", session_id, exc)
@@ -538,38 +572,10 @@ def send_access_email(session_id: str = Query(...)) -> Dict[str, Any]:
             "launch_at": meta.get("launch_at"),
         }
 
-    try:
-        ent = coaching_client.get_entitlement_by_session(session_id)
-    except SupabaseNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    if ent is None or not ent.get("claim_code"):
-        try:
-            fulfill_checkout_session(session)
-            ent = coaching_client.get_entitlement_by_session(session_id)
-        except Exception as exc:  # noqa: BLE001
-            _LOG.warning("send-access-email fulfill failed (%s): %s", session_id, exc)
-
-    if ent is not None and ent.get("status") == "reserved":
-        return {
-            "ok": True,
-            "ready": True,
-            "reserved": True,
-            "launch_at": meta.get("launch_at"),
-        }
-
-    if ent is not None and ent.get("claim_code"):
-        try:
-            ensure_purchase_access_email(session, ent)
-        except Exception as exc:  # noqa: BLE001
-            _LOG.warning("send-access-email failed (%s): %s", session_id, exc)
-        return {
-            "ok": True,
-            "ready": True,
-            "claim_code": ent["claim_code"],
-            "claimed": bool(ent.get("claimed_at")),
-            "linked": bool(ent.get("profile_id")),
-        }
+    ent = _attempt_checkout_fulfillment(session_id, session)
+    if ent is not None and (ent.get("claim_code") or ent.get("status") == "reserved"):
+        payload = _entitlement_status_response(ent, session, meta)
+        return {"ok": True, **payload}
 
     return {"ok": True, "ready": False}
 

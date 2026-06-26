@@ -560,6 +560,31 @@ export function CreatorWorkoutsScreen({
         </View>
       )}
 
+      {isCoachingTab && onOpenConnection ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Enter a coaching access code"
+          onPress={onOpenConnection}
+          style={({ pressed }) => [
+            styles.connectionCard,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <View style={styles.connectionIcon}>
+            <Ionicons color={accent} name="key-outline" size={19} />
+          </View>
+          <View style={styles.connectionCopy}>
+            <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
+            <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
+          </View>
+          <Ionicons
+            color={theme.colors.textMuted}
+            name="chevron-forward"
+            size={18}
+          />
+        </Pressable>
+      ) : null}
+
       <DiscoverSearchBar
         accent={accent}
         onChangeText={setSearchQuery}
@@ -637,31 +662,6 @@ export function CreatorWorkoutsScreen({
             theme={theme}
           />
         </ProfileSection>
-      ) : null}
-
-      {isCoachingTab && onOpenConnection ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enter a coaching access code"
-          onPress={onOpenConnection}
-          style={({ pressed }) => [
-            styles.connectionCard,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <View style={styles.connectionIcon}>
-            <Ionicons color={accent} name="key-outline" size={19} />
-          </View>
-          <View style={styles.connectionCopy}>
-            <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
-            <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
-          </View>
-          <Ionicons
-            color={theme.colors.textMuted}
-            name="chevron-forward"
-            size={18}
-          />
-        </Pressable>
       ) : null}
     </ScrollView>
   );
@@ -1012,7 +1012,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      marginTop: 8,
       borderRadius: 18,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,

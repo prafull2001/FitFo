@@ -313,6 +313,11 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     Used by mobile onboarding so the user can confirm who they're joining before
     redeeming. Raises the same errors as :func:`claim_entitlement`.
     """
+    from app.services import coaching_dev_access
+
+    if coaching_dev_access.is_dev_claim_code(code):
+        coaching_dev_access.ensure_dev_entitlement()
+
     normalized = (code or "").strip().upper().replace("-", "").replace(" ", "")
     if not normalized:
         raise ValueError("code_required")
@@ -346,6 +351,11 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     """Redeem a claim code: attach the entitlement to this FitFo profile and
     create/link the coach's roster row (coaching_clients). Idempotent for the
     same profile."""
+    from app.services import coaching_dev_access
+
+    if coaching_dev_access.is_dev_claim_code(code):
+        coaching_dev_access.ensure_dev_entitlement()
+
     normalized = (code or "").strip().upper().replace("-", "").replace(" ", "")
     if not normalized:
         raise ValueError("code_required")
@@ -370,6 +380,7 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
 
     coach_id = entitlement.get("coach_id")
     attach_entitlement_to_profile(entitlement, profile_id)
+    coaching_dev_access.maybe_seed_after_dev_claim(profile_id, code, coach_id)
     return {"claimed": True, "coach": _coach_public(coach_id)}
 
 

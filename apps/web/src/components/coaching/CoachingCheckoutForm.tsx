@@ -134,6 +134,7 @@ async function ensureSessionEmail(
     updateEmail: (email: string | null) => Promise<{ type: string; error?: { message?: string } }>;
   },
   email: string,
+  options?: { presetAtCreation?: boolean },
 ): Promise<string | null> {
   const trimmed = email.trim();
   if (!trimmed) {
@@ -141,9 +142,9 @@ async function ensureSessionEmail(
   }
 
   const existing = session.email?.trim();
-  // Email is already on the session (set at creation or by Link) — never call
-  // updateEmail again or Stripe returns 500 on confirm.
-  if (existing) {
+  // Email was set when the session was created (customer_email) or is already
+  // on the session — never call updateEmail again or Stripe returns 500 on confirm.
+  if (options?.presetAtCreation || existing) {
     return null;
   }
 
@@ -236,7 +237,9 @@ function PaymentForm({
       setSubmitting(false);
       return;
     }
-    const emailError = await ensureSessionEmail(session, confirmEmail);
+    const emailError = await ensureSessionEmail(session, confirmEmail, {
+      presetAtCreation: Boolean(buyerEmail?.trim()),
+    });
     if (emailError) {
       setError(emailError);
       setSubmitting(false);
