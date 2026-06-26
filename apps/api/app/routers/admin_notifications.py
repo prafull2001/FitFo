@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
@@ -298,3 +298,21 @@ def send_2on1_presale(
             queued=True,
         )
     )
+
+
+@router.post(
+    "/2on1-presale/resend-confirmation-emails",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def resend_2on1_presale_confirmation_emails(
+    limit: int = Query(default=200, ge=1, le=500),
+) -> dict[str, Any]:
+    """Send card-save confirmation emails to leads that never received one."""
+    from app.services import coaching_public, email_send
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — confirmation emails cannot send.",
+        )
+    return coaching_public.backfill_2on1_presale_confirmation_emails(limit=limit)

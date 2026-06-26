@@ -452,11 +452,23 @@ export function TwoOnOnePresale({
     setAppliedSuccess(true);
     refreshStats();
     const sessionId = searchParams.get("session_id");
-    if (sessionId) {
-      void fetchCheckoutStatus(sessionId).catch(() => {});
-    }
     const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
     window.history.replaceState({}, "", `/coaching/${slug}`);
+
+    if (!sessionId) return;
+    void (async () => {
+      try {
+        await fetchCheckoutStatus(sessionId);
+      } catch {
+        // Best-effort — webhook may still fulfill; retry once after a short delay.
+        await new Promise((r) => setTimeout(r, 1500));
+        try {
+          await fetchCheckoutStatus(sessionId);
+        } catch {
+          /* ignore */
+        }
+      }
+    })();
   }, [searchParams, refreshStats, source]);
 
   // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)

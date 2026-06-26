@@ -905,9 +905,68 @@ def start_2on1_presale_checkout(
     }
 
 
+def _maybe_send_2on1_presale_confirmation_email(
+    *,
+    phone: str,
+    email: Optional[str],
+    name: Optional[str] = None,
+    skip_if_sent: bool = True,
+) -> bool:
+    """Best-effort confirmation email after card save. Never raises."""
+    from app.services import coaching_emails
+
+    cleaned = str(email or "").strip().lower()
+    supa = get_coaching_supabase()
+    lead_id: Optional[str] = None
+    already_emailed = False
+    try:
+        rows = (
+            supa.table("coaching_2on1_presale_leads")
+            .select("id, email_confirmation_sent_at, email")
+            .eq("phone", phone)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            lead_id = rows[0].get("id")
+            already_emailed = bool(rows[0].get("email_confirmation_sent_at"))
+            if (not cleaned or "@" not in cleaned) and rows[0].get("email"):
+                cleaned = str(rows[0]["email"]).strip().lower()
+    except Exception:
+        _LOG.warning("2on1 email: lead lookup failed (migration pending?)", exc_info=True)
+
+    if not cleaned or "@" not in cleaned:
+        _LOG.warning("2on1 email skipped: no buyer email for phone=%s", phone)
+        return False
+
+    if skip_if_sent and already_emailed:
+        _LOG.info("2on1 email skipped: already sent for phone=%s", phone)
+        return False
+
+    sent = coaching_emails.send_2on1_presale_confirmation(
+        buyer_email=cleaned,
+        name=name,
+    )
+    if not sent:
+        return False
+
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        patch: Dict[str, Any] = {"email_confirmation_sent_at": now, "email": cleaned}
+        if lead_id:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq("id", lead_id).execute()
+        else:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq("phone", phone).execute()
+    except Exception:
+        _LOG.warning("2on1 email: could not stamp email_confirmation_sent_at", exc_info=True)
+    return True
+
+
 def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
-    """Webhook path: card saved via trial checkout — stamp lead, cancel sub, email."""
-    from app.services import coaching_emails, stripe_billing
+    """Webhook / success-page path: card saved — stamp lead, cancel sub, send email."""
+    from app.services import stripe_billing
 
     metadata = session.get("metadata") or {}
     if str(metadata.get("2on1_presale")) != "true":
@@ -918,30 +977,23 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
         return
 
-    # Card is saved; drop the hold subscription so the trial never converts to a charge.
-    stripe_billing.cancel_subscription(session.get("subscription"))
+    try:
+        stripe_billing.cancel_subscription(session.get("subscription"))
+    except Exception:
+        _LOG.exception("2on1-setup: cancel subscription failed for %s", session.get("id"))
 
-    email = (session.get("customer_details") or {}).get("email") or session.get(
-        "customer_email"
-    ) or metadata.get("buyer_email")
+    # buyer_email metadata is set at checkout start — most reliable before confirm().
+    email = (
+        metadata.get("buyer_email")
+        or (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+    )
     cleaned_email = str(email).strip().lower() if email else None
     name = (metadata.get("name") or "").strip() or None
     source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
     session_id = session.get("id")
     customer_id = session.get("customer")
     now = datetime.now(timezone.utc).isoformat()
-
-    supa = get_coaching_supabase()
-    existing = (
-        supa.table("coaching_2on1_presale_leads")
-        .select("id, email_confirmation_sent_at")
-        .eq("phone", phone)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    already_emailed = bool(existing and existing[0].get("email_confirmation_sent_at"))
 
     payload: Dict[str, Any] = {
         "phone": phone,
@@ -952,23 +1004,52 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         "stripe_checkout_session_id": session_id,
         "card_saved_at": now,
     }
-    supa.table("coaching_2on1_presale_leads").upsert(
-        payload, on_conflict="phone"
-    ).execute()
+    try:
+        get_coaching_supabase().table("coaching_2on1_presale_leads").upsert(
+            payload, on_conflict="phone"
+        ).execute()
+    except Exception:
+        _LOG.exception("2on1 lead upsert failed for phone=%s", phone)
 
-    if cleaned_email and not already_emailed:
-        sent = coaching_emails.send_2on1_presale_confirmation(
-            buyer_email=cleaned_email,
-            name=name,
+    _maybe_send_2on1_presale_confirmation_email(
+        phone=phone,
+        email=cleaned_email,
+        name=name,
+    )
+
+
+def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, int]:
+    """Resend confirmation emails for card-saved leads that never got one."""
+    supa = get_coaching_supabase()
+    base = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("phone, email, name")
+        .is_("email_confirmation_sent_at", "null")
+        .not_.is_("email", "null")
+    )
+    try:
+        rows = (
+            base.not_.is_("card_saved_at", "null")
+            .limit(limit)
+            .execute()
+            .data
+            or []
         )
-        if sent and existing:
-            supa.table("coaching_2on1_presale_leads").update(
-                {"email_confirmation_sent_at": now}
-            ).eq("id", existing[0]["id"]).execute()
-        elif sent:
-            supa.table("coaching_2on1_presale_leads").update(
-                {"email_confirmation_sent_at": now}
-            ).eq("phone", phone).execute()
+    except Exception:
+        rows = base.limit(limit).execute().data or []
+
+    sent = 0
+    skipped = 0
+    for row in rows:
+        if _maybe_send_2on1_presale_confirmation_email(
+            phone=row["phone"],
+            email=row.get("email"),
+            name=row.get("name"),
+        ):
+            sent += 1
+        else:
+            skipped += 1
+    return {"candidates": len(rows), "sent": sent, "skipped": skipped}
 
 
 def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) -> bool:
