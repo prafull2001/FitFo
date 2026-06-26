@@ -798,7 +798,20 @@ def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
     )
 
 
+def supersede_pending_plan_jobs(client_id: str) -> None:
+    """Coach-assigned programs replace stale automated intake delivery jobs."""
+    get_coaching_supabase().table("coaching_plan_jobs").update(
+        {
+            "status": "failed",
+            "error_message": "superseded_by_coach_program",
+            "delivered_at": _now().isoformat(),
+        }
+    ).eq("client_id", client_id).in_("status", ["queued", "generating"]).execute()
+
+
 def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
+    from app.services import coaching_programs
+
     rows = (
         get_coaching_supabase()
         .table("coaching_plan_jobs")
@@ -819,6 +832,10 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
     pending = next(
         (row for row in rows if row.get("status") in {"queued", "generating"}), None
     )
+    active_program = coaching_programs._active_program(client_id)
+    has_program = bool(active_program and (active_program.get("weeks") or []))
+    if pending and has_program and pending.get("kind") != "revision":
+        pending = None
     current = ready or pending or rows[0]
     return {
         "id": current.get("id"),

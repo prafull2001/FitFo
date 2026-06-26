@@ -32,6 +32,7 @@ import {
   inferRecoveryMuscleHitsFromWorkout,
   type RecoveryMuscleHit,
 } from "../lib/recovery";
+import { coachingRoutinePreviewSubtitle } from "../lib/coachingProgramPlan";
 import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -53,6 +54,8 @@ interface WorkoutPreviewScreenProps {
     height: number;
   } | null) => void;
   routine: SavedRoutinePreview;
+  /** When set, coach-assigned workouts show attribution instead of program name. */
+  coachName?: string | null;
   themeMode?: ThemeMode;
 }
 
@@ -145,6 +148,7 @@ export function WorkoutPreviewScreen({
   onBegin,
   onBeginMeasured,
   routine: initialRoutine,
+  coachName = null,
   themeMode = "light",
 }: WorkoutPreviewScreenProps) {
   const theme = getTheme(themeMode);
@@ -243,7 +247,8 @@ export function WorkoutPreviewScreen({
     totalSets > 0 ? `${totalSets} sets` : null,
   ].filter((value): value is string => Boolean(value));
 
-  const showDescription = shouldShowDescription(routine.description);
+  const previewSubtitle = coachingRoutinePreviewSubtitle(routine, coachName);
+  const showDescription = shouldShowDescription(previewSubtitle ?? "");
 
   const existingExerciseNames = useMemo(
     () => exercises.map(({ exercise }) => exercise.name),
@@ -302,7 +307,7 @@ export function WorkoutPreviewScreen({
           ) : null}
 
           {showDescription ? (
-            <Text style={styles.description}>{routine.description}</Text>
+            <Text style={styles.description}>{previewSubtitle}</Text>
           ) : null}
         </View>
 

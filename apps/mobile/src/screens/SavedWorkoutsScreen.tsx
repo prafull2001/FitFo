@@ -9,7 +9,6 @@ import {
   } from "react";
 import {
   Image,
-  type LayoutChangeEvent,
   Platform,
   Pressable,
   RefreshControl,
@@ -39,7 +38,8 @@ import {
 import { pickSpotlightCreators, CREATOR_WORKOUT_CATALOG } from "../lib/creatorWorkouts";
 import { StackedCreatorAvatars } from "../components/StackedCreatorAvatars";
 import { NotificationBellButton } from "../components/NotificationBellButton";
-import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
+import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
+import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -569,7 +569,40 @@ function normalizeScheduledDateKey(raw: string): string {
 const CALENDAR_DAYS_BACK = 90;
 const CALENDAR_DAYS_FORWARD = 90;
 const CALENDAR_TOTAL_DAYS = CALENDAR_DAYS_BACK + 1 + CALENDAR_DAYS_FORWARD;
-const UPCOMING_PREVIEW_LIMIT = 4;
+
+function nextScheduledWorkout(
+  workouts: readonly SavedRoutinePreview[],
+  options?: { todayIso?: string },
+): SavedRoutinePreview | null {
+  const nowMs = Date.now();
+  const todayIso = options?.todayIso ?? toIsoDate(new Date());
+  const sorted = workouts
+    .filter((routine) => routine.scheduledFor)
+    .map((routine) => ({
+      routine,
+      time: scheduledWorkoutToTimestamp(
+        routine.scheduledFor!,
+        typeof routine.scheduledTimeMinutes === "number" &&
+          Number.isInteger(routine.scheduledTimeMinutes)
+          ? routine.scheduledTimeMinutes
+          : DEFAULT_SCHEDULE_TIME_MINUTES,
+      ),
+      dateKey: normalizeScheduledDateKey(routine.scheduledFor || ""),
+    }))
+    .filter(
+      (entry): entry is { routine: SavedRoutinePreview; time: number; dateKey: string } =>
+        entry.time !== null,
+    )
+    .sort((left, right) => left.time - right.time);
+
+  const future = sorted.filter((entry) => entry.time >= nowMs);
+  const pool =
+    future.length > 0
+      ? future
+      : sorted.filter((entry) => entry.dateKey >= todayIso);
+
+  return pool[0]?.routine ?? null;
+}
 
 function addDays(date: Date, offset: number): Date {
   const next = new Date(date);
@@ -887,9 +920,7 @@ export function SavedWorkoutsScreen({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
   const scrollViewRef = useRef<ScrollView | null>(null);
-  const [scheduledSectionY, setScheduledSectionY] = useState(0);
   const [pullRefreshing, setPullRefreshing] = useState(false);
-  const [isUpcomingExpanded, setIsUpcomingExpanded] = useState(false);
 
   const historyLoadBlocked =
     Boolean(completedWorkoutsError) && completedWorkouts.length === 0;
@@ -1047,26 +1078,9 @@ export function SavedWorkoutsScreen({
   ]);
   const selectionHasVisibleLogs = loggedSessionsForSelected.length > 0;
 
-  const upcomingAfterSelected = useMemo(() => {
-    const sorted = [...scheduledWorkouts]
-      .filter((routine) => routine.scheduledFor)
-      .map((routine) => ({
-        routine,
-        key: normalizeScheduledDateKey(routine.scheduledFor || ""),
-      }))
-      .filter((entry) => entry.key > selectedDate)
-      .sort((left, right) => left.key.localeCompare(right.key));
-    return sorted.map((entry) => entry.routine);
-  }, [scheduledWorkouts, selectedDate]);
-
-  const hasExpandableUpcoming =
-    upcomingAfterSelected.length > UPCOMING_PREVIEW_LIMIT;
-  const upcomingWorkouts = useMemo(
-    () =>
-      isUpcomingExpanded
-        ? upcomingAfterSelected
-        : upcomingAfterSelected.slice(0, UPCOMING_PREVIEW_LIMIT),
-    [isUpcomingExpanded, upcomingAfterSelected],
+  const nextUpcomingWorkout = useMemo(
+    () => nextScheduledWorkout(scheduledWorkouts, { todayIso }),
+    [scheduledWorkouts, todayIso],
   );
 
   const showSelectedDayEmptyCard =
@@ -1077,17 +1091,6 @@ export function SavedWorkoutsScreen({
     hasPlans: selectionHasPlans,
     hasLogs: selectionHasLogs,
   });
-
-  const handleScheduledSectionLayout = (event: LayoutChangeEvent) => {
-    setScheduledSectionY(event.nativeEvent.layout.y);
-  };
-
-  const scrollToScheduledWorkouts = () => {
-    scrollViewRef.current?.scrollTo({
-      y: Math.max(scheduledSectionY - 12, 0),
-      animated: true,
-    });
-  };
 
   return (
     <ScrollView
@@ -1137,7 +1140,7 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      <View style={styles.calendarSection} onLayout={handleScheduledSectionLayout}>
+      <View style={styles.calendarSection}>
         <View style={styles.dateHeaderRow}>
           <View style={styles.dateHeaderNumberWrap}>
             <Text style={[styles.dateHeaderNumber, { color: accent }]}>
@@ -1329,12 +1332,6 @@ export function SavedWorkoutsScreen({
       ) : null}
 
       <View style={styles.section}>
-        {!isScheduleLoading && !scheduledError && selectionHasPlans ? (
-          <Text style={[styles.calendarScheduledEyebrow, { color: accent }]} translate={false}>
-            Scheduled
-          </Text>
-        ) : null}
-
         {isScheduleLoading ? (
           <FeedbackCard
             body="Loading your scheduled workouts."
@@ -1351,100 +1348,39 @@ export function SavedWorkoutsScreen({
             theme={theme}
             title="Couldn't load your schedule"
           />
-        ) : (
+        ) : nextUpcomingWorkout ? (
           <>
-            {selectionHasPlans
-              ? scheduledForSelected.map((routine) => (
-                  <WorkoutCard
-                    key={routine.id}
-                    accent="scheduled"
-                    onOpen={() => onOpenWorkout(routine)}
-                    onViewed={() =>
-                      onWorkoutCardViewed?.({
-                        ...getWorkoutEventContextFromRoutine(routine, "hub_calendar"),
-                        cardType: "calendar_scheduled",
-                        tab: "saved",
-                      })
-                    }
-                    onRemove={
-                      routine.scheduledWorkoutId
-                        ? () => onUnschedule(routine.scheduledWorkoutId || routine.id)
-                        : undefined
-                    }
-                    onReschedule={
-                      routine.scheduledWorkoutId
-                        ? () => onRescheduleScheduledWorkout(routine)
-                        : undefined
-                    }
-                    onStart={() => onStartSession(routine)}
-                    removeLabel="Unschedule"
-                    routine={routine}
-                    theme={theme}
-                  />
-                ))
-              : null}
-          </>
-        )}
-
-        {upcomingWorkouts.length > 0 ? (
-          <>
-            <View style={styles.upcomingSectionDivider} />
-            <View style={styles.scheduledSubHeader}>
-              <Text style={styles.scheduledSubHeaderTitle}>Upcoming</Text>
-              {hasExpandableUpcoming ? (
-                <Pressable
-                  onPress={() => setIsUpcomingExpanded((current) => !current)}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.viewAllButton,
-                    pressed ? styles.bentoPressed : null,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isUpcomingExpanded
-                      ? "Show fewer scheduled workouts"
-                      : "View all scheduled workouts"
-                  }
-                >
-                  <Text style={[styles.viewAllButtonText, { color: accent }]}>
-                    {isUpcomingExpanded ? "Show less" : "View all"}
-                  </Text>
-                  <Ionicons
-                    color={accent}
-                    name={isUpcomingExpanded ? "chevron-up" : "chevron-forward"}
-                    size={12}
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-            {upcomingWorkouts.map((routine) => (
-              <WorkoutCard
-                key={`upcoming-${routine.id}`}
-                accent="scheduled"
-                onOpen={() => onOpenWorkout(routine)}
-                onViewed={() =>
-                  onWorkoutCardViewed?.({
-                    ...getWorkoutEventContextFromRoutine(routine, "hub_scheduled"),
-                    cardType: "upcoming",
-                    tab: "saved",
-                  })
-                }
-                onRemove={
-                  routine.scheduledWorkoutId
-                    ? () => onUnschedule(routine.scheduledWorkoutId || routine.id)
-                    : undefined
-                }
-                onReschedule={
-                  routine.scheduledWorkoutId
-                    ? () => onRescheduleScheduledWorkout(routine)
-                    : undefined
-                }
-                onStart={() => onStartSession(routine)}
-                removeLabel="Unschedule"
-                routine={routine}
-                theme={theme}
-              />
-            ))}
+            <Text style={[styles.calendarScheduledEyebrow, { color: accent }]} translate={false}>
+              Upcoming
+            </Text>
+            <WorkoutCard
+              accent="scheduled"
+              onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
+              onViewed={() =>
+                onWorkoutCardViewed?.({
+                  ...getWorkoutEventContextFromRoutine(nextUpcomingWorkout, "hub_scheduled"),
+                  cardType: "upcoming",
+                  tab: "saved",
+                })
+              }
+              onRemove={
+                nextUpcomingWorkout.scheduledWorkoutId
+                  ? () =>
+                      onUnschedule(
+                        nextUpcomingWorkout.scheduledWorkoutId || nextUpcomingWorkout.id,
+                      )
+                  : undefined
+              }
+              onReschedule={
+                nextUpcomingWorkout.scheduledWorkoutId
+                  ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
+                  : undefined
+              }
+              onStart={() => onStartSession(nextUpcomingWorkout)}
+              removeLabel="Unschedule"
+              routine={nextUpcomingWorkout}
+              theme={theme}
+            />
           </>
         ) : null}
       </View>

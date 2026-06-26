@@ -86,14 +86,23 @@ describe("planCardState", () => {
     expect(planCardState(null, null, null)).toEqual({ kind: "none" });
   });
 
-  it("is building while the delivery is queued or generating", () => {
+  it("is building while the delivery is queued or generating without a program", () => {
     expect(
       planCardState({ status: "queued", kind: "initial", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
     ).toEqual({ kind: "building", revision: false, expectedAt: "2026-06-25T18:00:00Z" });
-    expect(planCardState({ status: "generating", kind: "revision" }, program(10, 4), 3)).toMatchObject({
+    expect(planCardState({ status: "generating", kind: "revision" }, null, null)).toMatchObject({
       kind: "building",
       revision: true,
     });
+  });
+
+  it("is ready when a program exists even if delivery is still queued", () => {
+    expect(
+      planCardState({ status: "queued", kind: "initial" }, program(10, 4), 3, []),
+    ).toMatchObject({ kind: "ready", nutritionReady: false });
+    expect(
+      planCardState({ status: "generating", kind: "revision" }, program(10, 4), 3, []),
+    ).toMatchObject({ kind: "ready" });
   });
 
   it("is ready with program progress once delivered", () => {

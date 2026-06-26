@@ -196,7 +196,10 @@ def schedule_program(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Put the member's current coaching program week on their FitFo calendar."""
-    from app.services.coaching_program_schedule import schedule_program_week
+    from app.services.coaching_program_schedule import (
+        _coach_display_name,
+        schedule_program_week,
+    )
 
     try:
         client = coaching_client.get_client_by_profile(profile_id)
@@ -206,10 +209,12 @@ def schedule_program(
         active = next((p for p in program if p.get("status") == "active"), program[0] if program else None)
         if not active:
             raise LookupError("no_program")
+        coach_name = _coach_display_name(client.get("coach_id"))
         rows = schedule_program_week(
             profile_id=profile_id,
             program=active,
             week_number=body.week or 1,
+            coach_name=coach_name,
         )
         return {"scheduled_count": len(rows), "scheduled": rows}
     except PermissionError:

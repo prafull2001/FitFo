@@ -874,6 +874,18 @@ def me_cohort(
 # ─── Program / workout assignment ───────────────────────────────────────
 
 
+@router.get("/programs/library")
+def list_program_library(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_programs.list_coach_program_library(coach["id"])
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load program library: {exc}") from exc
+
+
 @router.get("/programs")
 def list_programs(
     coach: Dict[str, Any] = Depends(require_coach),

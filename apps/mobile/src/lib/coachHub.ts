@@ -83,26 +83,6 @@ export type PlanCardState =
   | { kind: "ready"; progress: PlanProgressSummary | null; nutritionReady: boolean }
   | { kind: "failed" };
 
-/** "Thu, 6:00 PM" style ETA for a plan delivery estimate. */
-export function formatPlanEta(iso?: string | null): string | null {
-  if (!iso) {
-    return null;
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      weekday: "short",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
-  } catch {
-    return date.toLocaleString();
-  }
-}
-
 /**
  * Summarise progress through the current program week. Returns null when there
  * is no program with weeks to report on. "Done" is counted from completed
@@ -156,9 +136,19 @@ export function planCardState(
   recentSessions?: CompletedSession[],
 ): PlanCardState {
   const progress = planProgressSummary(program, currentWeek, recentSessions);
+  const hasProgram = progress != null;
 
   if (plan) {
     if (plan.status === "queued" || plan.status === "generating") {
+      // Coach-assigned programs are live even if an old automated delivery job
+      // is still queued from intake.
+      if (hasProgram) {
+        return {
+          kind: "ready",
+          progress,
+          nutritionReady: Boolean(plan.nutrition_markdown),
+        };
+      }
       return {
         kind: "building",
         revision: plan.kind === "revision",

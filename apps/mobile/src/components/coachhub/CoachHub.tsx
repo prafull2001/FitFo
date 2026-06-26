@@ -8,7 +8,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import {
   checkInBadgeLabel,
-  liveBadgeLabel,
+  formatLiveTime,
   planCardState,
   planProgressSummary,
 } from "../../lib/coachHub";
@@ -319,8 +319,7 @@ export function CoachHub({
 function liveSubtitleText(live: CoachingHubEntitlement["live"]): string {
   if (live.status === "live") return "Live now";
   if (live.status === "scheduled") {
-    const label = liveBadgeLabel(live);
-    return label.startsWith("Next:") ? label.replace("Next: ", "") : label;
+    return live.title?.trim() || "Upcoming call";
   }
   if (live.status === "replay") return "Replay available";
   return "None scheduled";
@@ -336,10 +335,14 @@ function computeLivePrimary(
       onPress: live.joinUrl ? () => void Linking.openURL(live.joinUrl as string) : openLive,
     };
   }
+  if (live.status === "scheduled") {
+    const when = formatLiveTime(live.scheduledStartAt);
+    return { label: when ?? "Upcoming", onPress: openLive };
+  }
   if (live.status === "replay" && live.replayUrl) {
     return { label: "Replay", onPress: () => void Linking.openURL(live.replayUrl as string) };
   }
-  return { label: "Schedule", onPress: openLive };
+  return { label: "View", onPress: openLive };
 }
 
 function HubLinkRow({

@@ -6,7 +6,6 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
-import { formatPlanEta } from "../../lib/coachHub";
 import {
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
@@ -133,7 +132,6 @@ export function HubPlanScreen({
   const nutrition = planDelivery?.nutrition_plan;
   const nutritionMarkdown = planDelivery?.nutrition_markdown?.trim();
   const changePending = Boolean(planDelivery?.change_pending);
-  const eta = formatPlanEta(planDelivery?.deliver_at);
 
   return (
     <View style={s.container}>
@@ -279,9 +277,7 @@ export function HubPlanScreen({
             {changePending ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
-                <Text style={s.pendingText}>
-                  Update requested{eta ? ` · expected by ${eta}` : ""}
-                </Text>
+                <Text style={s.pendingText}>Update requested</Text>
               </View>
             ) : null}
 

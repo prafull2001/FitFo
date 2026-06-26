@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import { formatPlanEta, type PlanCardState, type PlanProgressSummary } from "../../lib/coachHub";
+import { type PlanCardState, type PlanProgressSummary } from "../../lib/coachHub";
 import {
   coachingCardGlowColors,
   createCoachingPageStyles,
@@ -43,7 +43,6 @@ export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: H
   }
 
   const isBuilding = state.kind === "building";
-  const eta = isBuilding ? formatPlanEta(state.expectedAt) : null;
   const cardProgress = state.kind === "ready" ? state.progress : progress;
   const weekPct =
     cardProgress && cardProgress.totalWeeks > 0
@@ -73,7 +72,6 @@ export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: H
           <Text style={s.title}>
             {isBuilding ? (state.revision ? "Updating your plan" : "Building your plan") : "Your plan"}
           </Text>
-          {isBuilding && eta ? <Text style={s.meta}>Ready by {eta}</Text> : null}
           {!isBuilding && cardProgress ? (
             <Text style={s.meta}>{cardProgress.programName}</Text>
           ) : null}
@@ -200,7 +198,7 @@ function createStyles(mode: ThemeMode) {
       overflow: "hidden",
     },
     progressFill: { height: "100%", borderRadius: 999 },
-    cta: { alignSelf: "flex-start" },
+    cta: { alignSelf: "flex-end" },
     pressed: { opacity: 0.88 },
     badgeNeutral: {},
     badgeDue: {

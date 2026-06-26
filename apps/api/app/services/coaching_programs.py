@@ -18,7 +18,7 @@ archive any existing active plan before activating a new one.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 
@@ -121,7 +121,15 @@ def create_program(
     res = get_coaching_supabase().table("coaching_programs").insert(payload).execute()
     if not res.data:
         raise RuntimeError("Failed to create program")
-    return res.data[0]
+    assigned = res.data[0]
+    if is_assigned:
+        from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
+
+        supersede_pending_plan_jobs(str(client_id))
+        from app.services.coaching_program_schedule import sync_calendar_for_client_program
+
+        sync_calendar_for_client_program(client_id, assigned)
+    return assigned
 
 
 def assign_template_to_client(
@@ -170,8 +178,10 @@ def assign_template_to_client(
     if not res.data:
         raise RuntimeError("Failed to assign program")
     assigned = res.data[0]
+    from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
     from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
+    supersede_pending_plan_jobs(client_id)
     sync_calendar_for_client_program(client_id, assigned)
     return assigned
 
@@ -256,8 +266,10 @@ def bulk_assign(
                 payload["start_date"] = start_date
             res = supa.table("coaching_programs").insert(payload).execute()
             if res.data:
+                from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
                 from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
+                supersede_pending_plan_jobs(str(cid))
                 sync_calendar_for_client_program(cid, res.data[0])
                 assigned.append(res.data[0])
             else:
@@ -270,6 +282,115 @@ def bulk_assign(
         "assigned_count": len(assigned),
         "failed_count": len(failed),
         "failed_client_ids": failed,
+    }
+
+
+def _client_display_name(row: Mapping[str, Any]) -> str:
+    for key in ("preferred_name", "name", "email"):
+        value = str(row.get(key) or "").strip()
+        if value:
+            return value
+    return "Client"
+
+
+def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
+    """Programs this coach created: saved community templates and per-client plans."""
+    from collections import defaultdict
+
+    supa = get_coaching_supabase()
+
+    template_res = (
+        supa.table("coaching_programs")
+        .select(PROGRAM_COLS)
+        .eq("coach_id", coach_id)
+        .eq("is_template", True)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    templates = list(template_res.data or [])
+
+    client_res = (
+        supa.table("coaching_programs")
+        .select(PROGRAM_COLS)
+        .eq("coach_id", coach_id)
+        .eq("is_template", False)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    client_programs = list(client_res.data or [])
+
+    broadcast_groups: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
+    for program in client_programs:
+        created = str(program.get("created_at") or "")[:16]
+        key = (str(program.get("name") or "").strip(), created)
+        broadcast_groups[key].append(program)
+
+    broadcast_ids: set[str] = set()
+    community_broadcasts: List[Dict[str, Any]] = []
+    for group in broadcast_groups.values():
+        client_ids = {str(p.get("client_id")) for p in group if p.get("client_id")}
+        if len(client_ids) < 2:
+            continue
+        representative = group[0]
+        for program in group:
+            pid = program.get("id")
+            if pid:
+                broadcast_ids.add(str(pid))
+        community_broadcasts.append(
+            {
+                **representative,
+                "client_count": len(client_ids),
+                "is_broadcast": True,
+            }
+        )
+
+    community_broadcasts.sort(
+        key=lambda row: str(row.get("created_at") or ""),
+        reverse=True,
+    )
+
+    client_ids = sorted(
+        {
+            str(p.get("client_id"))
+            for p in client_programs
+            if p.get("client_id") and str(p.get("id")) not in broadcast_ids
+        }
+    )
+    clients_by_id: Dict[str, Dict[str, Any]] = {}
+    if client_ids:
+        roster = (
+            supa.table("coaching_clients")
+            .select("id, name, preferred_name, email")
+            .in_("id", client_ids)
+            .execute()
+            .data
+            or []
+        )
+        clients_by_id = {str(row["id"]): row for row in roster if row.get("id")}
+
+    by_client_map: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for program in client_programs:
+        pid = str(program.get("id") or "")
+        cid = program.get("client_id")
+        if not cid or pid in broadcast_ids:
+            continue
+        by_client_map[str(cid)].append(program)
+
+    client_sections: List[Dict[str, Any]] = []
+    for cid, programs in by_client_map.items():
+        roster_row = clients_by_id.get(cid, {"id": cid})
+        client_sections.append(
+            {
+                "client_id": cid,
+                "client_name": _client_display_name(roster_row),
+                "programs": programs,
+            }
+        )
+    client_sections.sort(key=lambda row: str(row.get("client_name") or "").lower())
+
+    return {
+        "community": templates + community_broadcasts,
+        "clients": client_sections,
     }
 
 

@@ -19,6 +19,40 @@ function parseReps(value?: string | null): number {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
+/** First name for coach attribution copy in the app. */
+export function coachFirstName(coachName: string): string {
+  const trimmed = coachName.trim();
+  if (!trimmed) {
+    return "Your coach";
+  }
+  return trimmed.split(/\s+/)[0] ?? trimmed;
+}
+
+/** Subtitle for coach-assigned workouts on preview and calendar cards. */
+export function coachingWorkoutSubtitle(
+  coachName: string,
+  weekMeta?: string | null,
+): string {
+  const first = coachFirstName(coachName);
+  const base = `Your coach ${first} gave you this`;
+  const meta = weekMeta?.trim();
+  if (meta && meta !== "Ready" && /^Week\b/i.test(meta)) {
+    return `${base} · ${meta}`;
+  }
+  return base;
+}
+
+export function coachingRoutinePreviewSubtitle(
+  routine: { badgeLabel?: string; metaRight?: string; description?: string },
+  coachName?: string | null,
+): string | null {
+  if (routine.badgeLabel === "Coaching" && coachName?.trim()) {
+    return coachingWorkoutSubtitle(coachName, routine.metaRight);
+  }
+  const description = routine.description?.trim();
+  return description || null;
+}
+
 export function coachingWorkoutToPlan(
   workout: CoachingProgramWorkout,
   args: { programName: string; weekNumber: number },
@@ -51,6 +85,7 @@ export function coachingWorkoutToRoutine(
   args: {
     program: CoachingProgram;
     weekNumber: number;
+    coachName?: string | null;
     scheduledWorkoutId?: string | null;
   },
 ): SavedRoutinePreview {
@@ -59,12 +94,16 @@ export function coachingWorkoutToRoutine(
     weekNumber: args.weekNumber,
   });
   const day = workout.day ?? 1;
+  const metaRight = `Week ${args.weekNumber} · Day ${day}`;
+  const coachName = args.coachName?.trim();
   return {
     id: `coaching-${args.program.id}-w${args.weekNumber}-d${day}`,
     title: plan.title || workout.name,
-    description: plan.notes || undefined,
+    description: coachName
+      ? coachingWorkoutSubtitle(coachName, metaRight)
+      : plan.notes || undefined,
     metaLeft: `${workout.exercises?.length ?? 0} exercises`,
-    metaRight: `Week ${args.weekNumber}`,
+    metaRight,
     badgeLabel: "Coaching",
     workoutPlan: plan,
     scheduledWorkoutId: args.scheduledWorkoutId ?? undefined,

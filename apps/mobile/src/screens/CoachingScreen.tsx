@@ -444,19 +444,6 @@ export function CoachingScreen({
   );
 }
 
-function formatPlanDelivery(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 function PlanDeliveryCard({
   changeBusy,
   changeError,
@@ -485,7 +472,6 @@ function PlanDeliveryCard({
   theme: ReturnType<typeof getTheme>;
 }) {
   const waiting = plan.status === "queued" || plan.status === "generating";
-  const delivery = formatPlanDelivery(plan.deliver_at);
   const nutrition = plan.nutrition_plan;
   const ready = Boolean(plan.nutrition_markdown);
 
@@ -519,7 +505,6 @@ function PlanDeliveryCard({
             Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
             Our usual turnaround is 24–48 hours from your brief.
           </Text>
-          {delivery ? <Text style={styles.planEstimate}>Expected by {delivery}</Text> : null}
           <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
             <Ionicons color={theme.colors.primary} name="refresh" size={16} />
             <Text style={styles.planSecondaryBtnText}>Check status</Text>
@@ -533,9 +518,7 @@ function PlanDeliveryCard({
           {plan.change_pending ? (
             <View style={styles.planPendingNote}>
               <Ionicons color={theme.colors.primary} name="time-outline" size={16} />
-              <Text style={styles.planPendingText}>
-                Update requested{delivery ? ` · expected by ${delivery}` : ""}
-              </Text>
+              <Text style={styles.planPendingText}>Update requested</Text>
             </View>
           ) : null}
           {nutrition ? (
@@ -977,12 +960,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 19,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-    },
-    planEstimate: {
-      color: theme.colors.primary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     planPendingNote: {
       flexDirection: "row",

@@ -34,6 +34,22 @@ def _parse_reps(value: Any, default: int = 10) -> int:
     return max(1, int(match.group())) if match else default
 
 
+def _coach_first_name(coach_name: Optional[str]) -> str:
+    trimmed = (coach_name or "").strip()
+    if not trimmed:
+        return "Your coach"
+    return trimmed.split()[0]
+
+
+def coaching_workout_description(
+    coach_name: Optional[str],
+    *,
+    meta_right: str,
+) -> str:
+    first = _coach_first_name(coach_name)
+    return f"Your coach {first} gave you this · {meta_right}"
+
+
 def coaching_workout_to_plan(
     workout: Mapping[str, Any],
     *,
@@ -90,6 +106,7 @@ def schedule_program_week(
     program: Mapping[str, Any],
     week_number: int = 1,
     start_date: Optional[date] = None,
+    coach_name: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Put one program week's training days on the member's calendar."""
     weeks = program.get("weeks") or []
@@ -131,7 +148,9 @@ def schedule_program_week(
             scheduled_for=scheduled_for.isoformat(),
             scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
             title=str(plan["title"]),
-            description=f"{program_name} · {meta_right}",
+            description=coaching_workout_description(
+                coach_name, meta_right=meta_right
+            ),
             meta_left=f"{len(plan['blocks'][0]['exercises'])} exercises",
             meta_right=meta_right,
             badge_label="Coaching",
@@ -140,26 +159,48 @@ def schedule_program_week(
         created.append(row)
 
 
+def _coach_display_name(coach_id: Optional[str]) -> Optional[str]:
+    if not coach_id:
+        return None
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("name, brand_name")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    coach = rows[0] if rows else None
+    if not coach:
+        return None
+    return str(coach.get("brand_name") or coach.get("name") or "").strip() or None
+
+
 def sync_calendar_for_client_program(client_id: str, program: Mapping[str, Any]) -> int:
     """After assign, schedule week 1 on the linked FitFo profile calendar."""
     rows = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .select("profile_id")
+        .select("profile_id, coach_id")
         .eq("id", client_id)
         .limit(1)
         .execute()
         .data
         or []
     )
-    profile_id = rows[0].get("profile_id") if rows else None
+    client = rows[0] if rows else None
+    profile_id = client.get("profile_id") if client else None
     if not profile_id:
         return 0
+    coach_name = _coach_display_name(client.get("coach_id") if client else None)
     try:
         created = schedule_program_week(
             profile_id=str(profile_id),
             program=program,
             week_number=1,
+            coach_name=coach_name,
         )
         return len(created)
     except Exception as exc:  # noqa: BLE001 - assignment must succeed even if calendar sync fails

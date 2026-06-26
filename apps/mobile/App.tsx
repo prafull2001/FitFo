@@ -6053,9 +6053,12 @@ export default function App() {
     if (workoutPreviewRoutine) {
       const routine = workoutPreviewRoutine;
       const replayRecord = workoutPreviewReplayRecord;
+      const coachingCoachName =
+        coachingMe?.coach?.brand_name || coachingMe?.coach?.name || null;
       return (
         <WorkoutPreviewScreen
           routine={routine}
+          coachName={coachingCoachName}
           onBack={() => {
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);

@@ -598,7 +598,7 @@ export function SavedLibraryScreen({
           <Pressable
             onPress={onBack}
             style={({ pressed }) => [
-              styles.iconRoundButton,
+              styles.backButton,
               pressed ? styles.actionPressed : null,
             ]}
             hitSlop={10}
@@ -607,8 +607,8 @@ export function SavedLibraryScreen({
           >
             <Ionicons
               color={theme.colors.textPrimary}
-              name="arrow-back"
-              size={20}
+              name="chevron-back"
+              size={24}
             />
           </Pressable>
           <Pressable
@@ -843,6 +843,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
+    },
+    backButton: {
+      width: 40,
+      height: 40,
+      alignItems: "flex-start",
+      justifyContent: "center",
     },
     iconRoundButton: {
       width: 40,

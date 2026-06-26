@@ -26,7 +26,7 @@ export function HubDetailBackNav({
         onPress={onBack}
         style={({ pressed }) => [s.backButton, pressed ? s.pressed : null]}
       >
-        <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
+        <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
       </Pressable>
       {right ?? <View style={s.spacer} />}
     </View>
@@ -44,16 +44,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     backButton: {
       width: 40,
       height: 40,
-      borderRadius: 999,
-      alignItems: "center",
+      alignItems: "flex-start",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.10)"
-          : "rgba(20, 32, 85, 0.10)",
-      ...theme.shadows.softCard,
     },
     spacer: {
       width: 40,
