@@ -879,6 +879,7 @@ export default function App() {
     [],
   );
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
+  const [hubSubpage, setHubSubpage] = useState<"progress" | "recovery" | null>(null);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
     useState(false);
@@ -6279,6 +6280,46 @@ export default function App() {
           />
         );
       }
+      if (hubSubpage === "recovery") {
+        return (
+          <RecoveryMapScreen
+            completedWorkouts={completedWorkouts}
+            onBack={() => setHubSubpage(null)}
+            onOpenWorkouts={() => setHubSubpage(null)}
+            onStartWorkout={handleOpenAddWorkout}
+            profile={currentUser}
+            themeMode={themeMode}
+          />
+        );
+      }
+      if (hubSubpage === "progress") {
+        return (
+          <LogsScreen
+            activeWorkout={activeSession}
+            deletingCompletedWorkoutId={deletingCompletedWorkoutId}
+            error={completedWorkoutsError}
+            isLoading={completedWorkoutsLoading}
+            onBack={() => setHubSubpage(null)}
+            onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
+            onOpenCoach={() => setIsCoachHubVisible(true)}
+            onOpenWorkout={handleOpenCompletedWorkout}
+            onResumeWorkout={handleResumeActiveWorkout}
+            onRetry={() => {
+              if (accessToken) {
+                void loadCompletedWorkouts(accessToken);
+              }
+            }}
+            onScheduleAgain={handleRequestScheduleAgainForCompleted}
+            onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
+            onStartWorkout={handleOpenAddWorkout}
+            schedulingWorkoutId={
+              isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
+            }
+            workouts={completedWorkouts}
+            themeMode={themeMode}
+          />
+        );
+      }
       if (isSavedLibraryVisible) {
         return (
           <SavedLibraryScreen
@@ -6331,8 +6372,8 @@ export default function App() {
             setIsCoachingConnectionVisible(false);
             setActiveTab("coaching");
           }}
-          onOpenProgress={() => setActiveTab("logs")}
-          onOpenRecovery={() => setActiveTab("coach")}
+          onOpenProgress={() => setHubSubpage("progress")}
+          onOpenRecovery={() => setHubSubpage("recovery")}
           programHasNotif={!storedCustomProgram}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
@@ -6406,6 +6447,7 @@ export default function App() {
           deletingCompletedWorkoutId={deletingCompletedWorkoutId}
           error={completedWorkoutsError}
           isLoading={completedWorkoutsLoading}
+          onBack={() => setActiveTab("saved")}
           onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
           onOpenCoach={() => setIsCoachHubVisible(true)}
           onOpenWorkout={handleOpenCompletedWorkout}
@@ -6431,6 +6473,7 @@ export default function App() {
       return (
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
+          onBack={() => setActiveTab("saved")}
           onOpenWorkouts={() => setActiveTab("saved")}
           onStartWorkout={handleOpenAddWorkout}
           profile={currentUser}
@@ -7058,6 +7101,10 @@ export default function App() {
               !isReferralsVisible &&
               !isCustomProgramVisible &&
               !isCustomProgramBuilderVisible &&
+              !isSavedLibraryVisible &&
+              !hubSubpage &&
+              activeTab !== "coach" &&
+              activeTab !== "logs" &&
               !(activeSession && isActiveWorkoutVisible) &&
               !workoutPreviewRoutine &&
               !workoutCelebration &&
@@ -7077,6 +7124,7 @@ export default function App() {
                     setIsCustomProgramVisible(false);
                     setIsCustomProgramBuilderVisible(false);
                     setIsSavedLibraryVisible(false);
+                    setHubSubpage(null);
                     setIsCoachingConnectionVisible(false);
                     setIsCoachHubVisible(false);
                     setActiveTab(tab);

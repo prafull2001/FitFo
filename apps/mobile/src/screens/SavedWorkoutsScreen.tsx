@@ -843,9 +843,6 @@ function HubAction({
         <Ionicons color={accent} name={iconName} size={22} />
         {hasNotif ? <View style={styles.hubIconBadge} /> : null}
       </View>
-      <Text numberOfLines={1} style={styles.hubIconLabel}>
-        {label}
-      </Text>
     </Pressable>
   );
 }
@@ -1828,9 +1825,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubIconRow: {
       flexDirection: "row",
-      alignItems: "flex-start",
+      alignItems: "center",
       justifyContent: "space-between",
-      paddingVertical: 16,
+      paddingVertical: 12,
       paddingHorizontal: 8,
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surface,
@@ -1841,8 +1838,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubIconItem: {
       flex: 1,
       alignItems: "center",
-      justifyContent: "flex-start",
-      gap: 8,
+      justifyContent: "center",
     },
     hubIconTile: {
       width: 50,
@@ -1867,13 +1863,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: getBrandAccent(theme),
       borderWidth: 2.5,
       borderColor: theme.colors.surface,
-    },
-    hubIconLabel: {
-      color: theme.colors.textSecondary,
-      fontSize: 11.5,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      letterSpacing: -0.1,
     },
     todayHubEyebrowRow: {
       flexDirection: "row",

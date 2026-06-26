@@ -21,6 +21,7 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
+import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import {
   formatProgramScheduleLabel,
   getProgramSplitLabel,
@@ -34,6 +35,7 @@ import {
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RECOVERY_MUSCLES,
   RECOVERY_MUSCLE_LABELS,
@@ -51,6 +53,7 @@ import type { CompletedWorkoutRecord, UserProfile } from "../types";
 
 interface RecoveryMapScreenProps {
   completedWorkouts: ReadonlyArray<CompletedWorkoutRecord>;
+  onBack?: () => void;
   onBuildCustomProgram?: (
     config: CustomProgramConfig,
     options?: {
@@ -112,13 +115,16 @@ function getRecoveryOverrideStorageKey(profileId: string | null | undefined) {
 
 export function RecoveryMapScreen({
   completedWorkouts,
+  onBack,
   onBuildCustomProgram,
   onOpenWorkouts,
   onStartWorkout,
   profile = null,
   themeMode = "light",
 }: RecoveryMapScreenProps) {
+  const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
+  const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
@@ -402,10 +408,13 @@ export function RecoveryMapScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad },
+        { paddingBottom: scrollBottomPad },
       ]}
       showsVerticalScrollIndicator={false}
     >
+      {onBack ? (
+        <HubDetailBackNav onBack={onBack} themeMode={themeMode} />
+      ) : null}
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
           <Text style={[styles.eyebrow, { color: accent }]}>YOUR BODY</Text>

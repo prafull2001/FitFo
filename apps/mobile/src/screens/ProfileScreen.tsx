@@ -316,13 +316,9 @@ export function ProfileScreen({
               <ActivityIndicator color={theme.colors.primary} />
             </View>
           ) : posts.length === 0 ? (
-            <View style={styles.postsEmptyState}>
-              <View style={styles.emptyIconWrap}>
-                <Ionicons color={theme.colors.primary} name="trophy-outline" size={22} />
-              </View>
-              <Text style={styles.emptyTitle}>Share your first win</Text>
+            <View style={styles.postsEmptyState}>              
               <Text style={styles.emptyBody}>
-                Finish a workout and post an update. Your training journal lives right here.
+                Finish a workout and post an update.
               </Text>
             </View>
           ) : (

@@ -31,10 +31,12 @@ import {
   LOGS_PREVIEW_WORKOUTS,
 } from "../lib/logsPreviewFixtures";
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
+import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ActiveSessionPreview, CompletedWorkoutRecord } from "../types";
@@ -43,6 +45,7 @@ interface LogsScreenProps {
   activeWorkout: ActiveSessionPreview | null;
   error: string | null;
   isLoading: boolean;
+  onBack?: () => void;
   onOpenWorkout: (workout: CompletedWorkoutRecord) => void;
   onResumeWorkout: () => void;
   onRetry: () => void;
@@ -100,6 +103,7 @@ export function LogsScreen({
   deletingCompletedWorkoutId = null,
   error,
   isLoading,
+  onBack,
   onDeleteCompletedSession,
   onOpenCoach,
   onOpenWorkout,
@@ -113,7 +117,9 @@ export function LogsScreen({
   themeMode = "light",
 }: LogsScreenProps) {
   const { isPro, promptUpgrade } = useEntitlements();
+  const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
+  const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [pendingDeleteWorkout, setPendingDeleteWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
@@ -248,11 +254,13 @@ export function LogsScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad },
+        { paddingBottom: scrollBottomPad },
       ]}
       showsVerticalScrollIndicator={false}
     >
-      
+      {onBack ? (
+        <HubDetailBackNav onBack={onBack} themeMode={themeMode} />
+      ) : null}
 
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>Your History</Text>
