@@ -336,6 +336,38 @@ def create_checkout_session(
     return out
 
 
+def create_setup_checkout_session(
+    *,
+    customer_email: Optional[str],
+    return_url: str,
+    metadata: Mapping[str, str],
+    embedded: bool = True,
+) -> Dict[str, str]:
+    """Checkout Session in setup mode — saves a card on file, charges $0 today.
+
+    Used by the platform 2:1 presale so applicants can put a card down without
+    being billed until they commit after approval.
+    """
+    stripe = _stripe()
+    common: Dict[str, Any] = {
+        "mode": "setup",
+        "metadata": dict(metadata),
+    }
+    if embedded:
+        common["ui_mode"] = "custom"
+        common["return_url"] = return_url
+    if customer_email:
+        common["customer_email"] = customer_email
+
+    session = stripe.checkout.Session.create(**common)
+    out: Dict[str, str] = {"id": session.id}
+    if embedded:
+        out["client_secret"] = session.client_secret or ""
+    else:
+        out["url"] = session.url or ""
+    return out
+
+
 def retrieve_checkout_session(session_id: str) -> Optional[Any]:
     """Fetch a Checkout Session (platform account). None if unconfigured/missing.
 

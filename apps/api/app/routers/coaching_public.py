@@ -170,19 +170,60 @@ def join_presale(body: PresaleLeadRequest) -> JSONResponse:
 class TwoOnOnePresaleRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
     phone: str = Field(..., min_length=7, max_length=32)
+    email: Optional[str] = Field(default=None, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
+
+
+class TwoOnOnePresaleCheckoutRequest(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    phone: str = Field(..., min_length=7, max_length=32)
+    email: str = Field(..., min_length=3, max_length=320)
+    source: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.get("/2on1-presale/stats")
+def get_2on1_presale_stats() -> JSONResponse:
+    """Public signup count for the platform 2:1 coaching presale (e.g. 145 / 200)."""
+    try:
+        stats = coaching_public.get_2on1_presale_stats()
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "stats_failed"}, status_code=500)
+    return JSONResponse(stats, status_code=200)
+
+
+@router.post("/2on1-presale/checkout")
+def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONResponse:
+    """Start Stripe setup checkout — card on file, $0 charged today."""
+    try:
+        result = coaching_public.start_2on1_presale_checkout(
+            email=body.email,
+            phone=body.phone,
+            name=body.name,
+            source=body.source,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        status = 409 if code == "presale_full" else 400
+        return JSONResponse({"error": code}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "checkout_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
 
 
 @router.post("/2on1-presale")
 def join_2on1_presale(
     body: TwoOnOnePresaleRequest, background_tasks: BackgroundTasks
 ) -> JSONResponse:
-    """Capture a pre-launch signup (name + phone, no payment) for the platform
-    2:1 coaching offer promoted at fitfo.app/coaching/jacob-and-nuno."""
+    """Capture a pre-launch signup for the platform 2:1 coaching offer."""
     try:
         result = coaching_public.capture_2on1_presale_lead(
             name=body.name,
             phone=body.phone,
+            email=body.email,
             source=body.source,
         )
     except ValueError as exc:

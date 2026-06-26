@@ -508,7 +508,12 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
     obj = (event.get("data") or {}).get("object") or {}
 
     if event_type == "checkout.session.completed":
-        if obj.get("payment_status") in ("paid", "no_payment_required"):
+        metadata = obj.get("metadata") or {}
+        if str(metadata.get("2on1_presale")) == "true":
+            from app.services import coaching_public
+
+            coaching_public.fulfill_2on1_presale_card_saved(obj)
+        elif obj.get("payment_status") in ("paid", "no_payment_required"):
             _grant_from_session(obj)
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         stripe_status = str(obj.get("status") or "")

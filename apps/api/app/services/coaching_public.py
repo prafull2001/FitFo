@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import stripe_billing
@@ -730,17 +731,38 @@ def capture_presale_lead(
     return {"ok": True, "coach_id": resolved_coach_id}
 
 
+TWOON1_PRESALE_MAX_SPOTS = 200
+
+
+def get_2on1_presale_stats() -> Dict[str, Any]:
+    """How many 2:1 presale spots are claimed (capped at the offer limit)."""
+    supa = get_coaching_supabase()
+    rows = supa.table("coaching_2on1_presale_leads").select("id").execute().data or []
+    count = len(rows)
+    max_spots = TWOON1_PRESALE_MAX_SPOTS
+    return {
+        "count": min(count, max_spots),
+        "max": max_spots,
+        "full": count >= max_spots,
+    }
+
+
 def capture_2on1_presale_lead(
     *,
     name: Optional[str] = None,
     phone: str,
+    email: Optional[str] = None,
     source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Record a pre-launch interest signup for the platform 2:1 coaching offer.
 
-    Standalone (no coach), phone-first, no payment. Upserts on phone so a
-    resubmit from the same number updates rather than duplicates.
+    Standalone (no coach), phone-first. Upserts on phone so a resubmit from the
+    same number updates rather than duplicates.
     """
+    stats = get_2on1_presale_stats()
+    if stats["full"]:
+        raise ValueError("presale_full")
+
     supa = get_coaching_supabase()
 
     cleaned_phone = (phone or "").strip()
@@ -763,12 +785,132 @@ def capture_2on1_presale_lead(
     payload = {
         "name": (name or "").strip() or None,
         "phone": cleaned_phone,
+        "email": (email or "").strip().lower() or None,
         "source": (source or "").strip() or "jacob-and-nuno",
     }
     supa.table("coaching_2on1_presale_leads").upsert(
         payload, on_conflict="phone"
     ).execute()
     return {"ok": True, "is_new": is_new}
+
+
+def start_2on1_presale_checkout(
+    *,
+    email: str,
+    phone: str,
+    name: Optional[str] = None,
+    source: Optional[str] = None,
+) -> Dict[str, str]:
+    """Stripe setup checkout — card on file, $0 charged today."""
+    from app.services import stripe_billing
+
+    stats = get_2on1_presale_stats()
+    if stats["full"]:
+        raise ValueError("presale_full")
+
+    cleaned_email = (email or "").strip().lower()
+    if not cleaned_email or "@" not in cleaned_email:
+        raise ValueError("invalid_email")
+
+    cleaned_phone = (phone or "").strip()
+    if len(cleaned_phone) < 7:
+        raise ValueError("invalid_phone")
+
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    pk = stripe_billing.publishable_key()
+    if not pk:
+        raise ValueError("billing_unavailable")
+
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise ValueError(mismatch)
+
+    metadata = {
+        "2on1_presale": "true",
+        "phone": cleaned_phone,
+        "source": (source or "").strip() or "jacob-and-nuno",
+        "name": (name or "").strip(),
+    }
+    base = stripe_billing.public_web_url()
+    slug = (source or "").strip() or "jacob-and-nuno"
+    return_url = f"{base}/coaching/{slug}?applied=1"
+
+    session = stripe_billing.create_setup_checkout_session(
+        customer_email=cleaned_email,
+        return_url=return_url,
+        metadata=metadata,
+        embedded=True,
+    )
+    return {
+        "session_id": session["id"],
+        "client_secret": session["client_secret"],
+        "publishable_key": pk,
+    }
+
+
+def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
+    """Webhook path: card saved via setup checkout — stamp lead + send email."""
+    from app.services import coaching_emails
+
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("2on1_presale")) != "true":
+        return
+
+    phone = (metadata.get("phone") or "").strip()
+    if len(phone) < 7:
+        _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
+        return
+
+    email = (session.get("customer_details") or {}).get("email") or session.get(
+        "customer_email"
+    )
+    cleaned_email = str(email).strip().lower() if email else None
+    name = (metadata.get("name") or "").strip() or None
+    source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
+    session_id = session.get("id")
+    customer_id = session.get("customer")
+    now = datetime.now(timezone.utc).isoformat()
+
+    supa = get_coaching_supabase()
+    existing = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id, email_confirmation_sent_at")
+        .eq("phone", phone)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    already_emailed = bool(existing and existing[0].get("email_confirmation_sent_at"))
+
+    payload: Dict[str, Any] = {
+        "phone": phone,
+        "name": name,
+        "email": cleaned_email,
+        "source": source,
+        "stripe_customer_id": customer_id,
+        "stripe_checkout_session_id": session_id,
+        "card_saved_at": now,
+    }
+    supa.table("coaching_2on1_presale_leads").upsert(
+        payload, on_conflict="phone"
+    ).execute()
+
+    if cleaned_email and not already_emailed:
+        sent = coaching_emails.send_2on1_presale_confirmation(
+            buyer_email=cleaned_email,
+            name=name,
+        )
+        if sent and existing:
+            supa.table("coaching_2on1_presale_leads").update(
+                {"email_confirmation_sent_at": now}
+            ).eq("id", existing[0]["id"]).execute()
+        elif sent:
+            supa.table("coaching_2on1_presale_leads").update(
+                {"email_confirmation_sent_at": now}
+            ).eq("phone", phone).execute()
 
 
 def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) -> bool:

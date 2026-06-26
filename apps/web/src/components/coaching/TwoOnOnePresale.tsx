@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -13,7 +15,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { join2on1Presale } from "@/lib/coachingApi";
+import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import {
+  fetch2on1PresaleStats,
+  join2on1Presale,
+  start2on1PresaleCheckout,
+  CoachingApiError,
+  type TwoOnOnePresaleStats,
+} from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -65,22 +74,68 @@ const AUDIENCE = [
 // after I sign up?" question answered right on the page.
 const STEPS = [
   {
-    title: "Apply free",
-    body: "Add your name and number. Takes 30 seconds.",
+    title: "Apply with your card",
+    body: "Name, phone, email, and card on file. $0 charged today.",
   },
   {
     title: "Get approved",
-    body: "We text you when a spot opens.",
+    body: "We text and email you when a spot opens.",
   },
   {
     title: "Start training",
-    body: "Pay the $100 deposit and start with both coaches.",
+    body: "Pay the $100 deposit only if you commit after approval.",
   },
 ] as const;
 
-// Country dialing codes for the presale phone field. We submit E.164
-// (+<dial><number>) so SMS works for international signups, not just US.
 type Country = { code: string; name: string; dial: string; flag: string };
+
+function buildE164Phone(raw: string, country: Country): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("+")) {
+    return `+${trimmed.slice(1).replace(/\D/g, "")}`;
+  }
+  if (/^00\d/.test(trimmed.replace(/[\s-]/g, ""))) {
+    return `+${trimmed.replace(/\D/g, "").replace(/^00/, "")}`;
+  }
+  return `+${country.dial}${trimmed.replace(/\D/g, "")}`;
+}
+
+function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
+  if (!stats) return null;
+  const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
+  return (
+    <div className="fo-2o1-rise mt-4 w-full max-w-[340px]" style={{ animationDelay: "0.14s" }}>
+      <div className="flex items-baseline justify-center gap-1.5 text-[#f5f5f4]">
+        <span
+          className="text-[clamp(28px,5vw,36px)] font-bold tabular-nums tracking-[-0.03em]"
+          style={{ fontFamily: DISPLAY_FONT }}
+        >
+          {stats.count}
+        </span>
+        <span className="text-[15px] font-medium text-[#71717a]">/ {stats.max}</span>
+      </div>
+      <p className="mt-1 text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#ff8a4c]">
+        {stats.full ? "All spots claimed" : "Spots claimed"}
+      </p>
+      <div
+        className="mt-3 h-[6px] overflow-hidden rounded-full"
+        style={{ background: "rgba(255,255,255,.08)" }}
+      >
+        <div
+          className="h-full rounded-full transition-all duration-700"
+          style={{
+            width: `${pct}%`,
+            background: "linear-gradient(90deg,#ff5a14,#ff8a4c)",
+            boxShadow: "0 0 12px rgba(255,90,20,.55)",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// Country dialing codes for the presale phone field.
+// (+<dial><number>) so SMS works for international signups, not just US.
 const COUNTRIES: Country[] = [
   // Pinned common markets first; the rest are a full A–Z list so signups work
   // worldwide (search filters by name or dial code).
@@ -352,7 +407,28 @@ export function TwoOnOnePresale({
    *  (and filter) once there are multiple coach pairs. */
   source?: string;
 } = {}) {
+  const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
+  const [stats, setStats] = useState<TwoOnOnePresaleStats | null>(null);
+  const [appliedSuccess, setAppliedSuccess] = useState(false);
+
+  const refreshStats = useCallback(() => {
+    fetch2on1PresaleStats()
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, []);
+
+  useEffect(() => {
+    refreshStats();
+  }, [refreshStats]);
+
+  useEffect(() => {
+    if (searchParams.get("applied") === "1") {
+      setAppliedSuccess(true);
+      refreshStats();
+      window.history.replaceState({}, "", "/coaching/jacob-and-nuno");
+    }
+  }, [searchParams, refreshStats]);
 
   // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)
   // closes it; both share the `source` so PostHog can split by offer page.
@@ -360,8 +436,13 @@ export function TwoOnOnePresale({
     track("presale_viewed", { handle: source, source, offer: "2on1" });
   }, [source]);
 
-  const openModal = useCallback(() => setModalOpen(true), []);
+  const openModal = useCallback(() => {
+    if (stats?.full) return;
+    setModalOpen(true);
+  }, [stats?.full]);
   const closeModal = useCallback(() => setModalOpen(false), []);
+
+  const presaleFull = Boolean(stats?.full);
 
   // Esc closes the modal; lock background scroll while it's open.
   useEffect(() => {
@@ -449,6 +530,8 @@ export function TwoOnOnePresale({
           />
           Presale now open
         </span>
+
+        <SpotsCounter stats={stats} />
 
         <h1
           className="fo-2o1-rise mt-3 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.02] tracking-[-0.03em] text-[#f7f6f5]"
@@ -606,12 +689,13 @@ export function TwoOnOnePresale({
             }}
           >
             <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-              🔒 The deposit
+              🔒 Card on file
             </span>
             <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15.5px,2.2vw,18px)] font-semibold leading-snug text-[#f5f5f4]">
-              Free to apply. Pay the{" "}
+              Save your card to apply —{" "}
+              <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
               <span className="text-[#ff8a4c]">$100 deposit</span> only if you
-              commit. It goes toward coaching.
+              commit after approval.
             </p>
           </div>
         </Reveal>
@@ -645,7 +729,9 @@ export function TwoOnOnePresale({
 
         <Reveal delay={0.05}>
           <p className="mt-10 text-center font-bold text-[12.5px] text-[#ffffff]">
-            Spots are limited.
+            {presaleFull
+              ? "All 200 spots are claimed — join the waitlist by applying anyway."
+              : "Spots are limited — only 200 founding members."}
           </p>
         </Reveal>
       </section>
@@ -667,7 +753,8 @@ export function TwoOnOnePresale({
           <button
             type="button"
             onClick={openModal}
-            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px]"
+            disabled={presaleFull}
+            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px] disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               fontFamily: "var(--font-sans)",
               background: "#ff5a14",
@@ -681,12 +768,33 @@ export function TwoOnOnePresale({
             <span className="relative z-[1]">Apply for 2:1 Coaching</span>
           </button>
           <p className="text-center text-[12px] leading-relaxed text-[#a1a1aa]">
-            Free to apply.{" "}
-            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span>{" "}
-            only if you commit after approval.
+            Card on file · <span className="font-semibold text-[#e7e5e4]">$0 today</span>.
+            {" "}
+            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span> only
+            if you commit after approval.
           </p>
         </div>
       </div>
+
+      {appliedSuccess ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-6 backdrop-blur-xl"
+          style={{ background: "rgba(3,2,4,.72)" }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="relative w-full max-w-[460px] rounded-[26px] p-[clamp(26px,5vw,38px)]"
+            style={{
+              border: "1px solid rgba(255,255,255,.14)",
+              background:
+                "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
+            }}
+          >
+            <Confirmation onDone={() => setAppliedSuccess(false)} />
+          </div>
+        </div>
+      ) : null}
 
       {modalOpen ? <PresaleModal onClose={closeModal} source={source} /> : null}
     </div>
@@ -772,47 +880,58 @@ function CoachCard({
 
 function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
+  const [step, setStep] = useState<"contact" | "checkout">("contact");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [e164Phone, setE164Phone] = useState("");
+  const [session, setSession] = useState<{
+    clientSecret: string;
+    publishableKey: string;
+  } | null>(null);
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
 
-  async function onSubmit(e: FormEvent) {
+  async function onContactSubmit(e: FormEvent) {
     e.preventDefault();
-    const raw = phone.trim();
-    // Build E.164. If the user typed their own international prefix ("+" or
-    // "00"), respect it so people whose country isn't in our list can still
-    // sign up. Otherwise prepend the selected country's dial code.
-    let e164: string;
-    if (raw.startsWith("+")) {
-      e164 = `+${raw.slice(1).replace(/\D/g, "")}`;
-    } else if (/^00\d/.test(raw.replace(/[\s-]/g, ""))) {
-      e164 = `+${raw.replace(/\D/g, "").replace(/^00/, "")}`;
-    } else {
-      e164 = `+${country.dial}${raw.replace(/\D/g, "")}`;
-    }
+    const e164 = buildE164Phone(phone, country);
     const totalDigits = e164.replace(/\D/g, "");
     if (totalDigits.length < 8 || totalDigits.length > 15) {
       setError("Enter a valid phone number with area code.");
       return;
     }
-    setStatus("loading");
+    const trimmedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Enter a valid email so we can confirm your application.");
+      return;
+    }
+    setLoading(true);
     setError(null);
     try {
-      await join2on1Presale({
+      const checkout = await start2on1PresaleCheckout({
         name: name.trim() || undefined,
         phone: e164,
+        email: trimmedEmail,
         source,
       });
-      track("presale_phone_submitted", { handle: source, source, offer: "2on1" });
-      setStatus("done");
-    } catch {
-      setError("Something went wrong. Try again.");
-      setStatus("idle");
+      setE164Phone(e164);
+      setSession({
+        clientSecret: checkout.client_secret,
+        publishableKey: checkout.publishable_key,
+      });
+      setStep("checkout");
+    } catch (err) {
+      const msg =
+        err instanceof CoachingApiError && err.message === "presale_full"
+          ? "All 200 spots are claimed."
+          : "Something went wrong. Try again.";
+      setError(msg);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -826,7 +945,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[460px]"
+        className="relative w-full max-w-[520px]"
       >
         {/* orbiting conic glow */}
         <div
@@ -840,7 +959,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         />
 
         <div
-          className="fo-2o1-modal-in relative z-[1] overflow-hidden rounded-[26px] p-[clamp(26px,5vw,38px)]"
+          className="fo-2o1-modal-in relative z-[1] max-h-[min(92vh,820px)] overflow-y-auto rounded-[26px] p-[clamp(26px,5vw,38px)]"
           style={{
             border: "1px solid rgba(255,255,255,.14)",
             background:
@@ -861,14 +980,66 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
             ✕
           </button>
 
-          {status === "done" ? (
-            <Confirmation onDone={onClose} />
-          ) : (
-            <form onSubmit={onSubmit} className="text-center">
+          {step === "checkout" && session ? (
+            <div className="text-left">
               <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
                 <span className="text-sm">✦</span>
                 <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
-                  Free to apply
+                  $0 today
+                </span>
+              </div>
+              <h2
+                className="mt-[11px] text-center text-[clamp(22px,5vw,28px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Save your card to apply
+              </h2>
+              <p className="mt-[9px] text-center text-sm leading-relaxed text-[#a1a1aa]">
+                Your card secures your spot — you won&apos;t be charged until you
+                commit after approval.
+              </p>
+              <div className="mt-[22px]">
+                <CoachingCheckoutForm
+                  clientSecret={session.clientSecret}
+                  publishableKey={session.publishableKey}
+                  handle={source}
+                  presaleReserve={{
+                    name,
+                    phone: e164Phone,
+                    email: email.trim(),
+                    onBeforeConfirm: async () => {
+                      await join2on1Presale({
+                        name: name.trim() || undefined,
+                        phone: e164Phone,
+                        email: email.trim(),
+                        source,
+                      });
+                      track("presale_phone_submitted", {
+                        handle: source,
+                        source,
+                        offer: "2on1",
+                      });
+                    },
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("contact");
+                  setSession(null);
+                }}
+                className="mt-4 w-full text-center text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+              >
+                ← Back to contact info
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={onContactSubmit} className="text-center">
+              <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
+                <span className="text-sm">✦</span>
+                <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
+                  Card on file · $0 today
                 </span>
               </div>
               <h2
@@ -878,8 +1049,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Apply for 2:1 Coaching
               </h2>
               <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
-                Add your name and number to apply. It&apos;s free — we&apos;ll
-                text you the moment your spot opens.
+                Add your details, then save a card to apply. No charge today — we&apos;ll
+                text and email you when your spot opens.
               </p>
 
               <div className="mt-[22px] grid gap-3">
@@ -888,6 +1059,17 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Your name"
                   autoComplete="name"
+                  required
+                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                />
+                <input
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="Email address"
+                  required
                   className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                 />
                 <div className="flex gap-2">
@@ -912,6 +1094,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="Phone number"
+                    required
                     className="h-[54px] w-full flex-1 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
                   />
                 </div>
@@ -923,7 +1106,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
 
               <button
                 type="submit"
-                disabled={status === "loading"}
+                disabled={loading}
                 className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-70"
                 style={{
                   fontFamily: "var(--font-sans)",
@@ -935,17 +1118,25 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   aria-hidden
                   className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
                 />
-                <span className="relative z-[1]">
-                  {status === "loading" ? "Submitting…" : "Apply for free"}
+                <span className="relative z-[1] flex items-center gap-2">
+                  {loading ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      Preparing…
+                    </>
+                  ) : (
+                    "Continue to save card"
+                  )}
                 </span>
               </button>
 
               <p className="mt-[14px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#a1a1aa]">
-                🔒 Free to apply · $100 deposit only if you commit after
-                approval.
+                🔒 Card on file · $0 today · $100 deposit only if you commit
+                after approval.
               </p>
               <p className="mt-[6px] text-[11.5px] leading-relaxed text-[#71717a]">
-                No spam, just one text when your spot opens. Reply STOP anytime.
+                We&apos;ll text and email you when your spot opens. Reply STOP
+                anytime.
               </p>
             </form>
           )}
@@ -1108,8 +1299,9 @@ function Confirmation({ onDone }: { onDone: () => void }) {
         You&apos;re on the list.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
-        We&apos;ll text you the moment your 2:1 spot opens. No payment until you
-        commit after approval.
+        Your card is on file and you won&apos;t be charged today. We&apos;ll text
+        and email you when your 2:1 spot opens — $100 deposit only if you commit
+        after approval.
       </p>
       <button
         type="button"

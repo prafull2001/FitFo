@@ -330,13 +330,42 @@ export async function joinPresale(input: {
   });
 }
 
-/** Capture a pre-launch signup for the platform 2:1 coaching offer (no payment). */
+/** Capture a pre-launch signup for the platform 2:1 coaching offer. */
 export async function join2on1Presale(input: {
   name?: string;
   phone: string;
+  email?: string;
   source?: string;
 }): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/2on1-presale", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export type TwoOnOnePresaleStats = {
+  count: number;
+  max: number;
+  full: boolean;
+};
+
+/** Live signup count for the 2:1 presale (e.g. 145 / 200). */
+export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
+  return request<TwoOnOnePresaleStats>("/2on1-presale/stats");
+}
+
+/** Start Stripe setup checkout — card on file, $0 charged today. */
+export async function start2on1PresaleCheckout(input: {
+  name?: string;
+  phone: string;
+  email: string;
+  source?: string;
+}): Promise<{
+  session_id: string;
+  client_secret: string;
+  publishable_key: string;
+}> {
+  return request("/2on1-presale/checkout", {
     method: "POST",
     body: input,
   });

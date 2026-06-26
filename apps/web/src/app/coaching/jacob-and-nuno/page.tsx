@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { TwoOnOnePresale } from "@/components/coaching/TwoOnOnePresale";
 
@@ -10,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function JacobAndNunoPresalePage() {
-  return <TwoOnOnePresale source="jacob-and-nuno" />;
+  return (
+    <Suspense fallback={null}>
+      <TwoOnOnePresale source="jacob-and-nuno" />
+    </Suspense>
+  );
 }
