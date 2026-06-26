@@ -137,6 +137,7 @@ export function CoachDashboard() {
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -184,11 +185,21 @@ export function CoachDashboard() {
   };
 
   const signOut = () => {
+    setProfileMenuOpen(false);
     clearCoachToken();
     setAuthed(false);
     setOverview(null);
     setSelected(null);
   };
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [profileMenuOpen]);
 
   const filteredClients = useMemo(() => {
     const list = overview?.clients ?? [];
@@ -392,16 +403,6 @@ export function CoachDashboard() {
           );
         })}
       </nav>
-
-      <div className="border-t border-border-soft p-3">
-        <button
-          onClick={signOut}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
-        >
-          <LogOut size={18} />
-          Sign out
-        </button>
-      </div>
     </div>
   );
 
@@ -463,7 +464,13 @@ export function CoachDashboard() {
                 setView("clients");
               }}
             />
-            <div className="flex items-center gap-2 rounded-full border border-border-soft bg-surface py-1 pl-1 pr-3">
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen(true)}
+              className="flex items-center gap-2 rounded-full border border-border-soft bg-surface py-1 pl-1 pr-3 transition hover:border-primary/35"
+              aria-haspopup="dialog"
+              aria-expanded={profileMenuOpen}
+            >
               <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-primary text-[11px] font-bold text-black">
                 {coach?.photo_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -480,9 +487,59 @@ export function CoachDashboard() {
               <span className="hidden text-sm font-medium text-text-primary sm:block">
                 {(coach?.name as string) || coachName}
               </span>
-            </div>
+            </button>
           </div>
         </header>
+
+        {profileMenuOpen ? (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[72px] sm:justify-end sm:px-8 sm:pt-[72px]"
+            onClick={() => setProfileMenuOpen(false)}
+            role="presentation"
+          >
+            <div
+              className="w-full max-w-[280px] overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-2xl shadow-black/40"
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="coach-profile-menu-title"
+            >
+              <div className="flex items-center gap-3 border-b border-border-soft px-4 py-4">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-black">
+                  {coach?.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={coach.photo_url as string}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    initialsFrom(coachName)
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p id="coach-profile-menu-title" className="truncate text-sm font-semibold text-text-primary">
+                    {(coach?.name as string) || coachName}
+                  </p>
+                  {(coach?.email as string) ? (
+                    <p className="truncate text-xs text-text-muted">{coach.email as string}</p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="p-2">
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
+                >
+                  <LogOut size={17} />
+                  Sign out
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         <main className="flex-1 px-3 py-5 sm:px-5">
           <div className="mx-auto max-w-6xl">

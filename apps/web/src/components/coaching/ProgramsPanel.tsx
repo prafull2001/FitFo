@@ -7,8 +7,10 @@ import {
   Check,
   Loader2,
   Plus,
+  Search,
   Sparkles,
   Trash2,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -486,6 +488,7 @@ export function ProgramsPanel({
           loadingClient={loadingClient}
           onSelectClient={(c) => void selectClient(c)}
           onSelectCommunity={selectCommunity}
+          onFocusClientTarget={() => setProgramTarget("client")}
           onGenerate={() => void generate()}
         />
       ) : step === "build" ? (
@@ -581,6 +584,126 @@ const BRIEF_SCREENS = ["Goal", "Training", "Equipment", "Your voice"] as const;
 
 type ProgramTarget = "client" | "community";
 
+function ProgramClientModal({
+  clients,
+  open,
+  selectedClientId,
+  onClose,
+  onSelect,
+}: {
+  clients: CohortClient[];
+  open: boolean;
+  selectedClientId: string | null;
+  onClose: () => void;
+  onSelect: (client: CohortClient) => void;
+}) {
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    if (!query.trim()) return clients;
+    const q = query.trim().toLowerCase();
+    return clients.filter((c) =>
+      `${clientDisplayName(c)} ${c.email ?? ""} ${c.preferred_name ?? ""} ${c.name ?? ""}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [clients, query]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="flex max-h-[min(520px,85vh)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-2xl shadow-black/40"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="program-client-modal-title"
+      >
+        <div className="flex items-center justify-between border-b border-border-soft px-5 py-4">
+          <h3 id="program-client-modal-title" className="text-[15px] font-semibold text-text-primary">
+            Choose client
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="border-b border-border-soft px-4 py-3">
+          <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-bg px-3 py-2.5">
+            <Search size={15} className="shrink-0 text-text-muted" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name or email"
+              className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+            />
+          </div>
+        </div>
+
+        <ul className="min-h-0 flex-1 overflow-y-auto p-2">
+          {filtered.map((c) => {
+            const active = c.id === selectedClientId;
+            return (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(c)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-surface-muted ${
+                    active ? "bg-primary/10" : ""
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                      active ? "bg-primary text-black" : "bg-surface-muted text-text-secondary"
+                    }`}
+                  >
+                    {clientDisplayName(c).slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium text-text-primary">
+                      {clientDisplayName(c)}
+                    </span>
+                    {c.email ? (
+                      <span className="block truncate text-[12px] text-text-muted">{c.email}</span>
+                    ) : null}
+                  </span>
+                  {active ? <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} /> : null}
+                </button>
+              </li>
+            );
+          })}
+          {filtered.length === 0 ? (
+            <li className="px-4 py-10 text-center text-sm text-text-muted">No matches.</li>
+          ) : null}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function LaunchBriefStep(props: {
   brief: Brief;
   setBrief: (updater: (b: Brief) => Brief) => void;
@@ -592,6 +715,7 @@ function LaunchBriefStep(props: {
   loadingClient: boolean;
   onSelectClient: (client: CohortClient) => void;
   onSelectCommunity: () => void;
+  onFocusClientTarget: () => void;
   onGenerate: () => void;
 }) {
   const {
@@ -605,9 +729,11 @@ function LaunchBriefStep(props: {
     loadingClient,
     onSelectClient,
     onSelectCommunity,
+    onFocusClientTarget,
     onGenerate,
   } = props;
   const [sub, setSub] = useState(0);
+  const [clientModalOpen, setClientModalOpen] = useState(false);
   const set = <K extends keyof Brief>(key: K, value: Brief[K]) =>
     setBrief((b) => ({ ...b, [key]: value }));
 
@@ -620,6 +746,7 @@ function LaunchBriefStep(props: {
         Boolean(selectedClientId)));
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
   const isCommunityProgram = programTarget === "community";
+  const isClientProgram = programTarget === "client";
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
@@ -702,44 +829,55 @@ function LaunchBriefStep(props: {
                       <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
                     ) : null}
                   </button>
-                  {clients.map((c) => {
-                    const active = !isCommunityProgram && c.id === selectedClientId;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        disabled={loadingClient || generating}
-                        onClick={() => onSelectClient(c)}
-                        className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
-                          active
-                            ? "border-primary bg-primary/10"
-                            : "border-border-soft bg-bg hover:border-primary/40"
-                        } disabled:opacity-60`}
-                      >
-                        <span
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-                            active ? "bg-primary text-black" : "bg-surface-muted text-text-secondary"
-                          }`}
-                        >
-                          {clientDisplayName(c).slice(0, 1).toUpperCase()}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-semibold text-text-primary">
-                            {clientDisplayName(c)}
-                          </span>
-                          {c.email ? (
-                            <span className="block truncate text-[12px] text-text-muted">{c.email}</span>
-                          ) : null}
-                        </span>
-                        {active && loadingClient ? (
-                          <Loader2 size={16} className="shrink-0 animate-spin text-primary" />
-                        ) : active ? (
-                          <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                  <button
+                    type="button"
+                    disabled={loadingClient || generating}
+                    onClick={() => {
+                      onFocusClientTarget();
+                      setClientModalOpen(true);
+                    }}
+                    className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
+                      isClientProgram
+                        ? "border-primary bg-primary/10"
+                        : "border-border-soft bg-bg hover:border-primary/40"
+                    } disabled:opacity-60`}
+                  >
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                        isClientProgram
+                          ? "bg-primary text-black"
+                          : "bg-surface-muted text-text-secondary"
+                      }`}
+                    >
+                      <User size={18} strokeWidth={2.2} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-text-primary">
+                        Specific client
+                      </span>
+                      <span className="block truncate text-[12px] text-text-muted">
+                        {selectedClient && isClientProgram
+                          ? clientDisplayName(selectedClient)
+                          : "Pick from your roster"}
+                      </span>
+                    </span>
+                    {loadingClient ? (
+                      <Loader2 size={16} className="shrink-0 animate-spin text-primary" />
+                    ) : isClientProgram && selectedClientId ? (
+                      <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
+                    ) : null}
+                  </button>
                 </div>
+                <ProgramClientModal
+                  clients={clients}
+                  open={clientModalOpen}
+                  selectedClientId={selectedClientId}
+                  onClose={() => setClientModalOpen(false)}
+                  onSelect={(c) => {
+                    onSelectClient(c);
+                    setClientModalOpen(false);
+                  }}
+                />
               </Question>
             ) : null}
             <Question
