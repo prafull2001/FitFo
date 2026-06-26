@@ -18,6 +18,7 @@ import {
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
   fetch2on1PresaleStats,
+  fetchCheckoutStatus,
   join2on1Presale,
   start2on1PresaleCheckout,
   CoachingApiError,
@@ -92,12 +93,32 @@ type Country = { code: string; name: string; dial: string; flag: string };
 function buildE164Phone(raw: string, country: Country): string {
   const trimmed = raw.trim();
   if (trimmed.startsWith("+")) {
-    return `+${trimmed.slice(1).replace(/\D/g, "")}`;
+    const digits = trimmed.slice(1).replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("11")) {
+      return `+1${digits.slice(2)}`;
+    }
+    return `+${digits}`;
   }
   if (/^00\d/.test(trimmed.replace(/[\s-]/g, ""))) {
-    return `+${trimmed.replace(/\D/g, "").replace(/^00/, "")}`;
+    const digits = trimmed.replace(/\D/g, "").replace(/^00/, "");
+    if (digits.length === 12 && digits.startsWith("11")) {
+      return `+1${digits.slice(2)}`;
+    }
+    return `+${digits}`;
   }
-  return `+${country.dial}${trimmed.replace(/\D/g, "")}`;
+  let digits = trimmed.replace(/\D/g, "");
+  const dial = country.dial;
+  if (dial && digits.startsWith(dial) && digits.length > dial.length + 6) {
+    digits = digits.slice(dial.length);
+  }
+  if (dial === "1" && digits.length === 11 && digits.startsWith("1")) {
+    digits = digits.slice(1);
+  }
+  const combined = `${dial}${digits}`;
+  if (combined.length === 12 && combined.startsWith("11")) {
+    return `+1${combined.slice(2)}`;
+  }
+  return `+${combined}`;
 }
 
 function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
@@ -427,12 +448,16 @@ export function TwoOnOnePresale({
   }, [refreshStats]);
 
   useEffect(() => {
-    if (searchParams.get("applied") === "1") {
-      setAppliedSuccess(true);
-      refreshStats();
-      window.history.replaceState({}, "", "/coaching/jacob-and-nuno");
+    if (searchParams.get("applied") !== "1") return;
+    setAppliedSuccess(true);
+    refreshStats();
+    const sessionId = searchParams.get("session_id");
+    if (sessionId) {
+      void fetchCheckoutStatus(sessionId).catch(() => {});
     }
-  }, [searchParams, refreshStats]);
+    const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
+    window.history.replaceState({}, "", `/coaching/${slug}`);
+  }, [searchParams, refreshStats, source]);
 
   // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)
   // closes it; both share the `source` so PostHog can split by offer page.

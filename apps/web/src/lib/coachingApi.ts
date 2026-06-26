@@ -354,6 +354,14 @@ export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
   return request<TwoOnOnePresaleStats>("/2on1-presale/stats");
 }
 
+export async function fetchCheckoutStatus(sessionId: string): Promise<{
+  ready: boolean;
+  presale?: boolean;
+  launch_at?: string | null;
+}> {
+  return request(`/checkout/status?session_id=${encodeURIComponent(sessionId)}`);
+}
+
 /** Start Stripe setup checkout — card on file, $0 charged today. */
 export async function start2on1PresaleCheckout(input: {
   name?: string;

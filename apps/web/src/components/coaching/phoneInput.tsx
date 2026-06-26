@@ -185,6 +185,15 @@ export function countryByCode(code: string): Country {
   return COUNTRIES.find((c) => c.code === code) ?? DEFAULT_COUNTRY;
 }
 
+// Fix +11XXXXXXXXXX (duplicate NANP prefix) → +1XXXXXXXXXX.
+function fixDuplicateCountryCode(e164: string): string {
+  const digits = e164.startsWith("+") ? e164.slice(1) : e164;
+  if (digits.length === 12 && digits.startsWith("11")) {
+    return `+1${digits.slice(2)}`;
+  }
+  return e164.startsWith("+") ? e164 : `+${digits}`;
+}
+
 // Build an E.164 string for SMS. If the user typed their own international
 // prefix ("+" or "00") we respect it so people whose country isn't selected can
 // still sign up; otherwise we prepend the selected country's dial code.
@@ -192,12 +201,23 @@ export function toE164(raw: string, dial: string): string {
   const trimmed = raw.trim();
   const compact = trimmed.replace(/[\s-]/g, "");
   if (trimmed.startsWith("+")) {
-    return `+${trimmed.slice(1).replace(/\D/g, "")}`;
+    return fixDuplicateCountryCode(`+${trimmed.slice(1).replace(/\D/g, "")}`);
   }
   if (/^00\d/.test(compact)) {
-    return `+${compact.replace(/\D/g, "").replace(/^00/, "")}`;
+    return fixDuplicateCountryCode(
+      `+${compact.replace(/\D/g, "").replace(/^00/, "")}`,
+    );
   }
-  return `+${dial}${trimmed.replace(/\D/g, "")}`;
+  let digits = trimmed.replace(/\D/g, "");
+  // Country code duplicated in the local field (e.g. US +1 and user typed 1914…).
+  if (dial && digits.startsWith(dial) && digits.length > dial.length + 6) {
+    digits = digits.slice(dial.length);
+  }
+  // NANP: 1-914-555-1234 entered as 11 digits starting with 1.
+  if (dial === "1" && digits.length === 11 && digits.startsWith("1")) {
+    digits = digits.slice(1);
+  }
+  return fixDuplicateCountryCode(`+${dial}${digits}`);
 }
 
 // Valid E.164 numbers are 8–15 digits (including the country code).

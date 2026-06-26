@@ -732,6 +732,41 @@ def capture_presale_lead(
 
 
 TWOON1_PRESALE_MAX_SPOTS = 200
+# 2:1 presale launch — trial subscription ends here ($0 until then; sub canceled on card save).
+TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
+
+
+def _2on1_presale_trial_end() -> int:
+    """Unix timestamp for the 2:1 presale launch / trial end."""
+    launch = datetime.fromisoformat(TWOON1_PRESALE_LAUNCH_AT.replace("Z", "+00:00"))
+    if launch.tzinfo is None:
+        launch = launch.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if launch <= now:
+        return int(now.timestamp()) + 3600
+    return int(launch.timestamp())
+
+
+def _normalize_presale_phone(phone: str) -> str:
+    """E.164 for presale leads; fixes duplicate NANP prefix (+11… → +1…)."""
+    from app.services import supabase_db
+
+    raw = (phone or "").strip()
+    if len(raw) < 7:
+        raise ValueError("invalid_phone")
+
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 12 and digits.startswith("11"):
+        raw = f"+1{digits[2:]}"
+
+    try:
+        return supabase_db.normalize_phone_number(raw)
+    except ValueError:
+        if raw.startswith("+") and 8 <= len(digits) <= 15:
+            return raw
+        if 8 <= len(digits) <= 15:
+            return f"+{digits}"
+        raise ValueError("invalid_phone") from None
 
 
 def get_2on1_presale_stats() -> Dict[str, Any]:
@@ -765,11 +800,7 @@ def capture_2on1_presale_lead(
 
     supa = get_coaching_supabase()
 
-    cleaned_phone = (phone or "").strip()
-    if len(cleaned_phone) < 7:
-        raise ValueError("invalid_phone")
-
-    # Detect whether this is a first-time signup so the caller can send a one-time
+    cleaned_phone = _normalize_presale_phone(phone)
     # confirmation text (and we don't re-text people who just resubmit the form).
     existing = (
         supa.table("coaching_2on1_presale_leads")
@@ -804,12 +835,11 @@ def start_2on1_presale_checkout(
     """Stripe checkout — card on file via trial subscription, $0 charged today.
 
     Stripe does not allow ``mode=setup`` with ``ui_mode=custom`` (our themed
-    Payment Element). We create a $100/mo subscription with a long trial so $0 is
-    due now, then cancel that subscription in the webhook once the card is saved —
-    the customer keeps a default payment method on file with no scheduled charge.
+    Payment Element). We create a $100/mo subscription trialing until launch
+    ($0 due now), then cancel that subscription in the webhook once the card is
+    saved — the customer keeps a default payment method on file with no scheduled
+    charge until they commit after approval.
     """
-    import time
-
     from app.services import stripe_billing
 
     stats = get_2on1_presale_stats()
@@ -820,9 +850,7 @@ def start_2on1_presale_checkout(
     if not cleaned_email or "@" not in cleaned_email:
         raise ValueError("invalid_email")
 
-    cleaned_phone = (phone or "").strip()
-    if len(cleaned_phone) < 7:
-        raise ValueError("invalid_phone")
+    cleaned_phone = _normalize_presale_phone(phone)
 
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
@@ -843,14 +871,16 @@ def start_2on1_presale_checkout(
         # Email is set client-side via Checkout.updateEmail — do NOT pass
         # customer_email on the Session or Stripe rejects a second update.
         "buyer_email": cleaned_email,
+        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
     }
     base = stripe_billing.public_web_url()
     slug = (source or "").strip() or "jacob-and-nuno"
-    return_url = f"{base}/coaching/{slug}?applied=1"
+    return_url = (
+        f"{base}/coaching/{slug}?applied=1&session_id={{CHECKOUT_SESSION_ID}}"
+    )
     cancel_url = f"{base}/coaching/{slug}?checkout=cancelled"
 
-    # Long trial as a safety net; the webhook cancels immediately so nothing bills.
-    trial_end = int(time.time()) + 86400 * 90
+    trial_end = _2on1_presale_trial_end()
 
     session = stripe_billing.create_checkout_session(
         offer={

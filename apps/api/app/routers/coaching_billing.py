@@ -409,6 +409,27 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
         session = None
     meta = (session.get("metadata") if session else None) or {}
 
+    # 2:1 presale: cancel the hold subscription and stamp the lead (idempotent).
+    if session is not None and str(meta.get("2on1_presale")) == "true":
+        settled = session.get("status") == "complete" or session.get(
+            "payment_status"
+        ) in ("paid", "no_payment_required")
+        if settled:
+            try:
+                from app.services import coaching_public
+
+                coaching_public.fulfill_2on1_presale_card_saved(session)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "2on1 presale fulfill failed (%s): %s", session_id, exc
+                )
+            return {
+                "ready": True,
+                "presale": True,
+                "launch_at": meta.get("launch_at"),
+            }
+        return {"ready": False}
+
     # Fallback fulfillment: record/link the purchase synchronously so the buyer is
     # recorded even if Stripe's webhook is delayed or undelivered. Idempotent with
     # the webhook; also retries a previously-created but unlinked entitlement.
@@ -499,7 +520,18 @@ def send_access_email(session_id: str = Query(...)) -> Dict[str, Any]:
         return {"ok": True, "ready": False}
 
     if str(meta.get("2on1_presale")) == "true":
-        return {"ok": True, "ready": True, "presale": True}
+        try:
+            from app.services import coaching_public
+
+            coaching_public.fulfill_2on1_presale_card_saved(session)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("2on1 presale fulfill failed (%s): %s", session_id, exc)
+        return {
+            "ok": True,
+            "ready": True,
+            "presale": True,
+            "launch_at": meta.get("launch_at"),
+        }
 
     try:
         ent = coaching_client.get_entitlement_by_session(session_id)
