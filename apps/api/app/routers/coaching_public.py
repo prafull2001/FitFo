@@ -10,6 +10,8 @@ as plain dicts to guarantee byte-parity with the originals.
 
 from typing import Any, Dict, Optional
 
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -18,6 +20,7 @@ from app.services import coaching_auth, coaching_public
 from app.services.coaching_db import SupabaseNotConfiguredError
 
 router = APIRouter(prefix="/coaching", tags=["coaching"])
+_LOG = logging.getLogger(__name__)
 
 
 class CoachLoginRequest(BaseModel):
@@ -209,7 +212,8 @@ def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONRes
         return JSONResponse({"error": code}, status_code=status)
     except SupabaseNotConfiguredError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
-    except Exception:
+    except Exception as exc:
+        _LOG.exception("2on1 presale checkout failed: %s", exc)
         return JSONResponse({"error": "checkout_failed"}, status_code=500)
     return JSONResponse(result, status_code=200)
 

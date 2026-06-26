@@ -345,27 +345,27 @@ def create_setup_checkout_session(
 ) -> Dict[str, str]:
     """Checkout Session in setup mode — saves a card on file, charges $0 today.
 
-    Used by the platform 2:1 presale so applicants can put a card down without
-    being billed until they commit after approval.
+    NOTE: Stripe does not support ``mode=setup`` with ``ui_mode=custom`` (FitFo's
+    themed Payment Element). Use :func:`create_checkout_session` with a trial
+    subscription for card-on-file flows instead.
     """
-    stripe = _stripe()
-    common: Dict[str, Any] = {
-        "mode": "setup",
-        "metadata": dict(metadata),
-    }
-    if embedded:
-        common["ui_mode"] = "custom"
-        common["return_url"] = return_url
-    if customer_email:
-        common["customer_email"] = customer_email
+    raise ValueError("setup_checkout_unsupported_use_trial_subscription")
 
-    session = stripe.checkout.Session.create(**common)
-    out: Dict[str, str] = {"id": session.id}
-    if embedded:
-        out["client_secret"] = session.client_secret or ""
-    else:
-        out["url"] = session.url or ""
-    return out
+
+def cancel_subscription(subscription_id: Optional[str]) -> None:
+    """Best-effort cancel — used after a card-hold checkout so nothing bills later."""
+    if not subscription_id:
+        return
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return
+    try:
+        stripe.Subscription.cancel(str(subscription_id))
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "subscription cancel failed (%s): %s", subscription_id, exc, exc_info=True
+        )
 
 
 def retrieve_checkout_session(session_id: str) -> Optional[Any]:

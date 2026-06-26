@@ -801,7 +801,15 @@ def start_2on1_presale_checkout(
     name: Optional[str] = None,
     source: Optional[str] = None,
 ) -> Dict[str, str]:
-    """Stripe setup checkout — card on file, $0 charged today."""
+    """Stripe checkout — card on file via trial subscription, $0 charged today.
+
+    Stripe does not allow ``mode=setup`` with ``ui_mode=custom`` (our themed
+    Payment Element). We create a $100/mo subscription with a long trial so $0 is
+    due now, then cancel that subscription in the webhook once the card is saved —
+    the customer keeps a default payment method on file with no scheduled charge.
+    """
+    import time
+
     from app.services import stripe_billing
 
     stats = get_2on1_presale_stats()
@@ -836,12 +844,26 @@ def start_2on1_presale_checkout(
     base = stripe_billing.public_web_url()
     slug = (source or "").strip() or "jacob-and-nuno"
     return_url = f"{base}/coaching/{slug}?applied=1"
+    cancel_url = f"{base}/coaching/{slug}?checkout=cancelled"
 
-    session = stripe_billing.create_setup_checkout_session(
+    # Long trial as a safety net; the webhook cancels immediately so nothing bills.
+    trial_end = int(time.time()) + 86400 * 90
+
+    session = stripe_billing.create_checkout_session(
+        offer={
+            "offer_type": "subscription",
+            "billing_interval": "month",
+            "amount_cents": 10_000,
+            "currency": "usd",
+            "name": "2:1 Coaching Application — Jacob & Nuno",
+        },
         customer_email=cleaned_email,
+        success_url=return_url,
+        cancel_url=cancel_url,
         return_url=return_url,
         metadata=metadata,
         embedded=True,
+        trial_end=trial_end,
     )
     return {
         "session_id": session["id"],
@@ -851,8 +873,8 @@ def start_2on1_presale_checkout(
 
 
 def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
-    """Webhook path: card saved via setup checkout — stamp lead + send email."""
-    from app.services import coaching_emails
+    """Webhook path: card saved via trial checkout — stamp lead, cancel sub, email."""
+    from app.services import coaching_emails, stripe_billing
 
     metadata = session.get("metadata") or {}
     if str(metadata.get("2on1_presale")) != "true":
@@ -862,6 +884,9 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
     if len(phone) < 7:
         _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
         return
+
+    # Card is saved; drop the hold subscription so the trial never converts to a charge.
+    stripe_billing.cancel_subscription(session.get("subscription"))
 
     email = (session.get("customer_details") or {}).get("email") or session.get(
         "customer_email"

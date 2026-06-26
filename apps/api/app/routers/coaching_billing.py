@@ -13,7 +13,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.services import coaching_publish, stripe_billing
@@ -442,6 +442,17 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
 
     # Recorded paid purchase — claim code, or auto-linked to an existing account.
     if ent is not None and ent.get("claim_code"):
+        if session is not None:
+            try:
+                from app.services.coaching_webhook_handlers import (
+                    ensure_purchase_access_email,
+                )
+
+                ensure_purchase_access_email(session, ent)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "success-page access email failed (%s): %s", session_id, exc
+                )
         return {
             "ready": True,
             "claim_code": ent["claim_code"],
@@ -461,6 +472,69 @@ def checkout_status(session_id: str) -> Dict[str, Any]:
 
     # Still nothing settled (e.g. payment not completed yet) — keep polling.
     return {"ready": False}
+
+
+@router.post("/checkout/send-access-email")
+def send_access_email(session_id: str = Query(...)) -> Dict[str, Any]:
+    """Success-page fallback: fulfill if needed, email access code, return code."""
+    from app.services import coaching_client
+    from app.services.coaching_webhook_handlers import (
+        ensure_purchase_access_email,
+        fulfill_checkout_session,
+    )
+
+    try:
+        session = stripe_billing.retrieve_checkout_session(session_id)
+    except Exception:  # noqa: BLE001
+        session = None
+
+    if session is None:
+        raise HTTPException(status_code=404, detail="session_not_found")
+
+    meta = (session.get("metadata") or {}) if session else {}
+    settled = session.get("status") == "complete" or session.get(
+        "payment_status"
+    ) in ("paid", "no_payment_required")
+    if not settled:
+        return {"ok": True, "ready": False}
+
+    if str(meta.get("2on1_presale")) == "true":
+        return {"ok": True, "ready": True, "presale": True}
+
+    try:
+        ent = coaching_client.get_entitlement_by_session(session_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if ent is None or not ent.get("claim_code"):
+        try:
+            fulfill_checkout_session(session)
+            ent = coaching_client.get_entitlement_by_session(session_id)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("send-access-email fulfill failed (%s): %s", session_id, exc)
+
+    if ent is not None and ent.get("status") == "reserved":
+        return {
+            "ok": True,
+            "ready": True,
+            "reserved": True,
+            "launch_at": meta.get("launch_at"),
+        }
+
+    if ent is not None and ent.get("claim_code"):
+        try:
+            ensure_purchase_access_email(session, ent)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("send-access-email failed (%s): %s", session_id, exc)
+        return {
+            "ok": True,
+            "ready": True,
+            "claim_code": ent["claim_code"],
+            "claimed": bool(ent.get("claimed_at")),
+            "linked": bool(ent.get("profile_id")),
+        }
+
+    return {"ok": True, "ready": False}
 
 
 @router.post("/me/billing/publish")

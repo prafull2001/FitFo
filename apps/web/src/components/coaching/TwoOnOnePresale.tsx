@@ -104,7 +104,10 @@ function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
   if (!stats) return null;
   const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
   return (
-    <div className="fo-2o1-rise mt-4 w-full max-w-[340px]" style={{ animationDelay: "0.14s" }}>
+    <div
+      className="fo-2o1-rise mt-6 flex w-full max-w-[340px] flex-col items-center gap-3"
+      style={{ animationDelay: "0.14s" }}
+    >
       <div className="flex items-baseline justify-center gap-1.5 text-[#f5f5f4]">
         <span
           className="text-[clamp(28px,5vw,36px)] font-bold tabular-nums tracking-[-0.03em]"
@@ -114,11 +117,11 @@ function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
         </span>
         <span className="text-[15px] font-medium text-[#71717a]">/ {stats.max}</span>
       </div>
-      <p className="mt-1 text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#ff8a4c]">
+      <p className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-[#ff8a4c]">
         {stats.full ? "All spots claimed" : "Spots claimed"}
       </p>
       <div
-        className="mt-3 h-[6px] overflow-hidden rounded-full"
+        className="h-[6px] w-full overflow-hidden rounded-full"
         style={{ background: "rgba(255,255,255,.08)" }}
       >
         <div
@@ -534,11 +537,11 @@ export function TwoOnOnePresale({
         <SpotsCounter stats={stats} />
 
         <h1
-          className="fo-2o1-rise mt-3 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.02] tracking-[-0.03em] text-[#f7f6f5]"
+          className="fo-2o1-rise mt-10 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#f7f6f5] sm:mt-12"
           style={{ fontFamily: DISPLAY_FONT, animationDelay: "0.06s" }}
         >
           <span className="block">Two coaches.</span>
-          <span className="fo-2o1-gradient-text block pb-[0.08em]">
+          <span className="fo-2o1-gradient-text mt-1 block pb-[0.08em] sm:mt-1.5">
             One mission: you.
           </span>
         </h1>

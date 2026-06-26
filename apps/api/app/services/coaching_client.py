@@ -298,7 +298,7 @@ def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_entitlements")
-        .select("id, claim_code, claimed_at, status, profile_id")
+        .select("id, claim_code, claimed_at, status, profile_id, email, coach_id, offer_id")
         .eq("stripe_checkout_session_id", session_id)
         .limit(1)
         .execute()

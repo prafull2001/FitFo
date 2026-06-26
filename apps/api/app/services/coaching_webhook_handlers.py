@@ -52,6 +52,80 @@ def _stamp_email_confirmation_sent(supa: Any, entitlement_id: str) -> None:
         )
 
 
+def ensure_purchase_access_email(
+    session: Mapping[str, Any],
+    entitlement: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """Send the access-code receipt when checkout is complete and not yet emailed.
+
+    Called from the webhook grant path and from the success-page poll so buyers
+    always get their code even if the first send failed or the webhook was slow.
+    Returns True only when Resend accepted the message.
+    """
+    meta = session.get("metadata") or {}
+    if str(meta.get("reserve")) == "true" or str(meta.get("2on1_presale")) == "true":
+        return False
+
+    supa = get_coaching_supabase()
+    session_id = session.get("id")
+
+    ent = entitlement
+    if ent is None and session_id:
+        rows = (
+            supa.table("coaching_entitlements")
+            .select("id, claim_code, email, coach_id, offer_id, status")
+            .eq("stripe_checkout_session_id", session_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        ent = rows[0] if rows else None
+
+    if not ent or not ent.get("claim_code") or ent.get("status") == "reserved":
+        return False
+
+    entitlement_id = str(ent["id"])
+    if _entitlement_email_already_sent(supa, entitlement_id):
+        return False
+
+    email = (ent.get("email") or "").strip().lower()
+    if not email:
+        raw = (session.get("customer_details") or {}).get("email") or session.get(
+            "customer_email"
+        )
+        email = str(raw).strip().lower() if raw else ""
+        if email:
+            try:
+                supa.table("coaching_entitlements").update({"email": email}).eq(
+                    "id", entitlement_id
+                ).execute()
+            except Exception:  # noqa: BLE001
+                pass
+
+    if not email:
+        return False
+
+    coach_id = meta.get("coach_id") or ent.get("coach_id")
+    offer_id = meta.get("offer_id") or ent.get("offer_id")
+    if not coach_id:
+        return False
+
+    sent = coaching_emails.send_payment_confirmation(
+        buyer_email=email,
+        coach_id=str(coach_id),
+        offer_id=str(offer_id) if offer_id else None,
+        amount_cents=int(session.get("amount_total") or 0),
+        currency=str(session.get("currency") or "usd"),
+        claim_code=str(ent.get("claim_code") or ""),
+        is_subscription=bool(session.get("subscription")),
+        session_id=str(session_id) if session_id else None,
+    )
+    if sent:
+        _stamp_email_confirmation_sent(supa, entitlement_id)
+    return sent
+
+
 def _generate_claim_code(length: int = 8) -> str:
     return "".join(secrets.choice(_CLAIM_ALPHABET) for _ in range(length))
 
@@ -241,10 +315,6 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         .execute()
         .data
     )
-    already_emailed = bool(
-        existing
-        and _entitlement_email_already_sent(supa, existing[0]["id"])
-    )
 
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
@@ -323,36 +393,17 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         stripe_subscription_id=session.get("subscription"),
     )
 
-    # Email the buyer a payment-confirmation receipt + their access code. The
-    # claim code is fetched fresh so we get the value whether it was minted now
-    # or preserved from a prior webhook retry. Best-effort: never fail the grant.
-    claim_code: Optional[str] = None
     if entitlement_id:
-        try:
-            ent_row = (
-                supa.table("coaching_entitlements")
-                .select("claim_code")
-                .eq("id", entitlement_id)
-                .limit(1)
-                .execute()
-                .data
-            )
-            claim_code = ent_row[0].get("claim_code") if ent_row else None
-        except Exception:  # noqa: BLE001
-            claim_code = None
-    if payload["email"] and not already_emailed and entitlement_id:
-        sent = coaching_emails.send_payment_confirmation(
-            buyer_email=payload["email"],
-            coach_id=coach_id,
-            offer_id=offer_id,
-            amount_cents=int(session.get("amount_total") or 0),
-            currency=str(session.get("currency") or "usd"),
-            claim_code=claim_code,
-            is_subscription=bool(session.get("subscription")),
-            session_id=session_id,
+        ent_row = (
+            supa.table("coaching_entitlements")
+            .select("id, claim_code, email, coach_id, offer_id, status")
+            .eq("id", entitlement_id)
+            .limit(1)
+            .execute()
+            .data
         )
-        if sent:
-            _stamp_email_confirmation_sent(supa, entitlement_id)
+        if ent_row:
+            ensure_purchase_access_email(session, ent_row[0])
 
 
 def fulfill_checkout_session(session: Mapping[str, Any]) -> None:
