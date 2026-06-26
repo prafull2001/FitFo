@@ -368,13 +368,63 @@ def cancel_subscription(subscription_id: Optional[str]) -> None:
         )
 
 
-def retrieve_checkout_session(session_id: str) -> Optional[Any]:
+def checkout_session_value(session: Any, key: str, default: Any = None) -> Any:
+    """Read a field from a Stripe Checkout Session or plain dict."""
+    if session is None:
+        return default
+    if isinstance(session, dict):
+        return session.get(key, default)
+    getter = getattr(session, "get", None)
+    if callable(getter):
+        return getter(key, default)
+    return getattr(session, key, default)
+
+
+def checkout_session_metadata(session: Any) -> Dict[str, Any]:
+    """Normalize Checkout Session metadata to a plain dict."""
+    meta = checkout_session_value(session, "metadata") or {}
+    if isinstance(meta, dict):
+        return meta
+    getter = getattr(meta, "get", None)
+    if callable(getter):
+        return dict(meta)
+    return {}
+
+
+def checkout_session_settled(session: Any) -> bool:
+    """True when Stripe considers the Checkout Session paid or complete."""
+    status = checkout_session_value(session, "status")
+    payment_status = checkout_session_value(session, "payment_status")
+    return status == "complete" or payment_status in ("paid", "no_payment_required")
+
+
+def checkout_session_as_dict(session: Any) -> Optional[Dict[str, Any]]:
+    """Coerce a Stripe Checkout Session into a plain dict for webhook handlers."""
+    if session is None:
+        return None
+    if isinstance(session, dict):
+        return session
+    to_dict = getattr(session, "to_dict", None)
+    if callable(to_dict):
+        try:
+            return to_dict()
+        except Exception:  # noqa: BLE001
+            pass
+    getter = getattr(session, "get", None)
+    if callable(getter):
+        try:
+            return dict(session)
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
+def retrieve_checkout_session(session_id: str) -> Optional[Dict[str, Any]]:
     """Fetch a Checkout Session (platform account). None if unconfigured/missing.
 
     Used by the success page to finalize a purchase synchronously when the
-    webhook hasn't landed yet — the returned object is dict-like and carries
-    `metadata`, `payment_status`, `customer`, `subscription`, `amount_total`,
-    etc., exactly what the webhook grant path consumes.
+    webhook hasn't landed yet. Returns a plain dict so callers never trip over
+    StripeObject attribute access during polling.
     """
     if not session_id:
         return None
@@ -383,7 +433,12 @@ def retrieve_checkout_session(session_id: str) -> Optional[Any]:
     except StripeNotConfiguredError:
         return None
     try:
-        return stripe.checkout.Session.retrieve(session_id)
+        return checkout_session_as_dict(
+            stripe.checkout.Session.retrieve(
+                session_id,
+                expand=["customer"],
+            )
+        )
     except Exception as exc:  # noqa: BLE001
         _LOG.info("checkout session retrieve failed (%s): %s", session_id, exc)
         return None

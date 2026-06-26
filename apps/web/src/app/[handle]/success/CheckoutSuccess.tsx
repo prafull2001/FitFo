@@ -4,8 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 
-import { COACHING_API_BASE } from "@/lib/coachingApi";
-
 type Status =
   | { kind: "loading"; reserve?: boolean; launchAt?: string | null }
   | { kind: "reserved"; launchAt?: string | null }
@@ -13,6 +11,21 @@ type Status =
   | { kind: "code"; code: string }
   | { kind: "timeout"; reserve?: boolean }
   | { kind: "error" };
+
+type PollResult = {
+  ready: boolean;
+  reserved?: boolean;
+  reserved_pending?: boolean;
+  launch_at?: string | null;
+  claim_code?: string;
+  linked?: boolean;
+  paid?: boolean;
+};
+
+const STATUS_URL = "/api/coaching/checkout/status";
+const ACCESS_EMAIL_URL = "/api/coaching/checkout/send-access-email";
+const MAX_ATTEMPTS = 8;
+const MAX_CONSECUTIVE_ERRORS = 3;
 
 function formatCode(code: string): string {
   if (code.length === 8) return `${code.slice(0, 4)}-${code.slice(4)}`;
@@ -49,22 +62,63 @@ export function CheckoutSuccess({
 
     let active = true;
     let attempts = 0;
+    let consecutiveErrors = 0;
     let sawReservePending = false;
+
+    const applyPollResult = async (data: PollResult): Promise<boolean> => {
+      if (data.reserved_pending) sawReservePending = true;
+
+      if (data.reserved && data.ready) {
+        if (active) setStatus({ kind: "reserved", launchAt: data.launch_at });
+        return true;
+      }
+
+      if (data.ready && data.linked) {
+        if (active) setStatus({ kind: "linked" });
+        return true;
+      }
+
+      if (data.ready && data.claim_code) {
+        if (active) setStatus({ kind: "code", code: data.claim_code });
+        return true;
+      }
+
+      if (data.ready && data.paid) {
+        const fallback = await requestAccessEmail();
+        if (active && fallback?.ready && fallback.claim_code) {
+          setStatus({ kind: "code", code: fallback.claim_code });
+          return true;
+        }
+        if (active && fallback?.ready && fallback.reserved) {
+          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          return true;
+        }
+        if (active && fallback?.ready && fallback.linked) {
+          setStatus({ kind: "linked" });
+          return true;
+        }
+        if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
+        return true;
+      }
+
+      if (active) {
+        setStatus({
+          kind: "loading",
+          reserve: sawReservePending,
+          launchAt: data.launch_at,
+        });
+      }
+      return false;
+    };
 
     const requestAccessEmail = async () => {
       try {
         const res = await fetch(
-          `${COACHING_API_BASE}/checkout/send-access-email?session_id=${encodeURIComponent(sessionId)}`,
+          `${ACCESS_EMAIL_URL}?session_id=${encodeURIComponent(sessionId)}`,
           { method: "POST", cache: "no-store" },
         );
         if (!res.ok) return null;
-        return (await res.json()) as {
-          ready?: boolean;
-          claim_code?: string;
-          linked?: boolean;
-          reserved?: boolean;
-          launch_at?: string | null;
-        };
+        return (await res.json()) as PollResult & { ok?: boolean };
       } catch {
         return null;
       }
@@ -74,49 +128,21 @@ export function CheckoutSuccess({
       attempts += 1;
       try {
         const res = await fetch(
-          `${COACHING_API_BASE}/checkout/status?session_id=${encodeURIComponent(sessionId)}`,
+          `${STATUS_URL}?session_id=${encodeURIComponent(sessionId)}`,
           { cache: "no-store" },
         );
         if (res.ok) {
-          const data = (await res.json()) as {
-            ready: boolean;
-            reserved?: boolean;
-            reserved_pending?: boolean;
-            launch_at?: string | null;
-            claim_code?: string;
-            linked?: boolean;
-          };
-
-          if (data.reserved_pending) sawReservePending = true;
-
-          if (data.reserved && data.ready) {
-            if (active) setStatus({ kind: "reserved", launchAt: data.launch_at });
-            return;
-          }
-
-          if (data.ready && data.linked) {
-            if (active) setStatus({ kind: "linked" });
-            return;
-          }
-
-          if (data.ready && data.claim_code) {
-            if (active) setStatus({ kind: "code", code: data.claim_code });
-            return;
-          }
-
-          if (active) {
-            setStatus({
-              kind: "loading",
-              reserve: sawReservePending,
-              launchAt: data.launch_at,
-            });
-          }
+          consecutiveErrors = 0;
+          const data = (await res.json()) as PollResult;
+          if (await applyPollResult(data)) return;
+        } else {
+          consecutiveErrors += 1;
         }
       } catch {
-        /* keep polling */
+        consecutiveErrors += 1;
       }
 
-      if (attempts >= 12) {
+      if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
         const fallback = await requestAccessEmail();
         if (active && fallback?.ready && fallback.claim_code) {
           setStatus({ kind: "code", code: fallback.claim_code });
@@ -130,7 +156,24 @@ export function CheckoutSuccess({
           setStatus({ kind: "linked" });
           return;
         }
-        // Payment landed but code still syncing — email was triggered server-side.
+        if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
+        return;
+      }
+
+      if (attempts >= MAX_ATTEMPTS) {
+        const fallback = await requestAccessEmail();
+        if (active && fallback?.ready && fallback.claim_code) {
+          setStatus({ kind: "code", code: fallback.claim_code });
+          return;
+        }
+        if (active && fallback?.ready && fallback.reserved) {
+          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          return;
+        }
+        if (active && fallback?.ready && fallback.linked) {
+          setStatus({ kind: "linked" });
+          return;
+        }
         await requestAccessEmail();
         if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
         return;
