@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services import supabase_db
+from app.services import coaching_public, supabase_db
 from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -379,6 +379,87 @@ async def upload_coach_avatar(
         raise HTTPException(status_code=400, detail=f"Could not upload photo: {exc}") from exc
 
 
+# ─── Storefront 2-on-1 / community ───────────────────────────────────────
+
+
+class AdminDuoCoachIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    handle: Optional[str] = Field(default=None, max_length=120)
+    role: Optional[str] = Field(default=None, max_length=80)
+    specialty: Optional[str] = Field(default=None, max_length=200)
+    photoUrl: Optional[str] = Field(default=None, max_length=2000)
+    href: Optional[str] = Field(default=None, max_length=2000)
+    coachId: Optional[str] = Field(default=None, max_length=64)
+
+
+class AdminStorefrontDuoRequest(BaseModel):
+    enabled: bool = True
+    layout: str = Field(default="equal")  # "equal" | "lead"
+    name: Optional[str] = Field(default=None, max_length=120)
+    headline: Optional[str] = Field(default=None, max_length=200)
+    tagline: Optional[str] = Field(default=None, max_length=400)
+    coaches: List[AdminDuoCoachIn] = Field(default_factory=list)
+
+
+@router.get("/coaches/{coach_id}/duo")
+def get_coach_duo(coach_id: str) -> Dict[str, Any]:
+    """Read a coach's storefront 2-on-1/community config (admin override)."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("storefront_duo")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+        row = res.data[0]
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load duo: {exc}") from exc
+    return {"duo": row.get("storefront_duo")}
+
+
+@router.put("/coaches/{coach_id}/duo")
+def update_coach_duo(coach_id: str, body: AdminStorefrontDuoRequest) -> Dict[str, Any]:
+    """Save a coach's storefront 2-on-1/community config (admin override).
+
+    Presentational only — same plan/price/checkout. Stored as a JSON snapshot so
+    the public storefront never resolves other coaches at read time.
+    """
+    layout = body.layout if body.layout in ("equal", "lead") else "equal"
+    config = {
+        "enabled": bool(body.enabled),
+        "layout": layout,
+        "name": (body.name or "").strip() or None,
+        "headline": (body.headline or "").strip() or None,
+        "tagline": (body.tagline or "").strip() or None,
+        "coaches": [c.model_dump(exclude_none=True) for c in body.coaches],
+    }
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .update({"storefront_duo": config})
+            .eq("id", coach_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Coach not found.")
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save duo: {exc}") from exc
+    return {"duo": config}
+
+
 # ─── Payouts / transactions ──────────────────────────────────────────────
 
 
@@ -556,15 +637,9 @@ def list_presale_leads(coach_id: str) -> Dict[str, Any]:
     """Pre-launch interest signups for a coach (newest first) + counts."""
     try:
         supa = get_coaching_supabase()
-        rows = (
-            supa.table("coaching_presale_leads")
-            .select("id, name, phone, email, source, notified_at, created_at")
-            .eq("coach_id", coach_id)
-            .order("created_at", desc=True)
-            .execute()
-            .data
-            or []
-        )
+        # Pool leads across the coach's community so the owner and every partner
+        # show the same combined waitlist total in the admin.
+        rows = coaching_public.fetch_community_presale_leads(coach_id)
         coach = (
             supa.table("coaching_coaches")
             .select("presale_enabled")

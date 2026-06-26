@@ -8,7 +8,7 @@ export function Footer() {
   return (
     <footer
       id="support"
-      className="relative border-t border-white/[0.06] bg-black/40 backdrop-blur-2xl"
+      className="relative bg-black/40 backdrop-blur-2xl"
     >
       <div className={`mx-auto w-full ${LANDING_CONTENT_MAX} px-4 py-14 sm:px-6 sm:py-16 lg:px-6`}>
         <div className="flex flex-col gap-11 md:flex-row md:items-start md:justify-between">

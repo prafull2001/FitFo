@@ -2,6 +2,14 @@ import Image from "next/image";
 import { Globe } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
+import { NavMenu, type NavMenuLink } from "@/components/site/NavMenu";
+
+const COACH_NAV_LINKS: readonly NavMenuLink[] = [
+  { label: "Home", href: "/" },
+  { label: "For coaches", href: "/coaching" },
+  { label: "Help", href: "/support" },
+];
+
 export type SocialLinks = {
   instagram_url?: string;
   tiktok_url?: string;
@@ -101,6 +109,7 @@ export function CoachBrandPanel({
   badgeLabel,
   badgeTone = "primary",
   duoPhotos,
+  duoLayout = "lead",
 }: {
   brandName: string;
   displayName?: string;
@@ -112,8 +121,10 @@ export function CoachBrandPanel({
   socialLinks?: SocialLinks;
   badgeLabel?: string;
   badgeTone?: BadgeTone;
-  /** When set (2-on-1 duos), the hero shows both coaches' photos overlapping. */
+  /** When set (communities), the hero shows the coaches' photos together. */
   duoPhotos?: { name: string; photoUrl?: string }[];
+  /** "equal" = co-hosts side by side; "lead" = storefront photo main + accents. */
+  duoLayout?: "equal" | "lead";
 }) {
   const word = lastWord(motto);
   const eyebrow = word ? `Let's get ${word}` : `Train with ${brandName}`;
@@ -171,28 +182,69 @@ export function CoachBrandPanel({
             />
             <span className="text-[16px] font-bold tracking-tight text-white">FitFo</span>
           </div>
-          {badgeLabel ? (
-            <span
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                <span
-                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
-                />
-                <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+          <div className="flex items-center gap-3">
+            {badgeLabel ? (
+              <span
+                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] ${badgeCls}`}
+              >
+                <span className="relative flex h-1.5 w-1.5">
+                  <span
+                    className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dotCls}`}
+                  />
+                  <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotCls}`} />
+                </span>
+                {badgeLabel}
               </span>
-              {badgeLabel}
-            </span>
-          ) : null}
+            ) : null}
+            <NavMenu links={COACH_NAV_LINKS} />
+          </div>
         </div>
 
         {/* Center */}
         <div className="flex flex-1 flex-col justify-center py-10">
+          {duoPhotos && duoPhotos.length >= 2 && duoLayout === "equal" ? (
+            /* Equal co-hosts — both photos the same size, side by side */
+            <div className="fo-presale-rise fo-presale-float mx-auto flex items-center justify-center">
+              {duoPhotos.slice(0, 3).map((p, i) => (
+                <div
+                  key={`${p.name}-${i}`}
+                  className={`relative h-28 w-28 shrink-0 overflow-hidden rounded-full border-2 border-[#15100c] bg-[#120d0a] shadow-2xl ring-1 ring-white/10 sm:h-36 sm:w-36 ${
+                    i > 0 ? "-ml-7 sm:-ml-9" : ""
+                  }`}
+                  style={{ zIndex: duoPhotos.length - i }}
+                >
+                  {p.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={p.photoUrl}
+                      alt={p.name}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
+                      <span
+                        className="text-[40px] font-bold leading-none text-primary/80"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {p.name.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
           <div className="fo-presale-rise fo-presale-float relative mx-auto h-40 w-40 shrink-0 sm:h-48 sm:w-48">
             <div className="relative h-full w-full overflow-hidden rounded-full border border-white/10 bg-[#120d0a] shadow-2xl ring-1 ring-white/5">
               {profilePhotoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={profilePhotoUrl} alt={brandName} className="h-full w-full object-cover" />
+                <img
+                  src={profilePhotoUrl}
+                  alt={brandName}
+                  className="h-full w-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
               ) : (
                 <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-[#241812] to-[#0e0e10]">
                   <span
@@ -221,7 +273,12 @@ export function CoachBrandPanel({
                   >
                     {p.photoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.photoUrl} alt={p.name} className="h-full w-full object-cover" />
+                      <img
+                        src={p.photoUrl}
+                        alt={p.name}
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center bg-primary/15 text-[18px] font-bold text-primary">
                         {p.name.charAt(0).toUpperCase()}
@@ -232,6 +289,7 @@ export function CoachBrandPanel({
               </div>
             ) : null}
           </div>
+          )}
 
           <h1
             className="fo-presale-rise mt-7 text-[40px] font-bold leading-[1.02] tracking-[-0.03em] text-white sm:text-[48px]"

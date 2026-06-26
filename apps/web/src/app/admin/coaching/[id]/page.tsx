@@ -15,6 +15,7 @@ import {
   type CoachSummary,
 } from "@/components/admin/coachAdminShared";
 import { CoachPresalePanel } from "@/components/admin/CoachPresalePanel";
+import { CoachDuoPanel } from "@/components/admin/CoachDuoPanel";
 
 export default function AdminCoachDetailPage() {
   const params = useParams();
@@ -261,6 +262,7 @@ export default function AdminCoachDetailPage() {
               </div>
               <CoachDetailPanel detail={detail} />
               {coach ? <CoachPresalePanel coachId={coach.id} /> : null}
+              {coach ? <CoachDuoPanel coach={coach} /> : null}
             </>
           ) : (
             <p className="text-sm text-red-300">Coach not found.</p>

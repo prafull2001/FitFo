@@ -162,6 +162,284 @@ def _safe_tier_query(coach_id: str):
         return [], [], []
 
 
+def _hydrate_duo_photos(supa, coaches: list) -> None:
+    """Backfill each linked coach's current photo onto a duo snapshot, in place.
+
+    Duo snapshots freeze a coach's photoUrl at build time, so a face can go
+    missing when the photo was uploaded later or only lives on the dashboard
+    avatar (coaching_coaches.photo_url) which the picker roster didn't expose.
+    For every duo coach with a coachId, re-resolve their effective photo
+    (onboarding jsonb profile_photo_url wins, else coaches.photo_url) and fill
+    it in when the snapshot's photoUrl is empty.
+    """
+    ids = [
+        c["coachId"]
+        for c in coaches
+        if isinstance(c, dict) and c.get("coachId")
+    ]
+    if not ids:
+        return
+
+    # Dashboard avatar uploads live on coaching_coaches.photo_url.
+    photo_by_id: Dict[str, Any] = {}
+    try:
+        res = (
+            supa.table("coaching_coaches")
+            .select("id, photo_url")
+            .in_("id", ids)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            photo_by_id[row["id"]] = row.get("photo_url")
+    except Exception:
+        pass
+
+    # Onboarding jsonb profile_photo_url is the richer source and wins when set.
+    profile_photo_by_id: Dict[str, Any] = {}
+    try:
+        res = (
+            supa.table("coaching_coach_onboarding")
+            .select("coach_id, coach_public_profile")
+            .in_("coach_id", ids)
+            .execute()
+        )
+        for row in getattr(res, "data", None) or []:
+            prof = row.get("coach_public_profile")
+            if isinstance(prof, dict) and prof.get("profile_photo_url"):
+                profile_photo_by_id[row["coach_id"]] = prof.get("profile_photo_url")
+    except Exception:
+        pass
+
+    for c in coaches:
+        if not isinstance(c, dict):
+            continue
+        if c.get("photoUrl"):
+            continue
+        cid = c.get("coachId")
+        if not cid:
+            continue
+        resolved = profile_photo_by_id.get(cid) or photo_by_id.get(cid)
+        if resolved:
+            c["photoUrl"] = resolved
+
+
+def _read_storefront_duo(supa, coach_id: str) -> Optional[Dict[str, Any]]:
+    """The coach's own community/2-on-1 snapshot, or None. Isolated in its own
+    try so a missing column / older DB never breaks the sales page."""
+    try:
+        row = _first_row(
+            supa.table("coaching_coaches")
+            .select("storefront_duo")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        return None
+    raw = (row or {}).get("storefront_duo")
+    return raw if isinstance(raw, dict) else None
+
+
+def _is_enabled_duo(raw: Optional[Mapping[str, Any]]) -> bool:
+    """A duo config is live when it's not explicitly disabled and has enough
+    coaches for its layout ("lead" needs 1 partner, "equal" needs 2 people)."""
+    if not isinstance(raw, dict) or raw.get("enabled") is False:
+        return False
+    coaches = raw.get("coaches")
+    min_needed = 1 if raw.get("layout") == "lead" else 2
+    return isinstance(coaches, list) and len(coaches) >= min_needed
+
+
+def _find_community_owner_handle(
+    supa, coach_id: str, exclude_handle: str
+) -> Optional[str]:
+    """Handle of a coach whose enabled *equal* co-host community includes this
+    coach as a partner, so the partner's route can mirror the owner's page.
+
+    Only "equal" layouts mirror: the combined name ("Suraj & Justin") and shared
+    photos read the same from either coach's URL. "lead" layouts are owner-centric
+    (one big photo), so they're intentionally skipped.
+    """
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("handle, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(5)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return None
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not _is_enabled_duo(duo):
+            continue
+        if (duo.get("layout") or "equal") != "equal":
+            continue
+        coaches = duo.get("coaches") or []
+        if not any(
+            isinstance(c, dict) and c.get("coachId") == coach_id for c in coaches
+        ):
+            continue
+        owner_handle = (row.get("handle") or "").strip().lower()
+        if owner_handle and owner_handle != exclude_handle:
+            return owner_handle
+    return None
+
+
+def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
+    """When this coach is a partner in another coach's enabled *equal* community
+    (and doesn't run one of their own), describe that membership so the partner's
+    dashboard can reflect it read-only — the owner manages the page. Returns None
+    for solo coaches and for the community's owner."""
+    supa = get_coaching_supabase()
+    if _is_enabled_duo(_read_storefront_duo(supa, coach_id)):
+        return None
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, name, brand_name, handle, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(5)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return None
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
+            continue
+        coaches = duo.get("coaches") or []
+        if not any(
+            isinstance(c, dict) and c.get("coachId") == coach_id for c in coaches
+        ):
+            continue
+        firsts = [
+            (c.get("name") or "").strip().split()[0]
+            for c in coaches
+            if isinstance(c, dict) and (c.get("name") or "").strip()
+        ]
+        if duo.get("name"):
+            community_name = duo["name"]
+        elif len(firsts) <= 2:
+            community_name = " & ".join(firsts)
+        else:
+            community_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+        return {
+            "owner_handle": row.get("handle"),
+            "owner_name": row.get("brand_name") or row.get("name"),
+            "community_name": community_name,
+            "duo": duo,
+        }
+    return None
+
+
+def _duo_member_ids(duo: Optional[Mapping[str, Any]]) -> set:
+    """Coach ids referenced in a duo snapshot's coaches[]."""
+    out: set = set()
+    if not isinstance(duo, dict):
+        return out
+    for c in duo.get("coaches") or []:
+        if isinstance(c, dict) and c.get("coachId"):
+            out.add(c["coachId"])
+    return out
+
+
+def community_member_coach_ids(coach_id: str) -> list:
+    """All coach ids whose presale leads should pool together for this coach.
+
+    Leads from a mirrored community page all land under the owner's id, but every
+    member (owner + partners) should see the same combined total. Returns the
+    union of coach ids in the enabled *equal* community this coach belongs to —
+    whether they own it or are a partner — always including the coach themselves.
+    Solo coaches just get [coach_id] back.
+    """
+    supa = get_coaching_supabase()
+    ids: set = {coach_id}
+
+    # Owns an equal community → pool every member.
+    own = _read_storefront_duo(supa, coach_id)
+    if _is_enabled_duo(own) and (own.get("layout") or "equal") == "equal":
+        ids |= _duo_member_ids(own)
+
+    # Partner in someone else's equal community → pool the owner + co-members.
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(10)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        rows = []
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
+            continue
+        members = _duo_member_ids(duo)
+        if coach_id in members:
+            ids |= members
+            if row.get("id"):
+                ids.add(row["id"])
+
+    return list(ids)
+
+
+def fetch_community_presale_leads(coach_id: str) -> list:
+    """Presale leads pooled across the coach's equal-community, newest first and
+    deduped by phone (the same person may have signed up under more than one
+    member id before the community was wired up)."""
+    supa = get_coaching_supabase()
+    ids = community_member_coach_ids(coach_id)
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, name, phone, email, source, notified_at, created_at")
+        .in_("coach_id", ids)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    seen: set = set()
+    deduped: list = []
+    for r in rows:
+        key = (r.get("phone") or "").strip() or r.get("id")
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(r)
+    return deduped
+
+
+def _coach_share_photo(supa, coach_id: str, fallback: Optional[str]) -> Optional[str]:
+    """A coach's own effective share photo: the onboarding jsonb profile photo
+    wins, else the dashboard avatar (coaching_coaches.photo_url)."""
+    try:
+        ob = _first_row(
+            supa.table("coaching_coach_onboarding")
+            .select("coach_public_profile")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        prof = (ob or {}).get("coach_public_profile")
+        if isinstance(prof, dict) and prof.get("profile_photo_url"):
+            return prof["profile_photo_url"]
+    except Exception:
+        pass
+    return fallback
+
+
 def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     """Public sales-page payload for fitfo.app/<handle> (the link-in-bio page).
 
@@ -202,6 +480,26 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
 
     coach_id = coach["id"]
 
+    # Community mirroring: if this coach is *only* a partner in another coach's
+    # equal co-host community (i.e. they don't own a community of their own),
+    # their route should render the exact same page as the community owner —
+    # same name, photos, pricing, and presale/live state. Serve the owner's
+    # storefront so /partner and /owner are identical.
+    own_duo = _read_storefront_duo(supa, coach_id)
+    if not _is_enabled_duo(own_duo):
+        owner_handle = _find_community_owner_handle(supa, coach_id, explicit)
+        if owner_handle:
+            mirrored = get_coach_storefront(owner_handle)
+            if mirrored:
+                # Page content mirrors the owner, but the share image should stay
+                # *this* coach (the URL owner) — use their own photo when they have
+                # one, otherwise fall back to the owner's photo already on the
+                # mirrored payload (so the preview is never empty).
+                own_photo = _coach_share_photo(supa, coach_id, coach.get("photo_url"))
+                if own_photo:
+                    mirrored = {**mirrored, "share_photo_url": own_photo}
+                return mirrored
+
     # Pull the whole onboarding row: the rich public profile jsonb is the source
     # of truth for the sales page, and the offers/legacy drafts let us lazily
     # commit billable offers if the coach hasn't explicitly hit "publish" yet.
@@ -241,6 +539,20 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     # Flat "Buy coaching" price for the one-button path (independent of offers).
     coaching_price_cents, coaching_currency = _resolve_coaching_price(offers, onboarding)
 
+    # Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
+    # dashboard) — already loaded above for the mirror check.
+    coaching_duo: Optional[Dict[str, Any]] = None
+    if _is_enabled_duo(own_duo):
+        # Snapshots can carry a stale/empty photoUrl (e.g. the coach uploaded
+        # their pic after the duo was built, or only set the dashboard avatar
+        # which the roster didn't expose). Re-resolve each linked coach's current
+        # photo so faces always show.
+        try:
+            _hydrate_duo_photos(supa, own_duo.get("coaches") or [])
+        except Exception:
+            pass
+        coaching_duo = own_duo
+
     return {
         "coach_id": coach_id,
         "handle": coach.get("handle"),
@@ -253,6 +565,10 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "coaching_currency": coaching_currency,
         "presale_enabled": bool(coach.get("presale_enabled")),
         "launch_at": coach.get("launch_at"),
+        "coaching_duo": coaching_duo,
+        # Per-route share image: this coach's own photo (mirror overrides it with
+        # the URL coach's photo so /partner shows the partner, not the owner).
+        "share_photo_url": public_profile.get("profile_photo_url"),
     }
 
 

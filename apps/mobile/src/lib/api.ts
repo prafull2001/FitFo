@@ -1396,6 +1396,28 @@ export async function getCoachingCoaches(): Promise<CoachingCoachesResponse> {
   return request<CoachingCoachesResponse>("/coaching/coaches");
 }
 
+export interface CoachStorefrontApi {
+  coach_id: string;
+  handle: string | null;
+  brand_name: string | null;
+  name: string | null;
+  public_profile?: { profile_photo_url?: string | null } & Record<string, unknown>;
+  share_photo_url?: string | null;
+}
+
+/**
+ * Public storefront for a coach/community handle (the same payload that powers
+ * fitfo.app/<handle>). Used to show who a new user is joining during invite-led
+ * onboarding, before they've authenticated. No auth required.
+ */
+export async function getCoachStorefront(
+  handle: string,
+): Promise<CoachStorefrontApi> {
+  return request<CoachStorefrontApi>(
+    `/coaching/storefront/${encodeURIComponent(handle)}`,
+  );
+}
+
 // ─── Coach Hub (member-only, entitlement-gated) ─────────────────────────────
 
 export type CoachingLiveStatus = "none" | "scheduled" | "live" | "replay" | "ended";

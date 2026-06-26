@@ -7,7 +7,11 @@ import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
-import { coachingDuoFor } from "./coachingDuos";
+import {
+  coachingDuoFor,
+  communityNameFor,
+  normalizeStoredDuo,
+} from "./coachingDuos";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -38,12 +42,22 @@ export async function generateMetadata({
   if (!store) return { title: "Not found", robots: { index: false } };
 
   const profile = store.public_profile;
-  const title = `${store.brand_name} — Coaching`;
+  // Community (equal co-host) pages bill both coaches by name in the hero, so
+  // the tab/share title should match — e.g. "Suraj & Justin Coaching".
+  const duo = normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
+  const isEqualDuo = Boolean(duo && (duo.layout ?? "equal") === "equal");
+  const titleName = isEqualDuo && duo ? communityNameFor(duo) : store.brand_name;
+  const title = `${titleName} Coaching`;
   const description =
     profile.one_line_promise ||
     profile.primary_result ||
     profile.bio ||
     `Train with ${store.brand_name}. Programs, check-ins, and coaching in the FitFo app.`;
+
+  // Share image is this route's own coach: share_photo_url stays the URL coach's
+  // photo even when the page mirrors a community (Justin's link shows Justin).
+  const sharePhoto = store.share_photo_url || profile.profile_photo_url;
+  const ogImages = sharePhoto ? [sharePhoto] : undefined;
 
   return {
     title,
@@ -51,7 +65,7 @@ export async function generateMetadata({
     openGraph: {
       title,
       description,
-      images: profile.profile_photo_url ? [profile.profile_photo_url] : undefined,
+      images: ogImages,
     },
   };
 }
@@ -99,6 +113,9 @@ export default async function CoachStorefrontPage({
   const coachingPriceCents = store.coaching_price_cents ?? 0;
   const coachingCurrency = store.coaching_currency || "usd";
   const isPresale = Boolean(store.presale_enabled);
+  // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
+  const coachingDuo =
+    normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
@@ -133,7 +150,7 @@ export default async function CoachStorefrontPage({
           launchAt={launchAt}
           socialLinks={profile.social_links || {}}
           bundledCreators={bundledCreatorsFor(store.handle)}
-          coachingDuo={coachingDuoFor(store.handle)}
+          coachingDuo={coachingDuo}
           cardReserve
         />
       </>
@@ -157,7 +174,7 @@ export default async function CoachStorefrontPage({
         currency={coachingCurrency}
         socialLinks={profile.social_links || {}}
         bundledCreators={bundledCreatorsFor(store.handle)}
-        coachingDuo={coachingDuoFor(store.handle)}
+        coachingDuo={coachingDuo}
         launchAt={store.launch_at}
       />
     );

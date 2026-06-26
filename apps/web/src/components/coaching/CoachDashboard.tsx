@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Search,
   UserRound,
+  UserPlus,
   Users,
   Video,
   X,
@@ -41,6 +42,9 @@ import {
   fetchCoachLiveSessions,
   fetchCoachProfile,
   fetchMyPresale,
+  fetchMyStorefrontDuo,
+  fetchPublicCoaches,
+  saveMyStorefrontDuo,
   fetchCohort,
   fetchCurrentCoachLive,
   getCoachToken,
@@ -72,6 +76,10 @@ import {
   type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
+  type CommunityMembership,
+  type PublicCoachListItem,
+  type StorefrontDuoConfig,
+  type DuoCoachConfig,
 } from "@/lib/coachingApi";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
@@ -2139,7 +2147,7 @@ function CoachCallsPanel({
   };
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-6xl">
       <div className="mb-6">
         <h1
           className="text-2xl font-bold text-text-primary"
@@ -2473,6 +2481,8 @@ function CoachSettingsPanel({
 
         <CoachPresalePanel coachId={coach.id} onSaved={onSaved} />
 
+        <CoachDuoPanel coach={coach} />
+
         <section className="rounded-xl border border-border-soft bg-surface p-5">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
           <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
@@ -2549,6 +2559,333 @@ function toLocalInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
     d.getHours(),
   )}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * 2-on-1 / community page builder. Lets a coach fetch the current coaches, pick
+ * who they're running the community with, and publish it to their presale page —
+ * no code. Presentational only: same plan, price, and checkout.
+ */
+function duoSnapshotFromCoach(c: PublicCoachListItem): DuoCoachConfig {
+  return {
+    name: c.brand_name || c.name || c.handle || "Coach",
+    handle: undefined,
+    photoUrl: c.avatar_url || undefined,
+    specialty: c.specialty || undefined,
+    coachId: c.id,
+  };
+}
+
+function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
+  const [roster, setRoster] = useState<PublicCoachListItem[]>([]);
+  const [enabled, setEnabled] = useState(false);
+  const [layout, setLayout] = useState<"equal" | "lead">("equal");
+  const [tagline, setTagline] = useState("");
+  const [partners, setPartners] = useState<DuoCoachConfig[]>([]);
+  const [partnerOf, setPartnerOf] = useState<CommunityMembership | null>(null);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    Promise.all([fetchPublicCoaches(), fetchMyStorefrontDuo()])
+      .then(([coaches, my]) => {
+        if (cancelled) return;
+        setRoster(coaches.filter((c) => c.id !== coach.id));
+        setPartnerOf(my.partnerOf);
+        const duo = my.duo;
+        if (duo) {
+          setEnabled(duo.enabled !== false);
+          setLayout(duo.layout === "lead" ? "lead" : "equal");
+          setTagline(duo.tagline ?? "");
+          setPartners((duo.coaches ?? []).filter((c) => c.coachId !== coach.id));
+        }
+      })
+      .catch((err) =>
+        !cancelled &&
+        setError(err instanceof Error ? err.message : "Could not load coaches."),
+      )
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [coach.id]);
+
+  const selectedIds = new Set(partners.map((p) => p.coachId).filter(Boolean));
+
+  const togglePartner = (c: PublicCoachListItem) => {
+    setSaved(false);
+    setPartners((prev) =>
+      selectedIds.has(c.id)
+        ? prev.filter((p) => p.coachId !== c.id)
+        : [...prev, duoSnapshotFromCoach(c)],
+    );
+  };
+
+  const filtered = roster.filter((c) => {
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return (
+      (c.brand_name || "").toLowerCase().includes(q) ||
+      (c.name || "").toLowerCase().includes(q) ||
+      (c.handle || "").toLowerCase().includes(q)
+    );
+  });
+
+  const ownerSnapshot: DuoCoachConfig = {
+    name: coach.brand_name || coach.name || coach.handle || "You",
+    photoUrl: coach.photo_url || undefined,
+    coachId: coach.id,
+  };
+
+  const canSave = !enabled || partners.length >= 1;
+
+  const save = async () => {
+    if (busy || !canSave) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const coaches =
+        layout === "equal" ? [ownerSnapshot, ...partners] : [...partners];
+      const config: StorefrontDuoConfig = {
+        enabled,
+        layout,
+        tagline: tagline.trim() || null,
+        coaches,
+      };
+      await saveMyStorefrontDuo(config);
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const names = [
+    (coach.brand_name || coach.name || "You").split(/\s+/)[0],
+    ...partners.map((p) => p.name.split(/\s+/)[0]),
+  ];
+  const previewName =
+    names.length <= 2
+      ? names.join(" & ")
+      : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+
+  // When this coach is a partner in someone else's community, the owner runs the
+  // page — show it read-only here instead of the (owner-only) builder.
+  if (!enabled && partnerOf) {
+    const ownerName = partnerOf.owner_name || "another coach";
+    const communityName = partnerOf.community_name || "a community";
+    return (
+      <section className="rounded-xl border border-border-soft bg-surface p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <Users size={15} className="text-primary" />
+              Community / 2-on-1 page
+            </h2>
+            <p className="mt-1 text-sm text-text-muted">
+              You&apos;re part of {ownerName}&apos;s community:{" "}
+              <span className="font-semibold text-text-primary">{communityName}</span>.
+              Your page mirrors it, and waitlist signups are shared.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
+            <Check size={13} strokeWidth={3} /> Active
+          </span>
+        </div>
+        <p className="mt-3 text-xs text-text-muted">
+          {ownerName} manages this community page. Ask them to update the lineup or
+          turn it off.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-xl border border-border-soft bg-surface p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+            <Users size={15} className="text-primary" />
+            Community / 2-on-1 page
+          </h2>
+          <p className="mt-1 text-sm text-text-muted">
+            {enabled
+              ? `Your page is presented as a community: ${previewName}.`
+              : "Run your page with other coaches — shown together, one plan."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEnabled((v) => !v);
+            setSaved(false);
+          }}
+          aria-pressed={enabled}
+          aria-label="Toggle community page"
+          className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+            enabled ? "bg-primary" : "border border-border-soft bg-surface-muted"
+          }`}
+        >
+          <span
+            className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
+              enabled ? "left-6" : "left-1"
+            }`}
+          />
+        </button>
+      </div>
+
+      {enabled ? (
+        <div className="mt-4 space-y-4">
+          {/* Layout */}
+          <div>
+            <p className="text-xs font-medium text-text-secondary">Layout</p>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  { id: "equal", title: "Equal co-hosts", desc: "Both shown together, combined name" },
+                  { id: "lead", title: "I'm the main coach", desc: "You're the big photo, partners as accents" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setLayout(opt.id);
+                    setSaved(false);
+                  }}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    layout === opt.id
+                      ? "border-primary bg-primary/10"
+                      : "border-border-soft bg-surface-muted hover:border-border"
+                  }`}
+                >
+                  <span className="block text-sm font-semibold text-text-primary">
+                    {opt.title}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-text-muted">{opt.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Tagline */}
+          <label className="block text-xs font-medium text-text-secondary">
+            Tagline (optional)
+            <input
+              value={tagline}
+              onChange={(e) => {
+                setTagline(e.target.value);
+                setSaved(false);
+              }}
+              placeholder="One community, two coaches, all in the FitFo app."
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none transition focus:border-primary"
+            />
+          </label>
+
+          {/* Coach picker */}
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-text-secondary">
+                Coaches in this community{partners.length ? ` · ${partners.length} selected` : ""}
+              </p>
+            </div>
+            <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3">
+              <Search size={14} className="text-text-muted" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search coaches…"
+                className="w-full bg-transparent py-2.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+              />
+            </div>
+
+            {loading ? (
+              <p className="mt-3 text-sm text-text-muted">Loading coaches…</p>
+            ) : filtered.length === 0 ? (
+              <p className="mt-3 text-sm text-text-muted">No other coaches found.</p>
+            ) : (
+              <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                {filtered.map((c) => {
+                  const active = selectedIds.has(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => togglePartner(c)}
+                      className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
+                        active
+                          ? "border-primary bg-primary/10"
+                          : "border-border-soft bg-surface-muted hover:border-border"
+                      }`}
+                    >
+                      <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
+                        {c.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={c.avatar_url}
+                            alt={c.brand_name || c.name || ""}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
+                            {(c.brand_name || c.name || "?").charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-text-primary">
+                          {c.brand_name || c.name}
+                        </span>
+                        <span className="block truncate text-xs text-text-muted">
+                          {c.handle ? `@${c.handle}` : c.specialty || ""}
+                        </span>
+                      </span>
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                          active ? "bg-primary text-black" : "border border-border-soft text-text-muted"
+                        }`}
+                      >
+                        {active ? <Check size={13} strokeWidth={3} /> : <UserPlus size={13} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {!canSave ? (
+            <p className="text-xs text-amber-400">Pick at least one other coach.</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
+
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={busy || loading || !canSave}
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save community page"}
+        </button>
+        {saved ? (
+          <span className="inline-flex items-center gap-1.5 text-sm text-primary">
+            <Check size={14} /> Saved
+          </span>
+        ) : null}
+      </div>
+    </section>
+  );
 }
 
 /**

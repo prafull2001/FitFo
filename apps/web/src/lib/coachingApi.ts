@@ -225,6 +225,95 @@ export interface CoachStorefront {
    * captures the card now and Stripe auto-charges everyone on this date.
    */
   launch_at?: string | null;
+  /**
+   * Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
+   * dashboard). Null/absent for solo storefronts. Presentational only.
+   */
+  coaching_duo?: StorefrontDuoConfig | null;
+  /**
+   * Photo to use for this route's share/preview image — always the URL coach's
+   * own photo, even when the page mirrors another coach's community.
+   */
+  share_photo_url?: string | null;
+}
+
+/** One coach shown in a storefront duo/community (render-time snapshot). */
+export interface DuoCoachConfig {
+  name: string;
+  handle?: string;
+  role?: string;
+  specialty?: string;
+  photoUrl?: string;
+  href?: string;
+  /** Source coach id when picked from the roster (lets us refresh photos later). */
+  coachId?: string;
+}
+
+export interface StorefrontDuoConfig {
+  enabled?: boolean;
+  /** "equal" = co-hosts side by side; "lead" = this coach is the main photo. */
+  layout?: "equal" | "lead";
+  name?: string | null;
+  headline?: string | null;
+  tagline?: string | null;
+  coaches: DuoCoachConfig[];
+}
+
+/** A coach in the public roster (for the dashboard duo/community picker). */
+export interface PublicCoachListItem {
+  id: string;
+  handle: string | null;
+  name: string | null;
+  brand_name: string | null;
+  avatar_url: string | null;
+  specialty?: string | null;
+  tagline?: string | null;
+}
+
+/** All publicly-listed coaches — used to pick partners for a community page. */
+export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
+  const res = await request<{ coaches: PublicCoachListItem[] }>("/coaches");
+  return res.coaches ?? [];
+}
+
+/**
+ * When the signed-in coach is a *member* of another coach's equal community
+ * (rather than running their own), this describes that membership so the
+ * dashboard can show it read-only — the owner manages the page.
+ */
+export interface CommunityMembership {
+  owner_handle?: string | null;
+  owner_name?: string | null;
+  community_name?: string | null;
+  duo: StorefrontDuoConfig;
+}
+
+export interface MyStorefrontDuo {
+  /** The coach's own community config, when they run one (null otherwise). */
+  duo: StorefrontDuoConfig | null;
+  /** Set when the coach is a partner in someone else's equal community. */
+  partnerOf: CommunityMembership | null;
+}
+
+/** The signed-in coach's saved community config + any community they belong to. */
+export async function fetchMyStorefrontDuo(): Promise<MyStorefrontDuo> {
+  const res = await request<{
+    duo: StorefrontDuoConfig | null;
+    partner_of?: CommunityMembership | null;
+  }>("/me/duo", { auth: "coach" });
+  return { duo: res.duo ?? null, partnerOf: res.partner_of ?? null };
+}
+
+/** Save the storefront duo/community config for the signed-in coach. */
+export async function saveMyStorefrontDuo(
+  config: StorefrontDuoConfig,
+): Promise<StorefrontDuoConfig> {
+  const res = await request<{ duo: StorefrontDuoConfig }>("/me/duo", {
+    method: "PUT",
+    auth: "coach",
+    body: config,
+  });
+  return res.duo;
 }
 
 /** Capture a pre-launch interest signup (phone, no payment). */

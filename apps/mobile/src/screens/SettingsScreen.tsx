@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -80,7 +81,9 @@ export function SettingsScreen({
           onPress: () => {
             Alert.alert(
               "Are you sure?",
-              "Once you confirm, all of your Fitfo data will be deleted and you'll be signed out. For Sign in with Apple, Fitfo will also be unlinked from your Apple ID.",
+              Platform.OS === "ios"
+                ? "Once you confirm, all of your Fitfo data will be deleted and you'll be signed out. For Sign in with Apple, Fitfo will also be unlinked from your Apple ID."
+                : "Once you confirm, all of your Fitfo data will be deleted and you'll be signed out.",
               [
                 { text: "Cancel", style: "cancel" },
                 {

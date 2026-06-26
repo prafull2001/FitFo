@@ -11,7 +11,6 @@ import {
   Plus,
   Search,
   Trash2,
-  User,
   Users,
   Wand2,
   X,
@@ -194,7 +193,9 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
   const [templates, setTemplates] = useState<CoachProgram[]>([]);
 
   // "client" = one client's plan; "community" = broadcast to the whole roster.
-  const [target, setTarget] = useState<"client" | "community">("client");
+  // The audience toggle is temporarily disabled — every plan is a community
+  // broadcast for now. Restore `setTarget` + <TargetToggle> to bring it back.
+  const [target] = useState<"client" | "community">("community");
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
 
   const [saving, setSaving] = useState(false);
@@ -489,7 +490,6 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
           templates={templates}
           saving={saving}
           target={target}
-          setTarget={setTarget}
           communitySize={communitySize}
           onEditExisting={editExisting}
           onBegin={beginBuild}
@@ -602,7 +602,6 @@ function StartStep(props: {
   templates: CoachProgram[];
   saving: boolean;
   target: "client" | "community";
-  setTarget: (t: "client" | "community") => void;
   communitySize: number;
   onEditExisting: () => void;
   onBegin: () => void;
@@ -624,7 +623,6 @@ function StartStep(props: {
     templates,
     saving,
     target,
-    setTarget,
     communitySize,
     onEditExisting,
     onBegin,
@@ -812,15 +810,6 @@ function StartStep(props: {
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
-      <TargetToggle
-        target={target}
-        communitySize={communitySize}
-        onChange={(t) => {
-          setTarget(t);
-          setApproach("");
-        }}
-      />
-
       {/* Lead with the audience: pick who this is for, then how to build it. */}
       <div>
         <h2
@@ -979,42 +968,6 @@ function StartStep(props: {
           {approach === "" ? approachChooser : approach === "custom" ? customSection : templateSection}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function TargetToggle(props: {
-  target: "client" | "community";
-  communitySize: number;
-  onChange: (t: "client" | "community") => void;
-}) {
-  const { target, communitySize, onChange } = props;
-  const opts: { key: "client" | "community"; label: string; icon: ReactNode }[] = [
-    { key: "client", label: "One client", icon: <User size={15} strokeWidth={2} /> },
-    {
-      key: "community",
-      label: `Whole community${communitySize ? ` (${communitySize})` : ""}`,
-      icon: <Megaphone size={15} strokeWidth={2} />,
-    },
-  ];
-  return (
-    <div className="inline-flex self-start rounded-[14px] border border-border-soft bg-surface p-1">
-      {opts.map((o) => {
-        const active = target === o.key;
-        return (
-          <button
-            key={o.key}
-            type="button"
-            onClick={() => onChange(o.key)}
-            className={`inline-flex items-center gap-2 rounded-[10px] px-4 py-2 text-[13.5px] font-semibold transition ${
-              active ? "bg-primary text-black" : "text-text-secondary hover:text-text-primary"
-            }`}
-          >
-            {o.icon}
-            {o.label}
-          </button>
-        );
-      })}
     </div>
   );
 }

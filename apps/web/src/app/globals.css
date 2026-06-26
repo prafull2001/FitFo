@@ -283,13 +283,32 @@ body {
   transform: translateY(-1px);
 }
 
-/* App logo: subtle rotate + scale on hover. */
+/* App logo: gentle idle bob/breathe, plus a livelier rotate + scale on hover. */
+@keyframes fitfo-logo-idle {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) rotate(2deg) scale(1.04);
+  }
+}
+
 .logo-mark {
   transition: transform 700ms var(--ease-out-soft);
+  animation: fitfo-logo-idle 4.5s var(--ease-out-soft) infinite;
+  will-change: transform;
 }
 
 .logo-mark-wrap:hover .logo-mark {
-  transform: rotate(12deg) scale(1.06);
+  animation: none;
+  transform: rotate(12deg) scale(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-mark {
+    animation: none;
+  }
 }
 
 .bg-grid {

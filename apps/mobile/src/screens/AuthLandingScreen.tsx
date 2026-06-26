@@ -62,7 +62,13 @@ import {
   storeMeasurementUnit,
 } from "../lib/measurementUnitStorage";
 import { getTheme, type ThemeMode } from "../theme";
-import type { AuthMode, OnboardingGoal, OnboardingSex, SaveOnboardingRequest } from "../types";
+import type {
+  AuthMode,
+  ExperienceLevel,
+  OnboardingGoal,
+  OnboardingSex,
+  SaveOnboardingRequest,
+} from "../types";
 import {
   SUPPORTED_LANGUAGES,
   type LanguageCode,
@@ -205,6 +211,26 @@ const sexOptions: Array<{ label: string; sub: string; value: OnboardingSex }> = 
   { label: "Male", sub: "He / him", value: "male" },
   { label: "Female", sub: "She / her", value: "female" },
 ];
+
+const experienceOptions: Array<{
+  label: string;
+  meter: number;
+  sub: string;
+  value: ExperienceLevel;
+}> = [
+  { label: "Beginner", meter: 1, sub: "Building fundamentals", value: "beginner" },
+  { label: "Intermediate", meter: 2, sub: "Training consistently", value: "intermediate" },
+  { label: "Advanced", meter: 3, sub: "Experienced lifter", value: "advanced" },
+];
+
+const dayOptions = [3, 4, 5, 6, 7] as const;
+
+function daysPerWeekSub(days: number): string {
+  if (days <= 3) return "A few focused sessions a week.";
+  if (days <= 4) return "A balanced weekly split.";
+  if (days <= 5) return "Serious, steady volume.";
+  return "High frequency — train almost daily.";
+}
 
 type LanguageScreenCopy = {
   continue: string;
@@ -752,6 +778,12 @@ export function AuthLandingScreen({
   const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>(
     initialOnboardingPayload?.goals ?? [],
   );
+  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>(
+    initialOnboardingPayload?.experience_level ?? "intermediate",
+  );
+  const [daysPerWeek, setDaysPerWeek] = useState<number>(
+    initialOnboardingPayload?.days_per_week ?? 4,
+  );
   const selectedEquipment = useMemo<EquipmentToken[]>(() => {
     const normalized = normalizeEquipmentList(
       initialOnboardingPayload?.available_equipment,
@@ -989,8 +1021,8 @@ export function AuthLandingScreen({
     return {
       age: computedAge,
       birth_date: birthDateIso,
-      days_per_week: 4,
-      experience_level: "intermediate",
+      days_per_week: daysPerWeek,
+      experience_level: experienceLevel,
       goals: selectedGoals,
       available_equipment: selectedEquipment,
       height_inches: totalHeightInches,
@@ -1003,6 +1035,8 @@ export function AuthLandingScreen({
     birthDateIso,
     canContinueFromUsername,
     computedAge,
+    daysPerWeek,
+    experienceLevel,
     hasValidBirthDate,
     hasValidHeight,
     hasValidWeight,
@@ -1447,7 +1481,10 @@ export function AuthLandingScreen({
                 key={option.value}
                 active={sex === option.value}
                 label={option.label}
-                onPress={() => setSex(option.value)}
+                onPress={() => {
+                  setSex(option.value);
+                  next();
+                }}
                 sub={option.sub}
               />
             ))}
@@ -1882,27 +1919,53 @@ export function AuthLandingScreen({
         <StepSlide
           back={back}
           canContinue
-          compact
           index={8}
           next={next}
-          title="Multi-month programs. Scheduled."
-          subtitle="Build a program from your goals. Fitfo drops every session on your calendar and nudges you when it's time."
+          title="How experienced are you?"
+          subtitle="Sets the starting intensity for your community programs."
           width={width}
         >
-          <ProgramScheduleCard />
+          <View style={styles.optionList}>
+            {experienceOptions.map((option) => (
+              <OptionRow
+                key={option.value}
+                active={experienceLevel === option.value}
+                label={option.label}
+                meter={option.meter}
+                onPress={() => {
+                  setExperienceLevel(option.value);
+                  next();
+                }}
+                sub={option.sub}
+              />
+            ))}
+          </View>
         </StepSlide>
 
         <StepSlide
           back={back}
           canContinue
-          compact
           index={9}
           next={next}
-          title="A coach that reads your body."
-          subtitle="Open chat. The coach already sees what's ready, what's still recovering, and what to hit next."
+          title="How many days per week?"
+          subtitle="We'll shape your training week around this."
           width={width}
         >
-          <CoachRecoveryPreview />
+          <View style={styles.optionList}>
+            {dayOptions.map((option) => (
+              <OptionRow
+                key={option}
+                active={daysPerWeek === option}
+                label={`${option} days`}
+                onPress={() => {
+                  setDaysPerWeek(option);
+                  next();
+                }}
+                sub={daysPerWeekSub(option)}
+                weekDots={option}
+              />
+            ))}
+          </View>
         </StepSlide>
 
         <View style={[styles.slide, { width }]}>
