@@ -29,6 +29,9 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
+const MODAL_FIELD =
+  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
+
 const COACHES = [
   {
     name: "Jacob",
@@ -995,66 +998,37 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-6 backdrop-blur-xl"
-      style={{ background: "rgba(3,2,4,.6)" }}
+      className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-6"
+      style={{ background: "rgba(3,2,4,.72)" }}
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[520px]"
+        className="relative w-full max-w-[440px]"
       >
-        {/* orbiting conic glow */}
-        <div
-          aria-hidden
-          className="fo-2o1-spin-slow pointer-events-none absolute left-1/2 top-1/2 z-0 h-[135%] w-[135%] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-50"
-          style={{
-            background:
-              "conic-gradient(from 0deg, transparent 0deg, rgba(255,90,20,.5) 60deg, transparent 140deg, transparent 230deg, rgba(255,138,76,.35) 300deg, transparent 360deg)",
-            filter: "blur(46px)",
-          }}
-        />
-
-        <div
-          className="fo-2o1-modal-in relative z-[1] max-h-[min(92vh,820px)] overflow-y-auto rounded-[26px] p-[clamp(26px,5vw,38px)]"
-          style={{
-            border: "1px solid rgba(255,255,255,.14)",
-            background:
-              "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
-            backdropFilter: "blur(40px) saturate(185%)",
-            WebkitBackdropFilter: "blur(40px) saturate(185%)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,.12), 0 50px 110px -34px rgba(0,0,0,.9)",
-          }}
-        >
+        <div className="relative max-h-[min(92vh,720px)] overflow-y-auto rounded-t-[24px] border border-white/10 bg-[#0e0c0d] p-6 shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[24px] sm:p-8">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute right-4 top-4 flex h-[34px] w-[34px] items-center justify-center rounded-full text-base text-[#a1a1aa] transition hover:bg-white/[0.12] hover:text-white"
-            style={{ background: "rgba(255,255,255,.06)" }}
+            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#71717a] transition hover:bg-white/8 hover:text-white"
           >
             ✕
           </button>
 
           {step === "checkout" && session ? (
             <div className="text-left">
-              <div className="text-center text-[#ff8a4c]">
-                <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
-                  $0 today
-                </span>
-              </div>
               <h2
-                className="mt-[11px] text-center text-[clamp(22px,5vw,28px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
+                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                Save your card to apply
+                Save your card
               </h2>
-              <p className="mt-[9px] text-center text-sm leading-relaxed text-[#a1a1aa]">
-                Your card secures your spot. You won&apos;t be charged until you
-                commit after approval.
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                $0 today. You won&apos;t be charged until you commit after approval.
               </p>
-              <div className="mt-[22px]">
+              <div className="mt-6">
                 <CoachingCheckoutForm
                   clientSecret={session.clientSecret}
                   publishableKey={session.publishableKey}
@@ -1072,37 +1046,31 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   setStep("contact");
                   setSession(null);
                 }}
-                className="mt-4 w-full text-center text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+                className="mt-5 w-full text-center text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
               >
-                ← Back to contact info
+                Back
               </button>
             </div>
           ) : (
-            <form onSubmit={onContactSubmit} className="text-center">
-              <div className="text-center text-[#ff8a4c]">
-                <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
-                  Card on file · $0 today
-                </span>
-              </div>
+            <form onSubmit={onContactSubmit} className="text-left">
               <h2
-                className="mt-[11px] text-[clamp(24px,6vw,31px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
+                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
                 Apply for 2:1 Coaching
               </h2>
-              <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
-                Add your details, then save a card to apply. No charge today. We&apos;ll
-                text and email you when your spot opens.
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                $0 today. We&apos;ll text and email you when your spot opens.
               </p>
 
-              <div className="mt-[22px] grid gap-3">
+              <div className="mt-6 grid gap-2.5">
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Your name"
+                  placeholder="Name"
                   autoComplete="name"
                   required
-                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                  className={MODAL_FIELD}
                 />
                 <input
                   value={email}
@@ -1110,9 +1078,9 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   type="email"
                   inputMode="email"
                   autoComplete="email"
-                  placeholder="Email address"
+                  placeholder="Email"
                   required
-                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                  className={MODAL_FIELD}
                 />
                 <div className="flex gap-2">
                   <button
@@ -1120,65 +1088,44 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                     onClick={() => setCountryOpen(true)}
                     aria-haspopup="dialog"
                     aria-label={`Country: ${country.name} (+${country.dial})`}
-                    className="flex h-[54px] shrink-0 items-center gap-1.5 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[14px] text-[15px] text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary"
+                    className="flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary/60"
                   >
-                    <span className="text-[17px] leading-none">
-                      {country.flag}
-                    </span>
-                    <span className="font-medium">+{country.dial}</span>
-                    <span aria-hidden className="text-[9px] text-[#a1a1aa]">
-                      ▼
-                    </span>
+                    <span className="text-base leading-none">{country.flag}</span>
+                    <span className="font-medium tabular-nums">+{country.dial}</span>
                   </button>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     inputMode="tel"
                     autoComplete="tel"
-                    placeholder="Phone number"
+                    placeholder="Phone"
                     required
-                    className="h-[54px] w-full flex-1 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                    className={`${MODAL_FIELD} flex-1`}
                   />
                 </div>
               </div>
 
               {error ? (
-                <p className="mt-[11px] text-[13px] text-red-400">{error}</p>
+                <p className="mt-3 text-[13px] text-red-400">{error}</p>
               ) : null}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-70"
-                style={{
-                  fontFamily: "var(--font-sans)",
-                  background: "#ff5a14",
-                  boxShadow: "0 16px 44px -12px rgba(255,90,20,.85)",
-                }}
+                className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
               >
-                <span
-                  aria-hidden
-                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
-                />
-                <span className="relative z-[1] flex items-center gap-2">
-                  {loading ? (
-                    <>
-                      <Loader2 size={18} className="animate-spin" />
-                      Preparing…
-                    </>
-                  ) : (
-                    "Continue to save card"
-                  )}
-                </span>
+                {loading ? (
+                  <>
+                    <Loader2 size={17} className="animate-spin" />
+                    Preparing…
+                  </>
+                ) : (
+                  "Continue"
+                )}
               </button>
 
-              <p className="mt-[14px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#a1a1aa]">
-                🔒 Card on file · $0 today · $100 deposit only if you commit
-                after approval.
-              </p>
-              <p className="mt-[6px] text-[11.5px] leading-relaxed text-[#71717a]">
-                We&apos;ll text and email you when your spot opens. Reply STOP
-                anytime.
+              <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
+                $100 deposit only if you commit after approval.
               </p>
             </form>
           )}
