@@ -198,6 +198,12 @@ function normalizeApiErrorMessage(message: string): string {
   if (message === "chat_unavailable") {
     return "Messaging isn't available right now. Check-ins and live calls still work.";
   }
+  if (message === "invalid_code") {
+    return "That code wasn't found. Use the code from your payment receipt email, or email support@fitfo.app.";
+  }
+  if (message === "code_already_claimed") {
+    return "This code was already used on another account. Email support@fitfo.app if that's not right.";
+  }
   return message;
 }
 

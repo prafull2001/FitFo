@@ -17,6 +17,15 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
+# FitFo wordmark (navy + orange icon) — same asset as apps/mobile/assets/Fitfo-VectorTrace-1024.png,
+# served from the marketing site. Canonical www URL so email clients don't follow redirects.
+_LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
+_LOGO_IMG = (
+    f'<img src="{_LOGO_URL}" width="96" alt=" FitFo"'
+    ' style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;'
+    'height:auto;width:96px;" />'
+)
+
 
 def _money(cents: int, currency: str) -> str:
     amount = (cents or 0) / 100
@@ -102,7 +111,10 @@ def _build_html(
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
              style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td style="padding:32px 32px 0 32px;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
           <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
                     text-transform:uppercase;color:#ff5a14;">Payment confirmed</p>
           <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
@@ -127,7 +139,14 @@ def _build_html(
         {code_block}
         {cta_block}
 
-        <tr><td style="padding:28px 32px 32px 32px;">
+        <tr><td style="padding:28px 32px 12px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
+            <strong style="color:#374151;">Need to cancel?</strong> Email
+            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
+            and we'll take care of it for you.
+          </p>
+        </td></tr>
+        <tr><td style="padding:0 32px 32px 32px;">
           <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
             Questions about your coaching? Just reply to this email and it'll reach {coach}.
             This receipt was sent by FitFo on behalf of your coach.
@@ -246,7 +265,10 @@ def send_reservation_confirmation(
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
              style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td style="padding:32px 32px 0 32px;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
           <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
                     text-transform:uppercase;color:#ff5a14;">Spot reserved</p>
           <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
@@ -267,9 +289,16 @@ def send_reservation_confirmation(
             <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;">support@fitfo.app</a>.
           </p>
         </td></tr>
-        <tr><td style="padding:28px 32px 32px 32px;">
+        <tr><td style="padding:28px 32px 12px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
+            <strong style="color:#374151;">Need to cancel before launch?</strong> Email
+            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
+            and we'll cancel your reservation — no charge.
+          </p>
+        </td></tr>
+        <tr><td style="padding:0 32px 32px 32px;">
           <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Need to change anything? Just reply to this email and it'll reach {coach_esc}.
+            Questions? Just reply to this email and it'll reach {coach_esc}.
             Sent by FitFo on behalf of your coach.
           </p>
         </td></tr>
