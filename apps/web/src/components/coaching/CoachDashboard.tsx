@@ -41,6 +41,7 @@ import {
   fetchCoachLiveChat,
   fetchCoachLiveSessions,
   fetchCoachProfile,
+  deletePresaleLead,
   fetchMyPresale,
   fetchMyStorefrontDuo,
   fetchPublicCoaches,
@@ -73,6 +74,7 @@ import {
   type CoachPublicProfileData,
   type CoachProfile,
   type CohortClient,
+  type CohortLead,
   type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
@@ -92,6 +94,10 @@ type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settin
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
+}
+
+function leadLabel(l: CohortLead): string {
+  return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
 function relativeTime(iso: string | null | undefined): string {
@@ -191,6 +197,17 @@ export function CoachDashboard() {
       `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(q),
     );
   }, [overview?.clients, search]);
+
+  const filteredLeads = useMemo(() => {
+    const list = overview?.leads ?? [];
+    if (!search.trim()) return list;
+    const q = search.trim().toLowerCase();
+    return list.filter((l) =>
+      `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [overview?.leads, search]);
+
+  const rosterCount = (overview?.clients.length ?? 0) + (overview?.leads.length ?? 0);
 
   const linkedProfileIds = useMemo(() => {
     const ids = new Set<string>();
@@ -299,7 +316,7 @@ export function CoachDashboard() {
 
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "clients", label: "Clients", icon: Users, count: overview?.clients.length },
+    { key: "clients", label: "Clients", icon: Users, count: rosterCount },
     { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
@@ -424,7 +441,7 @@ export function CoachDashboard() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search clients"
+                    placeholder="Search clients & leads"
                     className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
                   />
                 </div>
@@ -496,7 +513,11 @@ export function CoachDashboard() {
                     Add client
                   </button>
                 </div>
-                <ClientsTable clients={filteredClients} onPick={setSelected} />
+                <ClientsTable
+                  clients={filteredClients}
+                  leads={filteredLeads}
+                  onPick={setSelected}
+                />
               </div>
             ) : view === "programs" ? (
               <ProgramsPanel clients={overview.clients} />
@@ -673,11 +694,15 @@ function NotificationsBell({
 
 function ClientsTable({
   clients,
+  leads,
   onPick,
 }: {
   clients: CohortClient[];
+  leads: CohortLead[];
   onPick: (c: CohortClient) => void;
 }) {
+  const hasRows = clients.length > 0 || leads.length > 0;
+
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
       <div className="max-h-[calc(100vh-12rem)] overflow-auto">
@@ -694,6 +719,34 @@ function ClientsTable({
             </tr>
           </thead>
           <tbody>
+            {leads.map((l) => {
+              const name = leadLabel(l);
+              return (
+                <tr
+                  key={`lead-${l.id}`}
+                  className="border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/40"
+                >
+                  <td className="px-5 py-3">
+                    <span className="font-medium text-text-primary">{name}</span>
+                    {l.phone ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
+                    ) : null}
+                  </td>
+                  <td className="px-5 py-3 text-text-secondary">Presale</td>
+                  <td className="px-5 py-3">
+                    <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-300">
+                      Lead
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-text-secondary">
+                    {relativeTime(l.created_at)}
+                  </td>
+                  <td className="px-5 py-3 text-text-muted">—</td>
+                  <td className="px-5 py-3 text-text-muted">—</td>
+                  <td className="px-5 py-3 text-text-muted">—</td>
+                </tr>
+              );
+            })}
             {clients.map((c) => (
               <tr
                 key={c.id}
@@ -724,10 +777,10 @@ function ClientsTable({
                 </td>
               </tr>
             ))}
-            {clients.length === 0 ? (
+            {!hasRows ? (
               <tr>
                 <td colSpan={7} className="px-5 py-12 text-center text-text-muted">
-                  No clients found.
+                  No clients or leads found.
                 </td>
               </tr>
             ) : null}
@@ -2908,6 +2961,7 @@ function CoachPresalePanel({
   const [error, setError] = useState<string | null>(null);
   const [launchInput, setLaunchInput] = useState("");
   const [copied, setCopied] = useState(false);
+  const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -2972,6 +3026,25 @@ function CoachPresalePanel({
       setTimeout(() => setCopied(false), 1500);
     } catch {
       /* clipboard blocked — no-op */
+    }
+  };
+
+  const removeLead = async (leadId: string, name: string | null) => {
+    const label = name?.trim() || "this person";
+    if (!window.confirm(`Remove ${label} from your leads list?`)) return;
+    setDeletingLeadId(leadId);
+    setError(null);
+    try {
+      await deletePresaleLead(leadId);
+      setData((current) => {
+        if (!current) return current;
+        const leads = current.leads.filter((l) => l.id !== leadId);
+        return { ...current, leads, total: leads.length };
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove lead.");
+    } finally {
+      setDeletingLeadId(null);
     }
   };
 
@@ -3078,6 +3151,9 @@ function CoachPresalePanel({
                   <th className="px-3 py-2 font-medium">Name</th>
                   <th className="px-3 py-2 font-medium">Phone</th>
                   <th className="px-3 py-2 font-medium">Joined</th>
+                  <th className="px-3 py-2 font-medium">
+                    <span className="sr-only">Remove</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-soft">
@@ -3089,6 +3165,17 @@ function CoachPresalePanel({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-text-muted">
                       {relativeTime(l.created_at)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void removeLead(l.id, l.name)}
+                        disabled={deletingLeadId === l.id || busy}
+                        aria-label={`Remove ${l.name || l.phone}`}
+                        className="inline-flex rounded-lg p-1.5 text-text-muted transition hover:bg-surface-muted hover:text-red-400 disabled:opacity-50"
+                      >
+                        <X size={14} />
+                      </button>
                     </td>
                   </tr>
                 ))}

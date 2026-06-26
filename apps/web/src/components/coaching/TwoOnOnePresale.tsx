@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -13,11 +15,22 @@ import {
   type ReactNode,
 } from "react";
 
-import { join2on1Presale } from "@/lib/coachingApi";
+import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import {
+  fetch2on1PresaleStats,
+  fetchCheckoutStatus,
+  join2on1Presale,
+  start2on1PresaleCheckout,
+  CoachingApiError,
+  type TwoOnOnePresaleStats,
+} from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
+
+const MODAL_FIELD =
+  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
 
 const COACHES = [
   {
@@ -65,22 +78,92 @@ const AUDIENCE = [
 // after I sign up?" question answered right on the page.
 const STEPS = [
   {
-    title: "Apply free",
-    body: "Add your name and number. Takes 30 seconds.",
+    title: "Apply with your card",
+    body: "Name, phone, email, and card on file. $0 charged today.",
   },
   {
     title: "Get approved",
-    body: "We text you when a spot opens.",
+    body: "We text and email you when a spot opens.",
   },
   {
     title: "Start training",
-    body: "Pay the $100 deposit and start with both coaches.",
+    body: "Pay the $100 deposit only if you commit after approval.",
   },
 ] as const;
 
-// Country dialing codes for the presale phone field. We submit E.164
-// (+<dial><number>) so SMS works for international signups, not just US.
 type Country = { code: string; name: string; dial: string; flag: string };
+
+function buildE164Phone(raw: string, country: Country): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("+")) {
+    const digits = trimmed.slice(1).replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("11")) {
+      return `+1${digits.slice(2)}`;
+    }
+    return `+${digits}`;
+  }
+  if (/^00\d/.test(trimmed.replace(/[\s-]/g, ""))) {
+    const digits = trimmed.replace(/\D/g, "").replace(/^00/, "");
+    if (digits.length === 12 && digits.startsWith("11")) {
+      return `+1${digits.slice(2)}`;
+    }
+    return `+${digits}`;
+  }
+  let digits = trimmed.replace(/\D/g, "");
+  const dial = country.dial;
+  if (dial && digits.startsWith(dial) && digits.length > dial.length + 6) {
+    digits = digits.slice(dial.length);
+  }
+  if (dial === "1" && digits.length === 11 && digits.startsWith("1")) {
+    digits = digits.slice(1);
+  }
+  const combined = `${dial}${digits}`;
+  if (combined.length === 12 && combined.startsWith("11")) {
+    return `+1${combined.slice(2)}`;
+  }
+  return `+${combined}`;
+}
+
+function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
+  if (!stats) return null;
+  const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
+  return (
+    <div className="fo-2o1-rise w-full max-w-[280px]" style={{ animationDelay: "0.14s" }}>
+      <div
+        className="rounded-2xl px-5 py-4 text-center"
+        style={{
+          border: "1px solid rgba(255,255,255,.08)",
+          background: "rgba(255,255,255,.03)",
+        }}
+      >
+        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71717a]">
+          {stats.full ? "All spots claimed" : "Spots claimed"}
+        </p>
+        <div className="mt-2 flex items-baseline justify-center gap-1">
+          <span
+            className="text-[26px] font-bold tabular-nums tracking-[-0.02em] text-[#f5f5f4]"
+            style={{ fontFamily: DISPLAY_FONT }}
+          >
+            {stats.count}
+          </span>
+          <span className="text-[13px] font-medium text-[#52525b]">/ {stats.max}</span>
+        </div>
+        <div
+          className="mt-3 h-[3px] w-full overflow-hidden rounded-full"
+          style={{ background: "rgba(255,255,255,.06)" }}
+        >
+          <div
+            className="h-full rounded-full bg-[#ff5a14] transition-all duration-700"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Country dialing codes for the presale phone field.
+// (+<dial><number>) so SMS works for international signups, not just US.
 const COUNTRIES: Country[] = [
   // Pinned common markets first; the rest are a full A–Z list so signups work
   // worldwide (search filters by name or dial code).
@@ -323,7 +406,7 @@ function StepItem({
   return (
     <li
       ref={ref}
-      className={`fo-reveal relative flex gap-4 pb-7 last:pb-0${inView ? " is-in" : ""}`}
+      className={`fo-reveal relative flex gap-4 pb-8 last:pb-0${inView ? " is-in" : ""}`}
       style={{ transitionDelay: `${index * 0.1}s` }}
     >
       <span
@@ -352,7 +435,44 @@ export function TwoOnOnePresale({
    *  (and filter) once there are multiple coach pairs. */
   source?: string;
 } = {}) {
+  const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
+  const [stats, setStats] = useState<TwoOnOnePresaleStats | null>(null);
+  const [appliedSuccess, setAppliedSuccess] = useState(false);
+
+  const refreshStats = useCallback(() => {
+    fetch2on1PresaleStats()
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, []);
+
+  useEffect(() => {
+    refreshStats();
+  }, [refreshStats]);
+
+  useEffect(() => {
+    if (searchParams.get("applied") !== "1") return;
+    setAppliedSuccess(true);
+    refreshStats();
+    const sessionId = searchParams.get("session_id");
+    const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
+    window.history.replaceState({}, "", `/coaching/${slug}`);
+
+    if (!sessionId) return;
+    void (async () => {
+      try {
+        await fetchCheckoutStatus(sessionId);
+      } catch {
+        // Best-effort — webhook may still fulfill; retry once after a short delay.
+        await new Promise((r) => setTimeout(r, 1500));
+        try {
+          await fetchCheckoutStatus(sessionId);
+        } catch {
+          /* ignore */
+        }
+      }
+    })();
+  }, [searchParams, refreshStats, source]);
 
   // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)
   // closes it; both share the `source` so PostHog can split by offer page.
@@ -360,8 +480,13 @@ export function TwoOnOnePresale({
     track("presale_viewed", { handle: source, source, offer: "2on1" });
   }, [source]);
 
-  const openModal = useCallback(() => setModalOpen(true), []);
+  const openModal = useCallback(() => {
+    if (stats?.full) return;
+    setModalOpen(true);
+  }, [stats?.full]);
   const closeModal = useCallback(() => setModalOpen(false), []);
+
+  const presaleFull = Boolean(stats?.full);
 
   // Esc closes the modal; lock background scroll while it's open.
   useEffect(() => {
@@ -411,7 +536,7 @@ export function TwoOnOnePresale({
 
       {/* NAV: centered logo */}
       <header className="absolute inset-x-0 top-0 z-30">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-8 py-6">
+        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-6 py-5 sm:px-8">
           <Link
             href="/coaching"
             aria-label="FitFo coaching home"
@@ -440,41 +565,49 @@ export function TwoOnOnePresale({
         </div>
       </header>
 
-      {/* HERO */}
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-[1080px] flex-col items-center justify-center px-6 pb-[64px] pt-[68px] text-center">
-        <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
-          <span
-            className="h-2 w-2 rounded-full bg-[#ff6a2c]"
-            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-          />
-          Presale now open
-        </span>
+      <div className="relative z-10 mx-auto w-full max-w-[640px] px-5 pb-40 pt-[72px] sm:px-6 sm:pt-20">
+        {/* HERO */}
+        <section className="flex flex-col items-center text-center">
+          <div className="flex flex-col items-center gap-4">
+            <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
+              <span
+                className="h-2 w-2 rounded-full bg-[#ff6a2c]"
+                style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+              />
+              Presale now open
+            </span>
+            <SpotsCounter stats={stats} />
+          </div>
 
-        <h1
-          className="fo-2o1-rise mt-3 text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.02] tracking-[-0.03em] text-[#f7f6f5]"
-          style={{ fontFamily: DISPLAY_FONT, animationDelay: "0.06s" }}
-        >
-          <span className="block">Two coaches.</span>
-          <span className="fo-2o1-gradient-text block pb-[0.08em]">
-            One mission: you.
-          </span>
-        </h1>
+          <div
+            className="fo-2o1-rise mt-8 flex w-full flex-col items-center gap-4 sm:mt-10"
+            style={{ animationDelay: "0.06s" }}
+          >
+            <h1
+              className="text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#f7f6f5]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              <span className="block">Two coaches.</span>
+              <span className="fo-2o1-gradient-text mt-1 block pb-[0.08em] sm:mt-1.5">
+                One mission: you.
+              </span>
+            </h1>
+            <p
+              className="max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
+              style={{ animationDelay: "0.12s", textWrap: "pretty" }}
+            >
+              <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
+              <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
+              your training plan, review your progress, and keep you accountable
+              every week.
+            </p>
+          </div>
 
-        <p
-          className="fo-2o1-rise mt-5 max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
-          style={{ animationDelay: "0.12s", textWrap: "pretty" }}
-        >
-          <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
-          <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
-          your training plan, review your progress, and keep you accountable
-          every week.
-        </p>
-
-        {/* duo composition */}
-        <div
-          className="fo-2o1-rise relative mt-[34px] flex items-center justify-center gap-[clamp(12px,2vw,28px)]"
-          style={{ animationDelay: "0.18s" }}
-        >
+          {/* duo composition */}
+          <div
+            className="fo-2o1-rise relative mt-10 flex items-center justify-center gap-[clamp(12px,2vw,28px)] sm:mt-12"
+            style={{ animationDelay: "0.18s" }}
+          >
           <span
             aria-hidden
             className="absolute left-1/2 top-1/2 z-0 h-[130%] w-[118%] -translate-x-1/2 -translate-y-1/2 rounded-full"
@@ -523,29 +656,27 @@ export function TwoOnOnePresale({
               +
             </span>
           </div>
-        </div>
+          </div>
 
-        {/* more coaches coming */}
-        <div
-          className="fo-2o1-pulse mt-[30px] inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]"
-        >
-          <span
-            className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
-            style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-          />
-          <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
-          <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
-        </div>
+          <div className="fo-2o1-pulse mt-8 inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
+              style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+            />
+            <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
+            <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
+          </div>
+        </section>
 
         {/* what you get */}
-        <div
-          className="fo-2o1-rise mt-[34px] w-full max-w-[440px] rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-[clamp(20px,4vw,26px)] text-left"
+        <section
+          className="fo-2o1-rise mt-16 w-full rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-5 text-left sm:mt-20 sm:p-6"
           style={{ animationDelay: "0.24s" }}
         >
-          <p className="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
+          <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
             What you get
           </p>
-          <ul className="grid gap-3">
+          <ul className="grid gap-3.5">
             {INCLUDED.map((item) => (
               <li
                 key={item}
@@ -562,25 +693,23 @@ export function TwoOnOnePresale({
               </li>
             ))}
           </ul>
-        </div>
-      </main>
+        </section>
 
-      {/* HOW IT WORKS + WHAT HAPPENS NEXT */}
-      <section className="relative z-10 mx-auto w-full max-w-[640px] px-6 pb-[180px]">
-        <Reveal className="text-center">
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-            How it works
-          </p>
-          <h2
-            className="mt-2 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-            style={{ fontFamily: DISPLAY_FONT }}
-          >
-            Three steps to start
-          </h2>
-        </Reveal>
+        {/* HOW IT WORKS */}
+        <section className="mt-16 sm:mt-20">
+          <Reveal className="text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+              How it works
+            </p>
+            <h2
+              className="mt-3 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              Three steps to start
+            </h2>
+          </Reveal>
 
-        {/* steps — connected timeline */}
-        <ol className="relative mx-auto mt-9 max-w-[420px]">
+          <ol className="relative mx-auto mt-10 max-w-[420px]">
           <span
             aria-hidden
             className="absolute bottom-[28px] left-[19px] top-[14px] w-px"
@@ -592,63 +721,65 @@ export function TwoOnOnePresale({
           {STEPS.map((step, i) => (
             <StepItem key={step.title} step={step} index={i} />
           ))}
-        </ol>
+          </ol>
 
-        {/* deposit — highlighted gradient callout */}
-        <Reveal delay={0.05}>
-          <div
-            className="relative mt-12 overflow-hidden rounded-[22px] p-[clamp(22px,4vw,30px)] text-center"
-            style={{
-              border: "1px solid rgba(255,138,76,.3)",
-              background:
-                "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
-              boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
-            }}
-          >
-            <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-              🔒 The deposit
-            </span>
-            <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15.5px,2.2vw,18px)] font-semibold leading-snug text-[#f5f5f4]">
-              Free to apply. Pay the{" "}
-              <span className="text-[#ff8a4c]">$100 deposit</span> only if you
-              commit. It goes toward coaching.
-            </p>
-          </div>
-        </Reveal>
-
-        {/* who it's for — animated horizontal marquee */}
-        <Reveal delay={0.05} className="mt-10">
-          <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
-            Who it&apos;s for
-          </p>
-          <div
-            className="fo-marquee group relative mt-4 overflow-hidden"
-            style={{
-              maskImage:
-                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-              WebkitMaskImage:
-                "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-            }}
-          >
-            <div className="fo-marquee-track flex w-max">
-              {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
-                <span
-                  key={`${tag}-${i}`}
-                  className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
-                >
-                  {tag}
-                </span>
-              ))}
+          <Reveal delay={0.05} className="mt-12">
+            <div
+              className="relative overflow-hidden rounded-[22px] p-6 text-center sm:p-7"
+              style={{
+                border: "1px solid rgba(255,138,76,.3)",
+                background:
+                  "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
+                boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
+              }}
+            >
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
+                🔒 Card on file
+              </span>
+              <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15px,2.2vw,17px)] font-semibold leading-snug text-[#f5f5f4]">
+                Save your card to apply.{" "}
+                <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
+                <span className="text-[#ff8a4c]">$100 deposit</span> only if you
+                commit after approval.
+              </p>
             </div>
-          </div>
-        </Reveal>
+          </Reveal>
 
-        <Reveal delay={0.05}>
-          <p className="mt-10 text-center font-bold text-[12.5px] text-[#ffffff]">
-            Spots are limited.
-          </p>
-        </Reveal>
-      </section>
+          <Reveal delay={0.05} className="mt-12">
+            <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
+              Who it&apos;s for
+            </p>
+            <div
+              className="fo-marquee group relative mt-4 overflow-hidden"
+              style={{
+                maskImage:
+                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+                WebkitMaskImage:
+                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
+              }}
+            >
+              <div className="fo-marquee-track flex w-max">
+                {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
+                  <span
+                    key={`${tag}-${i}`}
+                    className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </Reveal>
+
+          <Reveal delay={0.05}>
+            <p className="mt-12 text-center font-bold text-[12.5px] text-[#ffffff]">
+              {presaleFull
+                ? "All 200 spots are claimed. Join the waitlist by applying anyway."
+                : "Spots are limited to 200 founding members."}
+            </p>
+          </Reveal>
+        </section>
+      </div>
 
       {/* sticky CTA bar — frosted glass */}
       <div
@@ -667,7 +798,8 @@ export function TwoOnOnePresale({
           <button
             type="button"
             onClick={openModal}
-            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px]"
+            disabled={presaleFull}
+            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px] disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               fontFamily: "var(--font-sans)",
               background: "#ff5a14",
@@ -681,12 +813,33 @@ export function TwoOnOnePresale({
             <span className="relative z-[1]">Apply for 2:1 Coaching</span>
           </button>
           <p className="text-center text-[12px] leading-relaxed text-[#a1a1aa]">
-            Free to apply.{" "}
-            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span>{" "}
-            only if you commit after approval.
+            Card on file · <span className="font-semibold text-[#e7e5e4]">$0 today</span>.
+            {" "}
+            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span> only
+            if you commit after approval.
           </p>
         </div>
       </div>
+
+      {appliedSuccess ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-6 backdrop-blur-xl"
+          style={{ background: "rgba(3,2,4,.72)" }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="relative w-full max-w-[460px] rounded-[26px] p-[clamp(26px,5vw,38px)]"
+            style={{
+              border: "1px solid rgba(255,255,255,.14)",
+              background:
+                "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
+            }}
+          >
+            <Confirmation onDone={() => setAppliedSuccess(false)} />
+          </div>
+        </div>
+      ) : null}
 
       {modalOpen ? <PresaleModal onClose={closeModal} source={source} /> : null}
     </div>
@@ -772,123 +925,164 @@ function CoachCard({
 
 function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
+  const [step, setStep] = useState<"contact" | "checkout">("contact");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [e164Phone, setE164Phone] = useState("");
+  const [session, setSession] = useState<{
+    clientSecret: string;
+    publishableKey: string;
+  } | null>(null);
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
 
-  async function onSubmit(e: FormEvent) {
+  async function onContactSubmit(e: FormEvent) {
     e.preventDefault();
-    const raw = phone.trim();
-    // Build E.164. If the user typed their own international prefix ("+" or
-    // "00"), respect it so people whose country isn't in our list can still
-    // sign up. Otherwise prepend the selected country's dial code.
-    let e164: string;
-    if (raw.startsWith("+")) {
-      e164 = `+${raw.slice(1).replace(/\D/g, "")}`;
-    } else if (/^00\d/.test(raw.replace(/[\s-]/g, ""))) {
-      e164 = `+${raw.replace(/\D/g, "").replace(/^00/, "")}`;
-    } else {
-      e164 = `+${country.dial}${raw.replace(/\D/g, "")}`;
-    }
+    const e164 = buildE164Phone(phone, country);
     const totalDigits = e164.replace(/\D/g, "");
     if (totalDigits.length < 8 || totalDigits.length > 15) {
       setError("Enter a valid phone number with area code.");
       return;
     }
-    setStatus("loading");
+    const trimmedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Enter a valid email so we can confirm your application.");
+      return;
+    }
+    setLoading(true);
     setError(null);
     try {
-      await join2on1Presale({
+      const checkout = await start2on1PresaleCheckout({
         name: name.trim() || undefined,
         phone: e164,
+        email: trimmedEmail,
         source,
       });
-      track("presale_phone_submitted", { handle: source, source, offer: "2on1" });
-      setStatus("done");
-    } catch {
-      setError("Something went wrong. Try again.");
-      setStatus("idle");
+      setE164Phone(e164);
+      setSession({
+        clientSecret: checkout.client_secret,
+        publishableKey: checkout.publishable_key,
+      });
+      setStep("checkout");
+      // Best-effort lead + SMS; card save also stamps the row via webhook.
+      void join2on1Presale({
+        name: name.trim() || undefined,
+        phone: e164,
+        email: trimmedEmail,
+        source,
+      })
+        .then(() => {
+          track("presale_phone_submitted", {
+            handle: source,
+            source,
+            offer: "2on1",
+          });
+        })
+        .catch(() => {});
+    } catch (err) {
+      const msg =
+        err instanceof CoachingApiError && err.code === "presale_full"
+          ? "All 200 spots are claimed."
+          : err instanceof CoachingApiError
+            ? err.message
+            : "Something went wrong. Try again.";
+      setError(msg);
+    } finally {
+      setLoading(false);
     }
   }
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-6 backdrop-blur-xl"
-      style={{ background: "rgba(3,2,4,.6)" }}
+      className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-6"
+      style={{ background: "rgba(3,2,4,.72)" }}
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[460px]"
+        className="relative w-full max-w-[440px]"
       >
-        {/* orbiting conic glow */}
-        <div
-          aria-hidden
-          className="fo-2o1-spin-slow pointer-events-none absolute left-1/2 top-1/2 z-0 h-[135%] w-[135%] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-50"
-          style={{
-            background:
-              "conic-gradient(from 0deg, transparent 0deg, rgba(255,90,20,.5) 60deg, transparent 140deg, transparent 230deg, rgba(255,138,76,.35) 300deg, transparent 360deg)",
-            filter: "blur(46px)",
-          }}
-        />
-
-        <div
-          className="fo-2o1-modal-in relative z-[1] overflow-hidden rounded-[26px] p-[clamp(26px,5vw,38px)]"
-          style={{
-            border: "1px solid rgba(255,255,255,.14)",
-            background:
-              "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
-            backdropFilter: "blur(40px) saturate(185%)",
-            WebkitBackdropFilter: "blur(40px) saturate(185%)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,.12), 0 50px 110px -34px rgba(0,0,0,.9)",
-          }}
-        >
+        <div className="relative max-h-[min(92vh,720px)] overflow-y-auto rounded-t-[24px] border border-white/10 bg-[#0e0c0d] p-6 shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[24px] sm:p-8">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute right-4 top-4 flex h-[34px] w-[34px] items-center justify-center rounded-full text-base text-[#a1a1aa] transition hover:bg-white/[0.12] hover:text-white"
-            style={{ background: "rgba(255,255,255,.06)" }}
+            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#71717a] transition hover:bg-white/8 hover:text-white"
           >
             ✕
           </button>
 
-          {status === "done" ? (
-            <Confirmation onDone={onClose} />
-          ) : (
-            <form onSubmit={onSubmit} className="text-center">
-              <div className="flex items-center justify-center gap-2 text-[#ff8a4c]">
-                <span className="text-sm">✦</span>
-                <span className="text-[11.5px] font-bold uppercase tracking-[0.16em]">
-                  Free to apply
-                </span>
-              </div>
+          {step === "checkout" && session ? (
+            <div className="text-left">
               <h2
-                className="mt-[11px] text-[clamp(24px,6vw,31px)] font-bold leading-[1.05] tracking-[-0.02em] text-[#f5f5f4]"
+                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Save your card
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                $0 today. You won&apos;t be charged until you commit after approval.
+              </p>
+              <div className="mt-6">
+                <CoachingCheckoutForm
+                  clientSecret={session.clientSecret}
+                  publishableKey={session.publishableKey}
+                  handle={source}
+                  presaleReserve={{
+                    name,
+                    phone: e164Phone,
+                    email: email.trim(),
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("contact");
+                  setSession(null);
+                }}
+                className="mt-5 w-full text-center text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+              >
+                Back
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={onContactSubmit} className="text-left">
+              <h2
+                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
                 Apply for 2:1 Coaching
               </h2>
-              <p className="mt-[9px] text-sm leading-relaxed text-[#a1a1aa]">
-                Add your name and number to apply. It&apos;s free — we&apos;ll
-                text you the moment your spot opens.
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                $0 today. We&apos;ll text and email you when your spot opens.
               </p>
 
-              <div className="mt-[22px] grid gap-3">
+              <div className="mt-6 grid gap-2.5">
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Your name"
+                  placeholder="Name"
                   autoComplete="name"
-                  className="h-[54px] w-full rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-center text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                  required
+                  className={MODAL_FIELD}
+                />
+                <input
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="Email"
+                  required
+                  className={MODAL_FIELD}
                 />
                 <div className="flex gap-2">
                   <button
@@ -896,56 +1090,44 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                     onClick={() => setCountryOpen(true)}
                     aria-haspopup="dialog"
                     aria-label={`Country: ${country.name} (+${country.dial})`}
-                    className="flex h-[54px] shrink-0 items-center gap-1.5 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[14px] text-[15px] text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary"
+                    className="flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-[#f5f5f4] outline-none transition hover:bg-white/[0.06] focus:border-primary/60"
                   >
-                    <span className="text-[17px] leading-none">
-                      {country.flag}
-                    </span>
-                    <span className="font-medium">+{country.dial}</span>
-                    <span aria-hidden className="text-[9px] text-[#a1a1aa]">
-                      ▼
-                    </span>
+                    <span className="text-base leading-none">{country.flag}</span>
+                    <span className="font-medium tabular-nums">+{country.dial}</span>
                   </button>
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     inputMode="tel"
                     autoComplete="tel"
-                    placeholder="Phone number"
-                    className="h-[54px] w-full flex-1 rounded-[14px] border border-white/[0.12] bg-white/[0.03] px-[18px] text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary focus:bg-white/[0.06]"
+                    placeholder="Phone"
+                    required
+                    className={`${MODAL_FIELD} flex-1`}
                   />
                 </div>
               </div>
 
               {error ? (
-                <p className="mt-[11px] text-[13px] text-red-400">{error}</p>
+                <p className="mt-3 text-[13px] text-red-400">{error}</p>
               ) : null}
 
               <button
                 type="submit"
-                disabled={status === "loading"}
-                className="cta-lift group relative mt-[18px] flex h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-full text-base font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-70"
-                style={{
-                  fontFamily: "var(--font-sans)",
-                  background: "#ff5a14",
-                  boxShadow: "0 16px 44px -12px rgba(255,90,20,.85)",
-                }}
+                disabled={loading}
+                className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
               >
-                <span
-                  aria-hidden
-                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
-                />
-                <span className="relative z-[1]">
-                  {status === "loading" ? "Submitting…" : "Apply for free"}
-                </span>
+                {loading ? (
+                  <>
+                    <Loader2 size={17} className="animate-spin" />
+                    Preparing…
+                  </>
+                ) : (
+                  "Continue"
+                )}
               </button>
 
-              <p className="mt-[14px] flex items-center justify-center gap-[7px] text-[12.5px] text-[#a1a1aa]">
-                🔒 Free to apply · $100 deposit only if you commit after
-                approval.
-              </p>
-              <p className="mt-[6px] text-[11.5px] leading-relaxed text-[#71717a]">
-                No spam, just one text when your spot opens. Reply STOP anytime.
+              <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
+                $100 deposit only if you commit after approval.
               </p>
             </form>
           )}
@@ -1108,8 +1290,9 @@ function Confirmation({ onDone }: { onDone: () => void }) {
         You&apos;re on the list.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
-        We&apos;ll text you the moment your 2:1 spot opens. No payment until you
-        commit after approval.
+        Your card is on file and you won&apos;t be charged today. We&apos;ll text
+        and email you when your 2:1 spot opens. $100 deposit only if you commit
+        after approval.
       </p>
       <button
         type="button"

@@ -71,7 +71,7 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     supa = get_coaching_supabase()
     query = (
         supa.table(_TABLE)
-        .select("id, name, phone, source, notified_at, created_at")
+        .select("id, name, phone, email, source, notified_at, card_saved_at, created_at")
         .order("created_at", desc=True)
     )
     if limit:

@@ -51,6 +51,25 @@ export function CheckoutSuccess({
     let attempts = 0;
     let sawReservePending = false;
 
+    const requestAccessEmail = async () => {
+      try {
+        const res = await fetch(
+          `${COACHING_API_BASE}/checkout/send-access-email?session_id=${encodeURIComponent(sessionId)}`,
+          { method: "POST", cache: "no-store" },
+        );
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          ready?: boolean;
+          claim_code?: string;
+          linked?: boolean;
+          reserved?: boolean;
+          launch_at?: string | null;
+        };
+      } catch {
+        return null;
+      }
+    };
+
     const poll = async () => {
       attempts += 1;
       try {
@@ -97,7 +116,22 @@ export function CheckoutSuccess({
         /* keep polling */
       }
 
-      if (attempts >= 3) {
+      if (attempts >= 12) {
+        const fallback = await requestAccessEmail();
+        if (active && fallback?.ready && fallback.claim_code) {
+          setStatus({ kind: "code", code: fallback.claim_code });
+          return;
+        }
+        if (active && fallback?.ready && fallback.reserved) {
+          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          return;
+        }
+        if (active && fallback?.ready && fallback.linked) {
+          setStatus({ kind: "linked" });
+          return;
+        }
+        // Payment landed but code still syncing — email was triggered server-side.
+        await requestAccessEmail();
         if (active) setStatus({ kind: "timeout", reserve: sawReservePending });
         return;
       }

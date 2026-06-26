@@ -3,10 +3,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Plus, Search } from "lucide-react";
 
-import type { CohortClient, CohortOverview } from "@/lib/coachingApi";
+import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
-type ClientFilter = "all" | ClientPulse;
+type ClientFilter = "all" | "leads" | ClientPulse;
 
 const AVATAR_COLORS = [
   "bg-emerald-500/20 text-emerald-300",
@@ -19,6 +19,10 @@ const AVATAR_COLORS = [
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
+}
+
+function leadLabel(l: CohortLead): string {
+  return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
 function clientInitials(name: string): string {
@@ -234,6 +238,8 @@ export function CoachOverviewPanel({
   const [search, setSearch] = useState("");
 
   const clients = overview.clients;
+  const presaleLeads = overview.leads ?? [];
+  const leadCount = presaleLeads.length;
   const activeClients = useMemo(
     () => clients.filter((c) => c.status === "active"),
     [clients],
@@ -269,15 +275,28 @@ export function CoachOverviewPanel({
     return tallies;
   }, [activeClients.length, enriched]);
 
+  const filteredLeads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return presaleLeads;
+    return presaleLeads.filter((l) =>
+      `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [presaleLeads, search]);
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return enriched.filter(({ client, pulse }) => {
       if (client.status !== "active") return false;
-      if (filter !== "all" && pulse !== filter) return false;
+      if (filter !== "all" && filter !== "leads" && pulse !== filter) return false;
       if (!q) return true;
       return `${clientLabel(client)} ${client.email ?? ""}`.toLowerCase().includes(q);
     });
   }, [enriched, filter, search]);
+
+  const showLeads = filter === "all" || filter === "leads";
+  const visibleLeads = showLeads ? filteredLeads : [];
+  const visibleClients = filter === "leads" ? [] : filteredRows;
+  const rosterCount = visibleLeads.length + visibleClients.length;
 
   const activeCount = stats?.active_clients ?? activeClients.length;
   const hitYesterday = stats?.hit_yesterday ?? 0;
@@ -292,7 +311,8 @@ export function CoachOverviewPanel({
   const mrrCents = overview.analytics?.money?.mrr_cents ?? null;
 
   const filterOptions: { key: ClientFilter; label: string; count: number }[] = [
-    { key: "all", label: "All", count: counts.all },
+    { key: "all", label: "All", count: counts.all + leadCount },
+    { key: "leads", label: "Leads", count: leadCount },
     { key: "on_track", label: "On track", count: counts.on_track },
     { key: "at_risk", label: "At risk", count: counts.at_risk },
     { key: "needs_attention", label: "Needs attention", count: counts.needs_attention },
@@ -320,7 +340,11 @@ export function CoachOverviewPanel({
               <span className="text-xs text-text-muted">{pausedCount} paused</span>
             ) : null
           }
-          sub={`of ${totalClients} total client${totalClients === 1 ? "" : "s"}`}
+          sub={
+            leadCount > 0
+              ? `of ${totalClients} total client${totalClients === 1 ? "" : "s"} · ${leadCount} lead${leadCount === 1 ? "" : "s"}`
+              : `of ${totalClients} total client${totalClients === 1 ? "" : "s"}`
+          }
           footer={<Sparkline tone="primary" />}
         />
 
@@ -393,7 +417,7 @@ export function CoachOverviewPanel({
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search clients"
+                placeholder="Search clients & leads"
                 className="w-full min-w-[180px] bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
               />
             </div>
@@ -421,16 +445,56 @@ export function CoachOverviewPanel({
               </tr>
             </thead>
             <tbody>
-              {filteredRows.length === 0 ? (
+              {rosterCount === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-10 text-center text-text-muted">
-                    {activeCount === 0
-                      ? "No active clients yet."
-                      : "No clients match this filter."}
+                    {activeCount === 0 && leadCount === 0
+                      ? "No active clients or leads yet."
+                      : "No clients or leads match this filter."}
                   </td>
                 </tr>
               ) : (
-                filteredRows.map(({ client, pulse }) => {
+                <>
+                  {visibleLeads.map((lead) => {
+                    const name = leadLabel(lead);
+                    return (
+                      <tr
+                        key={`lead-${lead.id}`}
+                        className="border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40"
+                      >
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColor(name)}`}
+                            >
+                              {clientInitials(name)}
+                            </div>
+                            <div>
+                              <span className="font-medium text-text-primary">{name}</span>
+                              {lead.phone ? (
+                                <span className="mt-0.5 block text-xs text-text-muted">
+                                  {lead.phone}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4 text-text-secondary">Presale</td>
+                        <td className="px-5 py-4 text-text-muted">—</td>
+                        <td className="px-5 py-4 text-text-muted">—</td>
+                        <td className="px-5 py-4 text-text-secondary">
+                          {formatCheckInTime(lead.created_at)}
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                            Lead
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {visibleClients.map(({ client, pulse }) => {
                   const name = clientLabel(client);
                   const pct = adherenceValue(client);
                   const meta = PULSE_META[pulse];
@@ -478,7 +542,8 @@ export function CoachOverviewPanel({
                       </td>
                     </tr>
                   );
-                })
+                })}
+                </>
               )}
             </tbody>
           </table>
@@ -486,10 +551,10 @@ export function CoachOverviewPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft px-5 py-4 text-sm">
           <span className="text-text-muted">
-            Showing {filteredRows.length} of {activeCount} active client
-            {activeCount === 1 ? "" : "s"}
+            Showing {rosterCount} of {activeCount + leadCount} client
+            {activeCount + leadCount === 1 ? "" : "s"} & leads
           </span>
-          {activeCount > 0 ? (
+          {activeCount + leadCount > 0 ? (
             <button
               type="button"
               onClick={onViewAllClients}

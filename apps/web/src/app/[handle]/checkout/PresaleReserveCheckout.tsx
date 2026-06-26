@@ -7,8 +7,12 @@ import { joinPresale, startCoachingCheckout } from "@/lib/coachingApi";
 import { track } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
 /**
- * Presale card-reserve flow: name + phone + card in one form. Skips the FitFo
+ * Presale card-reserve flow: name + phone + email, then card. Skips the FitFo
  * account chooser — new buyers get a claim code after the launch-day charge.
  */
 export function PresaleReserveCheckout({
@@ -24,118 +28,195 @@ export function PresaleReserveCheckout({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
+    buyerEmail: string;
   } | null>(null);
 
   useEffect(() => {
     track("checkout_opened", { handle, coach_id: coachId });
-    startCoachingCheckout(handle)
-      .then((res) =>
-        setSession({
-          clientSecret: res.client_secret,
-          publishableKey: res.publishable_key,
-        }),
-      )
-      .catch((e) =>
-        setError(e instanceof Error ? e.message : "Could not start checkout."),
-      )
-      .finally(() => setLoading(false));
   }, [handle, coachId]);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 text-[14px] text-text-muted">
-        <Loader2 size={22} className="animate-spin text-primary" />
-        Preparing secure checkout…
-      </div>
-    );
-  }
-
-  if (error || !session) {
-    return (
-      <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
-        {error || "Could not load checkout."}
-      </div>
-    );
-  }
+  const begin = async () => {
+    if (starting) return;
+    const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim();
+    if (trimmedName.length < 2) {
+      setError("Enter your name.");
+      return;
+    }
+    if (trimmedPhone.length < 7) {
+      setError("Enter a valid phone number.");
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      setError("Enter a valid email so we can send your access code.");
+      return;
+    }
+    setStarting(true);
+    setError(null);
+    try {
+      const res = await startCoachingCheckout(handle, { email: trimmedEmail });
+      setSession({
+        clientSecret: res.client_secret,
+        publishableKey: res.publishable_key,
+        buyerEmail: trimmedEmail,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not start checkout.");
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const reservingFor = (coachName || "").trim();
 
-  return (
-    <div className="grid gap-4">
-      <div className="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3.5 text-[13px] leading-relaxed text-text-secondary">
-        You&apos;re reserving a spot for{" "}
-        <span className="font-semibold text-text-primary">
-          {reservingFor ? `${reservingFor}'s` : "this"} coaching group
-        </span>
-        . Your FitFo account and onboarding instructions will be sent before
-        launch.
+  const infoBox = (
+    <div className="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3.5 text-[13px] leading-relaxed text-text-secondary">
+      You&apos;re reserving a spot for{" "}
+      <span className="font-semibold text-text-primary">
+        {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+      </span>
+      . Your FitFo account and onboarding instructions will be sent before
+      launch.
+    </div>
+  );
+
+  const supportNote = (
+    <p className="text-center text-[12px] leading-relaxed text-text-muted">
+      You can cancel anytime before launch by emailing{" "}
+      <a
+        href="mailto:support@fitfo.app"
+        className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+      >
+        support@fitfo.app
+      </a>
+      .
+    </p>
+  );
+
+  if (session) {
+    return (
+      <div className="grid gap-4">
+        {infoBox}
+        <CoachingCheckoutForm
+          clientSecret={session.clientSecret}
+          publishableKey={session.publishableKey}
+          handle={handle}
+          coachId={coachId}
+          buyerEmail={session.buyerEmail}
+          presaleReserve={{
+            name: name.trim(),
+            phone: phone.trim(),
+            email: session.buyerEmail,
+            onBeforeConfirm: async () => {
+              await joinPresale({
+                handle,
+                name: name.trim(),
+                phone: phone.trim(),
+                email: session.buyerEmail,
+                source: "storefront_reserve",
+              });
+            },
+          }}
+        />
+        {supportNote}
       </div>
+    );
+  }
+
+  return (
+    <form
+      className="grid gap-4"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void begin();
+      }}
+    >
+      {infoBox}
 
       <input
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => {
+          setName(e.target.value);
+          if (error) setError(null);
+        }}
         placeholder="Your name"
         autoComplete="name"
         required
         autoFocus
-        className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+        aria-invalid={Boolean(error)}
+        className={`h-[52px] w-full rounded-xl border bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:ring-1 ${
+          error
+            ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+            : "border-border-soft focus:border-primary"
+        }`}
       />
       <input
         value={phone}
-        onChange={(e) => setPhone(e.target.value)}
+        onChange={(e) => {
+          setPhone(e.target.value);
+          if (error) setError(null);
+        }}
         inputMode="tel"
         autoComplete="tel"
         placeholder="Phone number"
         required
-        className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+        aria-invalid={Boolean(error)}
+        className={`h-[52px] w-full rounded-xl border bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:ring-1 ${
+          error
+            ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+            : "border-border-soft focus:border-primary"
+        }`}
       />
       <input
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          setEmail(e.target.value);
+          if (error) setError(null);
+        }}
         type="email"
         inputMode="email"
         autoComplete="email"
         placeholder="Email address"
         required
-        className="h-[52px] w-full rounded-xl border border-border-soft bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition focus:border-primary placeholder:text-text-muted/70"
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? "presale-reserve-error" : undefined}
+        className={`h-[52px] w-full rounded-xl border bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:ring-1 ${
+          error
+            ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+            : "border-border-soft focus:border-primary"
+        }`}
       />
 
-      <CoachingCheckoutForm
-        clientSecret={session.clientSecret}
-        publishableKey={session.publishableKey}
-        handle={handle}
-        coachId={coachId}
-        presaleReserve={{
-          name,
-          phone,
-          email,
-          onBeforeConfirm: async () => {
-            await joinPresale({
-              handle,
-              name: name.trim(),
-              phone: phone.trim(),
-              email: email.trim(),
-              source: "storefront_reserve",
-            });
-          },
-        }}
-      />
-
-      <p className="text-center text-[12px] leading-relaxed text-text-muted">
-        You can cancel anytime before launch by emailing{" "}
-        <a
-          href="mailto:support@fitfo.app"
-          className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+      {error ? (
+        <p
+          id="presale-reserve-error"
+          className="text-[13px] leading-relaxed text-red-300"
+          role="alert"
         >
-          support@fitfo.app
-        </a>
-        .
-      </p>
-    </div>
+          {error}
+        </p>
+      ) : null}
+
+      <button
+        type="submit"
+        disabled={starting}
+        className="flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {starting ? (
+          <Loader2 size={20} className="animate-spin" />
+        ) : (
+          "Continue to payment"
+        )}
+      </button>
+
+      {supportNote}
+    </form>
   );
 }

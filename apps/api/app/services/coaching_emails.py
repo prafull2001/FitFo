@@ -17,6 +17,15 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
+# FitFo wordmark (navy + orange icon) — same asset as apps/mobile/assets/Fitfo-VectorTrace-1024.png,
+# served from the marketing site. Canonical www URL so email clients don't follow redirects.
+_LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
+_LOGO_IMG = (
+    f'<img src="{_LOGO_URL}" width="96" alt=" FitFo"'
+    ' style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;'
+    'height:auto;width:96px;" />'
+)
+
 
 def _money(cents: int, currency: str) -> str:
     amount = (cents or 0) / 100
@@ -102,7 +111,10 @@ def _build_html(
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
              style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td style="padding:32px 32px 0 32px;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
           <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
                     text-transform:uppercase;color:#ff5a14;">Payment confirmed</p>
           <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
@@ -127,7 +139,14 @@ def _build_html(
         {code_block}
         {cta_block}
 
-        <tr><td style="padding:28px 32px 32px 32px;">
+        <tr><td style="padding:28px 32px 12px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
+            <strong style="color:#374151;">Need to cancel?</strong> Email
+            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
+            and we'll take care of it for you.
+          </p>
+        </td></tr>
+        <tr><td style="padding:0 32px 32px 32px;">
           <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
             Questions about your coaching? Just reply to this email and it'll reach {coach}.
             This receipt was sent by FitFo on behalf of your coach.
@@ -149,13 +168,17 @@ def send_payment_confirmation(
     claim_code: Optional[str],
     is_subscription: bool,
     session_id: Optional[str] = None,
-) -> None:
-    """Email a client their payment receipt + access code. Never raises."""
+) -> bool:
+    """Email a client their payment receipt + access code. Never raises.
+
+    Returns True only when the email was actually handed off to Resend, so the
+    caller can record it as sent and avoid both re-sending and silent drops.
+    """
     if not buyer_email:
-        return
+        return False
     if not email_send.email_configured():
         _LOG.info("payment confirmation skipped: RESEND_API_KEY not configured")
-        return
+        return False
 
     coach = _coach_row(coach_id)
     coach_label = coach.get("brand_name") or coach.get("name") or "your coach"
@@ -189,8 +212,10 @@ def send_payment_confirmation(
             from_email=(coach.get("from_email") or None),
         )
         _LOG.info("payment confirmation sent to %s (coach=%s)", buyer_email, coach_id)
+        return True
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on mail
         _LOG.warning("payment confirmation email failed (%s): %s", buyer_email, exc)
+        return False
 
 
 def _format_launch_date(launch_at: Optional[str]) -> Optional[str]:
@@ -240,7 +265,10 @@ def send_reservation_confirmation(
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
              style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td style="padding:32px 32px 0 32px;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
           <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
                     text-transform:uppercase;color:#ff5a14;">Spot reserved</p>
           <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
@@ -261,9 +289,16 @@ def send_reservation_confirmation(
             <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;">support@fitfo.app</a>.
           </p>
         </td></tr>
-        <tr><td style="padding:28px 32px 32px 32px;">
+        <tr><td style="padding:28px 32px 12px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
+            <strong style="color:#374151;">Need to cancel before launch?</strong> Email
+            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
+            and we'll cancel your reservation — no charge.
+          </p>
+        </td></tr>
+        <tr><td style="padding:0 32px 32px 32px;">
           <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Need to change anything? Just reply to this email and it'll reach {coach_esc}.
+            Questions? Just reply to this email and it'll reach {coach_esc}.
             Sent by FitFo on behalf of your coach.
           </p>
         </td></tr>
@@ -282,3 +317,72 @@ def send_reservation_confirmation(
         _LOG.info("reservation confirmation sent to %s (coach=%s)", buyer_email, coach_id)
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on mail
         _LOG.warning("reservation confirmation email failed (%s): %s", buyer_email, exc)
+
+
+def send_2on1_presale_confirmation(
+    *,
+    buyer_email: Optional[str],
+    name: Optional[str] = None,
+) -> bool:
+    """Email confirmation for 2:1 presale signup — card saved, $0 charged today.
+
+    Returns True only when Resend accepted the message. Best-effort; never raises.
+    """
+    if not buyer_email:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("2on1 confirmation skipped: RESEND_API_KEY not configured")
+        return False
+
+    first = (name or "").strip().split(" ")[0] if name else ""
+    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+
+    html = f"""<!doctype html>
+<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
+          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
+                    text-transform:uppercase;color:#ff5a14;">Application received</p>
+          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
+            You're on the list.
+          </h1>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            {greeting} your application for 2:1 Coaching with Jacob &amp; Nuno is in.
+            We saved your card on file — <strong>you won't be charged today</strong>.
+          </p>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            We'll text and email you when a spot opens. If you're approved, a
+            <strong>$100 deposit</strong> is only charged when you commit to start.
+          </p>
+          <p style="margin:12px 0 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
+            Questions or need to cancel? Email
+            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;">support@fitfo.app</a>.
+          </p>
+        </td></tr>
+        <tr><td style="padding:28px 32px 32px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
+            Sent by FitFo · 2:1 Coaching with Jacob &amp; Nuno
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+    try:
+        email_send.send_email(
+            to=buyer_email,
+            subject="You're on the list — 2:1 Coaching with Jacob & Nuno",
+            html=html,
+        )
+        _LOG.info("2on1 presale confirmation sent to %s", buyer_email)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("2on1 presale confirmation email failed (%s): %s", buyer_email, exc)
+        return False

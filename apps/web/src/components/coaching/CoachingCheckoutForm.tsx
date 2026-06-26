@@ -113,9 +113,68 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+function isZeroDueToday(amount: string): boolean {
+  return /^\$0(\.00)?$/.test(amount.trim());
+}
+
+function payButtonLabel(amount: string, presaleReserve?: boolean): string {
+  if (presaleReserve) return "Reserve my spot ($0 today)";
+  if (isZeroDueToday(amount)) return "Save card ($0 today)";
+  return `Pay ${amount}`;
+}
+
+function isEmailLockedOnSessionError(message: string): boolean {
+  return /customer_email|already set|cannot update the email/i.test(message);
+}
+
+/** Persist buyer email on the Checkout Session when it isn't locked yet. */
+async function ensureSessionEmail(
+  session: {
+    email?: string | null;
+    updateEmail: (email: string | null) => Promise<{ type: string; error?: { message?: string } }>;
+  },
+  email: string,
+): Promise<string | null> {
+  const trimmed = email.trim();
+  if (!trimmed) {
+    return "Enter a valid email so we can send your access code.";
+  }
+
+  const existing = session.email?.trim();
+  // Email is already on the session (set at creation or by Link) — never call
+  // updateEmail again or Stripe returns 500 on confirm.
+  if (existing) {
+    return null;
+  }
+
+  const emailUpdate = await session.updateEmail(trimmed);
+  if (emailUpdate.type === "error") {
+    const msg = emailUpdate.error?.message || "";
+    if (isEmailLockedOnSessionError(msg)) {
+      return null;
+    }
+    return msg || "Enter a valid email so we can send your access code.";
+  }
+  return null;
+}
+
+type ConfirmArgs = {
+  expressCheckoutConfirmEvent?: StripeExpressCheckoutElementConfirmEvent;
+};
+
+async function confirmCheckout(
+  session: {
+    confirm: (args?: ConfirmArgs) => Promise<{ type: string; error?: { message?: string } }>;
+  },
+  args: ConfirmArgs = {},
+): Promise<{ type: string; error?: { message?: string } }> {
+  return session.confirm(args);
+}
+
 function PaymentForm({
   analytics,
   presaleReserve,
+  buyerEmail,
 }: {
   analytics: CreatorContext;
   presaleReserve?: {
@@ -124,9 +183,10 @@ function PaymentForm({
     email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
+  buyerEmail?: string;
 }) {
   const checkout = useCheckout();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(buyerEmail?.trim() ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expressReady, setExpressReady] = useState(false);
@@ -137,6 +197,10 @@ function PaymentForm({
       presaleReserve.phone.trim().length >= 7 &&
       isValidEmail(presaleReserve.email),
   );
+
+  const emailLocked =
+    Boolean(buyerEmail?.trim()) ||
+    (checkout.type === "success" && Boolean(checkout.checkout.email?.trim()));
 
   if (checkout.type === "loading") {
     return (
@@ -157,6 +221,38 @@ function PaymentForm({
 
   const session = checkout.checkout;
   const amount = session.total.total.amount;
+  const sessionEmail = session.email?.trim() ?? "";
+
+  const resolveConfirmEmail = () =>
+    presaleReserve?.email.trim() ||
+    buyerEmail?.trim() ||
+    email.trim() ||
+    sessionEmail;
+
+  const runConfirm = async (args: ConfirmArgs = {}) => {
+    const confirmEmail = resolveConfirmEmail();
+    if (!isValidEmail(confirmEmail)) {
+      setError("Enter a valid email so we can send your access code.");
+      setSubmitting(false);
+      return;
+    }
+    const emailError = await ensureSessionEmail(session, confirmEmail);
+    if (emailError) {
+      setError(emailError);
+      setSubmitting(false);
+      return;
+    }
+    const result = await confirmCheckout(session, args);
+    if (result.type === "error") {
+      const msg = result.error?.message || "Payment could not be completed.";
+      setError(
+        isEmailLockedOnSessionError(msg)
+          ? "Payment could not be completed. Try again or use a different card."
+          : msg,
+      );
+      setSubmitting(false);
+    }
+  };
 
   // Apple Pay / Google Pay / Link via the Express Checkout Element. The buyer's
   // name/phone/email are already captured above (we gate the wallet on them), so
@@ -173,16 +269,13 @@ function PaymentForm({
     });
     try {
       if (presaleReserve?.onBeforeConfirm) {
-        await presaleReserve.onBeforeConfirm();
+        try {
+          await presaleReserve.onBeforeConfirm();
+        } catch {
+          // Lead is also stamped by the Stripe webhook after the card saves.
+        }
       }
-      const result = await session.confirm({
-        expressCheckoutConfirmEvent: event,
-        email: presaleReserve ? presaleReserve.email.trim() : undefined,
-      });
-      if (result.type === "error") {
-        setError(result.error.message || "Payment could not be completed.");
-        setSubmitting(false);
-      }
+      await runConfirm({ expressCheckoutConfirmEvent: event });
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Something went wrong completing your payment.",
@@ -208,7 +301,7 @@ function PaymentForm({
         setError("Enter a valid email so we can send your access details.");
         return;
       }
-    } else if (!isValidEmail(email)) {
+    } else if (!emailLocked && !isValidEmail(email)) {
       setError("Enter a valid email so we can send your access code.");
       return;
     }
@@ -221,16 +314,13 @@ function PaymentForm({
     });
     try {
       if (presaleReserve?.onBeforeConfirm) {
-        await presaleReserve.onBeforeConfirm();
+        try {
+          await presaleReserve.onBeforeConfirm();
+        } catch {
+          // Lead is also stamped by the Stripe webhook after the card saves.
+        }
       }
-      const confirmEmail = presaleReserve
-        ? presaleReserve.email.trim()
-        : email.trim();
-      const result = await session.confirm({ email: confirmEmail });
-      if (result.type === "error") {
-        setError(result.error.message || "Payment could not be completed.");
-        setSubmitting(false);
-      }
+      await runConfirm();
       // On success Stripe redirects to the session's return_url (the success
       // page), so there is nothing more to do here.
     } catch (e) {
@@ -243,7 +333,7 @@ function PaymentForm({
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-4">
-      {!presaleReserve ? (
+      {!presaleReserve && !emailLocked ? (
         <div className="grid gap-1.5">
           <label
             htmlFor="checkout-email"
@@ -262,6 +352,10 @@ function PaymentForm({
             placeholder="you@email.com"
             className="h-[46px] rounded-xl border border-white/8 bg-[#1c1613] px-3.5 text-[15px] text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/45"
           />
+        </div>
+      ) : emailLocked && !presaleReserve ? (
+        <div className="rounded-xl border border-white/8 bg-[#1c1613] px-3.5 py-3 text-[14px] text-text-secondary">
+          {resolveConfirmEmail()}
         </div>
       ) : null}
 
@@ -323,7 +417,7 @@ function PaymentForm({
           />
         ) : (
           <span className={presaleReserve ? "relative z-1" : undefined}>
-            {presaleReserve ? "Reserve my spot ($0 today)" : `Pay ${amount}`}
+            {payButtonLabel(amount, Boolean(presaleReserve))}
           </span>
         )}
       </button>
@@ -343,6 +437,7 @@ export function CoachingCheckoutForm({
   handle,
   coachId,
   presaleReserve,
+  buyerEmail,
 }: {
   clientSecret: string;
   publishableKey: string;
@@ -354,6 +449,7 @@ export function CoachingCheckoutForm({
     email: string;
     onBeforeConfirm?: () => Promise<void>;
   };
+  buyerEmail?: string;
 }) {
   const stripePromise = useMemo(
     () => loadStripe(publishableKey),
@@ -373,7 +469,11 @@ export function CoachingCheckoutForm({
       stripe={stripePromise as Promise<Stripe | null>}
       options={{ clientSecret, elementsOptions }}
     >
-      <PaymentForm analytics={{ handle, coach_id: coachId }} presaleReserve={presaleReserve} />
+      <PaymentForm
+        analytics={{ handle, coach_id: coachId }}
+        presaleReserve={presaleReserve}
+        buyerEmail={buyerEmail}
+      />
     </CheckoutElementsProvider>
   );
 }

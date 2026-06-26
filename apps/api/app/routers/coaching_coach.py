@@ -437,7 +437,7 @@ def upsert_my_onboarding(
             )
             if coach_res.data:
                 onboarded_at = coach_res.data[0].get("onboarded_at")
-        _maybe_publish_offers(str(coach["id"]), body)
+        _maybe_publish_offers(str(coach["id"]), body, supa)
         return {
             "onboarding": res.data[0] if res.data else payload,
             "onboarded_at": onboarded_at,
@@ -448,8 +448,58 @@ def upsert_my_onboarding(
         raise HTTPException(status_code=400, detail=f"Could not save onboarding: {exc}") from exc
 
 
-def _maybe_publish_offers(coach_id: str, body: "CoachOnboardingRequest") -> None:
-    """Commit draft offers to coaching_offers when the coach publishes.
+def _coach_is_live(supa, coach_id: str) -> bool:
+    """True when the coach finished onboarding (has a public sales page)."""
+    try:
+        res = (
+            supa.table("coaching_coaches")
+            .select("onboarded_at")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data and res.data[0].get("onboarded_at"))
+    except Exception:
+        return False
+
+
+def _coach_has_committed_offers(supa, coach_id: str) -> bool:
+    """True when the coach already has billable rows in coaching_offers."""
+    try:
+        res = (
+            supa.table("coaching_offers")
+            .select("id")
+            .eq("coach_id", coach_id)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data)
+    except Exception:
+        return False
+
+
+def _onboarding_offers_snapshot(supa, coach_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        res = (
+            supa.table("coaching_coach_onboarding")
+            .select("offers, coach_offer, publish_status")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+    except Exception:
+        return None
+
+
+def _maybe_publish_offers(
+    coach_id: str,
+    body: "CoachOnboardingRequest",
+    supa,
+) -> None:
+    """Commit draft offers to coaching_offers when the coach publishes or edits
+    pricing on a live sales page.
 
     Best-effort: a publish-sync failure must not fail the onboarding save.
     """
@@ -459,21 +509,34 @@ def _maybe_publish_offers(coach_id: str, body: "CoachOnboardingRequest") -> None
         isinstance(o, dict) and str(o.get("publish_status") or "").lower() == "published"
         for o in offers
     )
-    if publish_status != "published" and not has_published_offer:
+    explicit_publish = publish_status == "published" or has_published_offer
+    has_offer_patch = body.offers is not None or body.coach_offer is not None
+    live_coach = _coach_is_live(supa, coach_id)
+    has_catalog = _coach_has_committed_offers(supa, coach_id)
+
+    # Dashboard "Save sales page" updates onboarding drafts only; the public
+    # storefront reads coaching_price_cents from committed coaching_offers, so
+    # re-sync whenever a live coach edits offer pricing.
+    if not explicit_publish and not (has_offer_patch and (live_coach or has_catalog)):
         return
+
+    onboarding = _onboarding_offers_snapshot(supa, coach_id) or {
+        "offers": body.offers,
+        "coach_offer": body.coach_offer,
+        "publish_status": body.publish_status,
+    }
     try:
         from app.services import coaching_publish
 
         coaching_publish.publish_coach_offers(
             coach_id=coach_id,
-            onboarding={
-                "offers": body.offers,
-                "coach_offer": body.coach_offer,
-                "publish_status": body.publish_status,
-            },
+            onboarding=onboarding,
         )
     except Exception:  # noqa: BLE001 — never block onboarding save on publish sync
         _LOG.exception("offer publish sync failed for coach=%s", coach_id)
+
+    if not explicit_publish:
+        return
 
     # Every published coach gets a default community (Questions/Wins/Announcements).
     try:
@@ -587,6 +650,25 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
         "notified": sum(1 for r in leads if r.get("notified_at")),
         "leads": leads,
     }
+
+
+@router.delete("/me/presale/leads/{lead_id}")
+def delete_my_presale_lead(
+    lead_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, bool]:
+    """Remove one presale signup from the signed-in coach's leads list."""
+    try:
+        ok = coaching_public.delete_community_presale_lead(coach["id"], lead_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Lead not found.")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete lead: {exc}") from exc
 
 
 class DuoCoachIn(BaseModel):

@@ -336,6 +336,38 @@ def create_checkout_session(
     return out
 
 
+def create_setup_checkout_session(
+    *,
+    customer_email: Optional[str],
+    return_url: str,
+    metadata: Mapping[str, str],
+    embedded: bool = True,
+) -> Dict[str, str]:
+    """Checkout Session in setup mode — saves a card on file, charges $0 today.
+
+    NOTE: Stripe does not support ``mode=setup`` with ``ui_mode=custom`` (FitFo's
+    themed Payment Element). Use :func:`create_checkout_session` with a trial
+    subscription for card-on-file flows instead.
+    """
+    raise ValueError("setup_checkout_unsupported_use_trial_subscription")
+
+
+def cancel_subscription(subscription_id: Optional[str]) -> None:
+    """Best-effort cancel — used after a card-hold checkout so nothing bills later."""
+    if not subscription_id:
+        return
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return
+    try:
+        stripe.Subscription.cancel(str(subscription_id))
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "subscription cancel failed (%s): %s", subscription_id, exc, exc_info=True
+        )
+
+
 def retrieve_checkout_session(session_id: str) -> Optional[Any]:
     """Fetch a Checkout Session (platform account). None if unconfigured/missing.
 

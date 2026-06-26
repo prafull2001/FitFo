@@ -20,13 +20,47 @@ const COACH_PASSCODE_KEY = "fca.coach_passcode";
 const COACH_TOKEN_KEY = "fca.coach_token";
 
 export class CoachingApiError extends Error {
+  /** Raw API detail before friendly formatting (e.g. `presale_full`). */
+  readonly code: string;
+
   constructor(
     public status: number,
     message: string,
   ) {
-    super(message);
+    const code = message.trim();
+    super(formatCoachingApiError(code));
     this.name = "CoachingApiError";
+    this.code = code;
   }
+}
+
+const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
+  email_required: "Enter a valid email so we can send your access code.",
+  coach_required: "This checkout link is missing coach information.",
+  coach_not_found: "This coach page could not be found.",
+  billing_unavailable: "Payments are temporarily unavailable. Please try again soon.",
+  coaching_price_unavailable: "Coaching isn't available for purchase right now.",
+  presale_full: "This coaching group is full.",
+};
+
+/** Turn FastAPI `detail` codes into copy buyers can act on. */
+export function formatCoachingApiError(message: string): string {
+  const trimmed = message.trim();
+  return COACHING_API_ERROR_MESSAGES[trimmed] ?? trimmed;
+}
+
+function extractApiErrorDetail(parsed: unknown): string {
+  if (typeof parsed !== "object" || parsed === null) return "";
+  const detail = (parsed as { detail?: unknown; error?: unknown }).detail
+    ?? (parsed as { error?: unknown }).error;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0];
+    if (typeof first === "object" && first !== null && "msg" in first) {
+      return String((first as { msg: unknown }).msg);
+    }
+  }
+  return "";
 }
 
 function readStorage(key: string): string | null {
@@ -124,8 +158,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     const text = await res.text().catch(() => "");
     let message = `HTTP ${res.status}`;
     try {
-      const parsed = JSON.parse(text);
-      message = parsed.detail || parsed.error || message;
+      const parsed = JSON.parse(text) as unknown;
+      const detail = extractApiErrorDetail(parsed);
+      if (detail) message = detail;
     } catch {
       if (text) message = text;
     }
@@ -330,13 +365,50 @@ export async function joinPresale(input: {
   });
 }
 
-/** Capture a pre-launch signup for the platform 2:1 coaching offer (no payment). */
+/** Capture a pre-launch signup for the platform 2:1 coaching offer. */
 export async function join2on1Presale(input: {
   name?: string;
   phone: string;
+  email?: string;
   source?: string;
 }): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/2on1-presale", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export type TwoOnOnePresaleStats = {
+  count: number;
+  max: number;
+  full: boolean;
+};
+
+/** Live signup count for the 2:1 presale (e.g. 145 / 200). */
+export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
+  return request<TwoOnOnePresaleStats>("/2on1-presale/stats");
+}
+
+export async function fetchCheckoutStatus(sessionId: string): Promise<{
+  ready: boolean;
+  presale?: boolean;
+  launch_at?: string | null;
+}> {
+  return request(`/checkout/status?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+/** Start Stripe setup checkout — card on file, $0 charged today. */
+export async function start2on1PresaleCheckout(input: {
+  name?: string;
+  phone: string;
+  email: string;
+  source?: string;
+}): Promise<{
+  session_id: string;
+  client_secret: string;
+  publishable_key: string;
+}> {
+  return request("/2on1-presale/checkout", {
     method: "POST",
     body: input,
   });
@@ -583,6 +655,14 @@ export interface MyPresale {
 /** Presale signups + on/off state for the signed-in coach. */
 export function fetchMyPresale(): Promise<MyPresale> {
   return request<MyPresale>(`/me/presale`, { auth: "coach" });
+}
+
+/** Remove one presale lead from the signed-in coach's list. */
+export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/me/presale/leads/${encodeURIComponent(leadId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
@@ -899,6 +979,19 @@ export interface CohortClient {
   review_flags: { flag_kind: string; flag_reason: string | null; severity: number }[];
 }
 
+/** Presale waitlist or pipeline lead surfaced on the coach dashboard roster. */
+export interface CohortLead {
+  id: string;
+  name: string | null;
+  phone?: string | null;
+  email: string | null;
+  source: string | null;
+  status?: string | null;
+  kind?: "presale" | "pipeline" | string;
+  notified_at?: string | null;
+  created_at: string | null;
+}
+
 export interface CohortStats {
   active_clients: number;
   hit_yesterday: number;
@@ -1001,7 +1094,7 @@ export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
   clients: CohortClient[];
   pending_reviews: Record<string, unknown>[];
-  leads: Record<string, unknown>[];
+  leads: CohortLead[];
   upcoming_sessions: Record<string, unknown>[];
   stats: CohortStats;
   analytics?: CoachAnalytics;

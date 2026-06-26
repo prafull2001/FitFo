@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import stripe_billing
@@ -421,6 +422,45 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     return deduped
 
 
+def delete_community_presale_lead(coach_id: str, lead_id: str) -> bool:
+    """Remove a presale lead from the coach's community pool.
+
+    Deletes every row with the same phone across community members so a hidden
+    duplicate does not resurface after the visible row is removed.
+    """
+    supa = get_coaching_supabase()
+    allowed = community_member_coach_ids(coach_id)
+
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, phone, coach_id")
+        .eq("id", lead_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return False
+
+    lead = rows[0]
+    if lead.get("coach_id") not in allowed:
+        return False
+
+    phone = (lead.get("phone") or "").strip()
+    if phone:
+        (
+            supa.table("coaching_presale_leads")
+            .delete()
+            .in_("coach_id", allowed)
+            .eq("phone", phone)
+            .execute()
+        )
+    else:
+        supa.table("coaching_presale_leads").delete().eq("id", lead_id).execute()
+    return True
+
+
 def _coach_share_photo(supa, coach_id: str, fallback: Optional[str]) -> Optional[str]:
     """A coach's own effective share photo: the onboarding jsonb profile photo
     wins, else the dashboard avatar (coaching_coaches.photo_url)."""
@@ -730,24 +770,76 @@ def capture_presale_lead(
     return {"ok": True, "coach_id": resolved_coach_id}
 
 
+TWOON1_PRESALE_MAX_SPOTS = 200
+# 2:1 presale launch — trial subscription ends here ($0 until then; sub canceled on card save).
+TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
+
+
+def _2on1_presale_trial_end() -> int:
+    """Unix timestamp for the 2:1 presale launch / trial end."""
+    launch = datetime.fromisoformat(TWOON1_PRESALE_LAUNCH_AT.replace("Z", "+00:00"))
+    if launch.tzinfo is None:
+        launch = launch.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if launch <= now:
+        return int(now.timestamp()) + 3600
+    return int(launch.timestamp())
+
+
+def _normalize_presale_phone(phone: str) -> str:
+    """E.164 for presale leads; fixes duplicate NANP prefix (+11… → +1…)."""
+    from app.services import supabase_db
+
+    raw = (phone or "").strip()
+    if len(raw) < 7:
+        raise ValueError("invalid_phone")
+
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 12 and digits.startswith("11"):
+        raw = f"+1{digits[2:]}"
+
+    try:
+        return supabase_db.normalize_phone_number(raw)
+    except ValueError:
+        if raw.startswith("+") and 8 <= len(digits) <= 15:
+            return raw
+        if 8 <= len(digits) <= 15:
+            return f"+{digits}"
+        raise ValueError("invalid_phone") from None
+
+
+def get_2on1_presale_stats() -> Dict[str, Any]:
+    """How many 2:1 presale spots are claimed (capped at the offer limit)."""
+    supa = get_coaching_supabase()
+    rows = supa.table("coaching_2on1_presale_leads").select("id").execute().data or []
+    count = len(rows)
+    max_spots = TWOON1_PRESALE_MAX_SPOTS
+    return {
+        "count": min(count, max_spots),
+        "max": max_spots,
+        "full": count >= max_spots,
+    }
+
+
 def capture_2on1_presale_lead(
     *,
     name: Optional[str] = None,
     phone: str,
+    email: Optional[str] = None,
     source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Record a pre-launch interest signup for the platform 2:1 coaching offer.
 
-    Standalone (no coach), phone-first, no payment. Upserts on phone so a
-    resubmit from the same number updates rather than duplicates.
+    Standalone (no coach), phone-first. Upserts on phone so a resubmit from the
+    same number updates rather than duplicates.
     """
+    stats = get_2on1_presale_stats()
+    if stats["full"]:
+        raise ValueError("presale_full")
+
     supa = get_coaching_supabase()
 
-    cleaned_phone = (phone or "").strip()
-    if len(cleaned_phone) < 7:
-        raise ValueError("invalid_phone")
-
-    # Detect whether this is a first-time signup so the caller can send a one-time
+    cleaned_phone = _normalize_presale_phone(phone)
     # confirmation text (and we don't re-text people who just resubmit the form).
     existing = (
         supa.table("coaching_2on1_presale_leads")
@@ -763,12 +855,240 @@ def capture_2on1_presale_lead(
     payload = {
         "name": (name or "").strip() or None,
         "phone": cleaned_phone,
+        "email": (email or "").strip().lower() or None,
         "source": (source or "").strip() or "jacob-and-nuno",
     }
     supa.table("coaching_2on1_presale_leads").upsert(
         payload, on_conflict="phone"
     ).execute()
     return {"ok": True, "is_new": is_new}
+
+
+def start_2on1_presale_checkout(
+    *,
+    email: str,
+    phone: str,
+    name: Optional[str] = None,
+    source: Optional[str] = None,
+) -> Dict[str, str]:
+    """Stripe checkout — card on file via trial subscription, $0 charged today.
+
+    Stripe does not allow ``mode=setup`` with ``ui_mode=custom`` (our themed
+    Payment Element). We create a $100/mo subscription trialing until launch
+    ($0 due now), then cancel that subscription in the webhook once the card is
+    saved — the customer keeps a default payment method on file with no scheduled
+    charge until they commit after approval.
+    """
+    from app.services import stripe_billing
+
+    stats = get_2on1_presale_stats()
+    if stats["full"]:
+        raise ValueError("presale_full")
+
+    cleaned_email = (email or "").strip().lower()
+    if not cleaned_email or "@" not in cleaned_email:
+        raise ValueError("invalid_email")
+
+    cleaned_phone = _normalize_presale_phone(phone)
+
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    pk = stripe_billing.publishable_key()
+    if not pk:
+        raise ValueError("billing_unavailable")
+
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise ValueError(mismatch)
+
+    metadata = {
+        "2on1_presale": "true",
+        "phone": cleaned_phone,
+        "source": (source or "").strip() or "jacob-and-nuno",
+        "name": (name or "").strip(),
+        # Email is set client-side via Checkout.updateEmail — do NOT pass
+        # customer_email on the Session or Stripe rejects a second update.
+        "buyer_email": cleaned_email,
+        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+    }
+    base = stripe_billing.public_web_url()
+    slug = (source or "").strip() or "jacob-and-nuno"
+    return_url = (
+        f"{base}/coaching/{slug}?applied=1&session_id={{CHECKOUT_SESSION_ID}}"
+    )
+    cancel_url = f"{base}/coaching/{slug}?checkout=cancelled"
+
+    trial_end = _2on1_presale_trial_end()
+
+    session = stripe_billing.create_checkout_session(
+        offer={
+            "offer_type": "subscription",
+            "billing_interval": "month",
+            "amount_cents": 10_000,
+            "currency": "usd",
+            "name": "2:1 Coaching Application — Jacob & Nuno",
+        },
+        customer_email=None,
+        success_url=return_url,
+        cancel_url=cancel_url,
+        return_url=return_url,
+        metadata=metadata,
+        embedded=True,
+        trial_end=trial_end,
+    )
+    return {
+        "session_id": session["id"],
+        "client_secret": session["client_secret"],
+        "publishable_key": pk,
+    }
+
+
+def _maybe_send_2on1_presale_confirmation_email(
+    *,
+    phone: str,
+    email: Optional[str],
+    name: Optional[str] = None,
+    skip_if_sent: bool = True,
+) -> bool:
+    """Best-effort confirmation email after card save. Never raises."""
+    from app.services import coaching_emails
+
+    cleaned = str(email or "").strip().lower()
+    supa = get_coaching_supabase()
+    lead_id: Optional[str] = None
+    already_emailed = False
+    try:
+        rows = (
+            supa.table("coaching_2on1_presale_leads")
+            .select("id, email_confirmation_sent_at, email")
+            .eq("phone", phone)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            lead_id = rows[0].get("id")
+            already_emailed = bool(rows[0].get("email_confirmation_sent_at"))
+            if (not cleaned or "@" not in cleaned) and rows[0].get("email"):
+                cleaned = str(rows[0]["email"]).strip().lower()
+    except Exception:
+        _LOG.warning("2on1 email: lead lookup failed (migration pending?)", exc_info=True)
+
+    if not cleaned or "@" not in cleaned:
+        _LOG.warning("2on1 email skipped: no buyer email for phone=%s", phone)
+        return False
+
+    if skip_if_sent and already_emailed:
+        _LOG.info("2on1 email skipped: already sent for phone=%s", phone)
+        return False
+
+    sent = coaching_emails.send_2on1_presale_confirmation(
+        buyer_email=cleaned,
+        name=name,
+    )
+    if not sent:
+        return False
+
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        patch: Dict[str, Any] = {"email_confirmation_sent_at": now, "email": cleaned}
+        if lead_id:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq("id", lead_id).execute()
+        else:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq("phone", phone).execute()
+    except Exception:
+        _LOG.warning("2on1 email: could not stamp email_confirmation_sent_at", exc_info=True)
+    return True
+
+
+def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
+    """Webhook / success-page path: card saved — stamp lead, cancel sub, send email."""
+    from app.services import stripe_billing
+
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("2on1_presale")) != "true":
+        return
+
+    phone = (metadata.get("phone") or "").strip()
+    if len(phone) < 7:
+        _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
+        return
+
+    try:
+        stripe_billing.cancel_subscription(session.get("subscription"))
+    except Exception:
+        _LOG.exception("2on1-setup: cancel subscription failed for %s", session.get("id"))
+
+    # buyer_email metadata is set at checkout start — most reliable before confirm().
+    email = (
+        metadata.get("buyer_email")
+        or (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+    )
+    cleaned_email = str(email).strip().lower() if email else None
+    name = (metadata.get("name") or "").strip() or None
+    source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
+    session_id = session.get("id")
+    customer_id = session.get("customer")
+    now = datetime.now(timezone.utc).isoformat()
+
+    payload: Dict[str, Any] = {
+        "phone": phone,
+        "name": name,
+        "email": cleaned_email,
+        "source": source,
+        "stripe_customer_id": customer_id,
+        "stripe_checkout_session_id": session_id,
+        "card_saved_at": now,
+    }
+    try:
+        get_coaching_supabase().table("coaching_2on1_presale_leads").upsert(
+            payload, on_conflict="phone"
+        ).execute()
+    except Exception:
+        _LOG.exception("2on1 lead upsert failed for phone=%s", phone)
+
+    _maybe_send_2on1_presale_confirmation_email(
+        phone=phone,
+        email=cleaned_email,
+        name=name,
+    )
+
+
+def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, int]:
+    """Resend confirmation emails for card-saved leads that never got one."""
+    supa = get_coaching_supabase()
+    base = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("phone, email, name")
+        .is_("email_confirmation_sent_at", "null")
+        .not_.is_("email", "null")
+    )
+    try:
+        rows = (
+            base.not_.is_("card_saved_at", "null")
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        rows = base.limit(limit).execute().data or []
+
+    sent = 0
+    skipped = 0
+    for row in rows:
+        if _maybe_send_2on1_presale_confirmation_email(
+            phone=row["phone"],
+            email=row.get("email"),
+            name=row.get("name"),
+        ):
+            sent += 1
+        else:
+            skipped += 1
+    return {"candidates": len(rows), "sent": sent, "skipped": skipped}
 
 
 def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) -> bool:

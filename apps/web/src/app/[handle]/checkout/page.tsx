@@ -49,6 +49,12 @@ export default async function CheckoutPage({
   if (priceCents <= 0 || !store.checkout_enabled) notFound();
 
   const price = formatPrice(priceCents, currency);
+  const launchAt = store.launch_at ? new Date(store.launch_at) : null;
+  const presaleReserve =
+    Boolean(store.presale_enabled) &&
+    launchAt !== null &&
+    !Number.isNaN(launchAt.getTime()) &&
+    launchAt.getTime() > Date.now();
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg lg:flex-row">
@@ -92,6 +98,11 @@ export default async function CheckoutPage({
               </span>
               <span className="text-[15px] font-medium text-text-muted">/ month</span>
             </div>
+            {presaleReserve ? (
+              <p className="mt-2 text-[14px] font-semibold text-primary">
+                $0 due today. Card saved now, billed at launch.
+              </p>
+            ) : null}
             {profile.one_line_promise ? (
               <p className="mt-4 text-[15px] leading-relaxed text-text-secondary">
                 {profile.one_line_promise}
