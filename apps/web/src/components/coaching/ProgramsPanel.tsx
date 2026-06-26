@@ -127,6 +127,8 @@ interface Brief {
   sessionLength: string;
   coachingStyle: string;
   extraNotes: string;
+  instagram: string;
+  tiktok: string;
   programName: string;
 }
 
@@ -141,6 +143,8 @@ const emptyBrief = (): Brief => ({
   sessionLength: "",
   coachingStyle: "",
   extraNotes: "",
+  instagram: "",
+  tiktok: "",
   programName: "",
 });
 
@@ -248,6 +252,8 @@ export function ProgramsPanel({ clients }: { clients: CohortClient[] }) {
         session_length: brief.sessionLength || undefined,
         coaching_style: brief.coachingStyle.trim() || undefined,
         extra_notes: brief.extraNotes.trim() || undefined,
+        instagram_handle: brief.instagram.trim().replace(/^@+/, "") || undefined,
+        tiktok_handle: brief.tiktok.trim().replace(/^@+/, "") || undefined,
         program_name: brief.programName.trim() || undefined,
       });
       setDraft(generatedToDraft(result));
@@ -548,6 +554,37 @@ function LaunchBriefStep(props: {
                 className={`${fieldInput} w-full resize-none`}
               />
             </Question>
+            <Question
+              title="Your TikTok & Instagram"
+              subtitle="Optional — add your handles and we'll pull your content to learn your style."
+            >
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex flex-1 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
+                  <span className="pl-3.5 pr-1.5 text-[13px] font-medium text-text-muted">@</span>
+                  <input
+                    value={brief.instagram}
+                    onChange={(e) => set("instagram", e.target.value.replace(/^@+/, ""))}
+                    placeholder="instagram handle"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-0 flex-1 border-none bg-transparent py-2.5 pr-3.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted"
+                  />
+                </div>
+                <div className="flex flex-1 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
+                  <span className="pl-3.5 pr-1.5 text-[13px] font-medium text-text-muted">@</span>
+                  <input
+                    value={brief.tiktok}
+                    onChange={(e) => set("tiktok", e.target.value.replace(/^@+/, ""))}
+                    placeholder="tiktok handle"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-0 flex-1 border-none bg-transparent py-2.5 pr-3.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted"
+                  />
+                </div>
+              </div>
+            </Question>
             <Question title="Program name" subtitle="Optional — leave blank and AI will name it for you.">
               <input
                 value={brief.programName}
@@ -586,9 +623,7 @@ function LaunchBriefStep(props: {
                 <Loader2 size={18} className="animate-spin" /> Generating your program…
               </>
             ) : (
-              <>
-                <Sparkles size={18} strokeWidth={2.1} /> Generate program
-              </>
+              <>Generate program</>
             )}
           </button>
         )}
@@ -1088,11 +1123,11 @@ function NumberStepper(props: {
   return (
     <div>
       <div className="mb-2 text-[12.5px] font-medium text-text-secondary">{props.label}</div>
-      <div className="flex w-32 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
+      <div className="flex w-[108px] items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
         <button
           type="button"
           onClick={() => props.onChange(clampNum(props.value - 1, props.min, props.max))}
-          className="h-12 w-10 text-xl text-text-muted transition hover:text-text-primary"
+          className="flex h-11 w-9 shrink-0 items-center justify-center text-xl leading-none text-text-muted transition hover:text-text-primary"
         >
           −
         </button>
@@ -1110,7 +1145,7 @@ function NumberStepper(props: {
         <button
           type="button"
           onClick={() => props.onChange(clampNum(props.value + 1, props.min, props.max))}
-          className="h-12 w-10 text-xl text-text-muted transition hover:text-text-primary"
+          className="flex h-11 w-9 shrink-0 items-center justify-center text-xl leading-none text-text-muted transition hover:text-text-primary"
         >
           +
         </button>

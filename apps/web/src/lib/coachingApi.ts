@@ -1449,6 +1449,10 @@ export interface ProgramGenerateInput {
   session_length?: string;
   coaching_style?: string;
   extra_notes?: string;
+  /** Coach's Instagram handle (no leading @) — used to ingest their content. */
+  instagram_handle?: string;
+  /** Coach's TikTok handle (no leading @) — used to ingest their content. */
+  tiktok_handle?: string;
   program_name?: string;
 }
 
