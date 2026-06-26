@@ -1,12 +1,11 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
-type ClientFilter = "all" | "leads" | ClientPulse;
 
 const AVATAR_COLORS = [
   "bg-emerald-500/20 text-emerald-300",
@@ -226,15 +225,12 @@ export function CoachOverviewPanel({
   stats,
   onPick,
   onViewAllClients,
-  onAddClient,
 }: {
   overview: CohortOverview;
   stats: CohortOverview["stats"] | undefined;
   onPick: (c: CohortClient) => void;
   onViewAllClients: () => void;
-  onAddClient: () => void;
 }) {
-  const [filter, setFilter] = useState<ClientFilter>("all");
   const [search, setSearch] = useState("");
 
   const clients = overview.clients;
@@ -258,23 +254,6 @@ export function CoachOverviewPanel({
     [clients],
   );
 
-  const counts = useMemo(() => {
-    const tallies = {
-      all: activeClients.length,
-      on_track: 0,
-      at_risk: 0,
-      needs_attention: 0,
-      new: 0,
-      paused: 0,
-      other: 0,
-    };
-    for (const row of enriched) {
-      if (row.client.status !== "active") continue;
-      tallies[row.pulse] += 1;
-    }
-    return tallies;
-  }, [activeClients.length, enriched]);
-
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return presaleLeads;
@@ -285,17 +264,15 @@ export function CoachOverviewPanel({
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return enriched.filter(({ client, pulse }) => {
+    return enriched.filter(({ client }) => {
       if (client.status !== "active") return false;
-      if (filter !== "all" && filter !== "leads" && pulse !== filter) return false;
       if (!q) return true;
       return `${clientLabel(client)} ${client.email ?? ""}`.toLowerCase().includes(q);
     });
-  }, [enriched, filter, search]);
+  }, [enriched, search]);
 
-  const showLeads = filter === "all" || filter === "leads";
-  const visibleLeads = showLeads ? filteredLeads : [];
-  const visibleClients = filter === "leads" ? [] : filteredRows;
+  const visibleLeads = filteredLeads;
+  const visibleClients = filteredRows;
   const rosterCount = visibleLeads.length + visibleClients.length;
 
   const activeCount = stats?.active_clients ?? activeClients.length;
@@ -314,14 +291,6 @@ export function CoachOverviewPanel({
       ? coachingPriceCents * (totalClients + leadCount)
       : stats?.projected_sales_cents ?? null;
   const projectedClientCount = totalClients + leadCount;
-
-  const filterOptions: { key: ClientFilter; label: string; count: number }[] = [
-    { key: "all", label: "All", count: counts.all + leadCount },
-    { key: "leads", label: "Leads", count: leadCount },
-    { key: "on_track", label: "On track", count: counts.on_track },
-    { key: "at_risk", label: "At risk", count: counts.at_risk },
-    { key: "needs_attention", label: "Needs attention", count: counts.needs_attention },
-  ];
 
   return (
     <div className="space-y-6">
@@ -402,46 +371,15 @@ export function CoachOverviewPanel({
       </section>
 
       <section className="overflow-hidden rounded-[24px] border border-border-soft bg-surface">
-        <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {filterOptions.map((option) => {
-              const active = filter === option.key;
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  onClick={() => setFilter(option.key)}
-                  className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                    active
-                      ? "bg-white/10 text-text-primary"
-                      : "text-text-muted hover:bg-surface-muted hover:text-text-secondary"
-                  }`}
-                >
-                  {option.label}
-                  <span className="ml-1 text-text-muted">{option.count}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2">
-              <Search size={15} className="text-text-muted" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search clients & leads"
-                className="w-full min-w-[180px] bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={onAddClient}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright"
-            >
-              <Plus size={16} />
-              Add client
-            </button>
+        <div className="border-b border-border-soft px-5 py-4">
+          <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-sm">
+            <Search size={15} className="text-text-muted" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search clients & leads"
+              className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+            />
           </div>
         </div>
 
@@ -463,7 +401,7 @@ export function CoachOverviewPanel({
                   <td colSpan={6} className="px-5 py-10 text-center text-text-muted">
                     {activeCount === 0 && leadCount === 0
                       ? "No active clients or leads yet."
-                      : "No clients or leads match this filter."}
+                      : "No matches for your search."}
                   </td>
                 </tr>
               ) : (

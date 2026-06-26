@@ -563,7 +563,6 @@ export function CoachDashboard() {
                 stats={stats}
                 onPick={setSelected}
                 onViewAllClients={() => setView("clients")}
-                onAddClient={() => setShowAddClient(true)}
               />
             ) : view === "clients" ? (
               <div className="space-y-4">
