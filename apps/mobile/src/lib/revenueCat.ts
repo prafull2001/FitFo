@@ -158,10 +158,10 @@ export function buildRevenueCatSyncSubscriptionSnapshot(
     return null;
   }
 
-  const active = customerInfo.entitlements.active[FITFO_PRO_ENTITLEMENT] as
+  const active = customerInfo.entitlements.active[FITFO_PRO_ENTITLEMENT] as unknown as
     | Record<string, unknown>
     | undefined;
-  const all = customerInfo.entitlements.all[FITFO_PRO_ENTITLEMENT] as
+  const all = customerInfo.entitlements.all[FITFO_PRO_ENTITLEMENT] as unknown as
     | Record<string, unknown>
     | undefined;
   const entitlement = active ?? all;
@@ -268,6 +268,9 @@ export function getPackageByProductId(
     offering.availablePackages.find(
       (availablePackage) =>
         availablePackage.product.identifier === productId ||
+        // Google Play product identifiers come back as "<subscriptionId>:<basePlanId>";
+        // match the subscription id portion so Android purchases resolve.
+        availablePackage.product.identifier.split(":")[0] === productId ||
         availablePackage.identifier === productId,
     ) ?? null
   );
