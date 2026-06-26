@@ -1558,6 +1558,7 @@ export default function App() {
     setIsActiveWorkoutVisible(false);
     setIsFitnessProfileVisible(false);
     setIsProfileVisible(false);
+    setIsSettingsVisible(false);
     setIsCustomProgramVisible(false);
     setCoachMessagesByStartedAt({});
     setCoachConversations([]);
