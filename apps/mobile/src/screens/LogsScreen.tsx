@@ -31,6 +31,9 @@ import {
   LOGS_PREVIEW_WORKOUTS,
 } from "../lib/logsPreviewFixtures";
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
+import { ProLock } from "../components/ProLock";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
@@ -109,6 +112,7 @@ export function LogsScreen({
   workouts,
   themeMode = "light",
 }: LogsScreenProps) {
+  const { isPro, promptUpgrade } = useEntitlements();
   const tabBarScrollPad = useTabBarScrollPadding();
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [pendingDeleteWorkout, setPendingDeleteWorkout] =
@@ -209,6 +213,14 @@ export function LogsScreen({
   const chartWorkouts = usingPreviewCharts ? LOGS_PREVIEW_WORKOUTS : workouts;
   const showStartWorkoutEmpty =
     workouts.length === 0 && !usingPreviewCharts && !isLoading;
+  // Freemium: free users see only their most recent sessions; the rest of their
+  // history (and the strength charts) are locked behind Pro.
+  const visibleSessions = isPro
+    ? workouts
+    : workouts.slice(0, FREE_HISTORY_SESSIONS);
+  const lockedSessionCount = isPro
+    ? 0
+    : Math.max(0, workouts.length - FREE_HISTORY_SESSIONS);
 
   const pendingDeleteTitle = pendingDeleteWorkout
     ? getRoutineDisplayTitle({
@@ -349,10 +361,19 @@ export function LogsScreen({
           ) : null}
         </View>
       ) : (
-        <StrengthProgressionSection
-          completedWorkouts={chartWorkouts}
+        <ProLock
+          locked={!isPro}
           themeMode={themeMode}
-        />
+          onUnlock={() => promptUpgrade("history")}
+          title="Unlock your strength charts"
+          subtitle="Go Pro for full strength progression, volume trends, and history."
+          minHeight={240}
+        >
+          <StrengthProgressionSection
+            completedWorkouts={chartWorkouts}
+            themeMode={themeMode}
+          />
+        </ProLock>
       )}
       </View>
 
@@ -361,7 +382,7 @@ export function LogsScreen({
         <Text style={styles.pastSessionsLabel}>Past sessions</Text>
 
         <View style={styles.sessionList}>
-            {workouts.map((item) => {
+            {visibleSessions.map((item) => {
               const displayTitle = getRoutineDisplayTitle({
                 sourceUrl: item.source_url,
                 title: item.title,
@@ -475,6 +496,40 @@ export function LogsScreen({
               );
             })}
         </View>
+
+        {lockedSessionCount > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Unlock your full history with Fitfo Pro"
+            onPress={() => promptUpgrade("history")}
+            style={({ pressed }) => [
+              styles.historyLockCard,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <View style={styles.historyLockIcon}>
+              <Ionicons
+                color={theme.colors.primary}
+                name="lock-closed"
+                size={18}
+              />
+            </View>
+            <View style={styles.coachLinkCopy}>
+              <Text numberOfLines={1} style={styles.coachLinkTitle}>
+                {lockedSessionCount} more{" "}
+                {lockedSessionCount === 1 ? "session" : "sessions"} locked
+              </Text>
+              <Text numberOfLines={1} style={styles.coachLinkSub}>
+                Unlock your full history with Pro
+              </Text>
+            </View>
+            <Ionicons
+              color={theme.colors.primary}
+              name="sparkles"
+              size={16}
+            />
+          </Pressable>
+        ) : null}
       </View>
       ) : null}
     </ScrollView>
@@ -594,6 +649,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: theme.mode === "dark" ? 1 : 0,
       borderColor: theme.colors.borderSoft,
       ...theme.shadows.softCard,
+    },
+    historyLockCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      marginTop: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: theme.radii.large,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.08)"
+          : "rgba(71, 88, 240, 0.06)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(71, 88, 240, 0.2)",
+    },
+    historyLockIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.1)",
     },
     coachLinkCopy: {
       flex: 1,

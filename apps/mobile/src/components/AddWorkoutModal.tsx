@@ -60,6 +60,8 @@ interface AddWorkoutModalProps {
   onClose: () => void;
   onSubmit: (url: string) => void;
   onCreateManual: () => void;
+  /** Opens the join-a-community / creator discovery flow. Pushes coaches at the top of the sheet. */
+  onJoinCommunity?: () => void;
   onStartGeneratedToday?: (workout: GeneratedQuickStartWorkout) => void;
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   userId?: string | null;
@@ -173,6 +175,7 @@ export function AddWorkoutModal({
   onClose,
   onSubmit,
   onCreateManual,
+  onJoinCommunity,
   onStartGeneratedToday,
   completedWorkouts = [],
   userId = null,
@@ -579,6 +582,42 @@ export function AddWorkoutModal({
               </View>
             ) : !hasImportedWorkout ? (
               <>
+                {onJoinCommunity ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Join a creator's community"
+                    onPress={onJoinCommunity}
+                    style={({ pressed }) => [
+                      styles.communityJoinCard,
+                      pressed ? styles.communityJoinCardPressed : null,
+                    ]}
+                  >
+                    <View style={styles.communityJoinIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="people"
+                        size={20}
+                      />
+                    </View>
+                    <View style={styles.communityJoinCopy}>
+                      <Text style={styles.communityJoinEyebrow}>
+                        Join a community
+                      </Text>
+                      <Text style={styles.communityJoinTitle}>
+                        Train with a creator
+                      </Text>
+                      <Text numberOfLines={2} style={styles.communityJoinSub}>
+                        Get their exact program, coaching, and weekly check-ins.
+                      </Text>
+                    </View>
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name="chevron-forward"
+                      size={20}
+                    />
+                  </Pressable>
+                ) : null}
+
                 {!onStartGeneratedToday ? (
                   <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
                     How do you want to start?
@@ -1121,6 +1160,66 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       letterSpacing: 1.2,
       textTransform: "uppercase",
       marginTop: 2,
+    },
+    communityJoinCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      marginBottom: 18,
+      paddingVertical: 14,
+      paddingHorizontal: 14,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.34)"
+          : "rgba(255, 111, 34, 0.3)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(255, 111, 34, 0.08)",
+    },
+    communityJoinCardPressed: {
+      opacity: 0.85,
+    },
+    communityJoinIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.2)"
+          : "rgba(255, 111, 34, 0.14)",
+    },
+    communityJoinCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    communityJoinEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10.5,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 1,
+      textTransform: "uppercase",
+    },
+    communityJoinTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    communityJoinSub: {
+      color: theme.colors.textSecondary,
+      fontSize: 12.5,
+      lineHeight: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     importSectionHeader: {
       gap: 4,

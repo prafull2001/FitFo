@@ -33,18 +33,6 @@ const tabs: TabConfig[] = [
     activeIcon: "barbell",
   },
   {
-    key: "logs",
-    label: "Progress",
-    icon: "bar-chart-outline",
-    activeIcon: "bar-chart",
-  },
-  {
-    key: "coach",
-    label: "Recovery",
-    icon: "heart-outline",
-    activeIcon: "heart",
-  },
-  {
     key: "coaching",
     label: "Coaching",
     icon: "people-outline",

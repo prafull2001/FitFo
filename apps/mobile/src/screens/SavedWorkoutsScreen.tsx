@@ -61,6 +61,15 @@ interface SavedWorkoutsScreenProps {
   onAddWorkout: () => void;
   onBuildCustomProgram: () => void;
   onOpenCoaches: () => void;
+  /** Opens the Progress (history + charts) screen, relocated out of the tab bar. */
+  onOpenProgress?: () => void;
+  /** Opens the Recovery map screen, relocated out of the tab bar. */
+  onOpenRecovery?: () => void;
+  /** Show a notification bubble on the matching hub quick-action icon. */
+  savedHasNotif?: boolean;
+  programHasNotif?: boolean;
+  progressHasNotif?: boolean;
+  recoveryHasNotif?: boolean;
   onOpenNotifications?: () => void;
   notificationUnreadCount?: number;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
@@ -805,6 +814,42 @@ function StatTile({
   );
 }
 
+function HubAction({
+  hasNotif = false,
+  iconName,
+  label,
+  onPress,
+  theme,
+}: {
+  hasNotif?: boolean;
+  iconName: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.hubIconItem,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      <View style={styles.hubIconTile}>
+        <Ionicons color={accent} name={iconName} size={22} />
+        {hasNotif ? <View style={styles.hubIconBadge} /> : null}
+      </View>
+      <Text numberOfLines={1} style={styles.hubIconLabel}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function SavedWorkoutsScreen({
   activeWorkout = null,
   completedWorkouts,
@@ -816,6 +861,12 @@ export function SavedWorkoutsScreen({
   onAddWorkout,
   onBuildCustomProgram,
   onOpenCoaches,
+  onOpenProgress,
+  onOpenRecovery,
+  savedHasNotif = false,
+  programHasNotif = false,
+  progressHasNotif = false,
+  recoveryHasNotif = false,
   onOpenNotifications,
   notificationUnreadCount = 0,
   onOpenCompletedSession,
@@ -830,10 +881,8 @@ export function SavedWorkoutsScreen({
   onStartSession,
   onUnschedule,
   onWorkoutCardViewed,
-  onSavedWorkoutsCardMeasured,
   scheduledError,
   scheduledWorkouts,
-  tourSpotlightsSavedWorkoutsCard = false,
   themeMode = "light",
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -1235,37 +1284,39 @@ export function SavedWorkoutsScreen({
 
         <CreatorSpotlightCard onPress={onOpenCoaches} theme={theme} />
 
-        <View style={styles.hubLinksList}>
-          <SavedLibraryBento
-            onMeasured={onSavedWorkoutsCardMeasured}
+        <View style={styles.hubIconRow}>
+          <HubAction
+            hasNotif={savedHasNotif}
+            iconName="folder-outline"
+            label="Saved"
             onPress={onOpenSavedList}
             theme={theme}
-            tourSpotlightsCard={tourSpotlightsSavedWorkoutsCard}
           />
-          <View style={styles.listRowDivider} />
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              hasCustomProgram ? "View custom workout program" : "Build custom workout program"
-            }
+          <HubAction
+            hasNotif={programHasNotif}
+            iconName="albums-outline"
+            label="Program"
             onPress={onBuildCustomProgram}
-            style={({ pressed }) => [
-              styles.listRow,
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
-            <Ionicons color={accent} name="barbell-outline" size={20} />
-            <View style={styles.listRowTextBlock}>
-              <Text numberOfLines={1} style={styles.listRowTitle}>
-                {hasCustomProgram ? "View Program" : "Build Custom Program"}
-              </Text>
-              <Text numberOfLines={1} style={styles.listRowSub}>
-                {hasCustomProgram ? "Edit, restart, or delete" : "Tailored to your goals"}
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-          </Pressable>
+            theme={theme}
+          />
+          {onOpenProgress ? (
+            <HubAction
+              hasNotif={progressHasNotif}
+              iconName="bar-chart-outline"
+              label="Progress"
+              onPress={onOpenProgress}
+              theme={theme}
+            />
+          ) : null}
+          {onOpenRecovery ? (
+            <HubAction
+              hasNotif={recoveryHasNotif}
+              iconName="heart-outline"
+              label="Recovery"
+              onPress={onOpenRecovery}
+              theme={theme}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -1413,7 +1464,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
-      gap: 16,
+      gap: 10,
     },
     headerRow: {
       flexDirection: "row",
@@ -1766,7 +1817,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     dayHeroSection: {
       gap: 12,
-      paddingTop: 4,
+      paddingTop: 2,
       paddingBottom: 0,
     },
     hubCardsStack: {
@@ -1774,6 +1825,55 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubLinksList: {
       marginTop: 0,
+    },
+    hubIconRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      paddingVertical: 16,
+      paddingHorizontal: 8,
+      borderRadius: theme.radii.large,
+      backgroundColor: theme.colors.surface,
+      borderWidth: theme.mode === "dark" ? 1 : 0,
+      borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
+    },
+    hubIconItem: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "flex-start",
+      gap: 8,
+    },
+    hubIconTile: {
+      width: 50,
+      height: 50,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : theme.colors.surfaceMuted,
+      borderWidth: theme.mode === "dark" ? 1 : 0,
+      borderColor: "rgba(255, 255, 255, 0.07)",
+    },
+    hubIconBadge: {
+      position: "absolute",
+      top: -3,
+      right: -3,
+      minWidth: 13,
+      height: 13,
+      borderRadius: 6.5,
+      backgroundColor: getBrandAccent(theme),
+      borderWidth: 2.5,
+      borderColor: theme.colors.surface,
+    },
+    hubIconLabel: {
+      color: theme.colors.textSecondary,
+      fontSize: 11.5,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.1,
     },
     todayHubEyebrowRow: {
       flexDirection: "row",
@@ -1930,7 +2030,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarCluster: {
-      marginTop: 6,
+      marginTop: 2,
     },
     calendarStrip: {
       marginHorizontal: -2,
@@ -2168,9 +2268,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarSection: {
-      gap: 10,
+      gap: 4,
+      marginTop: 14,
       paddingHorizontal: 2,
-      paddingBottom: 8,
+      paddingBottom: 2,
     },
     section: {
       gap: 12,

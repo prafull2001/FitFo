@@ -6190,6 +6190,9 @@ export default function App() {
             setIsCoachingConnectionVisible(false);
             setActiveTab("coaching");
           }}
+          onOpenProgress={() => setActiveTab("logs")}
+          onOpenRecovery={() => setActiveTab("coach")}
+          programHasNotif={!storedCustomProgram}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
@@ -6995,6 +6998,10 @@ export default function App() {
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
+        onJoinCommunity={() => {
+          handleCloseAddWorkout();
+          setActiveTab("coaching");
+        }}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
         completedWorkouts={completedWorkouts}
         userId={currentUser?.id ?? null}
