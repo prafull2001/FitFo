@@ -422,6 +422,45 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     return deduped
 
 
+def delete_community_presale_lead(coach_id: str, lead_id: str) -> bool:
+    """Remove a presale lead from the coach's community pool.
+
+    Deletes every row with the same phone across community members so a hidden
+    duplicate does not resurface after the visible row is removed.
+    """
+    supa = get_coaching_supabase()
+    allowed = community_member_coach_ids(coach_id)
+
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, phone, coach_id")
+        .eq("id", lead_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return False
+
+    lead = rows[0]
+    if lead.get("coach_id") not in allowed:
+        return False
+
+    phone = (lead.get("phone") or "").strip()
+    if phone:
+        (
+            supa.table("coaching_presale_leads")
+            .delete()
+            .in_("coach_id", allowed)
+            .eq("phone", phone)
+            .execute()
+        )
+    else:
+        supa.table("coaching_presale_leads").delete().eq("id", lead_id).execute()
+    return True
+
+
 def _coach_share_photo(supa, coach_id: str, fallback: Optional[str]) -> Optional[str]:
     """A coach's own effective share photo: the onboarding jsonb profile photo
     wins, else the dashboard avatar (coaching_coaches.photo_url)."""

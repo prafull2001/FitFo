@@ -652,6 +652,25 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
     }
 
 
+@router.delete("/me/presale/leads/{lead_id}")
+def delete_my_presale_lead(
+    lead_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, bool]:
+    """Remove one presale signup from the signed-in coach's leads list."""
+    try:
+        ok = coaching_public.delete_community_presale_lead(coach["id"], lead_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Lead not found.")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete lead: {exc}") from exc
+
+
 class DuoCoachIn(BaseModel):
     """One coach shown in the storefront duo/community (a render-time snapshot)."""
 

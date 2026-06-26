@@ -657,6 +657,14 @@ export function fetchMyPresale(): Promise<MyPresale> {
   return request<MyPresale>(`/me/presale`, { auth: "coach" });
 }
 
+/** Remove one presale lead from the signed-in coach's list. */
+export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/me/presale/leads/${encodeURIComponent(leadId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
 
 export interface CoachOnboarding {
@@ -971,6 +979,19 @@ export interface CohortClient {
   review_flags: { flag_kind: string; flag_reason: string | null; severity: number }[];
 }
 
+/** Presale waitlist or pipeline lead surfaced on the coach dashboard roster. */
+export interface CohortLead {
+  id: string;
+  name: string | null;
+  phone?: string | null;
+  email: string | null;
+  source: string | null;
+  status?: string | null;
+  kind?: "presale" | "pipeline" | string;
+  notified_at?: string | null;
+  created_at: string | null;
+}
+
 export interface CohortStats {
   active_clients: number;
   hit_yesterday: number;
@@ -1073,7 +1094,7 @@ export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
   clients: CohortClient[];
   pending_reviews: Record<string, unknown>[];
-  leads: Record<string, unknown>[];
+  leads: CohortLead[];
   upcoming_sessions: Record<string, unknown>[];
   stats: CohortStats;
   analytics?: CoachAnalytics;

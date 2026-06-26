@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from app.services import supabase_db
+from app.services import coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
@@ -219,13 +219,28 @@ def get_cohort_overview(
         .limit(50)
         .execute()
     )
-    leads = _safe_rows(
+    # Presale waitlist signups (fitfo.app/<handle> phone capture) — pooled across
+    # the coach's community page when applicable.
+    presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
+    leads = [
+        {
+            **row,
+            "kind": "presale",
+            "status": "presale",
+        }
+        for row in presale_rows
+    ]
+    # Legacy pipeline leads assigned to this coach (if any).
+    for row in _safe_rows(
         lambda: supa.table("coaching_leads")
-        .select("id, name, email, status, source, created_at")
+        .select("id, name, email, phone, status, source, created_at")
+        .eq("assigned_coach_id", coach["id"])
         .order("created_at", desc=True)
         .limit(100)
         .execute()
-    )
+    ):
+        if row.get("id") not in {l.get("id") for l in leads}:
+            leads.append({**row, "kind": "pipeline"})
     now_iso = datetime.now(timezone.utc).isoformat()
     upcoming_sessions = _safe_rows(
         lambda: supa.table("coaching_sessions")
