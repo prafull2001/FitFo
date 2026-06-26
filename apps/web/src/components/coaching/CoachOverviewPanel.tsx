@@ -308,7 +308,12 @@ export function CoachOverviewPanel({
     activeClients.filter((c) => isToday(c.last_activity_at)).length;
   const checkedTodayPct =
     activeCount > 0 ? Math.round((checkedToday / activeCount) * 100) : 0;
-  const mrrCents = overview.analytics?.money?.mrr_cents ?? null;
+  const coachingPriceCents = stats?.coaching_price_cents ?? null;
+  const projectedSalesCents =
+    coachingPriceCents != null
+      ? coachingPriceCents * (totalClients + leadCount)
+      : stats?.projected_sales_cents ?? null;
+  const projectedClientCount = totalClients + leadCount;
 
   const filterOptions: { key: ClientFilter; label: string; count: number }[] = [
     { key: "all", label: "All", count: counts.all + leadCount },
@@ -381,9 +386,17 @@ export function CoachOverviewPanel({
         />
 
         <StatCard
-          label="Monthly revenue"
-          value={mrrCents != null ? formatMoney(mrrCents) : "—"}
-          sub="recurring · / mo"
+          label="Projected sales rev"
+          value={
+            projectedSalesCents != null && coachingPriceCents != null
+              ? formatMoney(projectedSalesCents)
+              : "—"
+          }
+          sub={
+            coachingPriceCents != null
+              ? `${formatMoney(coachingPriceCents)} / mo × ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
+              : "Set your coaching price"
+          }
           footer={<Sparkline tone="primary" />}
         />
       </section>

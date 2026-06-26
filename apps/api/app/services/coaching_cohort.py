@@ -269,6 +269,19 @@ def get_cohort_overview(
 
     analytics = build_coach_analytics(coach_full, clients, enriched)
 
+    onboarding_rows = _safe_rows(
+        lambda: supa.table("coaching_coach_onboarding")
+        .select("offers, coach_offer")
+        .eq("coach_id", coach["id"])
+        .limit(1)
+        .execute()
+    )
+    onboarding = onboarding_rows[0] if onboarding_rows else {}
+    offers = coaching_public._load_offers(supa, coach["id"])
+    coaching_price_cents, _ = coaching_public._resolve_coaching_price(offers, onboarding)
+    client_count = len(clients) + len(leads)
+    projected_sales_cents = coaching_price_cents * client_count
+
     try:
         from app.services import coaching_notifications
 
@@ -293,6 +306,8 @@ def get_cohort_overview(
             "unread_messages": len(analytics["people"]["questions_needing_attention"]),
             "leads": {"total": len(leads)},
             "pending_programs": 0,
+            "coaching_price_cents": coaching_price_cents,
+            "projected_sales_cents": projected_sales_cents,
         },
         "analytics": analytics,
     }

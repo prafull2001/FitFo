@@ -999,6 +999,8 @@ export interface CohortStats {
   unread_messages: number;
   leads: { total: number };
   pending_programs: number;
+  coaching_price_cents?: number;
+  projected_sales_cents?: number;
 }
 
 export interface CoachAnalyticsPerson {
