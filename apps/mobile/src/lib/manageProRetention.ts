@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 import type { CancelReasonId } from "./cancelFeedback";
 
 const DEFAULT_PROMO_CODE = "KEEPTRAINING50";
@@ -33,5 +35,7 @@ export function getCancelRetentionBody(reason: CancelReasonId | null): string {
   if (reason === "missing_features") {
     return "We're shipping fast. Stay on Pro at half price next month while we keep building.";
   }
-  return "Use this code on your next month before you finish canceling in Apple Subscriptions.";
+  const storeName =
+    Platform.OS === "android" ? "Google Play" : "Apple Subscriptions";
+  return `Use this code on your next month before you finish canceling in ${storeName}.`;
 }
