@@ -149,13 +149,17 @@ def send_payment_confirmation(
     claim_code: Optional[str],
     is_subscription: bool,
     session_id: Optional[str] = None,
-) -> None:
-    """Email a client their payment receipt + access code. Never raises."""
+) -> bool:
+    """Email a client their payment receipt + access code. Never raises.
+
+    Returns True only when the email was actually handed off to Resend, so the
+    caller can record it as sent and avoid both re-sending and silent drops.
+    """
     if not buyer_email:
-        return
+        return False
     if not email_send.email_configured():
         _LOG.info("payment confirmation skipped: RESEND_API_KEY not configured")
-        return
+        return False
 
     coach = _coach_row(coach_id)
     coach_label = coach.get("brand_name") or coach.get("name") or "your coach"
@@ -189,8 +193,10 @@ def send_payment_confirmation(
             from_email=(coach.get("from_email") or None),
         )
         _LOG.info("payment confirmation sent to %s (coach=%s)", buyer_email, coach_id)
+        return True
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on mail
         _LOG.warning("payment confirmation email failed (%s): %s", buyer_email, exc)
+        return False
 
 
 def _format_launch_date(launch_at: Optional[str]) -> Optional[str]:

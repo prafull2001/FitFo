@@ -175,9 +175,24 @@ function PaymentForm({
       if (presaleReserve?.onBeforeConfirm) {
         await presaleReserve.onBeforeConfirm();
       }
+      // Commit the buyer's email to the Checkout Session so it lands on
+      // `customer_details.email` — that is the value the backend uses to send the
+      // access-code receipt. Passing email only to `confirm()` does NOT persist it.
+      const expressEmail = presaleReserve ? presaleReserve.email.trim() : email.trim();
+      if (expressEmail) {
+        const emailUpdate = await session.updateEmail(expressEmail);
+        if (emailUpdate.type === "error") {
+          setError(
+            emailUpdate.error.message ||
+              "Enter a valid email so we can send your access code.",
+          );
+          setSubmitting(false);
+          return;
+        }
+      }
       const result = await session.confirm({
         expressCheckoutConfirmEvent: event,
-        email: presaleReserve ? presaleReserve.email.trim() : undefined,
+        email: expressEmail || undefined,
       });
       if (result.type === "error") {
         setError(result.error.message || "Payment could not be completed.");
@@ -226,6 +241,18 @@ function PaymentForm({
       const confirmEmail = presaleReserve
         ? presaleReserve.email.trim()
         : email.trim();
+      // Commit the email to the session first (sets `customer_details.email`,
+      // which the backend reads to send the access-code receipt). `confirm({ email })`
+      // alone does not persist it on a Custom Checkout session.
+      const emailUpdate = await session.updateEmail(confirmEmail);
+      if (emailUpdate.type === "error") {
+        setError(
+          emailUpdate.error.message ||
+            "Enter a valid email so we can send your access code.",
+        );
+        setSubmitting(false);
+        return;
+      }
       const result = await session.confirm({ email: confirmEmail });
       if (result.type === "error") {
         setError(result.error.message || "Payment could not be completed.");

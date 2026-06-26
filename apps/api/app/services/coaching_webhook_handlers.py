@@ -208,12 +208,17 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
 
     existing = (
         supa.table("coaching_entitlements")
-        .select("id, claim_code")
+        .select("id, claim_code, email_confirmation_sent_at")
         .eq("stripe_checkout_session_id", session_id)
         .limit(1)
         .execute()
         .data
     )
+    # The access-code receipt sends until it actually succeeds (self-healing),
+    # deduped on whether the mail was truly sent — NOT on whether a code exists.
+    # A swallowed mail failure (e.g. unverified sender) used to permanently drop
+    # the email; now the next webhook/success-poll retries it.
+    already_emailed = bool(existing and existing[0].get("email_confirmation_sent_at"))
 
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
@@ -309,8 +314,8 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             claim_code = ent_row[0].get("claim_code") if ent_row else None
         except Exception:  # noqa: BLE001
             claim_code = None
-    if payload["email"] and first_fulfillment:
-        coaching_emails.send_payment_confirmation(
+    if payload["email"] and not already_emailed and entitlement_id:
+        sent = coaching_emails.send_payment_confirmation(
             buyer_email=payload["email"],
             coach_id=coach_id,
             offer_id=offer_id,
@@ -320,6 +325,17 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             is_subscription=bool(session.get("subscription")),
             session_id=session_id,
         )
+        if sent:
+            try:
+                supa.table("coaching_entitlements").update(
+                    {"email_confirmation_sent_at": _now_iso()}
+                ).eq("id", entitlement_id).execute()
+            except Exception as exc:  # noqa: BLE001 - mail already sent; stamp is best-effort
+                _LOG.warning(
+                    "stamp email_confirmation_sent_at failed (%s): %s",
+                    entitlement_id,
+                    exc,
+                )
 
 
 def fulfill_checkout_session(session: Mapping[str, Any]) -> None:
@@ -413,7 +429,10 @@ def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
     supa = get_coaching_supabase()
     rows = (
         supa.table("coaching_entitlements")
-        .select("id, coach_id, offer_id, email, granted_at, claim_code")
+        .select(
+            "id, coach_id, offer_id, email, granted_at, claim_code, "
+            "email_confirmation_sent_at"
+        )
         .eq("stripe_subscription_id", sub_id)
         .limit(1)
         .execute()
@@ -449,8 +468,8 @@ def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
         stripe_payment_intent_id=invoice.get("payment_intent"),
     )
 
-    if ent.get("email"):
-        coaching_emails.send_payment_confirmation(
+    if ent.get("email") and not ent.get("email_confirmation_sent_at"):
+        sent = coaching_emails.send_payment_confirmation(
             buyer_email=ent["email"],
             coach_id=ent["coach_id"],
             offer_id=ent.get("offer_id"),
@@ -459,6 +478,15 @@ def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
             claim_code=ent.get("claim_code"),
             is_subscription=True,
         )
+        if sent:
+            try:
+                supa.table("coaching_entitlements").update(
+                    {"email_confirmation_sent_at": _now_iso()}
+                ).eq("id", ent["id"]).execute()
+            except Exception as exc:  # noqa: BLE001 - mail already sent; stamp is best-effort
+                _LOG.warning(
+                    "stamp email_confirmation_sent_at failed (%s): %s", ent["id"], exc
+                )
     return True
 
 
