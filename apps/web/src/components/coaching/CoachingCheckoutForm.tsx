@@ -113,6 +113,46 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+function isZeroDueToday(amount: string): boolean {
+  return /^\$0(\.00)?$/.test(amount.trim());
+}
+
+function payButtonLabel(amount: string, presaleReserve?: boolean): string {
+  if (presaleReserve) return "Reserve my spot ($0 today)";
+  if (isZeroDueToday(amount)) return "Save card ($0 today)";
+  return `Pay ${amount}`;
+}
+
+/** Persist buyer email on the Checkout Session when it isn't locked yet. */
+async function ensureSessionEmail(
+  session: {
+    customerDetails?: { email?: string | null } | null;
+    updateEmail: (email: string) => Promise<{ type: string; error?: { message?: string } }>;
+  },
+  email: string,
+): Promise<string | null> {
+  const trimmed = email.trim();
+  if (!trimmed) {
+    return "Enter a valid email so we can send your access code.";
+  }
+
+  const existing = session.customerDetails?.email?.trim();
+  if (existing && existing.toLowerCase() === trimmed.toLowerCase()) {
+    return null;
+  }
+
+  const emailUpdate = await session.updateEmail(trimmed);
+  if (emailUpdate.type === "error") {
+    const msg = emailUpdate.error?.message || "";
+    // Session already has customer_email (set at creation or by Link).
+    if (/customer_email|already set|cannot update the email/i.test(msg)) {
+      return null;
+    }
+    return msg || "Enter a valid email so we can send your access code.";
+  }
+  return null;
+}
+
 function PaymentForm({
   analytics,
   presaleReserve,
@@ -179,16 +219,11 @@ function PaymentForm({
       // `customer_details.email` — that is the value the backend uses to send the
       // access-code receipt. Passing email only to `confirm()` does NOT persist it.
       const expressEmail = presaleReserve ? presaleReserve.email.trim() : email.trim();
-      if (expressEmail) {
-        const emailUpdate = await session.updateEmail(expressEmail);
-        if (emailUpdate.type === "error") {
-          setError(
-            emailUpdate.error.message ||
-              "Enter a valid email so we can send your access code.",
-          );
-          setSubmitting(false);
-          return;
-        }
+      const emailError = await ensureSessionEmail(session, expressEmail);
+      if (emailError) {
+        setError(emailError);
+        setSubmitting(false);
+        return;
       }
       const result = await session.confirm({
         expressCheckoutConfirmEvent: event,
@@ -241,15 +276,9 @@ function PaymentForm({
       const confirmEmail = presaleReserve
         ? presaleReserve.email.trim()
         : email.trim();
-      // Commit the email to the session first (sets `customer_details.email`,
-      // which the backend reads to send the access-code receipt). `confirm({ email })`
-      // alone does not persist it on a Custom Checkout session.
-      const emailUpdate = await session.updateEmail(confirmEmail);
-      if (emailUpdate.type === "error") {
-        setError(
-          emailUpdate.error.message ||
-            "Enter a valid email so we can send your access code.",
-        );
+      const emailError = await ensureSessionEmail(session, confirmEmail);
+      if (emailError) {
+        setError(emailError);
         setSubmitting(false);
         return;
       }
@@ -350,7 +379,7 @@ function PaymentForm({
           />
         ) : (
           <span className={presaleReserve ? "relative z-1" : undefined}>
-            {presaleReserve ? "Reserve my spot ($0 today)" : `Pay ${amount}`}
+            {payButtonLabel(amount, Boolean(presaleReserve))}
           </span>
         )}
       </button>
