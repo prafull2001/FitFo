@@ -8,7 +8,6 @@ import {
   Loader2,
   Plus,
   Search,
-  Sparkles,
   Trash2,
   User,
   Users,
@@ -19,10 +18,12 @@ import {
   assignTemplateBulk,
   createProgram,
   fetchClientDeepDive,
+  fetchProgramLibrary,
   generateProgram,
   type BulkAssignResult,
   type ClientDeepDive,
   type CoachProgram,
+  type CoachProgramLibrary,
   type CohortClient,
   type GeneratedProgram,
   type ProgramWeek,
@@ -68,9 +69,13 @@ const primaryBtn =
 const ghostBtn =
   "inline-flex items-center gap-2 rounded-[13px] border border-border-soft px-5 py-3 text-sm font-medium text-text-secondary transition hover:text-text-primary";
 
+function stripEmDash(text: string): string {
+  return text.replace(/\s*—\s*/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[] {
   return (p.weeks ?? []).map((w, wi) => ({
-    label: w.label || `Week ${w.week ?? wi + 1}`,
+    label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
       name: d.name || `Day ${d.day ?? di + 1}`,
       exercises: (d.exercises ?? []).map((e) => ({
@@ -303,6 +308,27 @@ export function ProgramsPanel({
   const [loadingClient, setLoadingClient] = useState(false);
   const lastLoadedClientRef = useRef<string | null>(null);
 
+  const [library, setLibrary] = useState<CoachProgramLibrary | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+
+  const loadLibrary = async () => {
+    setLibraryLoading(true);
+    setLibraryError(null);
+    try {
+      const data = await fetchProgramLibrary();
+      setLibrary(data);
+    } catch (e) {
+      setLibraryError(e instanceof Error ? e.message : "Couldn't load your programs.");
+    } finally {
+      setLibraryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadLibrary();
+  }, []);
+
   const communitySize = clients.length;
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === selectedClientId) ?? null,
@@ -430,6 +456,7 @@ export function ProgramsPanel({
         setBulkResult(null);
       }
       setStep("done");
+      void loadLibrary();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to publish.");
     } finally {
@@ -466,7 +493,7 @@ export function ProgramsPanel({
   const totals = useMemo(() => countTotals(draft), [draft]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6">
+    <div className="w-full space-y-6">
       {step !== "done" ? <Stepper step={step} /> : null}
 
       {error ? (
@@ -527,8 +554,220 @@ export function ProgramsPanel({
           onEdit={() => setStep("build")}
         />
       )}
+
+      {step !== "done" ? (
+        <ProgramLibrarySection
+          error={libraryError}
+          library={library}
+          loading={libraryLoading}
+          onRetry={() => void loadLibrary()}
+        />
+      ) : null}
     </div>
   );
+}
+
+function ProgramLibrarySection({
+  library,
+  loading,
+  error,
+  onRetry,
+}: {
+  library: CoachProgramLibrary | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const community = library?.community ?? [];
+  const clients = library?.clients ?? [];
+  const hasPrograms = community.length > 0 || clients.length > 0;
+
+  return (
+    <section className="border-t border-border-soft pt-8">
+      <div className="mb-5">
+        <h2
+          className="text-[20px] font-semibold tracking-[-0.3px] text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Your programs
+        </h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Programs you have created for your community and individual clients.
+        </p>
+      </div>
+
+      {loading && !library ? (
+        <div className={`${panelCard} flex items-center gap-3 text-sm text-text-muted`}>
+          <Loader2 size={18} className="animate-spin text-primary" />
+          Loading your programs…
+        </div>
+      ) : error ? (
+        <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3`}>
+          <p className="text-sm text-red-300">{error}</p>
+          <button type="button" onClick={onRetry} className={ghostBtn}>
+            Try again
+          </button>
+        </div>
+      ) : !hasPrograms ? (
+        <div className={`${panelCard} text-sm text-text-muted`}>
+          No programs yet. Build your first one above and it will show up here.
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <ProgramLibraryColumn
+            emptyLabel="No community programs yet."
+            programs={community}
+            title="By community"
+            variant="community"
+          />
+          <ProgramLibraryClientsColumn clients={clients} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProgramLibraryColumn({
+  title,
+  programs,
+  emptyLabel,
+  variant,
+}: {
+  title: string;
+  programs: CoachProgram[];
+  emptyLabel: string;
+  variant: "community" | "client";
+}) {
+  return (
+    <div className={panelCard}>
+      <div className="mb-4 flex items-center gap-2.5">
+        <span
+          className={`flex h-9 w-9 items-center justify-center rounded-full ${
+            variant === "community"
+              ? "bg-primary/15 text-primary-bright"
+              : "bg-surface-muted text-text-secondary"
+          }`}
+        >
+          {variant === "community" ? <Users size={17} /> : <User size={17} />}
+        </span>
+        <div>
+          <h3 className="text-[15px] font-semibold text-text-primary">{title}</h3>
+          <p className="text-[12.5px] text-text-muted">
+            {programs.length} program{programs.length === 1 ? "" : "s"}
+          </p>
+        </div>
+      </div>
+
+      {programs.length === 0 ? (
+        <p className="text-sm text-text-muted">{emptyLabel}</p>
+      ) : (
+        <ul className="space-y-2">
+          {programs.map((program) => (
+            <ProgramLibraryRow key={program.id} program={program} variant={variant} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ProgramLibraryClientsColumn({
+  clients,
+}: {
+  clients: CoachProgramLibrary["clients"];
+}) {
+  const programCount = clients.reduce((sum, section) => sum + section.programs.length, 0);
+
+  return (
+    <div className={panelCard}>
+      <div className="mb-4 flex items-center gap-2.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-text-secondary">
+          <User size={17} />
+        </span>
+        <div>
+          <h3 className="text-[15px] font-semibold text-text-primary">By client</h3>
+          <p className="text-[12.5px] text-text-muted">
+            {programCount} program{programCount === 1 ? "" : "s"} across {clients.length} client
+            {clients.length === 1 ? "" : "s"}
+          </p>
+        </div>
+      </div>
+
+      {clients.length === 0 ? (
+        <p className="text-sm text-text-muted">No client-specific programs yet.</p>
+      ) : (
+        <div className="space-y-4">
+          {clients.map((section) => (
+            <div key={section.client_id}>
+              <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+                {section.client_name}
+              </p>
+              <ul className="space-y-2">
+                {section.programs.map((program) => (
+                  <ProgramLibraryRow key={program.id} program={program} variant="client" />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProgramLibraryRow({
+  program,
+  variant,
+}: {
+  program: CoachProgram & { client_count?: number; is_broadcast?: boolean };
+  variant: "community" | "client";
+}) {
+  const weekCount = program.weeks?.length ?? 0;
+  const createdLabel = formatProgramCreatedAt(program.created_at);
+  const status = program.status || "draft";
+  const isBroadcast = Boolean(program.is_broadcast);
+  const broadcastCount = program.client_count;
+
+  return (
+    <li className="rounded-[12px] border border-border-soft bg-bg px-3.5 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] font-semibold text-text-primary">{program.name}</p>
+          <p className="mt-0.5 text-[12.5px] text-text-muted">
+            {weekCount} week{weekCount === 1 ? "" : "s"}
+            {createdLabel ? ` · ${createdLabel}` : ""}
+            {variant === "community" && isBroadcast && broadcastCount
+              ? ` · Sent to ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
+              : ""}
+          </p>
+        </div>
+        <ProgramStatusBadge status={status} />
+      </div>
+    </li>
+  );
+}
+
+function ProgramStatusBadge({ status }: { status: string }) {
+  const normalized = status.toLowerCase();
+  const tone =
+    normalized === "active"
+      ? "border-primary/30 bg-primary/10 text-primary-bright"
+      : normalized === "archived"
+        ? "border-border-soft bg-surface-muted text-text-muted"
+        : "border-border-soft bg-surface-muted text-text-secondary";
+
+  return (
+    <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${tone}`}>
+      {normalized}
+    </span>
+  );
+}
+
+function formatProgramCreatedAt(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function Stepper({ step }: { step: Step }) {
@@ -758,7 +997,7 @@ function LaunchBriefStep(props: {
           Build your coaching program
         </h2>
         <p className="mt-1 text-sm text-text-muted">
-          Answer a few questions and FitFo drafts a full multi-week program in your style —
+          Answer a few questions and FitFo drafts a full multi-week program in your style.
           {selectedClient && !isCommunityProgram
             ? ` personalized for ${clientDisplayName(selectedClient)}.`
             : communitySize > 0 && isCommunityProgram
@@ -899,7 +1138,7 @@ function LaunchBriefStep(props: {
             {selectedClient && !isCommunityProgram && brief.audience ? (
               <Question
                 title="Client context"
-                subtitle="Pulled from their intake — edit if you want the AI to see something different."
+                subtitle="Pulled from their intake. Edit if you want the AI to see something different."
               >
                 <textarea
                   value={brief.audience}
@@ -911,7 +1150,7 @@ function LaunchBriefStep(props: {
             ) : isCommunityProgram ? (
               <Question
                 title="Community context"
-                subtitle="Optional — describe your community so the shared program fits them."
+                subtitle="Optional. Describe your community so the shared program fits them."
               >
                 <textarea
                   value={brief.audience}
@@ -924,7 +1163,7 @@ function LaunchBriefStep(props: {
             ) : clients.length === 0 ? (
               <Question
                 title="Who is this for?"
-                subtitle="Optional — describe your ideal client so the program fits them."
+                subtitle="Optional. Describe your ideal client so the program fits them."
               >
                 <textarea
                   value={brief.audience}
@@ -964,7 +1203,7 @@ function LaunchBriefStep(props: {
           <div className="space-y-6">
             <Question
               title="Your coaching style"
-              subtitle="How you coach — FitFo writes the program notes in your voice."
+              subtitle="How you coach. FitFo writes the program notes in your voice."
             >
               <textarea
                 value={brief.coachingStyle}
@@ -976,7 +1215,7 @@ function LaunchBriefStep(props: {
             </Question>
             <Question
               title="Your method or content"
-              subtitle="Optional — paste TikTok/IG captions or describe your signature method to bake it in."
+              subtitle="Optional. Paste TikTok/IG captions or describe your signature method to bake it in."
             >
               <textarea
                 value={brief.extraNotes}
@@ -988,7 +1227,7 @@ function LaunchBriefStep(props: {
             </Question>
             <Question
               title="Your TikTok & Instagram"
-              subtitle="Optional — add your handles and we'll pull your content to learn your style."
+              subtitle="Optional. Add your handles and we'll pull your content to learn your style."
             >
               <div className="flex flex-col gap-3 sm:flex-row">
                 <div className="flex flex-1 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
@@ -1017,7 +1256,7 @@ function LaunchBriefStep(props: {
                 </div>
               </div>
             </Question>
-            <Question title="Program name" subtitle="Optional — leave blank and AI will name it for you.">
+            <Question title="Program name" subtitle="Optional. Leave blank and AI will name it for you.">
               <input
                 value={brief.programName}
                 onChange={(e) => set("programName", e.target.value)}
@@ -1158,9 +1397,8 @@ function BuildStep(props: {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
-        <Sparkles size={16} className="shrink-0 text-primary-bright" />
-        FitFo drafted this from your brief. Review and edit anything — then approve it.
+      <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-3 text-[13.5px] text-text-secondary">
+        FitFo drafted this from your brief. Review and edit anything, then approve it.
       </div>
 
       {warnings.length ? (
@@ -1202,7 +1440,7 @@ function BuildStep(props: {
                 : "border border-border-soft bg-surface-muted text-text-muted hover:text-text-primary"
             }`}
           >
-            {w.label || `Week ${i + 1}`}
+            {stripEmDash(w.label) || `Week ${i + 1}`}
           </button>
         ))}
         <button
@@ -1228,7 +1466,7 @@ function BuildStep(props: {
               className="text-[19px] font-semibold text-text-primary"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              {week.label || `Week ${wi + 1}`}
+              {stripEmDash(week.label) || `Week ${wi + 1}`}
             </h3>
             {draft.weeks.length > 1 ? (
               <button
@@ -1386,7 +1624,7 @@ function BuildStep(props: {
               }
               className="flex items-center justify-center gap-2 rounded-[18px] border border-dashed border-border-soft py-4 text-[14.5px] font-medium text-text-muted transition hover:border-primary/30 hover:text-text-primary"
             >
-              <Plus size={17} /> Add day to {week.label || `Week ${wi + 1}`}
+              <Plus size={17} /> Add day to {stripEmDash(week.label) || `Week ${wi + 1}`}
             </button>
           </div>
         </>
@@ -1415,20 +1653,25 @@ function ReviewStep(props: {
   const { draft, totals, saving, publishLabel, onBack, onPublish } = props;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2
-          className="text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {draft.name || "Untitled program"}
-        </h2>
-        {draft.description.trim() ? (
-          <p className="mt-2 max-w-2xl whitespace-pre-line text-[14.5px] leading-relaxed text-text-secondary">
-            {draft.description}
+    <div className="flex w-full flex-col gap-8">
+      <div className={`${panelCard} space-y-5`}>
+        <div className="space-y-3">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
+            Final review
           </p>
-        ) : null}
-        <div className="mt-4 flex flex-wrap gap-2.5">
+          <h2
+            className="text-[32px] font-semibold leading-tight tracking-[-0.6px] text-text-primary sm:text-[36px]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {draft.name || "Untitled program"}
+          </h2>
+          {draft.description.trim() ? (
+            <p className="max-w-4xl whitespace-pre-line text-[15px] leading-relaxed text-text-secondary">
+              {draft.description}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2.5 border-t border-border-soft pt-5">
           <SummaryChip>
             <b className="text-text-primary">{totals.weeks}</b> weeks
           </SummaryChip>
@@ -1441,41 +1684,54 @@ function ReviewStep(props: {
         </div>
       </div>
 
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-8">
         {draft.weeks.map((w, wi) => (
-          <div key={wi}>
-            <h3
-              className="mb-3 text-base font-semibold tracking-wide text-primary-bright"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {w.label || `Week ${wi + 1}`}
-            </h3>
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
+          <section key={wi} className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[13px] font-bold text-primary-bright">
+                {wi + 1}
+              </span>
+              <h3
+                className="text-lg font-semibold text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {stripEmDash(w.label) || `Week ${wi + 1}`}
+              </h3>
+            </div>
+            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))]">
               {w.workouts.map((day, di) => {
                 const exercises = day.exercises.filter((e) => e.name.trim());
                 return (
                   <div
                     key={di}
-                    className="rounded-[18px] border border-border-soft bg-surface px-5 py-4"
+                    className="flex h-full flex-col rounded-[20px] border border-border-soft bg-surface px-5 py-5"
                   >
-                    <p className="text-[15.5px] font-semibold text-text-primary">{day.name}</p>
-                    <div className="mt-3 flex flex-col gap-2.5">
+                    <div className="mb-4 flex items-start justify-between gap-3 border-b border-border-soft/70 pb-3">
+                      <p className="text-[16px] font-semibold text-text-primary">{day.name}</p>
+                      <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                        Day {di + 1}
+                      </span>
+                    </div>
+                    <div className="flex flex-1 flex-col divide-y divide-border-soft/60">
                       {exercises.length === 0 ? (
-                        <p className="text-[13px] italic text-text-muted">No exercises yet</p>
+                        <p className="py-2 text-[13px] italic text-text-muted">No exercises yet</p>
                       ) : (
                         exercises.map((e, ei) => (
-                          <div key={ei} className="flex items-baseline gap-2.5">
-                            <div className="min-w-0 flex-1 text-sm text-text-secondary">
-                              {e.name}
+                          <div
+                            key={ei}
+                            className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[14px] font-medium text-text-primary">{e.name}</p>
                               {e.notes.trim() ? (
-                                <span className="mt-0.5 block text-[12.5px] text-text-muted">
+                                <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
                                   {e.notes}
-                                </span>
+                                </p>
                               ) : null}
                             </div>
-                            <div className="shrink-0 text-[13px] tabular-nums text-text-muted">
-                              {(e.sets || "?") + " x " + (e.reps || "?")}
-                            </div>
+                            <p className="shrink-0 pt-0.5 text-[13px] font-medium tabular-nums text-text-secondary">
+                              {(e.sets || "?") + " × " + (e.reps || "?")}
+                            </p>
                           </div>
                         ))
                       )}
@@ -1484,11 +1740,11 @@ function ReviewStep(props: {
                 );
               })}
             </div>
-          </div>
+          </section>
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-3 pt-2">
+      <div className="sticky bottom-0 -mx-1 flex items-center justify-between gap-4 border-t border-border-soft bg-bg/95 px-1 py-5 backdrop-blur">
         <button type="button" onClick={onBack} className={ghostBtn}>
           <ArrowLeft size={16} /> Back
         </button>
@@ -1532,7 +1788,7 @@ function DoneStep(props: {
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
         {broadcasted
           ? `It's live in their apps now and replaced each one's previous active program.${
-              failedCount ? ` ${failedCount} couldn't be sent — try again.` : ""
+              failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
             }`
           : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </p>

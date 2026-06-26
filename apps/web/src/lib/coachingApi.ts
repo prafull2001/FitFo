@@ -1457,6 +1457,21 @@ export function markCoachNotificationsRead(ids?: string[]): Promise<{ ok: boolea
   });
 }
 
+export interface CoachProgramLibraryClient {
+  client_id: string;
+  client_name: string;
+  programs: CoachProgram[];
+}
+
+export interface CoachProgramLibrary {
+  community: CoachProgram[];
+  clients: CoachProgramLibraryClient[];
+}
+
+export function fetchProgramLibrary(): Promise<CoachProgramLibrary> {
+  return request<CoachProgramLibrary>("/programs/library", { auth: "coach" });
+}
+
 export function fetchClientPrograms(clientId: string): Promise<{ programs: CoachProgram[] }> {
   return request<{ programs: CoachProgram[] }>(
     `/programs?client_id=${encodeURIComponent(clientId)}`,
