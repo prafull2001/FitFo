@@ -1,6 +1,7 @@
 import {
   Bell,
   ClipboardCheck,
+  DollarSign,
   Dumbbell,
   Users,
   type LucideIcon,
@@ -25,7 +26,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Manage coaches, dashboard passwords, and payouts.",
+    description: "Manage coaches and dashboard passwords.",
+  },
+  {
+    label: "Payouts",
+    href: "/admin/coaching/payouts",
+    icon: DollarSign,
+    description: "Creator earnings, platform fees, and payout status.",
   },
   {
     label: "Review",

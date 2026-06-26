@@ -7,9 +7,17 @@ import { LogOut, Menu, X } from "lucide-react";
 
 import { ADMIN_NAV } from "./adminNav";
 
-function isActive(pathname: string, href: string): boolean {
+function isActive(pathname: string, href: string, allHrefs: string[]): boolean {
   if (href === "/admin") return pathname === "/admin";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (pathname !== href && !pathname.startsWith(`${href}/`)) return false;
+  const nestedMatch = allHrefs.some(
+    (other) =>
+      other !== href &&
+      other.length > href.length &&
+      other.startsWith(`${href}/`) &&
+      (pathname === other || pathname.startsWith(`${other}/`)),
+  );
+  return !nestedMatch;
 }
 
 export function AdminSidebar() {
@@ -22,10 +30,12 @@ export function AdminSidebar() {
     router.refresh();
   };
 
+  const navHrefs = ADMIN_NAV.map((item) => item.href);
+
   const nav = (
     <nav className="flex flex-1 flex-col gap-1 px-3">
       {ADMIN_NAV.map((item) => {
-        const active = isActive(pathname, item.href);
+        const active = isActive(pathname, item.href, navHrefs);
         const Icon = item.icon;
         return (
           <Link

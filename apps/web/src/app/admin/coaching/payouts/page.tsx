@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { coachAdminApi } from "@/components/admin/coachAdminShared";
@@ -127,21 +126,17 @@ export default function AdminPayoutsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Creator payouts</h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Every coaching payment on FitFo&apos;s platform account. &quot;True platform net&quot; is
-            the 20% fee minus the Stripe processing fee FitFo absorbs.
-          </p>
-        </div>
-        <Link href="/admin/coaching" className="text-sm text-primary hover:underline">
-          ← Coaching
-        </Link>
-      </div>
+    <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+      <header className="border-b border-border-soft pb-8">
+        <h1
+          className="text-3xl font-bold text-text-primary sm:text-4xl"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Payouts
+        </h1>
+      </header>
 
-      {error ? <p className="mt-4 text-sm text-red-400">{error}</p> : null}
+      {error ? <p className="mt-6 text-sm text-red-400">{error}</p> : null}
 
       {/* Totals */}
       {totals ? (
