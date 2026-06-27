@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { CreatorTypeBadge } from "@/components/admin/CreatorTypeBadge";
+import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import {
   Creator,
   LibraryApiError,
@@ -39,14 +40,16 @@ function creatorAvatarSrc(creator: Creator): string {
   if (url && !STALE_AVATAR_PATHS.has(url)) {
     return url;
   }
-  return TEAM_AVATAR_BY_HANDLE[creator.handle] ?? "/logo.png";
+  return TEAM_AVATAR_BY_HANDLE[creator.handle] ?? CREATOR_AVATAR_FALLBACK;
 }
 
 function CreatorAvatar({ creator }: { creator: Creator }) {
   const [src, setSrc] = useState(() => creatorAvatarSrc(creator));
+  const [fallback, setFallback] = useState(false);
 
   useEffect(() => {
     setSrc(creatorAvatarSrc(creator));
+    setFallback(false);
   }, [creator.avatar_url, creator.handle]);
 
   return (
@@ -55,7 +58,11 @@ function CreatorAvatar({ creator }: { creator: Creator }) {
       src={src}
       alt=""
       className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover"
-      onError={() => setSrc("/logo.png")}
+      onError={() => {
+        if (fallback) return;
+        setFallback(true);
+        setSrc(CREATOR_AVATAR_FALLBACK);
+      }}
     />
   );
 }

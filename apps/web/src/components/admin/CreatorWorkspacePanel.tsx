@@ -6,6 +6,10 @@ import { useEffect, useState } from "react";
 
 import { CreatorTypeBadge } from "@/components/admin/CreatorTypeBadge";
 import {
+  applyCreatorAvatarFallback,
+  CREATOR_AVATAR_FALLBACK,
+} from "@/components/admin/creatorAvatarFallback";
+import {
   Creator,
   LibraryApiError,
   deleteCreator,
@@ -29,7 +33,7 @@ function avatarSrc(creator: Creator): string {
   const url = creator.avatar_url?.trim();
   if (url?.startsWith("http://") || url?.startsWith("https://")) return url;
   if (url) return url;
-  return TEAM_AVATAR_BY_HANDLE[creator.handle] ?? "/logo.png";
+  return TEAM_AVATAR_BY_HANDLE[creator.handle] ?? CREATOR_AVATAR_FALLBACK;
 }
 
 interface CreatorWorkspacePanelProps {
@@ -149,9 +153,7 @@ export function CreatorWorkspacePanel({
           src={avatarSrc(creator)}
           alt=""
           className="h-16 w-16 shrink-0 rounded-full bg-surface-muted object-cover"
-          onError={(e) => {
-            e.currentTarget.src = "/logo.png";
-          }}
+          onError={(e) => applyCreatorAvatarFallback(e.currentTarget)}
         />
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold text-text-primary">
