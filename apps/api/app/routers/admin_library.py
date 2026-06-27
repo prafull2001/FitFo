@@ -142,17 +142,17 @@ class BulkReviewResponse(BaseModel):
 @router.get("/creators", dependencies=[Depends(_admin_enabled)])
 async def list_creators(background_tasks: BackgroundTasks) -> dict[str, Any]:
     items = creator_library_db.list_creators_with_counts()
-    background_tasks.add_task(_enrich_sparse_launch_creators_bg)
+    background_tasks.add_task(_enrich_sparse_coach_creators_bg)
     return {"items": items}
 
 
-async def _enrich_sparse_launch_creators_bg() -> None:
+async def _enrich_sparse_coach_creators_bg() -> None:
     from app.services import creator_profile_enrich
 
     try:
-        await creator_profile_enrich.enrich_sparse_launch_creators()
+        await creator_profile_enrich.enrich_sparse_coach_creators()
     except Exception:
-        _log.exception("background creator profile enrich failed")
+        _log.exception("background coach creator profile enrich failed")
 
 
 @router.post("/creators", dependencies=[Depends(_admin_enabled)])

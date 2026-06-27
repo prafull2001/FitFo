@@ -102,6 +102,31 @@ async def enrich_creator_from_social(
     }
 
 
+async def enrich_sparse_coach_creators(*, limit: int = 6) -> list[dict[str, Any]]:
+    """Background job: enrich coach-linked creators that still lack bio/avatar."""
+    results: list[dict[str, Any]] = []
+    for coach in creator_library_db._list_coaching_coaches():
+        if len(results) >= limit:
+            break
+        creator = creator_library_db.ensure_creator_for_coach(coach)
+        if not creator or not _is_sparse(creator):
+            continue
+        handle = normalize_handle(str(creator.get("handle") or ""))
+        try:
+            results.append(await enrich_creator_from_social(str(creator["id"])))
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("enrich failed for @%s: %s", handle, exc)
+            results.append(
+                {
+                    "found": False,
+                    "creator_id": creator.get("id"),
+                    "handle": handle,
+                    "error": str(exc)[:120],
+                }
+            )
+    return results
+
+
 async def enrich_sparse_launch_creators(*, limit: int = 6) -> list[dict[str, Any]]:
     """Background job: enrich roster creators that still lack a social bio/avatar."""
     handles = roster_handles()

@@ -23,7 +23,6 @@ export default function LandingPage() {
     </>
   );
 }
-
 function Hero() {
   return (
     <section className="relative isolate overflow-hidden pb-20 pt-12 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20">
@@ -86,3 +85,4 @@ function AppleLogo({ className }: { className?: string }) {
     </svg>
   );
 }
+

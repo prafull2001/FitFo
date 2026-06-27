@@ -104,6 +104,106 @@ def _creator_public_payload(creator: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_EXCLUDED_COACH_HANDLES = frozenset({"demo", "coach"})
+
+_COACH_CREATOR_SELECT = (
+    "id, name, brand_name, handle, bio, pitch, proof_line, photo_url, "
+    "instagram_url, tiktok_url, youtube_url, creator_id, active, created_at"
+)
+
+
+def _coach_creator_profile(coach: dict[str, Any]) -> dict[str, Any]:
+    profile: dict[str, Any] = {}
+    bio = (coach.get("bio") or "").strip()
+    if bio:
+        profile["bio"] = bio
+    tagline = (coach.get("pitch") or coach.get("proof_line") or "").strip()
+    if tagline:
+        profile["tagline"] = tagline
+    social: dict[str, str] = {}
+    for key, field in (
+        ("tiktok", "tiktok_url"),
+        ("instagram", "instagram_url"),
+        ("youtube", "youtube_url"),
+    ):
+        url = (coach.get(field) or "").strip()
+        if url:
+            social[key] = url
+    if social:
+        profile["social_links"] = social
+    return profile
+
+
+def _link_coach_to_creator(coach_id: Any, creator_id: str) -> None:
+    if not coach_id:
+        return
+    try:
+        get_supabase().table("coaching_coaches").update({"creator_id": creator_id}).eq(
+            "id", coach_id
+        ).execute()
+    except Exception as exc:
+        _log.info("link coach %s to creator %s skipped: %s", coach_id, creator_id, exc)
+
+
+def ensure_creator_for_coach(coach: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Return the linked ``creators`` row for a coach, creating one if needed."""
+    from app.services import corpus_db
+
+    creator_id = coach.get("creator_id")
+    if creator_id:
+        row = corpus_db.get_creator_by_id(str(creator_id))
+        if row:
+            return row
+
+    handle = normalize_handle(str(coach.get("handle") or ""))
+    if not handle or handle in _EXCLUDED_COACH_HANDLES:
+        return None
+
+    for platform in ("tiktok", "instagram"):
+        existing = corpus_db.get_creator_by_handle(platform, handle)
+        if existing:
+            _link_coach_to_creator(coach.get("id"), str(existing["id"]))
+            return existing
+
+    display_name = (coach.get("name") or coach.get("brand_name") or "").strip() or None
+    avatar_url = (coach.get("photo_url") or "").strip() or None
+    creator = create_creator(
+        platform="tiktok",
+        handle=handle,
+        display_name=display_name,
+        avatar_url=avatar_url,
+        profile=_coach_creator_profile(coach) or None,
+    )
+    _link_coach_to_creator(coach.get("id"), str(creator["id"]))
+    return creator
+
+
+def _list_coaching_coaches() -> list[dict[str, Any]]:
+    supa = get_supabase()
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select(_COACH_CREATOR_SELECT)
+            .not_.is_("handle", "null")
+            .neq("handle", "")
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        _log.info("list coaching coaches skipped: %s", exc)
+        return []
+
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        handle = normalize_handle(str(row.get("handle") or ""))
+        if not handle or handle in _EXCLUDED_COACH_HANDLES:
+            continue
+        out.append(row)
+    return out
+
+
 def ensure_launch_creators() -> None:
     """Upsert every launch-roster coach into ``creators`` (idempotent)."""
     for seed in LAUNCH_CREATOR_ROSTER:
@@ -225,14 +325,18 @@ def resolve_creator_for_coach(coach: dict[str, Any]) -> Optional[dict[str, Any]]
 
 def list_creators_with_counts() -> list[dict[str, Any]]:
     """
-    Return every creator plus a count of their library workouts by approval
-    status. Two queries (supabase-py has no clean GROUP BY) joined in Python —
-    creator volume is small.
+    Return FitFo coaches from ``coaching_coaches`` with linked ``creators`` rows
+    and library workout counts. Two queries (supabase-py has no clean GROUP BY)
+    joined in Python — coach volume is small.
     """
     supa = get_supabase()
-    ensure_launch_creators()
-    link_coaching_coaches_to_creators()
-    creators = supa.table("creators").select("*").order("handle", desc=False).execute()
+    coaches = _list_coaching_coaches()
+    creators: list[dict[str, Any]] = []
+    for coach in coaches:
+        creator = ensure_creator_for_coach(coach)
+        if creator:
+            creators.append(dict(creator))
+
     workouts = (
         supa.table("library_workouts")
         .select("creator_id, approval_status, processing_status")
@@ -256,8 +360,7 @@ def list_creators_with_counts() -> list[dict[str, Any]]:
             bucket["ready"] += 1
 
     out: list[dict[str, Any]] = []
-    for creator in creators.data or []:
-        creator = dict(creator)
+    for creator in creators:
         creator["counts"] = counts.get(
             creator["id"], {"total": 0, "approved": 0, "pending": 0, "ready": 0}
         )

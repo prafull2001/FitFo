@@ -1,7 +1,6 @@
 import {
   Bell,
   Clapperboard,
-  ClipboardCheck,
   DollarSign,
   Dumbbell,
   Users,
@@ -41,12 +40,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching/payouts",
     icon: DollarSign,
     description: "Creator earnings, platform fees, and payout status.",
-  },
-  {
-    label: "Review",
-    href: "/admin/review",
-    icon: ClipboardCheck,
-    description: "Review parsed workouts before they go live.",
   },
   {
     label: "Notifications",

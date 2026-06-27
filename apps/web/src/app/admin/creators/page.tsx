@@ -242,7 +242,7 @@ export default function AdminCreatorsPage() {
 
       {creators.length === 0 && !loading ? (
         <div className="rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-          No creators yet.
+          No coaches yet. Add coaches from the Coaching admin first.
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">

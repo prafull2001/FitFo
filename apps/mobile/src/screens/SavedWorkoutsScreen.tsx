@@ -1795,7 +1795,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.8,
       textTransform: "uppercase",
     },
-
     creatorSpotlight: {
       flexDirection: "row",
       alignItems: "center",
