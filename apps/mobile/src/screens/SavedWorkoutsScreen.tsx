@@ -18,7 +18,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -933,7 +932,6 @@ export function SavedWorkoutsScreen({
   assignedByCoachName = null,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -957,7 +955,7 @@ export function SavedWorkoutsScreen({
   }, []);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const hubBottomPanelMinHeight = Math.round(Math.max(280, screenHeight * 0.38));
-  const hubBottomInset = tabBarScrollPad + Math.max(insets.bottom, 8);
+  const hubBottomInset = tabBarScrollPad + 8;
   const calendarStripRef = useRef<ScrollView>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 

@@ -6841,7 +6841,7 @@ export default function App() {
       userId={currentUser?.id ?? null}
       onPromptUpgrade={(key) => openUpgradePrompt(key as UpgradePromptKey)}
     >
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={["top", "left", "right"]} style={styles.safeArea}>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
         {appVersionGate === "blocked" ? (

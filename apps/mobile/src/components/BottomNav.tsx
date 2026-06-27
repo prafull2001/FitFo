@@ -7,6 +7,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getTheme, type ThemeMode } from "../theme";
 import type { AppTab } from "../types";
@@ -53,7 +54,9 @@ export function BottomNav({
   themeMode = "light",
 }: BottomNavProps) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const sideInset = Math.max(12, Math.min(28, Math.round(width * 0.055)));
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8) + 8;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const isDark = theme.mode === "dark";
@@ -65,7 +68,7 @@ export function BottomNav({
 
   return (
     <View
-      style={[styles.shell, { left: sideInset, right: sideInset }]}
+      style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
       pointerEvents="box-none"
     >
       <BlurView
@@ -117,10 +120,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
   return StyleSheet.create({
     shell: {
       position: "absolute",
-      bottom: 18,
       zIndex: 40,
       borderRadius: 999,
-      overflow: "hidden",
       backgroundColor: "transparent",
       shadowColor: "#000000",
       shadowOpacity: isDark ? 0.38 : 0.14,

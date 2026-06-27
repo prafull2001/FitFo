@@ -1,10 +1,12 @@
 import { useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
  * Scroll content bottom inset so lists clear the floating `BottomNav` pill on
  * all phone sizes (SE through Pro Max) and common Android aspect ratios.
  */
 export function useTabBarScrollPadding(): number {
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const shortest = Math.min(width, height);
   // Base visual clearance for the nav chip + comfortable scroll end.
@@ -14,5 +16,5 @@ export function useTabBarScrollPadding(): number {
   } else if (shortest > 420) {
     pad = 130;
   }
-  return pad;
+  return pad + Math.max(insets.bottom, 8);
 }
