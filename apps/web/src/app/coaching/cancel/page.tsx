@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
-import { Footer } from "@/components/site/Footer";
-import { Nav } from "@/components/site/Nav";
+import { CoachingShell } from "@/components/coaching/CoachingShell";
 
 import { CancelInterviewForm } from "./CancelInterviewForm";
 
@@ -10,17 +9,17 @@ export const metadata: Metadata = {
   description:
     "Cancel your FitFo coaching and tell us what was confusing. No bank details needed.",
   robots: { index: false, follow: false },
-  alternates: { canonical: "/cancel" },
+  alternates: { canonical: "/coaching/cancel" },
 };
 
-export default function CancelPage() {
+export default function CoachingCancelPage() {
   return (
     <>
-      <Nav />
+      <CoachingShell />
       <main className="flex flex-1 flex-col">
-        <section className="mx-auto w-full max-w-3xl px-5 pb-24 pt-20 sm:px-8 sm:pt-28">
-          <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[var(--primary-bright)]">
-            Cancellation
+        <section className="mx-auto w-full max-w-3xl px-5 pb-24 pt-12 sm:px-8 sm:pt-16">
+          <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">
+            Coaching · Cancellation
           </p>
           <h1 className="mt-3 font-display text-3xl font-bold text-text-primary sm:text-4xl">
             Cancel your coaching
@@ -45,7 +44,6 @@ export default function CancelPage() {
           </div>
         </section>
       </main>
-      <Footer />
     </>
   );
 }

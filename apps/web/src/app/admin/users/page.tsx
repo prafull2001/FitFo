@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -455,13 +456,19 @@ export default function AdminUsersPage() {
 
   return (
     <main className="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="border-b border-border-soft pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-8">
         <h1
           className="text-3xl font-bold text-text-primary sm:text-4xl"
           style={{ fontFamily: "var(--font-display)" }}
         >
           Users
         </h1>
+        <Link
+          href="/admin/cancellations"
+          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text-secondary transition hover:border-text-muted hover:text-text-primary"
+        >
+          View cancellations →
+        </Link>
       </div>
 
       <div className="mt-8 grid gap-3 lg:grid-cols-[minmax(280px,1fr)_auto] lg:items-end">

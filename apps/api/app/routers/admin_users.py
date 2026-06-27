@@ -708,6 +708,34 @@ def list_users(
     }
 
 
+@router.get("/cancellations", dependencies=[Depends(require_admin_users_access)])
+def list_cancellations(
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    """Coaching cancellation + pricing-interview submissions (from /coaching/cancel),
+    newest first, for the admin users dashboard."""
+    supa = get_supabase()
+    base = supa.table("cancellation_feedback").select(
+        "id, name, phone, email, wants_cancellation, cancel_reason, "
+        "answers, user_agent, created_at"
+    )
+    rows = _safe_rows(
+        base.order("created_at", desc=True).range(offset, offset + limit - 1)
+    )
+    # Best-effort total for pagination; falls back to page length on error.
+    try:
+        count_res = (
+            supa.table("cancellation_feedback")
+            .select("id", count="exact")
+            .execute()
+        )
+        total = count_res.count if count_res.count is not None else len(rows)
+    except Exception:  # noqa: BLE001
+        total = len(rows)
+    return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
+
+
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
