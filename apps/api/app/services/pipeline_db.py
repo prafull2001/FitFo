@@ -17,6 +17,23 @@ from app.services.supabase_db import get_supabase
 
 
 PLATFORM_TIKTOK = "tiktok"
+PLATFORM_INSTAGRAM = "instagram"
+
+
+def get_source_by_platform(creator_id: str, platform: str) -> Optional[dict[str, Any]]:
+    """Return the creator's pipeline source for a platform, if configured."""
+    supa = get_supabase()
+    result = (
+        supa.table("creator_sources")
+        .select("*")
+        .eq("creator_id", creator_id)
+        .eq("platform", platform.strip().lower())
+        .order("created_at", desc=False)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
 
 # content_items.current_stage progression. Anything before needs_review counts
 # as "in flight" for the dashboard "Processing" tally.
@@ -102,17 +119,7 @@ def get_source(source_id: str) -> Optional[dict[str, Any]]:
 
 def get_tiktok_source(creator_id: str) -> Optional[dict[str, Any]]:
     """The creator's TikTok source, if one has been added."""
-    supa = get_supabase()
-    result = (
-        supa.table("creator_sources")
-        .select("*")
-        .eq("creator_id", creator_id)
-        .eq("platform", PLATFORM_TIKTOK)
-        .order("created_at", desc=False)
-        .limit(1)
-        .execute()
-    )
-    return result.data[0] if result.data else None
+    return get_source_by_platform(creator_id, PLATFORM_TIKTOK)
 
 
 def list_sources(creator_id: str) -> list[dict[str, Any]]:
@@ -545,5 +552,9 @@ def get_pipeline_summary(creator_id: str) -> dict[str, Any]:
         "needs_review": needs_review,
         "generated_content": generated_count,
         "source": get_tiktok_source(creator_id),
+        "sources": {
+            PLATFORM_TIKTOK: get_source_by_platform(creator_id, PLATFORM_TIKTOK),
+            PLATFORM_INSTAGRAM: get_source_by_platform(creator_id, PLATFORM_INSTAGRAM),
+        },
         "last_sync_run": latest_sync_run(creator_id),
     }

@@ -36,9 +36,7 @@ def run_slideshow_job(job_id: str, source_url: str):
 
 @celery_app.task(name="sync_tiktok_creator_source")
 def sync_tiktok_creator_source(source_id: str, sync_run_id: str):
-    asyncio.run(
-        creator_pipeline.sync_tiktok_creator_source(source_id, sync_run_id)
-    )
+    asyncio.run(creator_pipeline.sync_creator_source(source_id, sync_run_id))
 
 
 @celery_app.task(name="process_content_item")

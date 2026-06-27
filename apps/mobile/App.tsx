@@ -6856,7 +6856,7 @@ export default function App() {
           <View style={styles.loadingScreen}>
             <FitfoLoadingAnimation
               caption="loading"
-              label="Fitfo is loading"
+              label="FitFo is loading"
               showBrandPrefix
               size={splashLogoSize}
               themeMode={themeMode}
@@ -6951,7 +6951,7 @@ export default function App() {
             <View style={styles.loadingScreen}>
               <FitfoLoadingAnimation
                 caption="checking access"
-                label="Checking your Fitfo Pro status"
+                label="Checking your FitFo Pro status"
                 showBrandPrefix
                 size={splashLogoSize}
                 themeMode={themeMode}

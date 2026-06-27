@@ -50,7 +50,7 @@ const fullPath = `M ${PTS.map((point) => `${point.x} ${point.y}`).join(" L ")}`;
 export function FitfoLoadingAnimation({
   caption = "loading",
   className = "",
-  label = "Fitfo is loading",
+  label = "FitFo is loading",
 }: FitfoLoadingAnimationProps) {
   const clipId = useDomId("fitfo-loader-clip");
   const corePathRef = useRef<SVGPathElement | null>(null);
@@ -259,7 +259,7 @@ export function FitfoLoadingAnimation({
       </div>
       {caption ? (
         <p className="text-center text-[10px] font-bold uppercase tracking-[0.24em] text-text-muted">
-          <span className="text-primary-bright">Fitfo</span> · {caption}
+          <span className="text-primary-bright">FitFo</span> · {caption}
         </p>
       ) : null}
     </div>

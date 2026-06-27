@@ -24,17 +24,21 @@ import logging
 from typing import Any, Optional
 
 from app.services import (
+    apify_instagram_profile,
+    apify_reel,
     apify_tiktok,
     apify_tiktok_profile,
     llm_json,
     pipeline_db,
     transcribe_only,
+    whisper,
 )
 
 
 _log = logging.getLogger(__name__)
 
-PLATFORM = "tiktok"
+PLATFORM_TIKTOK = "tiktok"
+PLATFORM_INSTAGRAM = "instagram"
 
 
 class CreatorPipelineError(RuntimeError):
@@ -129,6 +133,42 @@ def _map_item_fields(item: dict[str, Any], video_url: Optional[str]) -> dict[str
 # ─── scrape job ─────────────────────────────────────────────────────────────
 
 
+def _map_instagram_item_fields(
+    item: dict[str, Any], post_url: Optional[str]
+) -> dict[str, Any]:
+    posted_at = apify_instagram_profile.pick_posted_at(item)
+    if posted_at and posted_at.isdigit():
+        from datetime import datetime, timezone
+
+        posted_at = datetime.fromtimestamp(int(posted_at), tz=timezone.utc).isoformat()
+    return {
+        "url": post_url,
+        "caption": apify_instagram_profile.pick_caption(item),
+        "posted_at": posted_at,
+        "thumbnail_url": apify_instagram_profile.pick_thumbnail(item),
+        "view_count": _first_int(item, "videoViewCount", "viewCount", "playCount"),
+        "like_count": _first_int(item, "likesCount", "likeCount", "likes"),
+        "comment_count": _first_int(item, "commentsCount", "commentCount", "comments"),
+        "share_count": None,
+        "favorite_count": None,
+        "hashtags": _extract_hashtags(item),
+        "music_metadata": None,
+        "raw_json": item,
+    }
+
+
+async def sync_creator_source(source_id: str, sync_run_id: str) -> None:
+    """Scrape one creator source and queue processing for new videos."""
+    source = pipeline_db.get_source(source_id)
+    if source is None:
+        raise CreatorPipelineError(f"Source {source_id} not found")
+    platform = str(source.get("platform") or PLATFORM_TIKTOK).strip().lower()
+    if platform == PLATFORM_INSTAGRAM:
+        await sync_instagram_creator_source(source_id, sync_run_id)
+    else:
+        await sync_tiktok_creator_source(source_id, sync_run_id)
+
+
 async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
     """Scrape one creator's TikTok profile and queue processing for new videos."""
     source = pipeline_db.get_source(source_id)
@@ -184,7 +224,7 @@ async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
         row, is_new = pipeline_db.upsert_content_item(
             creator_id=creator_id,
             source_id=source_id,
-            platform=PLATFORM,
+            platform=PLATFORM_TIKTOK,
             external_id=external_id,
             fields=_map_item_fields(item, video_url),
         )
@@ -239,9 +279,128 @@ async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
         completed_at=pipeline_db._utc_now_iso(),
     )
     _log.info(
-        "[creator-pipeline] sync done handle=%s found=%d new=%d updated=%d queued=%d",
+        "[creator-pipeline] tiktok sync done handle=%s found=%d new=%d updated=%d queued=%d",
         handle,
         len(items),
+        created,
+        updated,
+        queued,
+    )
+
+
+async def sync_instagram_creator_source(source_id: str, sync_run_id: str) -> None:
+    """Scrape one creator's Instagram profile and queue processing for new reels."""
+    source = pipeline_db.get_source(source_id)
+    if source is None:
+        pipeline_db.update_sync_run(
+            sync_run_id,
+            status="failed",
+            current_stage="failed",
+            error_message=f"Source {source_id} not found",
+        )
+        raise CreatorPipelineError(f"Source {source_id} not found")
+
+    run = pipeline_db.get_sync_run(sync_run_id) or {}
+    mode = str(run.get("mode") or "recent")
+    limit = 200 if mode == "backfill" else 30
+
+    creator_id = str(source["creator_id"])
+    handle = str(source["source_value"])
+
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        status="running",
+        current_stage="scraping",
+        started_at=pipeline_db._utc_now_iso(),
+    )
+
+    try:
+        items = await apify_instagram_profile.fetch_profile_posts(
+            handle, results_limit=limit
+        )
+    except Exception as exc:  # noqa: BLE001
+        pipeline_db.update_sync_run(
+            sync_run_id,
+            status="failed",
+            current_stage="failed",
+            error_message=f"Apify scrape failed: {exc}"[:500],
+            completed_at=pipeline_db._utc_now_iso(),
+        )
+        raise CreatorPipelineError(str(exc)) from exc
+
+    video_items = [item for item in items if apify_instagram_profile.is_video_post(item)]
+
+    pipeline_db.update_sync_run(
+        sync_run_id, current_stage="saving_metadata", items_found=len(video_items)
+    )
+
+    created = 0
+    updated = 0
+    new_item_ids: list[str] = []
+    for item in video_items:
+        external_id = apify_instagram_profile.pick_post_id(item)
+        post_url = apify_instagram_profile.pick_post_url(item)
+        if not external_id or not post_url:
+            continue
+        row, is_new = pipeline_db.upsert_content_item(
+            creator_id=creator_id,
+            source_id=source_id,
+            platform=PLATFORM_INSTAGRAM,
+            external_id=external_id,
+            fields=_map_instagram_item_fields(item, post_url),
+        )
+        if is_new:
+            created += 1
+            new_item_ids.append(str(row["id"]))
+        else:
+            updated += 1
+
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        current_stage="queueing_processing",
+        items_created=created,
+        items_updated=updated,
+    )
+
+    from app.services import job_queue
+
+    queued = 0
+    if job_queue.pipeline_uses_celery():
+        for content_item_id in new_item_ids:
+            try:
+                job_queue.enqueue_process_content_item(content_item_id)
+                queued += 1
+            except job_queue.JobQueueError as exc:
+                _log.warning(
+                    "[creator-pipeline] failed to queue processing for %s: %s",
+                    content_item_id,
+                    exc,
+                )
+    else:
+        for content_item_id in new_item_ids:
+            try:
+                await process_content_item(content_item_id)
+                queued += 1
+            except CreatorPipelineError as exc:
+                _log.warning(
+                    "[creator-pipeline] inline processing failed for %s: %s",
+                    content_item_id,
+                    exc,
+                )
+
+    pipeline_db.mark_source_synced(
+        source_id, backfill_completed=True if mode == "backfill" else None
+    )
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        status="completed",
+        current_stage="completed",
+        completed_at=pipeline_db._utc_now_iso(),
+    )
+    _log.info(
+        "[creator-pipeline] instagram sync done handle=%s found=%d new=%d updated=%d queued=%d",
+        handle,
+        len(video_items),
         created,
         updated,
         queued,
@@ -258,6 +417,7 @@ async def process_content_item(content_item_id: str) -> None:
         raise CreatorPipelineError(f"Content item {content_item_id} not found")
 
     creator_id = str(item["creator_id"])
+    platform = str(item.get("platform") or PLATFORM_TIKTOK).strip().lower()
     source_url = item.get("url")
     caption = item.get("caption") or ""
 
@@ -268,7 +428,7 @@ async def process_content_item(content_item_id: str) -> None:
         # 1. asset download (resolve a playable URL via Apify; we don't persist
         #    raw bytes — transcribe_only re-resolves for the actual download).
         _stage(content_item_id, "asset_downloading", status="processing")
-        download_url = await _resolve_download_url(source_url)
+        download_url = await _resolve_download_url(source_url, platform=platform)
         pipeline_db.add_content_asset(
             content_item_id=content_item_id, kind="video", source_url=download_url
         )
@@ -279,8 +439,11 @@ async def process_content_item(content_item_id: str) -> None:
         if source_url:
             with _job(content_item_id, "transcribing"):
                 _stage(content_item_id, "transcribing")
-                result = await transcribe_only.transcribe_tiktok_url(source_url)
-                transcript = (result.text or "").strip()
+                if platform == PLATFORM_INSTAGRAM:
+                    transcript = await _transcribe_instagram_url(source_url)
+                else:
+                    result = await transcribe_only.transcribe_tiktok_url(source_url)
+                    transcript = (result.text or "").strip()
         else:
             _stage(content_item_id, "transcribing")
 
@@ -360,15 +523,45 @@ class _job:
         return False  # never suppress; the caller's try/except parks the item
 
 
-async def _resolve_download_url(source_url: Optional[str]) -> Optional[str]:
+async def _resolve_download_url(
+    source_url: Optional[str], *, platform: str = PLATFORM_TIKTOK
+) -> Optional[str]:
     if not source_url:
         return None
     try:
+        if platform == PLATFORM_INSTAGRAM:
+            item = await apify_reel.fetch_reel(source_url)
+            return apify_reel.pick_video_url(item)
         apify_item = await apify_tiktok.fetch_post(source_url)
         return apify_tiktok.pick_download_url(apify_item)
     except Exception as exc:  # noqa: BLE001 - best-effort asset pointer
         _log.info("[creator-pipeline] asset resolve failed for %s: %s", source_url, exc)
         return None
+
+
+async def _transcribe_instagram_url(source_url: str) -> str:
+    """Download an Instagram reel and return a Whisper transcript."""
+    import tempfile
+    from pathlib import Path
+
+    from app.services.ingestion_pipeline import _extract_audio_ffmpeg, has_audio_stream
+
+    cleaned = (source_url or "").strip()
+    if not cleaned:
+        return ""
+
+    item = await apify_reel.fetch_reel(cleaned)
+    download_url = apify_reel.pick_video_url(item)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        video_path = Path(tmp) / "video.mp4"
+        audio_path = Path(tmp) / "audio.mp3"
+        await transcribe_only._download_to_file(download_url, video_path)
+        if not has_audio_stream(video_path):
+            return ""
+        _extract_audio_ffmpeg(video_path, audio_path)
+        result = await whisper.transcribe_file(audio_path)
+        return (result.get("text") or "").strip()
 
 
 # ─── LLM helpers ────────────────────────────────────────────────────────────

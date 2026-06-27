@@ -10,17 +10,18 @@ import {
   ContentItem,
   GeneratedContent,
   PipelineApiError,
+  PipelinePlatform,
   PipelineSummary,
   PROCESSING_STAGES,
   SyncMode,
   SyncRun,
-  addTikTokSource,
+  addPipelineSource,
   getPipeline,
   getSyncRun,
   listContentItems,
   listGeneratedContent,
   reprocessContentItem,
-  syncTikTok,
+  syncCreatorSource,
 } from "@/lib/pipeline";
 
 const ADMIN_ENABLED =
@@ -28,6 +29,15 @@ const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
 
 type Tab = "videos" | "generated";
+
+const PIPELINE_PLATFORMS: {
+  id: PipelinePlatform;
+  label: string;
+  placeholder: string;
+}[] = [
+  { id: "tiktok", label: "TikTok", placeholder: "@jessefitness" },
+  { id: "instagram", label: "Instagram", placeholder: "@cristianlagerfitness" },
+];
 
 function fmtCount(n: number | null | undefined): string {
   if (n == null) return "—";
@@ -77,8 +87,8 @@ function StatCard({
 
 const SYNC_STAGES = [
   { id: "queued", label: "Queued" },
-  { id: "scraping", label: "Scraping TikTok" },
-  { id: "saving_metadata", label: "Saving videos" },
+  { id: "scraping", label: "Scraping profile" },
+  { id: "saving_metadata", label: "Saving posts" },
   { id: "queueing_processing", label: "Queueing processing" },
   { id: "completed", label: "Complete" },
 ] as const;
@@ -163,8 +173,12 @@ export default function DataPipelinePage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const [handleInput, setHandleInput] = useState("");
-  const [editingHandle, setEditingHandle] = useState(false);
+  const [activePlatform, setActivePlatform] = useState<PipelinePlatform>("tiktok");
+  const [handleInputs, setHandleInputs] = useState<Record<PipelinePlatform, string>>({
+    tiktok: "",
+    instagram: "",
+  });
+  const [editingPlatform, setEditingPlatform] = useState<PipelinePlatform | null>(null);
   const [savingHandle, setSavingHandle] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [activeSyncRunId, setActiveSyncRunId] = useState<string | null>(null);
@@ -200,13 +214,19 @@ export default function DataPipelinePage() {
       ]);
       setSummary(pipeline);
       setItems(contentItems.items);
-      if (!editingHandle && pipeline.source) {
-        setHandleInput(pipeline.source.source_value);
+      if (!editingPlatform) {
+        setHandleInputs({
+          tiktok:
+            pipeline.sources?.tiktok?.source_value ??
+            pipeline.source?.source_value ??
+            "",
+          instagram: pipeline.sources?.instagram?.source_value ?? "",
+        });
       }
     } catch (exc) {
       setError(errMsg(exc));
     }
-  }, [creatorId, editingHandle]);
+  }, [creatorId, editingPlatform]);
 
   const refresh = useCallback(async () => {
     if (!creatorId) return;
@@ -325,13 +345,19 @@ export default function DataPipelinePage() {
     );
   }
 
+  const activeSource =
+    summary?.sources?.[activePlatform] ??
+    (activePlatform === "tiktok" ? summary?.source : null) ??
+    null;
+  const handleInput = handleInputs[activePlatform];
+
   const saveHandle = async () => {
     if (!creatorId || !handleInput.trim() || savingHandle) return;
     setSavingHandle(true);
     setError(null);
     try {
-      await addTikTokSource(creatorId, handleInput.trim());
-      setEditingHandle(false);
+      await addPipelineSource(creatorId, activePlatform, handleInput.trim());
+      setEditingPlatform(null);
       await refresh();
     } catch (exc) {
       setError(errMsg(exc));
@@ -346,7 +372,12 @@ export default function DataPipelinePage() {
     setError(null);
     setLiveSyncRun(null);
     try {
-      const { sync_run_id } = await syncTikTok(creatorId, mode, limit);
+      const { sync_run_id } = await syncCreatorSource(
+        creatorId,
+        activePlatform,
+        mode,
+        limit,
+      );
       setActiveSyncRunId(sync_run_id);
       try {
         const { sync_run } = await getSyncRun(sync_run_id);
@@ -376,7 +407,8 @@ export default function DataPipelinePage() {
     }
   };
 
-  const hasSource = Boolean(summary?.source);
+  const hasSource = Boolean(activeSource);
+  const platformItems = items.filter((item) => item.platform === activePlatform);
   const run =
     liveSyncRun ??
     (activeSyncRunId && summary?.last_sync_run?.id === activeSyncRunId
@@ -390,19 +422,17 @@ export default function DataPipelinePage() {
     run?.status === "running" ||
     run?.status === "queued";
 
-  const displayVideosFound = Math.max(
-    summary?.videos_found ?? 0,
-    run?.items_found ?? 0,
-  );
-  const displayNew = Math.max(
-    summary?.new_videos ?? 0,
-    run?.items_created ?? 0,
-  );
-  const displayProcessing = summary?.processing ?? 0;
-  const displayFailed = Math.max(
-    summary?.failed ?? 0,
-    run?.items_failed ?? 0,
-  );
+  const displayVideosFound = platformItems.length;
+  const displayNew = platformItems.filter((i) => i.current_stage === "discovered").length;
+  const displayProcessing = platformItems.filter((i) =>
+    PROCESSING_STAGES.includes(i.current_stage),
+  ).length;
+  const displayFailed = platformItems.filter(
+    (i) => i.status === "failed" || i.current_stage === "failed",
+  ).length;
+  const displayNeedsReview = platformItems.filter(
+    (i) => i.current_stage === "needs_review" || i.status === "needs_review",
+  ).length;
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-6 py-10">
@@ -435,13 +465,13 @@ export default function DataPipelinePage() {
               Data pipeline
             </h1>
             <p className="mt-1 text-sm text-text-secondary">
-              TikTok source:{" "}
+              {PIPELINE_PLATFORMS.find((p) => p.id === activePlatform)?.label} source:{" "}
               <span className="font-medium text-text-primary">
-                {summary?.source?.source_value || "Not set"}
+                {activeSource?.source_value || "Not set"}
               </span>
               {" · "}
-              Last sync: {fmtTime(summary?.source?.last_synced_at)}
-              {run?.status ? (
+              Last sync: {fmtTime(activeSource?.last_synced_at)}
+              {run?.status && run.platform === activePlatform ? (
                 <>
                   {" · "}
                   Status:{" "}
@@ -460,8 +490,31 @@ export default function DataPipelinePage() {
         </div>
 
         <div className="mb-5 border-t border-border-soft pt-5">
+          <div className="mb-4 flex flex-wrap gap-2">
+            {PIPELINE_PLATFORMS.map((platform) => {
+              const configured = Boolean(summary?.sources?.[platform.id]?.source_value);
+              return (
+                <button
+                  key={platform.id}
+                  type="button"
+                  onClick={() => setActivePlatform(platform.id)}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                    activePlatform === platform.id
+                      ? "bg-primary text-white"
+                      : "border border-border bg-surface-muted text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  {platform.label}
+                  {configured ? (
+                    <span className="ml-1.5 text-xs opacity-80">· set</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
-            TikTok source
+            {PIPELINE_PLATFORMS.find((p) => p.id === activePlatform)?.label} source
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
@@ -470,10 +523,15 @@ export default function DataPipelinePage() {
                 className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright disabled:opacity-60"
                 value={handleInput}
                 onChange={(e) => {
-                  setHandleInput(e.target.value);
-                  setEditingHandle(true);
+                  setHandleInputs((prev) => ({
+                    ...prev,
+                    [activePlatform]: e.target.value,
+                  }));
+                  setEditingPlatform(activePlatform);
                 }}
-                placeholder="@jessefitness"
+                placeholder={
+                  PIPELINE_PLATFORMS.find((p) => p.id === activePlatform)?.placeholder
+                }
                 disabled={savingHandle}
               />
             </label>
@@ -509,7 +567,7 @@ export default function DataPipelinePage() {
               live={syncLive && displayFailed > 0}
               tone={displayFailed > 0 ? "warn" : "default"}
             />
-            <StatCard label="Needs review" value={summary?.needs_review ?? 0} />
+            <StatCard label="Needs review" value={displayNeedsReview} />
             <StatCard
               label="Generated"
               value={summary?.generated_content ?? 0}
@@ -547,7 +605,9 @@ export default function DataPipelinePage() {
           </div>
           {!hasSource ? (
             <p className="mt-2 text-xs text-text-muted">
-              Add a TikTok handle above before running a sync.
+              Add a{" "}
+              {PIPELINE_PLATFORMS.find((p) => p.id === activePlatform)?.label} handle above
+              before running a sync.
             </p>
           ) : null}
         </div>
@@ -560,7 +620,7 @@ export default function DataPipelinePage() {
           <p className="mt-1 text-xs text-text-muted">Connecting to worker</p>
         </section>
       )}
-      {syncLive && run && (
+      {syncLive && run && run.platform === activePlatform && (
         <section className="mb-6 rounded-2xl border border-primary/40 bg-primary/5 p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-medium text-text-primary">
@@ -627,7 +687,7 @@ export default function DataPipelinePage() {
               : "border-transparent text-text-muted hover:text-text-primary"
           }`}
         >
-          Videos ({items.length})
+          Videos ({platformItems.length})
         </button>
         <button
           onClick={() => setTab("generated")}
@@ -643,7 +703,7 @@ export default function DataPipelinePage() {
 
       {tab === "videos" ? (
         <VideoTable
-          items={items}
+          items={platformItems}
           highlightActive={syncLive || displayProcessing > 0}
           onRetry={(id) => reprocessContentItem(id).then(refresh)}
         />
@@ -679,7 +739,7 @@ function VideoTable({
   if (sorted.length === 0) {
     return (
       <div className="rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-        No videos yet. Add a handle and run a sync.
+        No posts yet. Add a handle and run a sync.
       </div>
     );
   }

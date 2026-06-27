@@ -27,6 +27,7 @@ _log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin-pipeline"])
 
 PLATFORM_TIKTOK = "tiktok"
+PLATFORM_INSTAGRAM = "instagram"
 
 
 def _admin_enabled() -> None:
@@ -49,9 +50,7 @@ def _use_celery() -> bool:
 
 
 def _run_sync_inline(source_id: str, sync_run_id: str) -> None:
-    asyncio.run(
-        creator_pipeline.sync_tiktok_creator_source(source_id, sync_run_id)
-    )
+    asyncio.run(creator_pipeline.sync_creator_source(source_id, sync_run_id))
 
 
 def _run_process_inline(content_item_id: str) -> None:
@@ -71,6 +70,7 @@ class AddSourceRequest(BaseModel):
 class SyncRequest(BaseModel):
     mode: str = Field("recent", description="recent | backfill")
     limit: int = Field(30, ge=1, le=500)
+    platform: str = Field("tiktok", description="tiktok | instagram")
 
 
 class SyncResponse(BaseModel):
@@ -84,10 +84,13 @@ class SyncResponse(BaseModel):
 @router.post("/creators/{creator_id}/sources", dependencies=[Depends(_admin_enabled)])
 async def add_source(creator_id: str, body: AddSourceRequest) -> dict[str, Any]:
     _require_creator(creator_id)
+    platform = body.platform.strip().lower()
+    if platform not in (PLATFORM_TIKTOK, PLATFORM_INSTAGRAM):
+        raise HTTPException(status_code=400, detail="platform must be tiktok or instagram")
     try:
         row = pipeline_db.add_or_update_source(
             creator_id=creator_id,
-            platform=body.platform.strip().lower(),
+            platform=platform,
             source_type=body.source_type.strip().lower(),
             source_value=body.source_value.strip(),
             sync_enabled=body.sync_enabled,
@@ -118,31 +121,31 @@ async def get_pipeline(creator_id: str) -> dict[str, Any]:
 # ─── 3. sync one creator ────────────────────────────────────────────────────
 
 
-@router.post(
-    "/creators/{creator_id}/tiktok-sync",
-    response_model=SyncResponse,
-    dependencies=[Depends(_admin_enabled)],
-)
-async def tiktok_sync(
-    creator_id: str, body: SyncRequest, background_tasks: BackgroundTasks
+async def _start_sync(
+    creator_id: str,
+    body: SyncRequest,
+    background_tasks: BackgroundTasks,
 ) -> SyncResponse:
-    _require_creator(creator_id)
-
     mode = body.mode.strip().lower()
     if mode not in ("recent", "backfill"):
         raise HTTPException(status_code=400, detail="mode must be recent or backfill")
 
-    source = pipeline_db.get_tiktok_source(creator_id)
+    platform = body.platform.strip().lower()
+    if platform not in (PLATFORM_TIKTOK, PLATFORM_INSTAGRAM):
+        raise HTTPException(status_code=400, detail="platform must be tiktok or instagram")
+
+    source = pipeline_db.get_source_by_platform(creator_id, platform)
     if source is None:
+        label = "TikTok" if platform == PLATFORM_TIKTOK else "Instagram"
         raise HTTPException(
             status_code=400,
-            detail="No TikTok source for this creator. Add a handle first.",
+            detail=f"No {label} source for this creator. Add a handle first.",
         )
 
     run = pipeline_db.create_sync_run(
         creator_id=creator_id,
         source_id=str(source["id"]),
-        platform=PLATFORM_TIKTOK,
+        platform=platform,
         mode=mode,
     )
     sync_run_id = str(run["id"])
@@ -154,9 +157,9 @@ async def tiktok_sync(
                 source_id=source_id, sync_run_id=sync_run_id
             )
             _log.info(
-                "[creator-pipeline] sync %s queued on Celery (PIPELINE_USE_CELERY=1); "
-                "waiting for worker on queue imports",
+                "[creator-pipeline] sync %s queued on Celery (%s)",
                 sync_run_id,
+                platform,
             )
             return SyncResponse(sync_run_id=sync_run_id, status="queued")
         except job_queue.JobQueueError as exc:
@@ -167,11 +170,38 @@ async def tiktok_sync(
             )
 
     _log.info(
-        "[creator-pipeline] sync %s running inline (no Celery worker required)",
+        "[creator-pipeline] sync %s running inline (%s)",
         sync_run_id,
+        platform,
     )
     background_tasks.add_task(_run_sync_inline, source_id, sync_run_id)
     return SyncResponse(sync_run_id=sync_run_id, status="running")
+
+
+@router.post(
+    "/creators/{creator_id}/sync",
+    response_model=SyncResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def sync_creator(
+    creator_id: str, body: SyncRequest, background_tasks: BackgroundTasks
+) -> SyncResponse:
+    _require_creator(creator_id)
+    return await _start_sync(creator_id, body, background_tasks)
+
+
+@router.post(
+    "/creators/{creator_id}/tiktok-sync",
+    response_model=SyncResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def tiktok_sync(
+    creator_id: str, body: SyncRequest, background_tasks: BackgroundTasks
+) -> SyncResponse:
+    _require_creator(creator_id)
+    if not body.platform or body.platform == "tiktok":
+        body.platform = PLATFORM_TIKTOK
+    return await _start_sync(creator_id, body, background_tasks)
 
 
 # ─── 4. sync run status ─────────────────────────────────────────────────────

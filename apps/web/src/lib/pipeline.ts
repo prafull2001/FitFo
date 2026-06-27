@@ -103,6 +103,8 @@ export interface SyncRun {
   created_at: string;
 }
 
+export type PipelinePlatform = "tiktok" | "instagram";
+
 export interface PipelineSummary {
   creator: {
     id: string;
@@ -116,7 +118,12 @@ export interface PipelineSummary {
   failed: number;
   needs_review: number;
   generated_content: number;
+  /** @deprecated use sources.tiktok */
   source: CreatorSource | null;
+  sources: {
+    tiktok: CreatorSource | null;
+    instagram: CreatorSource | null;
+  };
   last_sync_run: SyncRun | null;
 }
 
@@ -165,14 +172,15 @@ export interface ContentItemDetail {
 
 // ─── endpoints ──────────────────────────────────────────────────────────────
 
-export async function addTikTokSource(
+export async function addPipelineSource(
   creatorId: string,
+  platform: PipelinePlatform,
   sourceValue: string,
 ): Promise<{ source: CreatorSource }> {
   return request(`/api/admin/creators/${creatorId}/sources`, {
     method: "POST",
     body: JSON.stringify({
-      platform: "tiktok",
+      platform,
       source_type: "profile",
       source_value: sourceValue,
       sync_enabled: true,
@@ -180,19 +188,37 @@ export async function addTikTokSource(
   });
 }
 
+/** @deprecated use addPipelineSource */
+export async function addTikTokSource(
+  creatorId: string,
+  sourceValue: string,
+): Promise<{ source: CreatorSource }> {
+  return addPipelineSource(creatorId, "tiktok", sourceValue);
+}
+
 export async function getPipeline(creatorId: string): Promise<PipelineSummary> {
   return request(`/api/admin/creators/${creatorId}/pipeline`);
 }
 
+export async function syncCreatorSource(
+  creatorId: string,
+  platform: PipelinePlatform,
+  mode: SyncMode,
+  limit: number,
+): Promise<{ sync_run_id: string; status: string }> {
+  return request(`/api/admin/creators/${creatorId}/sync`, {
+    method: "POST",
+    body: JSON.stringify({ platform, mode, limit }),
+  });
+}
+
+/** @deprecated use syncCreatorSource */
 export async function syncTikTok(
   creatorId: string,
   mode: SyncMode,
   limit: number,
 ): Promise<{ sync_run_id: string; status: string }> {
-  return request(`/api/admin/creators/${creatorId}/tiktok-sync`, {
-    method: "POST",
-    body: JSON.stringify({ mode, limit }),
-  });
+  return syncCreatorSource(creatorId, "tiktok", mode, limit);
 }
 
 export async function getSyncRun(
