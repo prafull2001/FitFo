@@ -101,23 +101,6 @@ function isCoachingProgramWorkout(routine: SavedRoutinePreview): boolean {
   return /week\s+\d+/i.test(meta);
 }
 
-function formatWorkoutElapsed(startedAt: number, nowTick: number) {
-  const elapsedSeconds = Math.max(0, Math.floor((nowTick - startedAt) / 1000));
-  const hours = Math.floor(elapsedSeconds / 3600);
-  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
-  const seconds = elapsedSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
-  }
-
-  return `${seconds}s`;
-}
-
 function ResumeWorkoutRow({
   activeWorkout,
   onPress,
@@ -129,9 +112,6 @@ function ResumeWorkoutRow({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const [nowTick, setNowTick] = useState(() => Date.now());
-  const isPaused = activeWorkout.hubTimerFrozenWallMs != null;
-  const elapsedNowMs = activeWorkout.hubTimerFrozenWallMs ?? nowTick;
 
   const totalSets = activeWorkout.exercises.reduce(
     (count, exercise) => count + exercise.sets.length,
@@ -144,19 +124,6 @@ function ResumeWorkoutRow({
   );
   const progressRatio = totalSets > 0 ? loggedSets / totalSets : 0;
 
-  useEffect(() => {
-    if (isPaused) {
-      setNowTick(activeWorkout.hubTimerFrozenWallMs ?? Date.now());
-      return undefined;
-    }
-
-    const intervalId = setInterval(() => {
-      setNowTick(Date.now());
-    }, 1000);
-
-    return () => clearInterval(intervalId);
-  }, [activeWorkout.hubTimerFrozenWallMs, isPaused]);
-
   return (
     <Pressable
       accessibilityRole="button"
@@ -168,18 +135,6 @@ function ResumeWorkoutRow({
         pressed ? styles.bentoPressed : null,
       ]}
     >
-      <View style={styles.resumeWorkoutTopRow}>
-        <View style={[styles.resumeWorkoutBadge, { backgroundColor: accent }]}>
-          <View style={styles.resumeWorkoutLiveDot} />
-          <Text style={styles.resumeWorkoutBadgeText}>
-            {isPaused ? "Paused" : "In progress"}
-          </Text>
-        </View>
-        <Text style={styles.resumeWorkoutElapsed}>
-          {formatWorkoutElapsed(activeWorkout.startedAt, elapsedNowMs)}
-        </Text>
-      </View>
-
       <View style={styles.resumeWorkoutMainRow}>
         <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
           <Ionicons color="#FFFFFF" name="play" size={18} />
@@ -1596,40 +1551,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
           ? "rgba(255, 111, 34, 0.14)"
           : "rgba(71, 88, 240, 0.08)",
       ...theme.shadows.primary,
-    },
-    resumeWorkoutTopRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-    },
-    resumeWorkoutBadge: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-    },
-    resumeWorkoutLiveDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 999,
-      backgroundColor: "#FFFFFF",
-    },
-    resumeWorkoutBadgeText: {
-      color: "#FFFFFF",
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
-    },
-    resumeWorkoutElapsed: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     resumeWorkoutMainRow: {
       flexDirection: "row",
