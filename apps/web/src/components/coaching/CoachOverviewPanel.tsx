@@ -276,9 +276,6 @@ export function CoachOverviewPanel({
   const rosterCount = visibleLeads.length + visibleClients.length;
 
   const activeCount = stats?.active_clients ?? activeClients.length;
-  const hitYesterday = stats?.hit_yesterday ?? 0;
-  const hitPct =
-    activeCount > 0 ? Math.round((hitYesterday / activeCount) * 100) : 0;
   const totalClients = clients.length;
   const checkedToday =
     stats?.checked_in_today ??
@@ -291,6 +288,8 @@ export function CoachOverviewPanel({
       ? coachingPriceCents * (totalClients + leadCount)
       : stats?.projected_sales_cents ?? null;
   const projectedClientCount = totalClients + leadCount;
+  const annualRevCents =
+    projectedSalesCents != null ? projectedSalesCents * 12 : null;
 
   return (
     <div className="space-y-6">
@@ -341,17 +340,18 @@ export function CoachOverviewPanel({
         />
 
         <StatCard
-          label="Goals hit yesterday"
-          value={String(hitYesterday)}
-          topRight={
-            activeCount > 0 ? (
-              <span className="text-xs font-semibold text-emerald-300">{hitPct}%</span>
-            ) : null
+          label="Annual rev"
+          value={
+            annualRevCents != null && coachingPriceCents != null
+              ? formatMoney(annualRevCents)
+              : "—"
           }
-          sub={`of ${activeCount} active client${activeCount === 1 ? "" : "s"}`}
-          footer={
-            activeCount > 0 ? <ProgressBar pct={hitPct} /> : <Sparkline tone="emerald" />
+          sub={
+            coachingPriceCents != null && projectedSalesCents != null
+              ? `${formatMoney(projectedSalesCents)} / mo × 12 · ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
+              : "Set your coaching price"
           }
+          footer={<Sparkline tone="primary" />}
         />
 
         <StatCard

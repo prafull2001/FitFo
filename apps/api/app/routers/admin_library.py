@@ -222,23 +222,41 @@ async def fetch_creator_profile(creator_id: str) -> dict[str, Any]:
         ) from exc
 
 
+def _run_fitfo_enrich_inline(creator_id: str) -> None:
+    """Threadpool entry point for the FitFo enrichment background task.
+
+    Wrapping the async service in ``asyncio.run`` keeps the heavy work (Apify
+    scrapes, ≤10 video transcriptions, LLM calls) off the request path AND off
+    the main event loop — FastAPI runs sync background functions in a worker
+    thread, so a long enrichment can't time out the gateway (502) or block other
+    requests like the creators list."""
+    import asyncio
+
+    from app.services import creator_fitfo_enrich
+
+    try:
+        asyncio.run(creator_fitfo_enrich.enrich_creator_fitfo(creator_id, force=True))
+    except Exception:  # noqa: BLE001 - background task; just log, never crash worker
+        _log.exception("FitFo enrich failed for creator %s", creator_id)
+
+
 @router.post(
     "/creators/{creator_id}/enrich-fitfo",
     dependencies=[Depends(_admin_enabled)],
 )
-async def enrich_creator_fitfo(creator_id: str) -> dict[str, Any]:
-    """Classify the creator (Type A instructional / Type B aesthetic) and enrich
-    their ``metadata.fitfo`` with a training profile + comment demand clusters."""
-    from app.services import creator_fitfo_enrich
+async def enrich_creator_fitfo(
+    creator_id: str, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    """Kick off creator classification (Type A instructional / Type B aesthetic)
+    + ``metadata.fitfo`` enrichment in the background and return immediately.
 
+    The work is too slow to run inline (it would time out the gateway → 502), so
+    it runs as a threadpool background task; the admin UI refreshes to pick up the
+    written ``metadata.fitfo`` once it completes."""
     if not corpus_db.get_creator_by_id(creator_id):
         raise HTTPException(status_code=404, detail="Creator not found.")
-    try:
-        return await creator_fitfo_enrich.enrich_creator_fitfo(creator_id, force=True)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400, detail=f"FitFo enrich failed: {exc}"
-        ) from exc
+    background_tasks.add_task(_run_fitfo_enrich_inline, creator_id)
+    return {"status": "running", "creator_id": creator_id}
 
 
 @router.post("/creators/{creator_id}/avatar", dependencies=[Depends(_admin_enabled)])

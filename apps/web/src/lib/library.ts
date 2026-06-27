@@ -282,23 +282,20 @@ export async function fetchCreatorSocialProfile(
   });
 }
 
-export interface FitfoEnrichResult {
-  found: boolean;
+export interface FitfoEnrichStarted {
+  status: "running";
   creator_id: string;
-  creator_type?: "type_a" | "type_b" | "hybrid";
-  confidence?: number | null;
-  transcribed?: boolean;
-  videos?: number;
-  comments?: number;
-  demand_clusters?: number;
-  training_profile_completeness?: number;
-  missing_fields?: string[];
-  error?: string;
 }
 
+/**
+ * Kicks off FitFo enrichment in the background and returns immediately
+ * ({ status: "running" }). The work (scrape + transcribe + classify) is too slow
+ * to run inline, so the caller should refresh the creator shortly after to pick
+ * up the written `metadata.fitfo`.
+ */
 export async function enrichCreatorFitfo(
   creatorId: string,
-): Promise<FitfoEnrichResult> {
+): Promise<FitfoEnrichStarted> {
   return request(`/admin/library/creators/${creatorId}/enrich-fitfo`, {
     method: "POST",
   });

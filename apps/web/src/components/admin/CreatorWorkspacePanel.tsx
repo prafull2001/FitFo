@@ -64,17 +64,6 @@ export function CreatorWorkspacePanel({
     platform !== (creator.platform || "tiktok") ||
     handle.trim().replace(/^@/, "").toLowerCase() !== (creator.handle || "").toLowerCase();
 
-  const run = async (action: () => Promise<void>) => {
-    setError(null);
-    setSuccess(null);
-    try {
-      await action();
-      onUpdated?.();
-    } catch (exc) {
-      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
-    }
-  };
-
   const saveSocialSource = async () => {
     const cleaned = handle.trim().replace(/^@/, "").toLowerCase();
     if (!cleaned) {
@@ -122,6 +111,22 @@ export function CreatorWorkspacePanel({
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
     } finally {
       setFetching(false);
+    }
+  };
+
+  const enrichFitfo = async () => {
+    setEnriching(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await enrichCreatorFitfo(creator.id);
+      setSuccess(
+        "FitFo enrichment started — it runs in the background (scrape + transcribe + classify). Refresh in ~1 minute to see the Type A/B result.",
+      );
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setEnriching(false);
     }
   };
 
@@ -249,16 +254,7 @@ export function CreatorWorkspacePanel({
           </button>
           <button
             type="button"
-            onClick={() =>
-              void run(async () => {
-                setEnriching(true);
-                try {
-                  await enrichCreatorFitfo(creator.id);
-                } finally {
-                  setEnriching(false);
-                }
-              })
-            }
+            onClick={() => void enrichFitfo()}
             disabled={fetching || enriching || deleting || savingSource}
             className="rounded-lg border border-sky-700/50 bg-sky-950/30 px-3 py-2 text-sm font-medium text-sky-300 transition hover:bg-sky-950/50 disabled:opacity-50"
           >
