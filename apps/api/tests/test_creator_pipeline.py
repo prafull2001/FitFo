@@ -35,27 +35,32 @@ class MapItemFieldsTests(unittest.TestCase):
         self.assertTrue(fields["posted_at"].startswith("2023-11-"))
 
 
-class SyncDedupeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_only_new_items_are_queued_for_processing(self) -> None:
+class SyncScrapeOnlyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sync_scrapes_without_processing(self) -> None:
+        """Scrape-only: videos are upserted but never queued/processed."""
         source = {
             "id": "source-1",
             "creator_id": "creator-1",
             "source_value": "@jessefitness",
+            "platform": "tiktok",
         }
         run = {"id": "run-1", "mode": "recent"}
         items = [
             {"id": "v1", "webVideoUrl": "https://tiktok.com/v/1", "text": "a"},
             {"id": "v2", "webVideoUrl": "https://tiktok.com/v/2", "text": "b"},
-            {"id": "v3", "text": "no id passes but no url ok"},  # still has id v3
+            {"id": "v3", "text": "no url but has id"},
         ]
 
-        # v1 is new, v2 already exists (update), v3 is new.
+        upserted: list[str] = []
+
         def _fake_upsert(**kwargs):
             external_id = kwargs["external_id"]
+            upserted.append(external_id)
             is_new = external_id in ("v1", "v3")
             return {"id": f"row-{external_id}"}, is_new
 
-        queued: list[str] = []
+        enqueue = AsyncMock()
+        process = AsyncMock()
 
         with (
             patch(
@@ -69,6 +74,10 @@ class SyncDedupeTests(unittest.IsolatedAsyncioTestCase):
             patch("app.services.creator_pipeline.pipeline_db.update_sync_run"),
             patch("app.services.creator_pipeline.pipeline_db.mark_source_synced"),
             patch(
+                "app.services.creator_pipeline._persist_item_thumbnail_after_upsert",
+                new=AsyncMock(return_value=False),
+            ),
+            patch(
                 "app.services.creator_pipeline.apify_tiktok_profile.fetch_profile_videos",
                 new=AsyncMock(return_value=items),
             ),
@@ -77,18 +86,19 @@ class SyncDedupeTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=_fake_upsert,
             ),
             patch(
-                "app.services.job_queue.pipeline_uses_celery",
-                return_value=True,
+                "app.services.creator_pipeline.process_content_item", new=process
             ),
             patch(
-                "app.services.job_queue.enqueue_process_content_item",
-                side_effect=lambda cid: queued.append(cid),
+                "app.services.job_queue.enqueue_process_content_item", new=enqueue
             ),
         ):
             await creator_pipeline.sync_tiktok_creator_source("source-1", "run-1")
 
-        # Only the two new items get queued; the existing one does not.
-        self.assertEqual(sorted(queued), ["row-v1", "row-v3"])
+        # All videos with an id are upserted (ingested) ...
+        self.assertEqual(sorted(upserted), ["v1", "v2", "v3"])
+        # ... but none are processed or queued (scrape-only).
+        process.assert_not_awaited()
+        enqueue.assert_not_called()
 
 
 if __name__ == "__main__":

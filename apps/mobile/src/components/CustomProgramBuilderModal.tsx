@@ -6,6 +6,7 @@ import {
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -752,7 +753,7 @@ export function CustomProgramBuilderModal({
     <Modal
       animationType="slide"
       visible={visible}
-      presentationStyle="fullScreen"
+      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
       onRequestClose={onClose}
     >
       <View style={styles.container}>
@@ -1461,13 +1462,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
     },
     content: {
-      paddingHorizontal: 20,
-      paddingTop: 18,
-      paddingBottom: 24,
-      gap: 18,
+      paddingHorizontal: 18,
+      paddingTop: 12,
+      paddingBottom: 20,
+      gap: 14,
     },
     titleBlock: {
-      gap: 7,
+      gap: 5,
     },
     eyebrow: {
       color: theme.colors.primary,
@@ -1479,30 +1480,30 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 30,
-      lineHeight: 34,
+      fontSize: 26,
+      lineHeight: 30,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
     },
     subtitle: {
       color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: 13,
+      lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
     optionGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 10,
+      gap: 8,
     },
     frequencyButton: {
       width: "30.8%",
-      minHeight: 96,
+      minHeight: 78,
       alignItems: "center",
       justifyContent: "center",
-      gap: 4,
-      borderRadius: 20,
+      gap: 2,
+      borderRadius: 16,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
@@ -1514,7 +1515,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     frequencyNumber: {
       color: theme.colors.textPrimary,
-      fontSize: 32,
+      fontSize: 26,
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
     },
@@ -1706,16 +1707,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
     },
     footer: {
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 24,
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: 20,
       borderTopWidth: 1,
       borderTopColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.background,
     },
     primaryButton: {
-      minHeight: 54,
-      borderRadius: 18,
+      minHeight: 50,
+      borderRadius: 16,
       backgroundColor: theme.colors.primary,
       alignItems: "center",
       justifyContent: "center",

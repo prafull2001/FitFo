@@ -259,7 +259,7 @@ export function LogsScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack ? (
-        <HubDetailBackNav onBack={onBack} themeMode={themeMode} />
+        <HubDetailBackNav onBack={onBack} themeMode={themeMode} variant="close" />
       ) : null}
 
       <View style={styles.titleBlock}>

@@ -1,6 +1,13 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -41,6 +48,7 @@ export function ManageSubscriptionScreen({
   const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
   const c = theme.colors;
+  const insets = useSafeAreaInsets();
 
   const sub = entitlement.subscription;
   const isSubscription = !!sub?.isSubscription;
@@ -102,8 +110,8 @@ export function ManageSubscriptionScreen({
 
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title="Manage Membership" onBack={onBack} />
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+      <HubScreenHeader themeMode={themeMode} onBack={onBack} />
+      <View style={[s.content, { paddingBottom: Math.max(insets.bottom, 24) + 16 }]}>
         <View style={[shared.card, shared.cardMuted, s.membershipCard]}>
           <Text style={shared.eyebrow}>{coachName}</Text>
           <Text style={shared.cardTitle}>{planLabel}</Text>
@@ -190,7 +198,7 @@ export function ManageSubscriptionScreen({
         )}
 
         {error ? <Text style={s.error}>{error}</Text> : null}
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -199,20 +207,34 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.background },
-    content: {
-      paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: COACHING_PAGE.padTop,
-      paddingBottom: 32,
-      gap: COACHING_PAGE.gap,
+    container: {
+      flex: 1,
+      width: "100%",
+      alignSelf: "stretch",
+      backgroundColor: c.background,
     },
-    membershipCard: { gap: 6, paddingVertical: 18, paddingHorizontal: 16 },
+    content: {
+      flex: 1,
+      width: "100%",
+      alignSelf: "stretch",
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      gap: 12,
+    },
+    membershipCard: {
+      alignSelf: "stretch",
+      gap: 6,
+      paddingVertical: 18,
+      paddingHorizontal: 16,
+    },
     statusDotWarn: { backgroundColor: c.primary },
     statusText: { marginTop: 2 },
     statusTextActive: { color: c.textPrimary, fontFamily: F.medium },
     note: {
       flexDirection: "row",
+      alignItems: "flex-start",
       gap: 10,
+      alignSelf: "stretch",
       borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: c.surfaceMuted,
       borderWidth: 1,
@@ -251,7 +273,12 @@ function createStyles(mode: ThemeMode) {
     },
     cancelLinkPressed: { opacity: 0.88 },
     cancelLinkText: { fontFamily: F.bold, fontSize: 14, color: c.error },
-    confirmCard: { gap: 10, paddingVertical: 18, paddingHorizontal: 16 },
+    confirmCard: {
+      alignSelf: "stretch",
+      gap: 10,
+      paddingVertical: 18,
+      paddingHorizontal: 16,
+    },
     confirmTitle: {
       fontFamily: F.bold,
       fontSize: 18,

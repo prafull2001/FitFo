@@ -233,6 +233,7 @@ async def list_content_items(
     items = pipeline_db.list_content_items(
         creator_id, stage=stage, status=status, limit=limit
     )
+    items = pipeline_db.attach_thumbnail_urls(items)
     counts = pipeline_db.count_generated_for_items([str(i["id"]) for i in items])
     for item in items:
         item["generated_count"] = counts.get(str(item["id"]), 0)
@@ -249,8 +250,9 @@ async def get_content_item(content_item_id: str) -> dict[str, Any]:
     item = pipeline_db.get_content_item(content_item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Content item not found")
+    enriched = pipeline_db.attach_thumbnail_urls([item])[0]
     return {
-        "item": item,
+        "item": enriched,
         "assets": pipeline_db.list_content_assets(content_item_id),
         "processing_jobs": pipeline_db.list_processing_jobs(content_item_id),
         "generated_content": pipeline_db.list_generated_content(
@@ -289,6 +291,23 @@ async def reprocess_content_item(
 
     background_tasks.add_task(_run_process_inline, content_item_id)
     return {"status": "running", "content_item_id": content_item_id}
+
+
+def _run_refresh_thumbnails_inline(creator_id: str) -> None:
+    asyncio.run(creator_pipeline.refresh_creator_thumbnails(creator_id))
+
+
+@router.post(
+    "/creators/{creator_id}/refresh-thumbnails",
+    dependencies=[Depends(_admin_enabled)],
+)
+async def refresh_creator_thumbnails(
+    creator_id: str, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    """Download and store cover images for videos missing a persisted thumbnail."""
+    _require_creator(creator_id)
+    background_tasks.add_task(_run_refresh_thumbnails_inline, creator_id)
+    return {"status": "running", "creator_id": creator_id}
 
 
 # ─── 8. generated content review queue ──────────────────────────────────────

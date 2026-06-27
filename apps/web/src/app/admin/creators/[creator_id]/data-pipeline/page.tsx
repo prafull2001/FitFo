@@ -8,7 +8,6 @@ import { CreatorWorkspacePanel } from "@/components/admin/CreatorWorkspacePanel"
 import { Creator, LibraryApiError, listCreators } from "@/lib/library";
 import {
   ContentItem,
-  GeneratedContent,
   PipelineApiError,
   PipelinePlatform,
   PipelineSummary,
@@ -19,16 +18,14 @@ import {
   getPipeline,
   getSyncRun,
   listContentItems,
-  listGeneratedContent,
   reprocessContentItem,
+  refreshCreatorThumbnails,
   syncCreatorSource,
 } from "@/lib/pipeline";
 
 const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "1" ||
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
-
-type Tab = "videos" | "generated";
 
 const PIPELINE_PLATFORMS: {
   id: PipelinePlatform;
@@ -168,8 +165,6 @@ export default function DataPipelinePage() {
   const [summary, setSummary] = useState<PipelineSummary | null>(null);
   const [creator, setCreator] = useState<Creator | null>(null);
   const [items, setItems] = useState<ContentItem[]>([]);
-  const [generated, setGenerated] = useState<GeneratedContent[]>([]);
-  const [tab, setTab] = useState<Tab>("videos");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -181,6 +176,7 @@ export default function DataPipelinePage() {
   const [editingPlatform, setEditingPlatform] = useState<PipelinePlatform | null>(null);
   const [savingHandle, setSavingHandle] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [refreshingThumbs, setRefreshingThumbs] = useState(false);
   const [activeSyncRunId, setActiveSyncRunId] = useState<string | null>(null);
   const [liveSyncRun, setLiveSyncRun] = useState<SyncRun | null>(null);
   const [lastPollAt, setLastPollAt] = useState<number | null>(null);
@@ -189,8 +185,6 @@ export default function DataPipelinePage() {
   itemsRef.current = items;
   const summaryRef = useRef(summary);
   summaryRef.current = summary;
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
 
   const errMsg = (exc: unknown) =>
     exc instanceof PipelineApiError ? exc.message : String(exc);
@@ -239,16 +233,6 @@ export default function DataPipelinePage() {
     }
   }, [creatorId, refreshQuiet, refreshCreator]);
 
-  const refreshGenerated = useCallback(async () => {
-    if (!creatorId) return;
-    try {
-      const res = await listGeneratedContent(creatorId);
-      setGenerated(res.items);
-    } catch (exc) {
-      setError(errMsg(exc));
-    }
-  }, [creatorId]);
-
   useEffect(() => {
     if (!ADMIN_ENABLED) return;
     void refresh();
@@ -258,10 +242,6 @@ export default function DataPipelinePage() {
     if (!ADMIN_ENABLED || !creatorId) return;
     void refreshCreator();
   }, [creatorId, refreshCreator]);
-
-  useEffect(() => {
-    if (tab === "generated") void refreshGenerated();
-  }, [tab, refreshGenerated]);
 
   const processingCount = summary?.processing ?? 0;
   const newVideoCount = summary?.new_videos ?? 0;
@@ -311,14 +291,6 @@ export default function DataPipelinePage() {
       }
 
       await refreshQuiet();
-      if (tabRef.current === "generated") {
-        try {
-          const res = await listGeneratedContent(creatorId);
-          if (!cancelled) setGenerated(res.items);
-        } catch (exc) {
-          if (!cancelled) setError(errMsg(exc));
-        }
-      }
     };
 
     void tick();
@@ -404,6 +376,21 @@ export default function DataPipelinePage() {
       await refresh();
     } catch (exc) {
       setError(errMsg(exc));
+    }
+  };
+
+  const refreshThumbnails = async () => {
+    if (!creatorId || refreshingThumbs) return;
+    setRefreshingThumbs(true);
+    setError(null);
+    try {
+      await refreshCreatorThumbnails(creatorId);
+      window.setTimeout(() => void refreshQuiet(), 2500);
+      window.setTimeout(() => void refreshQuiet(), 8000);
+    } catch (exc) {
+      setError(errMsg(exc));
+    } finally {
+      setRefreshingThumbs(false);
     }
   };
 
@@ -568,11 +555,6 @@ export default function DataPipelinePage() {
               tone={displayFailed > 0 ? "warn" : "default"}
             />
             <StatCard label="Needs review" value={displayNeedsReview} />
-            <StatCard
-              label="Generated"
-              value={summary?.generated_content ?? 0}
-              tone={(summary?.generated_content ?? 0) > 0 ? "success" : "default"}
-            />
           </div>
         </div>
 
@@ -601,6 +583,13 @@ export default function DataPipelinePage() {
               className="rounded-lg border border-amber-800/50 bg-amber-950/20 px-4 py-2 text-sm text-amber-200 hover:bg-amber-950/40 disabled:opacity-50"
             >
               Retry failed
+            </button>
+            <button
+              onClick={refreshThumbnails}
+              disabled={refreshingThumbs || platformItems.length === 0}
+              className="rounded-lg border border-border bg-surface-muted px-4 py-2 text-sm text-text-primary hover:border-text-muted disabled:opacity-50"
+            >
+              {refreshingThumbs ? "Fetching thumbnails…" : "Fetch thumbnails"}
             </button>
           </div>
           {!hasSource ? (
@@ -677,40 +666,36 @@ export default function DataPipelinePage() {
         </section>
       )}
 
-      {/* Tabs */}
-      <section className="mb-3 flex gap-4 border-b border-border text-sm">
-        <button
-          onClick={() => setTab("videos")}
-          className={`-mb-px border-b-2 px-1 pb-2 ${
-            tab === "videos"
-              ? "border-primary font-medium text-text-primary"
-              : "border-transparent text-text-muted hover:text-text-primary"
-          }`}
-        >
+      {/* Ingested videos */}
+      <section className="mb-3 border-b border-border pb-2 text-sm">
+        <span className="font-medium text-text-primary">
           Videos ({platformItems.length})
-        </button>
-        <button
-          onClick={() => setTab("generated")}
-          className={`-mb-px border-b-2 px-1 pb-2 ${
-            tab === "generated"
-              ? "border-primary font-medium text-text-primary"
-              : "border-transparent text-text-muted hover:text-text-primary"
-          }`}
-        >
-          Generated content
-        </button>
+        </span>
       </section>
 
-      {tab === "videos" ? (
-        <VideoTable
-          items={platformItems}
-          highlightActive={syncLive || displayProcessing > 0}
-          onRetry={(id) => reprocessContentItem(id).then(refresh)}
-        />
-      ) : (
-        <GeneratedList items={generated} />
-      )}
+      <VideoTable
+        items={platformItems}
+        highlightActive={syncLive || displayProcessing > 0}
+        onRetry={(id) => reprocessContentItem(id).then(refresh)}
+      />
     </main>
+  );
+}
+
+function VideoThumbnail({ url }: { url: string | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) {
+    return <div className="h-14 w-10 rounded bg-surface-muted" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt=""
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="h-14 w-10 rounded bg-surface-muted object-cover"
+    />
   );
 }
 
@@ -752,7 +737,6 @@ function VideoTable({
             <th className="px-3 py-2">Caption</th>
             <th className="px-3 py-2">Views</th>
             <th className="px-3 py-2">Stage</th>
-            <th className="px-3 py-2">Generated</th>
             <th className="px-3 py-2">Action</th>
           </tr>
         </thead>
@@ -769,16 +753,7 @@ function VideoTable({
                 className={inFlight ? "bg-primary/5" : undefined}
               >
                 <td className="px-3 py-2">
-                  {item.thumbnail_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={item.thumbnail_url}
-                      alt=""
-                      className="h-14 w-10 rounded bg-surface-muted object-cover"
-                    />
-                  ) : (
-                    <div className="h-14 w-10 rounded bg-surface-muted" />
-                  )}
+                  <VideoThumbnail url={item.thumbnail_url} />
                 </td>
                 <td className="max-w-xs truncate px-3 py-2 text-text-primary">
                   {item.caption || "—"}
@@ -798,11 +773,6 @@ function VideoTable({
                   >
                     {item.current_stage}
                   </span>
-                </td>
-                <td className="px-3 py-2 text-text-secondary">
-                  {item.generated_count
-                    ? `${item.generated_count} draft${item.generated_count === 1 ? "" : "s"}`
-                    : "—"}
                 </td>
                 <td className="px-3 py-2">
                   {failed ? (
@@ -828,35 +798,5 @@ function VideoTable({
         </tbody>
       </table>
     </div>
-  );
-}
-
-function GeneratedList({ items }: { items: GeneratedContent[] }) {
-  if (items.length === 0) {
-    return (
-      <div className="rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-        Nothing generated yet. Process some videos to fill the review queue.
-      </div>
-    );
-  }
-  return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {items.map((g) => (
-        <li key={g.id} className="rounded-2xl border border-border bg-surface p-4">
-          <div className="mb-1 flex items-center gap-2">
-            <span className="rounded bg-surface-muted px-2 py-0.5 text-xs text-text-secondary">
-              {g.kind.replace(/_/g, " ")}
-            </span>
-            <span className="text-xs text-text-muted">{g.status}</span>
-          </div>
-          {g.title && (
-            <p className="font-medium text-text-primary">{g.title}</p>
-          )}
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs text-text-secondary">
-            {JSON.stringify(g.body, null, 2)}
-          </pre>
-        </li>
-      ))}
-    </ul>
   );
 }

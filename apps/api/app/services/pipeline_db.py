@@ -10,10 +10,11 @@ explicit kwargs, surface RuntimeErrors. Postgres is the source of truth; the
 admin dashboard reads these through the API.
 """
 
+import os
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.services.supabase_db import get_supabase
+from app.services.supabase_db import create_signed_download_url_for_path, get_supabase
 
 
 PLATFORM_TIKTOK = "tiktok"
@@ -369,6 +370,76 @@ def list_content_assets(content_item_id: str) -> list[dict[str, Any]]:
         .execute()
     )
     return list(result.data or [])
+
+
+def _storage_bucket() -> str:
+    return (os.environ.get("SUPABASE_STORAGE_BUCKET") or "raw-media").strip()
+
+
+def upsert_thumbnail_asset(
+    *,
+    content_item_id: str,
+    storage_path: str,
+    source_url: Optional[str] = None,
+    byte_size: Optional[int] = None,
+) -> dict[str, Any]:
+    """Replace any prior thumbnail asset row for this content item."""
+    supa = get_supabase()
+    supa.table("content_assets").delete().eq(
+        "content_item_id", content_item_id
+    ).eq("kind", "thumbnail").execute()
+    return add_content_asset(
+        content_item_id=content_item_id,
+        kind="thumbnail",
+        storage_path=storage_path,
+        source_url=source_url,
+        byte_size=byte_size,
+    )
+
+
+def list_thumbnail_assets_for_items(
+    content_item_ids: list[str],
+) -> dict[str, str]:
+    """Map content_item_id -> storage_path for persisted thumbnails."""
+    if not content_item_ids:
+        return {}
+    supa = get_supabase()
+    result = (
+        supa.table("content_assets")
+        .select("content_item_id, storage_path")
+        .in_("content_item_id", content_item_ids)
+        .eq("kind", "thumbnail")
+        .execute()
+    )
+    out: dict[str, str] = {}
+    for row in result.data or []:
+        item_id = str(row.get("content_item_id") or "")
+        path = row.get("storage_path")
+        if item_id and isinstance(path, str) and path.strip():
+            out[item_id] = path.strip()
+    return out
+
+
+def attach_thumbnail_urls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Swap expiring CDN URLs for signed storage URLs when we have a poster."""
+    if not items:
+        return items
+    paths = list_thumbnail_assets_for_items([str(i["id"]) for i in items])
+    if not paths:
+        return items
+    bucket = _storage_bucket()
+    enriched: list[dict[str, Any]] = []
+    for item in items:
+        row = dict(item)
+        storage_path = paths.get(str(item["id"]))
+        if storage_path:
+            signed = create_signed_download_url_for_path(
+                bucket=bucket, path=storage_path
+            )
+            if signed:
+                row["thumbnail_url"] = signed
+        enriched.append(row)
+    return enriched
 
 
 # ─── content_processing_jobs ───────────────────────────────────────────────

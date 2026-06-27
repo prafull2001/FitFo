@@ -604,12 +604,12 @@ export function SavedLibraryScreen({
             ]}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel="Close"
           >
             <Ionicons
               color={theme.colors.textPrimary}
-              name="chevron-back"
-              size={24}
+              name="close"
+              size={22}
             />
           </Pressable>
           <Pressable

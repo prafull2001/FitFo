@@ -254,6 +254,14 @@ export async function reprocessContentItem(
   });
 }
 
+export async function refreshCreatorThumbnails(
+  creatorId: string,
+): Promise<{ status: string; creator_id: string }> {
+  return request(`/api/admin/creators/${creatorId}/refresh-thumbnails`, {
+    method: "POST",
+  });
+}
+
 export async function listGeneratedContent(
   creatorId: string,
   status?: string,

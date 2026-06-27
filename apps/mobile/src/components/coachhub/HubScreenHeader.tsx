@@ -7,29 +7,49 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 interface HubScreenHeaderProps {
   themeMode: ThemeMode;
-  title: string;
+  title?: string | null;
   onBack: () => void;
   rightAction?: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void };
 }
 
+const SIDE_BTN = 44;
+
 export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubScreenHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
+  const showTitle = Boolean(title?.trim());
+
   return (
-    <View style={s.header}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={s.iconBtn} hitSlop={10}>
-        <Ionicons name="chevron-back" size={24} color={theme.colors.textPrimary} />
-      </Pressable>
-      <Text style={s.title} numberOfLines={1}>
-        {title}
-      </Text>
-      {rightAction ? (
-        <Pressable accessibilityRole="button" onPress={rightAction.onPress} style={s.iconBtn} hitSlop={10}>
-          <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+    <View style={[s.wrapper, !showTitle ? s.wrapperCompact : null]}>
+      <View style={s.navRow}>
+        <Pressable accessibilityRole="button" onPress={onBack} style={s.sideBtn} hitSlop={10}>
+          <Ionicons name="chevron-back" size={24} color={theme.colors.textPrimary} />
         </Pressable>
-      ) : (
-        <View style={s.iconBtn} />
-      )}
+        {rightAction ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={rightAction.onPress}
+            style={s.sideBtn}
+            hitSlop={10}
+          >
+            <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+          </Pressable>
+        ) : showTitle ? (
+          <View style={s.sideBtn} />
+        ) : null}
+      </View>
+      {showTitle ? (
+        <View style={s.titleRow}>
+          <Text
+            style={s.title}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            accessibilityRole="header"
+          >
+            {title}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -37,22 +57,39 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
 function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   return StyleSheet.create({
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 12,
-      paddingTop: 8,
-      paddingBottom: 12,
+    wrapper: {
+      width: "100%",
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
-    iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+    wrapperCompact: {
+      borderBottomWidth: 0,
+    },
+    navRow: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      minHeight: SIDE_BTN,
+      paddingHorizontal: 4,
+    },
+    sideBtn: {
+      width: SIDE_BTN,
+      height: SIDE_BTN,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    titleRow: {
+      width: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 20,
+      paddingBottom: 12,
+    },
     title: {
-      flex: 1,
-      textAlign: "center",
       fontFamily: F.bold,
       fontSize: 17,
+      lineHeight: 22,
       letterSpacing: -0.3,
       color: theme.colors.textPrimary,
     },

@@ -21,7 +21,10 @@ heavy per-video work fans out across workers.
 """
 
 import logging
+import os
 from typing import Any, Optional
+
+import httpx
 
 from app.services import (
     apify_instagram_profile,
@@ -33,6 +36,8 @@ from app.services import (
     transcribe_only,
     whisper,
 )
+from app.services.supabase_db import upload_bytes_to_storage
+from app.services.tiktok_url import verify_video_via_oembed
 
 
 _log = logging.getLogger(__name__)
@@ -101,15 +106,166 @@ def _extract_posted_at(item: dict[str, Any]) -> Optional[str]:
 def _extract_thumbnail(item: dict[str, Any]) -> Optional[str]:
     video_meta = item.get("videoMeta")
     if isinstance(video_meta, dict):
-        for key in ("coverUrl", "originalCoverUrl", "cover"):
+        for key in (
+            "coverUrl",
+            "originalCoverUrl",
+            "dynamicCover",
+            "originCover",
+            "cover",
+        ):
             value = video_meta.get(key)
             if isinstance(value, str) and value.startswith("http"):
                 return value
-    for key in ("covers", "cover"):
+    for key in ("covers", "cover", "dynamicCover", "originCover"):
         value = item.get(key)
         if isinstance(value, str) and value.startswith("http"):
             return value
     return None
+
+
+async def _resolve_thumbnail_source(
+    *,
+    platform: str,
+    page_url: Optional[str],
+    scraped_url: Optional[str],
+    raw_json: Any,
+    stored_url: Optional[str],
+) -> Optional[str]:
+    """Pick the best thumbnail URL to download. Prefer fresh scrape data."""
+    if isinstance(scraped_url, str) and scraped_url.startswith("http"):
+        return scraped_url
+    if platform == PLATFORM_TIKTOK and page_url:
+        ok, _, _, preview = await verify_video_via_oembed(page_url)
+        if ok and preview:
+            thumb = preview.get("thumbnail_url")
+            if isinstance(thumb, str) and thumb.startswith("http"):
+                return thumb
+    if isinstance(raw_json, dict):
+        if platform == PLATFORM_INSTAGRAM:
+            thumb = apify_instagram_profile.pick_thumbnail(raw_json)
+        else:
+            thumb = _extract_thumbnail(raw_json)
+        if isinstance(thumb, str) and thumb.startswith("http"):
+            return thumb
+    if isinstance(stored_url, str) and stored_url.startswith("http"):
+        return stored_url
+    return None
+
+
+async def persist_content_thumbnail(
+    content_item_id: str,
+    remote_url: Optional[str],
+) -> bool:
+    """Download a cover image and store it in Supabase for stable admin URLs."""
+    if not remote_url or not remote_url.startswith("http"):
+        return False
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+        ),
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=10.0),
+            follow_redirects=True,
+            headers=headers,
+        ) as client:
+            resp = await client.get(remote_url)
+            resp.raise_for_status()
+            data = resp.content
+            content_type = (
+                resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+            )
+    except Exception as exc:  # noqa: BLE001 - best-effort poster fetch
+        _log.warning(
+            "[creator-pipeline] thumbnail download failed item=%s: %s",
+            content_item_id,
+            exc,
+        )
+        return False
+
+    if len(data) < 128 or not content_type.startswith("image/"):
+        return False
+
+    ext = "jpg"
+    if "webp" in content_type:
+        ext = "webp"
+    elif "png" in content_type:
+        ext = "png"
+
+    storage_path = f"pipeline/{content_item_id}/thumbnail.{ext}"
+    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "raw-media").strip()
+    try:
+        upload_bytes_to_storage(
+            bucket=bucket,
+            path=storage_path,
+            content=data,
+            content_type=content_type,
+            upsert=True,
+        )
+        pipeline_db.upsert_thumbnail_asset(
+            content_item_id=content_item_id,
+            storage_path=storage_path,
+            source_url=remote_url,
+            byte_size=len(data),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log.warning(
+            "[creator-pipeline] thumbnail upload failed item=%s: %s",
+            content_item_id,
+            exc,
+        )
+        return False
+    return True
+
+
+async def refresh_content_item_thumbnail(item: dict[str, Any]) -> bool:
+    """Resolve and persist a thumbnail for one scraped video row."""
+    platform = str(item.get("platform") or PLATFORM_TIKTOK).strip().lower()
+    remote = await _resolve_thumbnail_source(
+        platform=platform,
+        page_url=item.get("url"),
+        scraped_url=None,
+        raw_json=item.get("raw_json"),
+        stored_url=item.get("thumbnail_url"),
+    )
+    if not remote:
+        return False
+    return await persist_content_thumbnail(str(item["id"]), remote)
+
+
+async def refresh_creator_thumbnails(creator_id: str) -> dict[str, int]:
+    """Backfill stored thumbnails for all videos on a creator."""
+    items = pipeline_db.list_content_items(creator_id, limit=500)
+    stored = pipeline_db.list_thumbnail_assets_for_items(
+        [str(i["id"]) for i in items]
+    )
+    attempted = 0
+    saved = 0
+    for item in items:
+        if str(item["id"]) in stored:
+            continue
+        attempted += 1
+        if await refresh_content_item_thumbnail(item):
+            saved += 1
+    return {"attempted": attempted, "saved": saved, "skipped": len(stored)}
+
+
+async def _persist_item_thumbnail_after_upsert(
+    row: dict[str, Any],
+    fields: dict[str, Any],
+) -> None:
+    platform = str(row.get("platform") or PLATFORM_TIKTOK).strip().lower()
+    remote = await _resolve_thumbnail_source(
+        platform=platform,
+        page_url=fields.get("url") or row.get("url"),
+        scraped_url=fields.get("thumbnail_url"),
+        raw_json=fields.get("raw_json") or row.get("raw_json"),
+        stored_url=row.get("thumbnail_url"),
+    )
+    await persist_content_thumbnail(str(row["id"]), remote)
 
 
 def _map_item_fields(item: dict[str, Any], video_url: Optional[str]) -> dict[str, Any]:
@@ -215,59 +371,35 @@ async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
 
     created = 0
     updated = 0
-    new_item_ids: list[str] = []
     for item in items:
         external_id = apify_tiktok_profile.pick_video_id(item)
         video_url = apify_tiktok_profile.pick_video_url(item)
         if not external_id:
             continue
+        fields = _map_item_fields(item, video_url)
         row, is_new = pipeline_db.upsert_content_item(
             creator_id=creator_id,
             source_id=source_id,
             platform=PLATFORM_TIKTOK,
             external_id=external_id,
-            fields=_map_item_fields(item, video_url),
+            fields=fields,
         )
+        await _persist_item_thumbnail_after_upsert(row, fields)
         if is_new:
             created += 1
-            new_item_ids.append(str(row["id"]))
         else:
             updated += 1
 
     pipeline_db.update_sync_run(
         sync_run_id,
-        current_stage="queueing_processing",
+        current_stage="saving_metadata",
         items_created=created,
         items_updated=updated,
     )
 
-    # Process new videos. Celery when PIPELINE_USE_CELERY=1; otherwise run
-    # sequentially in-process so dev/small deploys don't need a worker.
-    from app.services import job_queue
-
-    queued = 0
-    if job_queue.pipeline_uses_celery():
-        for content_item_id in new_item_ids:
-            try:
-                job_queue.enqueue_process_content_item(content_item_id)
-                queued += 1
-            except job_queue.JobQueueError as exc:
-                _log.warning(
-                    "[creator-pipeline] failed to queue processing for %s: %s",
-                    content_item_id,
-                    exc,
-                )
-    else:
-        for content_item_id in new_item_ids:
-            try:
-                await process_content_item(content_item_id)
-                queued += 1
-            except CreatorPipelineError as exc:
-                _log.warning(
-                    "[creator-pipeline] inline processing failed for %s: %s",
-                    content_item_id,
-                    exc,
-                )
+    # Scrape-only: new videos land as `discovered` and are NOT processed here.
+    # Post-ingestion steps (transcribe / classify / generate) are chosen
+    # separately once ingestion is reviewed.
 
     pipeline_db.mark_source_synced(
         source_id, backfill_completed=True if mode == "backfill" else None
@@ -279,12 +411,11 @@ async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
         completed_at=pipeline_db._utc_now_iso(),
     )
     _log.info(
-        "[creator-pipeline] tiktok sync done handle=%s found=%d new=%d updated=%d queued=%d",
+        "[creator-pipeline] tiktok sync done handle=%s found=%d new=%d updated=%d (scrape-only)",
         handle,
         len(items),
         created,
         updated,
-        queued,
     )
 
 
@@ -336,57 +467,35 @@ async def sync_instagram_creator_source(source_id: str, sync_run_id: str) -> Non
 
     created = 0
     updated = 0
-    new_item_ids: list[str] = []
     for item in video_items:
         external_id = apify_instagram_profile.pick_post_id(item)
         post_url = apify_instagram_profile.pick_post_url(item)
         if not external_id or not post_url:
             continue
+        fields = _map_instagram_item_fields(item, post_url)
         row, is_new = pipeline_db.upsert_content_item(
             creator_id=creator_id,
             source_id=source_id,
             platform=PLATFORM_INSTAGRAM,
             external_id=external_id,
-            fields=_map_instagram_item_fields(item, post_url),
+            fields=fields,
         )
+        await _persist_item_thumbnail_after_upsert(row, fields)
         if is_new:
             created += 1
-            new_item_ids.append(str(row["id"]))
         else:
             updated += 1
 
     pipeline_db.update_sync_run(
         sync_run_id,
-        current_stage="queueing_processing",
+        current_stage="saving_metadata",
         items_created=created,
         items_updated=updated,
     )
 
-    from app.services import job_queue
-
-    queued = 0
-    if job_queue.pipeline_uses_celery():
-        for content_item_id in new_item_ids:
-            try:
-                job_queue.enqueue_process_content_item(content_item_id)
-                queued += 1
-            except job_queue.JobQueueError as exc:
-                _log.warning(
-                    "[creator-pipeline] failed to queue processing for %s: %s",
-                    content_item_id,
-                    exc,
-                )
-    else:
-        for content_item_id in new_item_ids:
-            try:
-                await process_content_item(content_item_id)
-                queued += 1
-            except CreatorPipelineError as exc:
-                _log.warning(
-                    "[creator-pipeline] inline processing failed for %s: %s",
-                    content_item_id,
-                    exc,
-                )
+    # Scrape-only: new reels land as `discovered` and are NOT processed here.
+    # Post-ingestion steps (transcribe / classify / generate) are chosen
+    # separately once ingestion is reviewed.
 
     pipeline_db.mark_source_synced(
         source_id, backfill_completed=True if mode == "backfill" else None
@@ -398,12 +507,11 @@ async def sync_instagram_creator_source(source_id: str, sync_run_id: str) -> Non
         completed_at=pipeline_db._utc_now_iso(),
     )
     _log.info(
-        "[creator-pipeline] instagram sync done handle=%s found=%d new=%d updated=%d queued=%d",
+        "[creator-pipeline] instagram sync done handle=%s found=%d new=%d updated=%d (scrape-only)",
         handle,
         len(video_items),
         created,
         updated,
-        queued,
     )
 
 

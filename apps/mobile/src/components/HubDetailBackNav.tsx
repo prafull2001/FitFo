@@ -7,26 +7,33 @@ interface HubDetailBackNavProps {
   onBack: () => void;
   themeMode?: ThemeMode;
   right?: ReactNode;
+  variant?: "back" | "close";
 }
 
 export function HubDetailBackNav({
   onBack,
   themeMode = "dark",
   right,
+  variant = "back",
 }: HubDetailBackNavProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(theme);
+  const isClose = variant === "close";
 
   return (
     <View style={s.row}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back"
+        accessibilityLabel={isClose ? "Close" : "Back"}
         hitSlop={10}
         onPress={onBack}
         style={({ pressed }) => [s.backButton, pressed ? s.pressed : null]}
       >
-        <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
+        <Ionicons
+          color={theme.colors.textPrimary}
+          name={isClose ? "close" : "chevron-back"}
+          size={isClose ? 22 : 24}
+        />
       </Pressable>
       {right ?? <View style={s.spacer} />}
     </View>
