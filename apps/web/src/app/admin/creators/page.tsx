@@ -8,6 +8,7 @@ import {
   LibraryApiError,
   createCreator,
   deleteCreator,
+  enrichCreatorFitfo,
   fetchCreatorSocialProfile,
   listCreators,
 } from "@/lib/library";
@@ -44,6 +45,66 @@ function creatorAvatarSrc(creator: Creator): string {
   return TEAM_AVATAR_BY_HANDLE[creator.handle] ?? "/logo.png";
 }
 
+type CreatorType = "type_a" | "type_b" | "hybrid";
+
+interface FitfoMeta {
+  creator_type?: CreatorType;
+  confidence?: number | null;
+  training_profile_completeness?: number;
+  missing_fields?: string[];
+  demand_clusters?: unknown[];
+  enriched_at?: string;
+}
+
+/** Read the FitFo enrichment blob off the creator's metadata, defensively. */
+function fitfoMeta(creator: Creator): FitfoMeta | null {
+  const meta = creator.metadata as Record<string, unknown> | undefined;
+  const fitfo = meta?.fitfo;
+  return fitfo && typeof fitfo === "object" ? (fitfo as FitfoMeta) : null;
+}
+
+const TYPE_BADGE: Record<CreatorType, { label: string; className: string }> = {
+  type_a: {
+    label: "Type A · Instructional",
+    className: "border-emerald-700/50 bg-emerald-950/40 text-emerald-300",
+  },
+  type_b: {
+    label: "Type B · Aesthetic",
+    className: "border-amber-700/50 bg-amber-950/40 text-amber-300",
+  },
+  hybrid: {
+    label: "Hybrid",
+    className: "border-sky-700/50 bg-sky-950/40 text-sky-300",
+  },
+};
+
+function CreatorTypeBadge({ creator }: { creator: Creator }) {
+  const fitfo = fitfoMeta(creator);
+  const type = fitfo?.creator_type;
+  if (!type || !TYPE_BADGE[type]) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">
+        Unclassified
+      </span>
+    );
+  }
+  const badge = TYPE_BADGE[type];
+  const completeness = fitfo?.training_profile_completeness;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
+      title={
+        fitfo?.enriched_at ? `Enriched ${fitfo.enriched_at}` : undefined
+      }
+    >
+      {badge.label}
+      {typeof completeness === "number" ? (
+        <span className="opacity-70">· {Math.round(completeness * 100)}% profile</span>
+      ) : null}
+    </span>
+  );
+}
+
 function CreatorAvatar({ creator }: { creator: Creator }) {
   const [src, setSrc] = useState(() => creatorAvatarSrc(creator));
 
@@ -73,6 +134,7 @@ export default function AdminCreatorsPage() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fetchingId, setFetchingId] = useState<string | null>(null);
+  const [enrichingId, setEnrichingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -138,6 +200,19 @@ export default function AdminCreatorsPage() {
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
     } finally {
       setFetchingId(null);
+    }
+  };
+
+  const enrichFitfo = async (creator: Creator) => {
+    setEnrichingId(creator.id);
+    setError(null);
+    try {
+      await enrichCreatorFitfo(creator.id);
+      await refresh();
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setEnrichingId(null);
     }
   };
 
@@ -260,6 +335,9 @@ export default function AdminCreatorsPage() {
                   <p className="truncate text-sm text-text-muted">
                     {creator.platform} · @{creator.handle}
                   </p>
+                  <div className="mt-1.5">
+                    <CreatorTypeBadge creator={creator} />
+                  </div>
                   {creator.tagline ? (
                     <p className="mt-1 line-clamp-2 text-sm text-text-secondary">
                       {creator.tagline}
@@ -290,6 +368,14 @@ export default function AdminCreatorsPage() {
                   className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
                 >
                   {fetchingId === creator.id ? "Fetching…" : "Fetch profile"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void enrichFitfo(creator)}
+                  disabled={enrichingId === creator.id}
+                  className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20 disabled:opacity-50"
+                >
+                  {enrichingId === creator.id ? "Enriching…" : "Enrich FitFo"}
                 </button>
                 <Link
                   href={`/admin/creators/${creator.id}/data-pipeline`}

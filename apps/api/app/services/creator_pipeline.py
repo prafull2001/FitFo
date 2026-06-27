@@ -20,27 +20,21 @@ This is intentionally split so the scrape job stays cheap and fast while the
 heavy per-video work fans out across workers.
 """
 
-import json
 import logging
-import os
 from typing import Any, Optional
-
-import httpx
 
 from app.services import (
     apify_tiktok,
     apify_tiktok_profile,
+    llm_json,
     pipeline_db,
     transcribe_only,
 )
-from app.services.openai_retry import post_with_retries
 
 
 _log = logging.getLogger(__name__)
 
 PLATFORM = "tiktok"
-OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
-DEFAULT_MODEL = "gpt-4.1-mini"
 
 
 class CreatorPipelineError(RuntimeError):
@@ -380,59 +374,15 @@ async def _resolve_download_url(source_url: Optional[str]) -> Optional[str]:
 # ─── LLM helpers ────────────────────────────────────────────────────────────
 
 
-def _model() -> str:
-    return (os.environ.get("OPENAI_PARSE_MODEL") or DEFAULT_MODEL).strip()
-
-
-def _openai_api_key() -> str:
-    key = (os.environ.get("OPENAI_API_KEY") or "").strip()
-    if not key:
-        raise CreatorPipelineError("OPENAI_API_KEY is not set")
-    return key
-
-
 async def _chat_json(
     system_prompt: str, user_payload: dict[str, Any], *, label: str
 ) -> dict[str, Any]:
     """One JSON-mode chat completion with shared retry policy. Returns {} on a
     non-200 final response or unparseable body so the pipeline degrades instead
-    of dying on a single bad LLM call."""
-    key = _openai_api_key()
-    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    payload = {
-        "model": _model(),
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-        ],
-        "temperature": 0.4,
-        "max_tokens": 2048,
-        "response_format": {"type": "json_object"},
-    }
-    timeout = httpx.Timeout(90.0, connect=15.0)
-
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        async def _do() -> httpx.Response:
-            return await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
-
-        resp = await post_with_retries(_do, log_label=f"creator_pipeline:{label}")
-
-    if resp.status_code != 200:
-        _log.warning(
-            "[creator-pipeline] %s OpenAI HTTP %s: %s",
-            label,
-            resp.status_code,
-            (resp.text or "")[:300],
-        )
-        return {}
-    try:
-        choices = resp.json().get("choices") or []
-        raw = (choices[0].get("message") or {}).get("content", "").strip()
-        parsed = json.loads(raw)
-    except (ValueError, KeyError, IndexError) as exc:
-        _log.warning("[creator-pipeline] %s parse failed: %s", label, exc)
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+    of dying on a single bad LLM call. Delegates to the shared `llm_json` helper."""
+    return await llm_json.chat_json(
+        system_prompt, user_payload, label=f"creator_pipeline:{label}"
+    )
 
 
 _CLASSIFY_SYSTEM = """\

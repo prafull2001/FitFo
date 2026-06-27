@@ -282,6 +282,28 @@ export async function fetchCreatorSocialProfile(
   });
 }
 
+export interface FitfoEnrichResult {
+  found: boolean;
+  creator_id: string;
+  creator_type?: "type_a" | "type_b" | "hybrid";
+  confidence?: number | null;
+  transcribed?: boolean;
+  videos?: number;
+  comments?: number;
+  demand_clusters?: number;
+  training_profile_completeness?: number;
+  missing_fields?: string[];
+  error?: string;
+}
+
+export async function enrichCreatorFitfo(
+  creatorId: string,
+): Promise<FitfoEnrichResult> {
+  return request(`/admin/library/creators/${creatorId}/enrich-fitfo`, {
+    method: "POST",
+  });
+}
+
 export async function deleteCreator(creatorId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/admin/library/creators/${creatorId}`, {
     method: "DELETE",

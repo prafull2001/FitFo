@@ -222,6 +222,25 @@ async def fetch_creator_profile(creator_id: str) -> dict[str, Any]:
         ) from exc
 
 
+@router.post(
+    "/creators/{creator_id}/enrich-fitfo",
+    dependencies=[Depends(_admin_enabled)],
+)
+async def enrich_creator_fitfo(creator_id: str) -> dict[str, Any]:
+    """Classify the creator (Type A instructional / Type B aesthetic) and enrich
+    their ``metadata.fitfo`` with a training profile + comment demand clusters."""
+    from app.services import creator_fitfo_enrich
+
+    if not corpus_db.get_creator_by_id(creator_id):
+        raise HTTPException(status_code=404, detail="Creator not found.")
+    try:
+        return await creator_fitfo_enrich.enrich_creator_fitfo(creator_id, force=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"FitFo enrich failed: {exc}"
+        ) from exc
+
+
 @router.post("/creators/{creator_id}/avatar", dependencies=[Depends(_admin_enabled)])
 async def upload_creator_avatar(
     creator_id: str,
