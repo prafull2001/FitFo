@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { CreatorTypeBadge } from "@/components/admin/CreatorTypeBadge";
 import {
@@ -11,7 +11,10 @@ import {
   deleteCreator,
   enrichCreatorFitfo,
   fetchCreatorSocialProfile,
+  updateCreator,
 } from "@/lib/library";
+
+const PLATFORMS = ["tiktok", "instagram"] as const;
 
 const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
   jacoboestreichercoaching: "/assets/team/jacob1.jpeg",
@@ -39,18 +42,82 @@ export function CreatorWorkspacePanel({
   onUpdated,
 }: CreatorWorkspacePanelProps) {
   const router = useRouter();
+  const [platform, setPlatform] = useState(creator.platform || "tiktok");
+  const [handle, setHandle] = useState(creator.handle || "");
+  const [savingSource, setSavingSource] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPlatform(creator.platform || "tiktok");
+    setHandle(creator.handle || "");
+  }, [creator.platform, creator.handle, creator.id]);
+
+  const sourceDirty =
+    platform !== (creator.platform || "tiktok") ||
+    handle.trim().replace(/^@/, "").toLowerCase() !== (creator.handle || "").toLowerCase();
 
   const run = async (action: () => Promise<void>) => {
     setError(null);
+    setSuccess(null);
     try {
       await action();
       onUpdated?.();
     } catch (exc) {
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    }
+  };
+
+  const saveSocialSource = async () => {
+    const cleaned = handle.trim().replace(/^@/, "").toLowerCase();
+    if (!cleaned) {
+      setError("Enter a handle to fetch from.");
+      return;
+    }
+    setSavingSource(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await updateCreator(creator.id, { platform, handle: cleaned });
+      setSuccess(`Saved ${platform} · @${cleaned} as the fetch source.`);
+      onUpdated?.();
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setSavingSource(false);
+    }
+  };
+
+  const fetchSocialProfile = async () => {
+    const cleaned = handle.trim().replace(/^@/, "").toLowerCase();
+    if (!cleaned) {
+      setError("Enter a handle to fetch from.");
+      return;
+    }
+    setFetching(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      if (sourceDirty) {
+        await updateCreator(creator.id, { platform, handle: cleaned });
+      }
+      const result = await fetchCreatorSocialProfile(creator.id);
+      if (result.found) {
+        const fields = result.updated_fields?.length
+          ? result.updated_fields.join(", ")
+          : "profile";
+        setSuccess(`Fetched social profile (${fields}).`);
+      } else {
+        setError(result.error || "Could not fetch profile for this handle.");
+      }
+      onUpdated?.();
+    } catch (exc) {
+      setError(exc instanceof LibraryApiError ? exc.message : String(exc));
+    } finally {
+      setFetching(false);
     }
   };
 
@@ -112,6 +179,58 @@ export function CreatorWorkspacePanel({
           {error}
         </p>
       ) : null}
+      {success ? (
+        <p className="mt-4 rounded-lg border border-emerald-800/50 bg-emerald-950/30 px-3 py-2 text-sm text-emerald-300">
+          {success}
+        </p>
+      ) : null}
+
+      <div className="mt-5 border-t border-border-soft pt-5">
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+          Social profile source
+        </p>
+        <p className="mb-3 text-sm text-text-secondary">
+          Choose which account to pull avatar, bio, and links from. This can differ
+          from the pipeline TikTok handle below.
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="flex flex-col gap-1 text-sm text-text-secondary sm:w-36">
+            Platform
+            <select
+              className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary"
+              value={platform}
+              onChange={(e) =>
+                setPlatform(e.target.value as (typeof PLATFORMS)[number])
+              }
+              disabled={savingSource || fetching}
+            >
+              {PLATFORMS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
+            Handle
+            <input
+              className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
+              placeholder="@username"
+              disabled={savingSource || fetching}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void saveSocialSource()}
+            disabled={savingSource || fetching || !handle.trim() || !sourceDirty}
+            className="rounded-lg border border-border bg-surface-muted px-4 py-2 text-sm text-text-primary transition hover:border-text-muted disabled:opacity-50"
+          >
+            {savingSource ? "Saving…" : "Save source"}
+          </button>
+        </div>
+      </div>
 
       <div className="mt-5 border-t border-border-soft pt-5">
         <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
@@ -120,17 +239,8 @@ export function CreatorWorkspacePanel({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() =>
-              void run(async () => {
-                setFetching(true);
-                try {
-                  await fetchCreatorSocialProfile(creator.id);
-                } finally {
-                  setFetching(false);
-                }
-              })
-            }
-            disabled={fetching || enriching || deleting}
+            onClick={() => void fetchSocialProfile()}
+            disabled={fetching || enriching || deleting || savingSource || !handle.trim()}
             className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm text-text-primary transition hover:border-text-muted disabled:opacity-50"
           >
             {fetching ? "Fetching…" : "Fetch social profile"}
@@ -147,7 +257,7 @@ export function CreatorWorkspacePanel({
                 }
               })
             }
-            disabled={fetching || enriching || deleting}
+            disabled={fetching || enriching || deleting || savingSource}
             className="rounded-lg border border-sky-700/50 bg-sky-950/30 px-3 py-2 text-sm font-medium text-sky-300 transition hover:bg-sky-950/50 disabled:opacity-50"
           >
             {enriching ? "Enriching…" : "Enrich FitFo profile"}
