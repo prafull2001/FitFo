@@ -1,9 +1,9 @@
 import {
   Bell,
+  Clapperboard,
   ClipboardCheck,
   DollarSign,
   Dumbbell,
-  Sparkles,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -32,7 +32,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   {
     label: "Creators",
     href: "/admin/creators",
-    icon: Sparkles,
+    icon: Clapperboard,
     description:
       "Add coaches, run TikTok pipeline, edit profiles, and feed the mobile app.",
   },

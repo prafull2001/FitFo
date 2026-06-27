@@ -18,6 +18,7 @@ import {
 import { getWorkoutImage } from "../lib/workoutImages";
 import { getTheme } from "../theme";
 import type { SavedRoutinePreview } from "../types";
+import { coachingCardBorder } from "./coaching/coachingTabStyles";
 
 // Kept for older imports. Use theme colors for actual rendering.
 export const BRAND_ORANGE = "#FF6F22";
@@ -524,12 +525,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 16,
       paddingHorizontal: 18,
       gap: 7,
-      backgroundColor:
-        theme.mode === "dark" ? "#171411" : theme.colors.surface,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(71, 88, 240, 0.12)",
+      backgroundColor: theme.colors.surface,
+      borderColor: coachingCardBorder(theme),
     },
     lastHitWorkoutCard: {
       borderColor:

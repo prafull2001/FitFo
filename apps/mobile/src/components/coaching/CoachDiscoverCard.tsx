@@ -7,6 +7,7 @@ import { FitfoLoadingAnimation } from "../FitfoLoadingAnimation";
 import { CreatorAvatar } from "../CreatorAvatar";
 import { type CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../../theme";
+import { coachingCardBorder } from "./coachingTabStyles";
 
 function formatMemberCount(count: number | null | undefined): string {
   const n = count ?? 0;
@@ -146,7 +147,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       overflow: "hidden",
       borderRadius: 20,
       borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      borderColor: coachingCardBorder(theme),
       backgroundColor: theme.colors.surface,
       ...theme.shadows.card,
     },

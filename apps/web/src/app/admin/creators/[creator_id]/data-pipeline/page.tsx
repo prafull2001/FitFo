@@ -522,17 +522,6 @@ export default function DataPipelinePage() {
             Found: {run.items_found} · New: {run.items_created} · Updated:{" "}
             {run.items_updated} · Failed: {run.items_failed}
           </p>
-          {run.status === "queued" && !run.current_stage && (
-            <p className="mt-2 text-xs text-amber-300/90">
-              Waiting for a Celery worker. By default the API runs sync inline
-              (no worker needed) — if this stays here, restart the API and sync
-              again, or start{" "}
-              <code className="rounded bg-surface-muted px-1">
-                celery -A app.celery_app worker -Q imports
-              </code>{" "}
-              when <code className="rounded bg-surface-muted px-1">PIPELINE_USE_CELERY=1</code>.
-            </p>
-          )}
           <SyncStageStepper run={run} />
         </section>
       )}

@@ -153,6 +153,11 @@ async def tiktok_sync(
             job_queue.enqueue_creator_sync(
                 source_id=source_id, sync_run_id=sync_run_id
             )
+            _log.info(
+                "[creator-pipeline] sync %s queued on Celery (PIPELINE_USE_CELERY=1); "
+                "waiting for worker on queue imports",
+                sync_run_id,
+            )
             return SyncResponse(sync_run_id=sync_run_id, status="queued")
         except job_queue.JobQueueError as exc:
             _log.warning(
@@ -161,6 +166,10 @@ async def tiktok_sync(
                 exc,
             )
 
+    _log.info(
+        "[creator-pipeline] sync %s running inline (no Celery worker required)",
+        sync_run_id,
+    )
     background_tasks.add_task(_run_sync_inline, source_id, sync_run_id)
     return SyncResponse(sync_run_id=sync_run_id, status="running")
 

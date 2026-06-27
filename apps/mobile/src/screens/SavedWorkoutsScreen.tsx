@@ -43,6 +43,7 @@ import { NotificationBellButton } from "../components/NotificationBellButton";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   ActiveSessionPreview,
@@ -430,11 +431,7 @@ function TodayWorkoutHubCard({
       style={({ pressed }) => [
         styles.todayHubCard,
         {
-          borderColor: pressed
-            ? `${accent}AA`
-            : theme.mode === "dark"
-              ? `${accent}40`
-              : theme.colors.borderSoft,
+          borderColor: pressed ? accent : coachingCardBorder(theme),
         },
         pressed ? styles.hubCardPressed : null,
       ]}
@@ -690,10 +687,8 @@ export function CreatorSpotlightCard({
           borderColor: pressed
             ? accent
             : isInset
-              ? "rgba(0, 0, 0, 0.07)"
-              : theme.mode === "dark"
-                ? `${accent}36`
-                : "rgba(71, 88, 240, 0.20)",
+              ? theme.colors.borderSoft
+              : coachingCardBorder(theme),
         },
         pressed ? styles.hubCardPressed : null,
       ]}
@@ -1810,7 +1805,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 16,
       borderWidth: 1,
       backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
+      borderColor: coachingCardBorder(theme),
       ...theme.shadows.softCard,
     },
     creatorSpotlightInset: {
@@ -1862,12 +1857,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 16,
       marginBottom: 0,
       borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : theme.colors.surface,
+      borderColor: coachingCardBorder(theme),
+      backgroundColor: theme.colors.surface,
       ...theme.shadows.softCard,
     },
     dayHeroSection: {
