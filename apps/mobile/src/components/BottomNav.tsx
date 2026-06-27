@@ -118,6 +118,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     shell: {
       position: "absolute",
       bottom: 18,
+      zIndex: 40,
       borderRadius: 999,
       overflow: "hidden",
       backgroundColor: "transparent",

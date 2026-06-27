@@ -29,7 +29,7 @@ import {
   formatScheduleDateLabel,
   formatScheduleTimeMinutes,
 } from "../lib/scheduleTime";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview, WorkoutPlan } from "../types";
 
@@ -304,7 +304,8 @@ export function CustomProgramScreen({
 }: CustomProgramScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
+  const scrollBottomPad = Math.max(insets.bottom, 24);
   const sortedScheduledWorkouts = useMemo(
     () =>
       [...scheduledWorkouts].sort((left, right) => {
@@ -423,7 +424,7 @@ export function CustomProgramScreen({
     <ScrollView
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad },
+        { paddingBottom: scrollBottomPad },
       ]}
       showsVerticalScrollIndicator={false}
       style={styles.container}

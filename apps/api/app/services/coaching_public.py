@@ -251,6 +251,50 @@ def _is_enabled_duo(raw: Optional[Mapping[str, Any]]) -> bool:
     return isinstance(coaches, list) and len(coaches) >= min_needed
 
 
+def _community_name_from_duo(duo: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """Human-readable community label from a storefront duo snapshot."""
+    if not _is_enabled_duo(duo):
+        return None
+    if duo.get("name"):
+        return str(duo["name"]).strip()
+    coaches = duo.get("coaches") or []
+    firsts = [
+        (c.get("name") or "").strip().split()[0]
+        for c in coaches
+        if isinstance(c, dict) and (c.get("name") or "").strip()
+    ]
+    if not firsts:
+        return None
+    if len(firsts) <= 2:
+        return " & ".join(firsts)
+    return f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+
+
+def community_display_name(
+    *,
+    profile: Mapping[str, Any],
+    coach: Mapping[str, Any],
+    own_duo: Optional[Mapping[str, Any]] = None,
+    partner_membership: Optional[Mapping[str, Any]] = None,
+) -> str:
+    """Public community label for discover cards and storefront headers."""
+    from_duo = _community_name_from_duo(own_duo)
+    if from_duo:
+        return from_duo
+    partner_name = (partner_membership or {}).get("community_name")
+    if partner_name and str(partner_name).strip():
+        return str(partner_name).strip()
+    brand = profile.get("brand_name") or coach.get("brand_name")
+    if brand and str(brand).strip():
+        return str(brand).strip()
+    return (
+        profile.get("display_name")
+        or coach.get("name")
+        or coach.get("handle")
+        or "Community"
+    )
+
+
 def _find_community_owner_handle(
     supa, coach_id: str, exclude_handle: str
 ) -> Optional[str]:
@@ -394,6 +438,31 @@ def community_member_coach_ids(coach_id: str) -> list:
                 ids.add(row["id"])
 
     return list(ids)
+
+
+def public_member_count(coach_id: str) -> int:
+    """Active clients plus presale waitlist signups, pooled for community pages."""
+    supa = get_coaching_supabase()
+    ids = community_member_coach_ids(coach_id)
+    client_count = 0
+    try:
+        rows = (
+            supa.table("coaching_clients")
+            .select("id")
+            .in_("coach_id", ids)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+        client_count = len(rows)
+    except Exception:
+        client_count = 0
+    try:
+        lead_count = len(fetch_community_presale_leads(coach_id))
+    except Exception:
+        lead_count = 0
+    return client_count + lead_count
 
 
 def fetch_community_presale_leads(coach_id: str) -> list:
@@ -637,7 +706,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             .select(
                 "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
                 "instagram_url, tiktok_url, youtube_url, website_url, "
-                "onboarded_at, created_at"
+                "onboarded_at, created_at, storefront_duo"
             )
             .eq("active", True)
             .not_.is_("handle", "null")
@@ -696,6 +765,19 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         coach_offer = dict(coach_offer) if isinstance(coach_offer, dict) else {}
         price_cents = coach_offer.get("price_cents") or onboarding.get("offer_price_cents")
         pricing_model = coach_offer.get("pricing_model")
+        own_duo = coach.get("storefront_duo")
+        own_duo = own_duo if isinstance(own_duo, dict) else None
+        partner_membership = (
+            None
+            if _is_enabled_duo(own_duo)
+            else community_membership_for(coach["id"])
+        )
+        community_name = community_display_name(
+            profile=profile,
+            coach=coach,
+            own_duo=own_duo,
+            partner_membership=partner_membership,
+        )
 
         out.append(
             {
@@ -703,6 +785,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "handle": coach.get("handle"),
                 "name": profile.get("display_name") or coach.get("name") or coach.get("handle"),
                 "brand_name": profile.get("brand_name") or coach.get("brand_name"),
+                "community_name": community_name,
                 "avatar_url": profile.get("profile_photo_url"),
                 "specialty": specialty,
                 "tagline": profile.get("one_line_promise") or coach.get("pitch"),
@@ -714,6 +797,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "not_best_for": not_best_for,
                 "coaching_price_cents": int(price_cents) if price_cents else None,
                 "pricing_model": pricing_model,
+                "member_count": public_member_count(coach["id"]),
             }
         )
     return out

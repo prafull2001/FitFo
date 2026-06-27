@@ -233,6 +233,12 @@ export default function AdminCreatorsPage() {
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <Link
+                  href={`/admin/creators/${creator.id}/data-pipeline`}
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
+                >
+                  Pipeline
+                </Link>
+                <Link
                   href={`/admin/library?creator_id=${creator.id}`}
                   className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
                 >

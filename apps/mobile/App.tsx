@@ -99,6 +99,11 @@ import {
   storeAuthSession,
 } from "./src/lib/authStorage";
 import {
+  clearCachedCoachingMe,
+  readCachedCoachingMe,
+  writeCachedCoachingMe,
+} from "./src/lib/coachingMeStorage";
+import {
   clearPendingIngestJob,
   readPendingIngestJob,
   writePendingIngestJob,
@@ -327,6 +332,7 @@ import {
 } from "./src/components/profile/PostComposerModal";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
+import { HubQuickAccessModal } from "./src/components/HubQuickAccessModal";
 import { WorkoutPreviewScreen } from "./src/screens/WorkoutPreviewScreen";
 import {
   SavedWorkoutDetailScreen,
@@ -1002,7 +1008,14 @@ export default function App() {
   const [workoutPostsLoaded, setWorkoutPostsLoaded] = useState(false);
   // Coaching (client side)
   const [coachingMe, setCoachingMe] = useState<CoachingClientMe | null>(null);
+  const coachingMeRef = useRef<CoachingClientMe | null>(null);
+  coachingMeRef.current = coachingMe;
+  const coachingCacheUserIdRef = useRef<string | null>(null);
+  if (currentUser?.id) {
+    coachingCacheUserIdRef.current = currentUser.id;
+  }
   const [coachingLoading, setCoachingLoading] = useState(false);
+  const [coachingMeHydrated, setCoachingMeHydrated] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
   const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
   const [isSavingPost, setIsSavingPost] = useState(false);
@@ -2212,11 +2225,27 @@ export default function App() {
   }, []);
 
   const loadCoachingMe = useCallback(async (token: string) => {
-    setCoachingLoading(true);
+    const userId = coachingCacheUserIdRef.current;
+
+    if (!coachingMeRef.current && userId) {
+      const cached = await readCachedCoachingMe(userId);
+      if (cached?.linked) {
+        coachingMeRef.current = cached;
+        setCoachingMe(cached);
+        setCoachingMeHydrated(true);
+      }
+    }
+
+    if (!coachingMeRef.current) {
+      setCoachingLoading(true);
+    }
     setCoachingError(null);
     try {
       const me = await fetchCoachingClientMe(token);
       setCoachingMe(me);
+      if (userId) {
+        await writeCachedCoachingMe(userId, me);
+      }
       // Client-side accountability loop: keep a daily "log your workout"
       // reminder scheduled while linked to a coach (cancels when not).
       void syncCoachingLogReminder({
@@ -2229,6 +2258,7 @@ export default function App() {
       );
     } finally {
       setCoachingLoading(false);
+      setCoachingMeHydrated(true);
     }
   }, []);
 
@@ -2622,7 +2652,11 @@ export default function App() {
       setWorkoutPosts([]);
       setWorkoutPostsLoaded(false);
       setCoachingMe(null);
+      setCoachingMeHydrated(false);
       setCoachingError(null);
+      if (coachingCacheUserIdRef.current) {
+        void clearCachedCoachingMe(coachingCacheUserIdRef.current);
+      }
       void cancelCoachingLogReminder();
       setLatestLiftSnapshots([]);
       setBodyWeightEntries([]);
@@ -2640,6 +2674,7 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
     void loadLatestLiftSnapshots(accessToken);
     void loadBodyWeightEntries(accessToken);
+    void loadCoachingMe(accessToken);
     void readCoachConversations(currentUser.id).then((stored) => {
       setCoachConversations(stored);
     });
@@ -2647,6 +2682,7 @@ export default function App() {
     accessToken,
     currentUser,
     loadBodyWeightEntries,
+    loadCoachingMe,
     loadCompletedWorkouts,
     loadLatestLiftSnapshots,
     loadSavedWorkouts,
@@ -2675,13 +2711,26 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
   }, [activeTab, accessToken, currentUser, loadWorkoutPosts, loadCompletedWorkouts]);
 
-  // Load coaching data when the Coaching tab opens.
+  // Keep coaching membership fresh whenever the Coaches tab opens.
   useEffect(() => {
     if (activeTab !== "coaching" || !accessToken || !currentUser) {
       return;
     }
     void loadCoachingMe(accessToken);
   }, [activeTab, accessToken, currentUser, loadCoachingMe]);
+
+  useEffect(() => {
+    if (activeTab !== "profile" || !accessToken || !currentUser || coachingMeHydrated) {
+      return;
+    }
+    void loadCoachingMe(accessToken);
+  }, [
+    activeTab,
+    accessToken,
+    coachingMeHydrated,
+    currentUser,
+    loadCoachingMe,
+  ]);
 
   useEffect(() => {
     if (activeTab !== "coaching") {
@@ -6173,25 +6222,6 @@ export default function App() {
       );
     }
 
-    if (isCustomProgramVisible && storedCustomProgram) {
-      return (
-        <CustomProgramScreen
-          onBack={() => setIsCustomProgramVisible(false)}
-          onDeleteProgram={handleDeleteCustomProgram}
-          onEditProgram={() => openCustomProgramBuilder("update")}
-          onOpenWorkout={setSelectedSavedRoutine}
-          onRestartProgram={() => openCustomProgramBuilder("restart")}
-          onStartSession={(routine) => {
-            setIsCustomProgramVisible(false);
-            handleStartSessionWithPreview(routine);
-          }}
-          program={storedCustomProgram}
-          scheduledWorkouts={customProgramScheduledRoutines}
-          themeMode={themeMode}
-        />
-      );
-    }
-
     if (isFitnessProfileVisible && currentUser) {
       return (
         <FitnessProfileScreen
@@ -6283,83 +6313,6 @@ export default function App() {
           />
         );
       }
-      if (hubSubpage === "recovery") {
-        return (
-          <RecoveryMapScreen
-            completedWorkouts={completedWorkouts}
-            onBack={() => setHubSubpage(null)}
-            onOpenWorkouts={() => setHubSubpage(null)}
-            onStartWorkout={handleOpenAddWorkout}
-            profile={currentUser}
-            themeMode={themeMode}
-          />
-        );
-      }
-      if (hubSubpage === "progress") {
-        return (
-          <LogsScreen
-            activeWorkout={activeSession}
-            deletingCompletedWorkoutId={deletingCompletedWorkoutId}
-            error={completedWorkoutsError}
-            isLoading={completedWorkoutsLoading}
-            onBack={() => setHubSubpage(null)}
-            onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
-            onOpenCoach={() => setIsCoachHubVisible(true)}
-            onOpenWorkout={handleOpenCompletedWorkout}
-            onResumeWorkout={handleResumeActiveWorkout}
-            onRetry={() => {
-              if (accessToken) {
-                void loadCompletedWorkouts(accessToken);
-              }
-            }}
-            onScheduleAgain={handleRequestScheduleAgainForCompleted}
-            onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
-            onStartWorkout={handleOpenAddWorkout}
-            schedulingWorkoutId={
-              isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
-            }
-            workouts={completedWorkouts}
-            themeMode={themeMode}
-          />
-        );
-      }
-      if (isSavedLibraryVisible) {
-        return (
-          <SavedLibraryScreen
-            error={savedWorkoutsError}
-            importedWorkouts={savedWorkouts}
-            isLoading={savedWorkoutsLoading}
-            onAddWorkout={handleOpenAddWorkout}
-            onBack={() => {
-              setIsSavedLibraryVisible(false);
-              if (hubTourStep === "library_demo") {
-                setHubTourStep("saved_card");
-                setHubTourCoachRect(null);
-              }
-            }}
-            onOpenWorkout={handleOpenSavedRoutine}
-            onRemoveWorkout={handleRemoveSavedWorkout}
-            onRetry={() => {
-              if (accessToken) {
-                void loadSavedWorkouts(accessToken);
-                void loadCompletedWorkouts(accessToken);
-              }
-            }}
-            onScheduleWorkout={handleRequestScheduleSavedWorkout}
-            onStartSession={handleStartSessionWithPreview}
-            onStarterDemoCardMeasured={(rect) => {
-              if (hubTourStep === "library_demo") {
-                setHubTourCoachRect(rect);
-              }
-            }}
-            scheduledWorkouts={upcomingScheduledRows.map(
-              createScheduledRoutinePreview,
-            )}
-            starterDemoTitle={starterDemoTitle}
-            themeMode={themeMode}
-          />
-        );
-      }
       return (
         <SavedWorkoutsScreen
           activeWorkout={activeSession}
@@ -6411,6 +6364,13 @@ export default function App() {
           scheduledError={scheduledWorkoutsError}
           scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
           themeMode={themeMode}
+          assignedByCoachName={
+            coachingMe?.linked
+              ? coachingMe.coach?.brand_name?.trim() ||
+                coachingMe.coach?.name?.trim() ||
+                null
+              : null
+          }
         />
       );
     }
@@ -6531,10 +6491,20 @@ export default function App() {
         );
       }
 
-      if (coachingLoading && !coachingMe) {
+      if (!coachingMeHydrated && coachingLoading) {
         return (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <ActivityIndicator color={getTheme(themeMode).colors.primary} />
+          <View
+            style={[
+              styles.loadingScreen,
+              { backgroundColor: getTheme(themeMode).colors.background },
+            ]}
+          >
+            <FitfoLoadingAnimation
+              caption="Loading Coaches"
+              label="Loading coaches"
+              size={splashLogoSize}
+              themeMode={themeMode}
+            />
           </View>
         );
       }
@@ -6645,6 +6615,8 @@ export default function App() {
               setSelectedCreator(null);
             }}
             onOpenReferrals={() => setIsReferralsVisible(true)}
+            coachingMe={coachingMe}
+            onOpenCoaching={() => setActiveTab("coaching")}
           />
         );
       }
@@ -6844,6 +6816,16 @@ export default function App() {
       ? handleHubTourTargetPress
       : undefined;
 
+  const hubQuickAccessBlocked = Boolean(
+    selectedSavedRoutine ||
+      workoutPreviewRoutine ||
+      selectedCompletedWorkout ||
+      (activeSession && isActiveWorkoutVisible),
+  );
+
+  const hubQuickAccessBaseVisible =
+    activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
+
   return (
     <RootErrorBoundary>
     <LocalizationProvider>
@@ -6875,6 +6857,7 @@ export default function App() {
             <FitfoLoadingAnimation
               caption="loading"
               label="Fitfo is loading"
+              showBrandPrefix
               size={splashLogoSize}
               themeMode={themeMode}
             />
@@ -6969,6 +6952,7 @@ export default function App() {
               <FitfoLoadingAnimation
                 caption="checking access"
                 label="Checking your Fitfo Pro status"
+                showBrandPrefix
                 size={splashLogoSize}
                 themeMode={themeMode}
               />
@@ -7337,6 +7321,122 @@ export default function App() {
           themeMode={themeMode}
           visible={isCustomProgramBuilderVisible}
         />
+      ) : null}
+
+      <HubQuickAccessModal
+        onClose={() => {
+          setIsSavedLibraryVisible(false);
+          if (hubTourStep === "library_demo") {
+            setHubTourStep("saved_card");
+            setHubTourCoachRect(null);
+          }
+        }}
+        themeMode={themeMode}
+        visible={hubQuickAccessBaseVisible && isSavedLibraryVisible}
+      >
+        <SavedLibraryScreen
+          error={savedWorkoutsError}
+          importedWorkouts={savedWorkouts}
+          isLoading={savedWorkoutsLoading}
+          onAddWorkout={handleOpenAddWorkout}
+          onBack={() => {
+            setIsSavedLibraryVisible(false);
+            if (hubTourStep === "library_demo") {
+              setHubTourStep("saved_card");
+              setHubTourCoachRect(null);
+            }
+          }}
+          onOpenWorkout={handleOpenSavedRoutine}
+          onRemoveWorkout={handleRemoveSavedWorkout}
+          onRetry={() => {
+            if (accessToken) {
+              void loadSavedWorkouts(accessToken);
+              void loadCompletedWorkouts(accessToken);
+            }
+          }}
+          onScheduleWorkout={handleRequestScheduleSavedWorkout}
+          onStartSession={handleStartSessionWithPreview}
+          onStarterDemoCardMeasured={(rect) => {
+            if (hubTourStep === "library_demo") {
+              setHubTourCoachRect(rect);
+            }
+          }}
+          scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
+          starterDemoTitle={starterDemoTitle}
+          themeMode={themeMode}
+        />
+      </HubQuickAccessModal>
+
+      {storedCustomProgram ? (
+        <HubQuickAccessModal
+          onClose={() => setIsCustomProgramVisible(false)}
+          themeMode={themeMode}
+          visible={hubQuickAccessBaseVisible && isCustomProgramVisible}
+        >
+          <CustomProgramScreen
+            onBack={() => setIsCustomProgramVisible(false)}
+            onDeleteProgram={handleDeleteCustomProgram}
+            onEditProgram={() => openCustomProgramBuilder("update")}
+            onOpenWorkout={setSelectedSavedRoutine}
+            onRestartProgram={() => openCustomProgramBuilder("restart")}
+            onStartSession={(routine) => {
+              setIsCustomProgramVisible(false);
+              handleStartSessionWithPreview(routine);
+            }}
+            program={storedCustomProgram}
+            scheduledWorkouts={customProgramScheduledRoutines}
+            themeMode={themeMode}
+          />
+        </HubQuickAccessModal>
+      ) : null}
+
+      <HubQuickAccessModal
+        onClose={() => setHubSubpage(null)}
+        themeMode={themeMode}
+        visible={hubQuickAccessBaseVisible && hubSubpage === "progress"}
+      >
+        <LogsScreen
+          activeWorkout={activeSession}
+          deletingCompletedWorkoutId={deletingCompletedWorkoutId}
+          error={completedWorkoutsError}
+          isLoading={completedWorkoutsLoading}
+          onBack={() => setHubSubpage(null)}
+          onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
+          onOpenCoach={() => setIsCoachHubVisible(true)}
+          onOpenWorkout={handleOpenCompletedWorkout}
+          onResumeWorkout={handleResumeActiveWorkout}
+          onRetry={() => {
+            if (accessToken) {
+              void loadCompletedWorkouts(accessToken);
+            }
+          }}
+          onScheduleAgain={handleRequestScheduleAgainForCompleted}
+          onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
+          onStartWorkout={handleOpenAddWorkout}
+          schedulingWorkoutId={
+            isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
+          }
+          workouts={completedWorkouts}
+          themeMode={themeMode}
+        />
+      </HubQuickAccessModal>
+
+      {currentUser ? (
+        <HubQuickAccessModal
+          onClose={() => setHubSubpage(null)}
+          themeMode={themeMode}
+          visible={hubQuickAccessBaseVisible && hubSubpage === "recovery"}
+        >
+          <RecoveryMapScreen
+            completedWorkouts={completedWorkouts}
+            onBack={() => setHubSubpage(null)}
+            onBuildCustomProgram={handleOpenCustomProgramBuilder}
+            onOpenWorkouts={() => setHubSubpage(null)}
+            onStartWorkout={handleOpenAddWorkout}
+            profile={currentUser}
+            themeMode={themeMode}
+          />
+        </HubQuickAccessModal>
       ) : null}
 
       <RemoveWorkoutConfirmModal

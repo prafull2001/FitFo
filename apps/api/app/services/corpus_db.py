@@ -68,6 +68,18 @@ def get_creator_by_handle(platform: str, handle: str) -> Optional[dict[str, Any]
     return result.data[0] if result.data else None
 
 
+def get_creator_by_id(creator_id: str) -> Optional[dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("creators")
+        .select("*")
+        .eq("id", creator_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
 # ─── content_sources ────────────────────────────────────────────────────
 
 

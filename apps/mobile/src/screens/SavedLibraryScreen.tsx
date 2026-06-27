@@ -28,7 +28,7 @@ import {
   isManualWorkoutInProgress,
 } from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABELS,
@@ -504,7 +504,8 @@ export function SavedLibraryScreen({
   starterDemoTitle,
   themeMode = "light",
 }: SavedLibraryScreenProps) {
-  const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
+  const scrollBottomPad = Math.max(insets.bottom, 24);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -723,7 +724,7 @@ export function SavedLibraryScreen({
           style={styles.workoutListScroll}
           contentContainerStyle={[
             styles.workoutListContent,
-            { paddingBottom: tabBarScrollPad },
+            { paddingBottom: scrollBottomPad },
           ]}
         >
         {isLoading ? (

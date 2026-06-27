@@ -80,7 +80,7 @@ export function CoachingTabScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
-  const [immersive, setImmersive] = useState(false);
+  const [hubImmersive, setHubImmersive] = useState(false);
 
   const hubEntitlements = hub?.activeEntitlements ?? [];
   const hasHub = hubEntitlements.length > 0;
@@ -88,6 +88,13 @@ export function CoachingTabScreen({
   const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
 
   const waitingForHub = hubLoading && hub === null && !hubError;
+
+  useEffect(() => {
+    if (waitingForHub) {
+      setHubImmersive(false);
+      onCoachingImmersiveChange?.(false);
+    }
+  }, [onCoachingImmersiveChange, waitingForHub]);
 
   const refreshAllRef = useRef<() => void>(() => {});
   refreshAllRef.current = () => {
@@ -119,10 +126,13 @@ export function CoachingTabScreen({
     }
   };
 
-  const handleImmersiveChange = (next: boolean) => {
-    setImmersive(next);
-    onCoachingImmersiveChange?.(next);
-  };
+  const handleImmersiveChange = useCallback(
+    (next: boolean) => {
+      setHubImmersive(next);
+      onCoachingImmersiveChange?.(next);
+    },
+    [onCoachingImmersiveChange],
+  );
 
   const hubCoachProfileHandler = useMemo(() => {
     if (!onOpenCoachProfile) return undefined;
@@ -139,6 +149,15 @@ export function CoachingTabScreen({
       }
     };
   }, [coachingCoaches, onOpenCoachProfile]);
+
+  // Leaving hub/plan clears immersive sub-views so the tab bar returns.
+  useEffect(() => {
+    if (section === "hub" || section === "plan") {
+      return;
+    }
+    setHubImmersive(false);
+    onCoachingImmersiveChange?.(false);
+  }, [onCoachingImmersiveChange, section]);
 
   // Refresh when switching tabs — not on every parent re-render.
   useEffect(() => {
@@ -159,7 +178,7 @@ export function CoachingTabScreen({
     return () => clearInterval(id);
   }, [me.program, planDelivery, section]);
 
-  const showSectionNav = !immersive;
+  const showSectionNav = !hubImmersive;
 
   const renderHub = () => {
     if (waitingForHub) {

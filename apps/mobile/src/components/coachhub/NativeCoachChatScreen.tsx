@@ -64,11 +64,24 @@ function formatCoachingChatError(error: unknown): string {
         message?: string;
       };
       const nested = parsed.error?.message ?? parsed.message;
-      if (typeof nested === "string" && nested.trim()) return nested.trim();
+      if (typeof nested === "string" && nested.trim()) {
+        const nestedText = nested.trim();
+        if (/company|business profile|whop/i.test(nestedText)) {
+          return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
+        }
+        return nestedText;
+      }
     } catch {
       // fall through
     }
+    if (/company|business profile|whop/i.test(withoutPrefix)) {
+      return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
+    }
     if (withoutPrefix.trim()) return withoutPrefix.trim();
+  }
+
+  if (/company|business profile|whop/i.test(raw)) {
+    return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
   }
 
   return raw;

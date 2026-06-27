@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -22,6 +22,7 @@ import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
 import type { CoachingChatKind } from "../../lib/api";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
+import { HubQuickAccessModal } from "../HubQuickAccessModal";
 import { HubCoachHeader } from "./HubCoachHeader";
 import { HubGridCard } from "./HubGridCard";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
@@ -85,16 +86,18 @@ export function CoachHub({
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<SubView>({ name: "hub" });
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
+  const onImmersiveChangeRef = useRef(onImmersiveChange);
+  onImmersiveChangeRef.current = onImmersiveChange;
 
   useEffect(() => {
-    onImmersiveChange?.(view.name !== "hub");
-  }, [onImmersiveChange, view.name]);
+    onImmersiveChangeRef.current?.(view.name !== "hub");
+  }, [view.name]);
 
   useEffect(() => {
     return () => {
-      onImmersiveChange?.(false);
+      onImmersiveChangeRef.current?.(false);
     };
-  }, [onImmersiveChange]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,74 +130,6 @@ export function CoachHub({
 
   const goHub = () => setView({ name: "hub" });
 
-  if (view.name === "checkin") {
-    return (
-      <WeeklyCheckInScreen
-        accessToken={accessToken}
-        coachId={coachId}
-        coachName={coachName}
-        themeMode={themeMode}
-        onBack={goHub}
-        onSubmitted={onRefresh}
-      />
-    );
-  }
-  if (view.name === "live") {
-    return (
-      <LiveSessionsScreen
-        accessToken={accessToken}
-        coachId={coachId}
-        coachName={coachName}
-        themeMode={themeMode}
-        onBack={goHub}
-      />
-    );
-  }
-  if (view.name === "chat") {
-    return (
-      <NativeCoachChatScreen
-        accessToken={accessToken}
-        coachId={coachId}
-        coachName={coachName}
-        kind={view.kind}
-        themeMode={themeMode}
-        onBack={goHub}
-      />
-    );
-  }
-  if (view.name === "manage") {
-    return (
-      <ManageSubscriptionScreen
-        accessToken={accessToken}
-        entitlement={active}
-        coachName={coachName}
-        themeMode={themeMode}
-        onBack={goHub}
-        onChanged={onRefresh}
-      />
-    );
-  }
-  if (view.name === "plan") {
-    return (
-      <HubPlanScreen
-        themeMode={themeMode}
-        coachName={coachName}
-        program={program}
-        currentWeek={currentWeek}
-        planDelivery={planDelivery}
-        recentSessions={recentSessions}
-        clientId={clientId}
-        onBack={goHub}
-        onRefresh={onRefresh}
-        onStartWorkout={onStartCoachingWorkout}
-        onScheduleWeek={onScheduleCoachingProgramWeek}
-        onCompleteWorkout={onCompleteWorkout}
-        onRequestPlanChanges={onRequestPlanChanges}
-        onDownloadNutrition={onDownloadNutrition}
-      />
-    );
-  }
-
   const multiple = entitlements.length > 1;
   const checkIn = active.checkIn;
   const live = active.live;
@@ -218,101 +153,187 @@ export function CoachHub({
       : 72;
 
   return (
-    <ScrollView
-      style={s.container}
-      contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
-      showsVerticalScrollIndicator={false}
-    >
-      <HubCoachHeader coach={active.coach} themeMode={themeMode} />
-
-      {multiple ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.coachChips}
-        >
-          {entitlements.map((ent, index) => {
-            const selectedChip = index === selected;
-            return (
-              <Pressable
-                key={ent.id}
-                onPress={() => setSelected(index)}
-                style={[s.chip, selectedChip ? s.chipActive : null]}
-              >
-                <Text style={[s.chipText, selectedChip ? s.chipTextActive : null]} numberOfLines={1}>
-                  {ent.coach.name ?? "Coach"}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-
-      <HubPlanCard
-        themeMode={themeMode}
-        state={planState}
-        progress={planProgress}
-        onViewPlan={() => setView({ name: "plan" })}
-      />
-
-      <View style={s.gridRow}>
-        <HubGridCard
-          themeMode={themeMode}
-          title="Check-in"
-          subtitle={checkInSubtitle}
-          primaryLabel={checkInSubmitted ? "View" : "Start"}
-          onPrimaryPress={() => setView({ name: "checkin" })}
-          ringProgress={checkInRingProgress}
-          ringComplete={checkInSubmitted}
-          primaryVariant="primary"
-        />
-        <HubGridCard
-          themeMode={themeMode}
-          title="Live calls"
-          subtitle={liveSubtitle}
-          primaryLabel={livePrimary.label}
-          onPrimaryPress={livePrimary.onPress}
-          icon="videocam-outline"
-          primaryVariant="secondary"
-        />
-      </View>
-
-      <View style={s.linkList}>
-        {[
-          {
-            key: "message",
-            icon: "chatbubble-outline" as const,
-            title: "Message coach",
-            onPress: () => openChat("direct"),
-          },
-          {
-            key: "community",
-            icon: "people-outline" as const,
-            title: "Community",
-            onPress: () => openChat("community"),
-          },
-        ].map((row, index, rows) => (
-          <HubLinkRow
-            key={row.key}
-            themeMode={themeMode}
-            icon={row.icon}
-            title={row.title}
-            onPress={row.onPress}
-            isLast={index === rows.length - 1}
-          />
-        ))}
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setView({ name: "manage" })}
-        style={({ pressed }) => [s.membershipLink, pressed ? s.pressed : null]}
+    <>
+      <ScrollView
+        style={s.container}
+        contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
+        showsVerticalScrollIndicator={false}
       >
-        <Ionicons name="card-outline" size={16} color={theme.colors.textSecondary} />
-        <Text style={s.membershipText}>Membership</Text>
-        <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
-      </Pressable>
-    </ScrollView>
+        <HubCoachHeader coach={active.coach} themeMode={themeMode} />
+
+        {multiple ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.coachChips}
+          >
+            {entitlements.map((ent, index) => {
+              const selectedChip = index === selected;
+              return (
+                <Pressable
+                  key={ent.id}
+                  onPress={() => setSelected(index)}
+                  style={[s.chip, selectedChip ? s.chipActive : null]}
+                >
+                  <Text style={[s.chipText, selectedChip ? s.chipTextActive : null]} numberOfLines={1}>
+                    {ent.coach.name ?? "Coach"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        <HubPlanCard
+          themeMode={themeMode}
+          state={planState}
+          progress={planProgress}
+          onViewPlan={() => setView({ name: "plan" })}
+        />
+
+        <View style={s.gridRow}>
+          <HubGridCard
+            themeMode={themeMode}
+            title="Check-in"
+            subtitle={checkInSubtitle}
+            primaryLabel={checkInSubmitted ? "View" : "Start"}
+            onPrimaryPress={() => setView({ name: "checkin" })}
+            ringProgress={checkInRingProgress}
+            ringComplete={checkInSubmitted}
+            primaryVariant="primary"
+          />
+          <HubGridCard
+            themeMode={themeMode}
+            title="Live calls"
+            subtitle={liveSubtitle}
+            primaryLabel={livePrimary.label}
+            onPrimaryPress={livePrimary.onPress}
+            icon="videocam-outline"
+            primaryVariant="secondary"
+          />
+        </View>
+
+        <View style={s.linkList}>
+          {[
+            {
+              key: "message",
+              icon: "chatbubble-outline" as const,
+              title: "Message coach",
+              onPress: () => openChat("direct"),
+            },
+            {
+              key: "community",
+              icon: "people-outline" as const,
+              title: "Community",
+              onPress: () => openChat("community"),
+            },
+          ].map((row, index, rows) => (
+            <HubLinkRow
+              key={row.key}
+              themeMode={themeMode}
+              icon={row.icon}
+              title={row.title}
+              onPress={row.onPress}
+              isLast={index === rows.length - 1}
+            />
+          ))}
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setView({ name: "manage" })}
+          style={({ pressed }) => [s.membershipLink, pressed ? s.pressed : null]}
+        >
+          <Ionicons name="card-outline" size={16} color={theme.colors.textSecondary} />
+          <Text style={s.membershipText}>Membership</Text>
+          <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
+        </Pressable>
+      </ScrollView>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "checkin"}
+      >
+        <WeeklyCheckInScreen
+          accessToken={accessToken}
+          coachId={coachId}
+          coachName={coachName}
+          themeMode={themeMode}
+          onBack={goHub}
+          onSubmitted={onRefresh}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "live"}
+      >
+        <LiveSessionsScreen
+          accessToken={accessToken}
+          coachId={coachId}
+          coachName={coachName}
+          themeMode={themeMode}
+          onBack={goHub}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "chat"}
+      >
+        {view.name === "chat" ? (
+          <NativeCoachChatScreen
+            accessToken={accessToken}
+            coachId={coachId}
+            coachName={coachName}
+            kind={view.kind}
+            themeMode={themeMode}
+            onBack={goHub}
+          />
+        ) : null}
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "manage"}
+      >
+        <ManageSubscriptionScreen
+          accessToken={accessToken}
+          entitlement={active}
+          coachName={coachName}
+          themeMode={themeMode}
+          onBack={goHub}
+          onChanged={onRefresh}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "plan"}
+      >
+        <HubPlanScreen
+          themeMode={themeMode}
+          coachName={coachName}
+          program={program}
+          currentWeek={currentWeek}
+          planDelivery={planDelivery}
+          recentSessions={recentSessions}
+          clientId={clientId}
+          onBack={goHub}
+          onRefresh={onRefresh}
+          onStartWorkout={onStartCoachingWorkout}
+          onScheduleWeek={onScheduleCoachingProgramWeek}
+          onCompleteWorkout={onCompleteWorkout}
+          onRequestPlanChanges={onRequestPlanChanges}
+          onDownloadNutrition={onDownloadNutrition}
+        />
+      </HubQuickAccessModal>
+    </>
   );
 }
 

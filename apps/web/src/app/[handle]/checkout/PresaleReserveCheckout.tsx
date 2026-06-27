@@ -207,7 +207,7 @@ export function PresaleReserveCheckout({
       <button
         type="submit"
         disabled={starting}
-        className="flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-[52px] w-full items-center justify-center rounded-full bg-primary px-6 text-[16px] font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {starting ? (
           <Loader2 size={20} className="animate-spin" />

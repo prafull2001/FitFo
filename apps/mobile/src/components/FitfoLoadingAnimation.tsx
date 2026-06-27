@@ -99,6 +99,8 @@ interface FitfoLoadingAnimationProps {
   label?: string;
   size?: number;
   showBackground?: boolean;
+  /** When true, prefixes caption with "Fitfo ·". Off by default. */
+  showBrandPrefix?: boolean;
   style?: ViewStyle;
   themeMode?: ThemeMode;
 }
@@ -108,6 +110,7 @@ export function FitfoLoadingAnimation({
   label = "Fitfo is loading",
   size = 144,
   showBackground = true,
+  showBrandPrefix = false,
   style,
   themeMode = "dark",
 }: FitfoLoadingAnimationProps) {
@@ -217,15 +220,19 @@ export function FitfoLoadingAnimation({
       </View>
       {caption ? (
         <Text style={[styles.caption, { color: theme.colors.textMuted }]}>
-          <Text
-            style={[
-              styles.captionAccent,
-              { color: theme.colors.primaryBright },
-            ]}
-          >
-            Fitfo
-          </Text>
-          {" · "}
+          {showBrandPrefix ? (
+            <>
+              <Text
+                style={[
+                  styles.captionAccent,
+                  { color: theme.colors.primaryBright },
+                ]}
+              >
+                Fitfo
+              </Text>
+              {" · "}
+            </>
+          ) : null}
           {caption}
         </Text>
       ) : null}
@@ -241,10 +248,9 @@ const styles = StyleSheet.create({
   },
   caption: {
     fontFamily: F.bold,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 2.4,
-    textTransform: "uppercase",
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.2,
     textAlign: "center",
   },
   captionAccent: {

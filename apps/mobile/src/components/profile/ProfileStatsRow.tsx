@@ -1,6 +1,6 @@
+import { Fragment } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
-import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../../theme";
 
@@ -8,7 +8,6 @@ export interface ProfileStat {
   key: string;
   label: string;
   value: string;
-  icon: keyof typeof Ionicons.glyphMap;
 }
 
 interface ProfileStatsRowProps {
@@ -16,25 +15,25 @@ interface ProfileStatsRowProps {
   themeMode?: ThemeMode;
 }
 
-/** Strava-style row of stat tiles (total workouts, current streak, this week, best streak). */
+/** Flat stat row — value over label, no tiles or icons. */
 export function ProfileStatsRow({ stats, themeMode = "dark" }: ProfileStatsRowProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   return (
     <View style={styles.row}>
-      {stats.map((stat) => (
-        <View key={stat.key} style={styles.tile}>
-          <View style={styles.iconWrap}>
-            <Ionicons color={theme.colors.primary} name={stat.icon} size={16} />
+      {stats.map((stat, index) => (
+        <Fragment key={stat.key}>
+          {index > 0 ? <View style={styles.divider} /> : null}
+          <View style={styles.cell}>
+            <Text style={styles.value} numberOfLines={1}>
+              {stat.value}
+            </Text>
+            <Text style={styles.label} numberOfLines={1}>
+              {stat.label}
+            </Text>
           </View>
-          <Text style={styles.value} numberOfLines={1}>
-            {stat.value}
-          </Text>
-          <Text style={styles.label} numberOfLines={1}>
-            {stat.label}
-          </Text>
-        </View>
+        </Fragment>
       ))}
     </View>
   );
@@ -44,41 +43,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     row: {
       flexDirection: "row",
-      gap: 10,
+      alignItems: "center",
+      paddingVertical: 0,
     },
-    tile: {
+    cell: {
       flex: 1,
-      borderRadius: 18,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 14,
-      paddingHorizontal: 8,
       alignItems: "center",
-      gap: 4,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      gap: 2,
     },
-    iconWrap: {
-      width: 30,
-      height: 30,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 2,
+    divider: {
+      width: StyleSheet.hairlineWidth,
+      height: 28,
+      backgroundColor: theme.colors.borderSoft,
     },
     value: {
       color: theme.colors.textPrimary,
-      fontSize: 20,
+      fontSize: 17,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.6,
+      fontWeight: "700",
+      letterSpacing: -0.4,
     },
     label: {
       color: theme.colors.textMuted,
       fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
       textAlign: "center",
     },
   });

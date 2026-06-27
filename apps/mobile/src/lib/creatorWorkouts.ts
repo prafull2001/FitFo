@@ -38,6 +38,10 @@ export interface CreatorWorkoutCatalog {
   notBestFor?: string[];
   coachingPriceCents?: number | null;
   pricingModel?: string | null;
+  /** Active clients + presale waitlist members (community-pooled). */
+  memberCount?: number | null;
+  /** Public community / brand label for discover cards. */
+  communityName?: string | null;
   workouts: readonly CreatorWorkoutCatalogEntry[];
 }
 
@@ -737,6 +741,13 @@ export function buildCatalogFromCoachingCoaches(
       notBestFor: coach.not_best_for ?? [],
       coachingPriceCents: coach.coaching_price_cents ?? null,
       pricingModel: coach.pricing_model ?? null,
+      memberCount: coach.member_count ?? null,
+      communityName:
+        coach.community_name?.trim() ||
+        coach.brand_name?.trim() ||
+        coach.name?.trim() ||
+        handle ||
+        "Community",
       workouts: [],
     } satisfies CreatorWorkoutCatalog;
   });

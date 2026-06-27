@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
@@ -90,6 +91,13 @@ interface SavedWorkoutsScreenProps {
   /** When true, re-measures the Saved Workouts bento for hub tour (layout already ran before the step existed). */
   tourSpotlightsSavedWorkoutsCard?: boolean;
   themeMode?: ThemeMode;
+  /** Coach display name when today's workout is from their program. */
+  assignedByCoachName?: string | null;
+}
+
+function isCoachingProgramWorkout(routine: SavedRoutinePreview): boolean {
+  const meta = `${routine.metaLeft} ${routine.metaRight}`;
+  return /week\s+\d+/i.test(meta);
 }
 
 function formatWorkoutElapsed(startedAt: number, nowTick: number) {
@@ -395,7 +403,6 @@ function SelectedDayEmptyCard({
 
 function TodayWorkoutHubCard({
   accessibilityLabel,
-  ctaIcon = "arrow-forward",
   eyebrowRight,
   leading,
   onPress,
@@ -404,7 +411,6 @@ function TodayWorkoutHubCard({
   title,
 }: {
   accessibilityLabel: string;
-  ctaIcon?: keyof typeof Ionicons.glyphMap;
   eyebrowRight?: string | null;
   leading: ReactNode;
   onPress: () => void;
@@ -422,11 +428,18 @@ function TodayWorkoutHubCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.todayHubCard,
-        pressed ? styles.bentoPressed : null,
+        {
+          borderColor: pressed
+            ? `${accent}AA`
+            : theme.mode === "dark"
+              ? `${accent}40`
+              : theme.colors.borderSoft,
+        },
+        pressed ? styles.hubCardPressed : null,
       ]}
     >
       {leading}
-      <View style={styles.creatorSpotlightText}>
+      <View style={styles.hubCardText}>
         <View style={styles.todayHubEyebrowRow}>
           <View style={styles.creatorSpotlightEyebrowRow}>
             <View
@@ -440,15 +453,12 @@ function TodayWorkoutHubCard({
             <Text style={styles.todayHubEyebrowRight}>{eyebrowRight}</Text>
           ) : null}
         </View>
-        <Text numberOfLines={1} style={styles.creatorSpotlightTitle} translate={false}>
+        <Text numberOfLines={1} style={styles.hubCardTitle} translate={false}>
           {title}
         </Text>
-        <Text numberOfLines={2} style={styles.creatorSpotlightSub} translate={false}>
+        <Text numberOfLines={2} style={styles.hubCardSub} translate={false}>
           {subtitle}
         </Text>
-      </View>
-      <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
-        <Ionicons color="#FFFFFF" name={ctaIcon} size={18} />
       </View>
     </Pressable>
   );
@@ -510,7 +520,6 @@ function StartTodayWorkoutEmpty({
   return (
     <TodayWorkoutHubCard
       accessibilityLabel="Add or schedule today's workout"
-      ctaIcon="add"
       leading={
         <View style={styles.todayHubIconWrap}>
           <Ionicons color={accent} name="calendar-outline" size={20} />
@@ -646,6 +655,7 @@ export function CreatorSpotlightCard({
   eyebrow = "FEATURED",
   onPress,
   subtitle = "Real programs from coaches",
+  surface = "elevated",
   theme,
   title = "Train with Creators",
 }: {
@@ -653,11 +663,14 @@ export function CreatorSpotlightCard({
   eyebrow?: string;
   onPress: () => void;
   subtitle?: string;
+  /** Inset uses a softer surface; elevated is the default dark card. */
+  surface?: "elevated" | "inset";
   theme: ReturnType<typeof getTheme>;
   title?: string;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const isInset = surface === "inset";
   // Decorative chips: bundled avatars only so they never reload from network.
   const avatars = useMemo(
     () => pickSpotlightCreators(CREATOR_WORKOUT_CATALOG),
@@ -671,12 +684,22 @@ export function CreatorSpotlightCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.creatorSpotlight,
-        pressed ? styles.creatorSpotlightPressed : null,
+        isInset ? styles.creatorSpotlightInset : null,
+        {
+          borderColor: pressed
+            ? accent
+            : isInset
+              ? "rgba(0, 0, 0, 0.07)"
+              : theme.mode === "dark"
+                ? `${accent}36`
+                : "rgba(71, 88, 240, 0.20)",
+        },
+        pressed ? styles.hubCardPressed : null,
       ]}
     >
       <StackedCreatorAvatars
         avatars={avatars}
-        borderColor={theme.mode === "dark" ? "#161616" : theme.colors.surface}
+        borderColor={theme.colors.background}
         backgroundColor={theme.colors.surfaceMuted}
       />
       <View style={styles.creatorSpotlightText}>
@@ -694,9 +717,6 @@ export function CreatorSpotlightCard({
         <Text numberOfLines={1} style={styles.creatorSpotlightSub}>
           {subtitle}
         </Text>
-      </View>
-      <View style={[styles.creatorSpotlightCta, { backgroundColor: accent }]}>
-        <Ionicons color="#FFFFFF" name="arrow-forward" size={18} />
       </View>
     </Pressable>
   );
@@ -861,7 +881,7 @@ function HubAction({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
+  const iconColor = "#FFFFFF";
   return (
     <Pressable
       accessibilityRole="button"
@@ -873,7 +893,7 @@ function HubAction({
       ]}
     >
       <View style={styles.hubIconTile}>
-        <Ionicons color={accent} name={iconName} size={22} />
+        <Ionicons color={iconColor} name={iconName} size={22} />
         {hasNotif ? <View style={styles.hubIconBadge} /> : null}
       </View>
     </Pressable>
@@ -914,6 +934,7 @@ export function SavedWorkoutsScreen({
   scheduledError,
   scheduledWorkouts,
   themeMode = "light",
+  assignedByCoachName = null,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
@@ -937,7 +958,8 @@ export function SavedWorkoutsScreen({
     today.setHours(0, 0, 0, 0);
     return today;
   }, []);
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const hubBottomPanelMinHeight = Math.round(Math.max(280, screenHeight * 0.38));
   const calendarStripRef = useRef<ScrollView>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 
@@ -1092,6 +1114,26 @@ export function SavedWorkoutsScreen({
     hasLogs: selectionHasLogs,
   });
 
+  const showHubBottomPanel =
+    isViewingToday ||
+    showSelectedDayEmptyCard ||
+    Boolean(nextUpcomingWorkout) ||
+    isScheduleLoading ||
+    Boolean(scheduledError);
+
+  const showAssignedByCoach =
+    Boolean(assignedByCoachName?.trim()) &&
+    isViewingToday &&
+    Boolean(todayScheduledWorkout) &&
+    !todayCompletedWorkout &&
+    !activeWorkout &&
+    isCoachingProgramWorkout(todayScheduledWorkout!);
+
+  const hubBottomGradientColors =
+    theme.mode === "dark"
+      ? (["#2A1810", "#141010", theme.colors.background, theme.colors.background] as const)
+      : (["#EDE8FF", "#F0EEFF", theme.colors.background, theme.colors.background] as const);
+
   return (
     <ScrollView
       refreshControl={
@@ -1108,183 +1150,178 @@ export function SavedWorkoutsScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
+        styles.hubScrollContent,
         { paddingBottom: tabBarScrollPad },
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.headerRow}>
-        <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>YOUR HUB</Text>
-          <Text style={styles.title}>Workouts</Text>
-        </View>
-        <View style={styles.headerActions}>
-          {onOpenNotifications ? (
-            <NotificationBellButton
-              onPress={onOpenNotifications}
-              themeMode={themeMode}
-              unreadCount={notificationUnreadCount}
-            />
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add workout"
-            hitSlop={10}
-            onPress={onAddWorkout}
-            style={({ pressed }) => [
-              styles.headerAddButton,
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
-            <Ionicons color="#FFFFFF" name="add" size={24} />
-          </Pressable>
-        </View>
-      </View>
-
-      <View style={styles.calendarSection}>
-        <View style={styles.dateHeaderRow}>
-          <View style={styles.dateHeaderNumberWrap}>
-            <Text style={[styles.dateHeaderNumber, { color: accent }]}>
-              {selectedDateObject.getDate()}
-            </Text>
+      <View style={styles.hubTopShell}>
+        <View style={styles.headerRow}>
+          <View style={styles.titleBlock}>
+            <Text style={styles.eyebrow}>YOUR HUB</Text>
+            <Text style={styles.title}>Workouts</Text>
           </View>
-          <View style={styles.dateHeaderInfo}>
-            <Text style={styles.dateHeaderWeekday}>
-              {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
-            </Text>
-            <Text style={styles.dateHeaderStatus} translate={false}>
-              {MONTH_LABELS[selectedDateObject.getMonth()]}
-              {" · "}
-              {selectedDayStatusLabel}
-            </Text>
-          </View>
-          {!isViewingToday ? (
+          <View style={styles.headerActions}>
+            {onOpenNotifications ? (
+              <NotificationBellButton
+                onPress={onOpenNotifications}
+                themeMode={themeMode}
+                unreadCount={notificationUnreadCount}
+              />
+            ) : null}
             <Pressable
-              accessibilityLabel="Go to today"
               accessibilityRole="button"
-              hitSlop={6}
-              onPress={handleGoToToday}
+              accessibilityLabel="Add workout"
+              hitSlop={10}
+              onPress={onAddWorkout}
               style={({ pressed }) => [
-                styles.todayButton,
-                { borderColor: accent },
-                pressed && styles.bentoPressed,
+                styles.headerAddButton,
+                pressed ? styles.bentoPressed : null,
               ]}
             >
-              <Text style={[styles.todayButtonText, { color: accent }]}>
-                Today
-              </Text>
+              <Ionicons color="#FFFFFF" name="add" size={24} />
             </Pressable>
-          ) : null}
+          </View>
         </View>
 
-        <View style={styles.calendarCluster}>
-          <ScrollView
-            ref={calendarStripRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.calendarStrip}
-            contentContainerStyle={styles.calendarStripContent}
-          >
-            {allCalendarDays.map((day) => {
-              const iso = toIsoDate(day);
-              const isSelected = selectedDate === iso;
-              const isToday = iso === todayIso;
-              const hasWorkout =
-                (scheduledByDate.get(iso) || []).length > 0 ||
-                (completedByDate.get(iso) || []).length > 0;
-              return (
-                <Pressable
-                  key={iso}
-                  onPress={() => setSelectedDate(iso)}
-                  accessibilityRole="button"
-                  style={[
-                    styles.stripDayButton,
-                    { width: calendarStripItemWidth },
-                  ]}
-                >
-                  <Text
+        <View style={styles.calendarSection}>
+          <View style={styles.dateHeaderRow}>
+            <View style={styles.dateHeaderNumberWrap}>
+              <Text style={[styles.dateHeaderNumber, { color: accent }]}>
+                {selectedDateObject.getDate()}
+              </Text>
+            </View>
+            <View style={styles.dateHeaderInfo}>
+              <Text style={styles.dateHeaderWeekday}>
+                {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+              </Text>
+              <Text
+                style={styles.dateHeaderStatus}
+                translate={false}
+              >
+                {MONTH_LABELS[selectedDateObject.getMonth()]}
+                {" · "}
+                {selectedDayStatusLabel}
+              </Text>
+            </View>
+            {!isViewingToday ? (
+              <Pressable
+                accessibilityLabel="Go to today"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={handleGoToToday}
+                style={({ pressed }) => [
+                  styles.todayButton,
+                  { borderColor: accent },
+                  pressed && styles.bentoPressed,
+                ]}
+              >
+                <Text style={[styles.todayButtonText, { color: accent }]}>
+                  Today
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.calendarCluster}>
+            <ScrollView
+              ref={calendarStripRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.calendarStrip}
+              contentContainerStyle={styles.calendarStripContent}
+            >
+              {allCalendarDays.map((day) => {
+                const iso = toIsoDate(day);
+                const isSelected = selectedDate === iso;
+                const isToday = iso === todayIso;
+                const hasWorkout =
+                  (scheduledByDate.get(iso) || []).length > 0 ||
+                  (completedByDate.get(iso) || []).length > 0;
+                return (
+                  <Pressable
+                    key={iso}
+                    onPress={() => setSelectedDate(iso)}
+                    accessibilityRole="button"
                     style={[
-                      styles.stripDayLetter,
-                      isToday && styles.stripDayLetterToday,
-                      isSelected && styles.stripDayLetterSelected,
-                    ]}
-                  >
-                    {DAY_LABELS[day.getDay()][0]}
-                  </Text>
-                  <View
-                    style={[
-                      styles.stripDayCircle,
-                      isToday && styles.stripDayCircleToday,
-                      isSelected && { backgroundColor: accent },
+                      styles.stripDayButton,
+                      { width: calendarStripItemWidth },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.stripDayNumber,
-                        isToday && styles.stripDayNumberToday,
-                        isSelected && styles.stripDayNumberSelected,
+                        styles.stripDayLetter,
+                        isToday && styles.stripDayLetterToday,
+                        isSelected && styles.stripDayLetterSelected,
                       ]}
                     >
-                      {day.getDate()}
+                      {DAY_LABELS[day.getDay()][0]}
                     </Text>
-                  </View>
-                  {isSelected || hasWorkout ? (
                     <View
                       style={[
-                        styles.stripDayDot,
-                        {
-                          backgroundColor: isSelected
-                            ? accent
-                            : theme.colors.textMuted,
-                        },
+                        styles.stripDayCircle,
+                        isToday && styles.stripDayCircleToday,
+                        isSelected && { backgroundColor: accent },
                       ]}
-                    />
-                  ) : (
-                    <View style={styles.stripDayDotPlaceholder} />
-                  )}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    >
+                      <Text
+                        style={[
+                          styles.stripDayNumber,
+                          isToday && styles.stripDayNumberToday,
+                          isSelected && styles.stripDayNumberSelected,
+                        ]}
+                      >
+                        {day.getDate()}
+                      </Text>
+                    </View>
+                    {isSelected || hasWorkout ? (
+                      <View
+                        style={[
+                          styles.stripDayDot,
+                          {
+                            backgroundColor: isSelected
+                              ? accent
+                              : theme.colors.textMuted,
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <View style={styles.stripDayDotPlaceholder} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+
+        <View style={styles.hubTopFeatured}>
+          <CreatorSpotlightCard onPress={onOpenCoaches} theme={theme} />
         </View>
       </View>
 
-      <View style={styles.hubCardsStack}>
-      <View style={styles.dayHeroSection}>
-      {isViewingToday ? (
-        activeWorkout ? (
-          <ResumeWorkoutRow
-            activeWorkout={activeWorkout}
-            onPress={onResumeWorkout}
-            theme={theme}
-          />
-        ) : todayCompletedWorkout ? (
-          <CompletedTodayWorkoutRow
-            onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
-            theme={theme}
-            workout={todayCompletedWorkout}
-          />
-        ) : todayScheduledWorkout ? (
-          <StartTodayWorkoutRow
-            onPress={() => onStartSession(todayScheduledWorkout)}
-            routine={todayScheduledWorkout}
-            theme={theme}
-          />
-        ) : (
-          <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
-        )
-      ) : showSelectedDayEmptyCard ? (
-        <SelectedDayEmptyCard
-          accent={accent}
-          onAddWorkout={onAddWorkout}
-          onOpenSavedList={onOpenSavedList}
+      {completedWorkoutsError ? (
+        <FeedbackCard
+          actionLabel="Try again"
+          body={completedWorkoutsError}
+          icon="alert-circle-outline"
+          onAction={onRetry}
           theme={theme}
+          title="Couldn't load workout history"
         />
       ) : null}
-      </View>
 
-        <CreatorSpotlightCard onPress={onOpenCoaches} theme={theme} />
-
-        <View style={styles.hubIconRow}>
+      <View style={styles.hubNavBridge}>
+        <LinearGradient
+          colors={
+            theme.mode === "dark"
+              ? ["#FF853D", "#FF6F22", "#E05612"]
+              : ["#6B76F6", "#4758F0", "#3A48D6"]
+          }
+          end={{ x: 1, y: 1 }}
+          start={{ x: 0, y: 0 }}
+          style={styles.hubIconRow}
+        >
           <HubAction
             hasNotif={savedHasNotif}
             iconName="folder-outline"
@@ -1317,73 +1354,127 @@ export function SavedWorkoutsScreen({
               theme={theme}
             />
           ) : null}
-        </View>
+        </LinearGradient>
       </View>
 
-      {completedWorkoutsError ? (
-        <FeedbackCard
-          actionLabel="Try again"
-          body={completedWorkoutsError}
-          icon="alert-circle-outline"
-          onAction={onRetry}
-          theme={theme}
-          title="Couldn't load workout history"
-        />
+      {showHubBottomPanel ? (
+        <LinearGradient
+          colors={hubBottomGradientColors}
+          end={{ x: 0.5, y: 1 }}
+          locations={[0, 0.22, 0.55, 1]}
+          start={{ x: 0.5, y: 0 }}
+          style={[
+            styles.hubBottomPanel,
+            { minHeight: hubBottomPanelMinHeight, paddingBottom: 24 },
+          ]}
+        >
+          <View style={styles.hubBottomPanelInner}>
+            {showAssignedByCoach ? (
+              <Text
+                numberOfLines={1}
+                style={styles.hubAssignedByLabel}
+                translate={false}
+              >
+                Assigned by{" "}
+                <Text style={[styles.hubAssignedByCoach, { color: accent }]}>
+                  {assignedByCoachName}
+                </Text>
+                {" · let's go"}
+              </Text>
+            ) : null}
+
+            {(isViewingToday || showSelectedDayEmptyCard) ? (
+              <View style={styles.dayHeroSection}>
+                {isViewingToday ? (
+                  activeWorkout ? (
+                    <ResumeWorkoutRow
+                      activeWorkout={activeWorkout}
+                      onPress={onResumeWorkout}
+                      theme={theme}
+                    />
+                  ) : todayCompletedWorkout ? (
+                    <CompletedTodayWorkoutRow
+                      onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
+                      theme={theme}
+                      workout={todayCompletedWorkout}
+                    />
+                  ) : todayScheduledWorkout ? (
+                    <StartTodayWorkoutRow
+                      onPress={() => onStartSession(todayScheduledWorkout)}
+                      routine={todayScheduledWorkout}
+                      theme={theme}
+                    />
+                  ) : (
+                    <StartTodayWorkoutEmpty onPress={onAddWorkout} theme={theme} />
+                  )
+                ) : showSelectedDayEmptyCard ? (
+                  <SelectedDayEmptyCard
+                    accent={accent}
+                    onAddWorkout={onAddWorkout}
+                    onOpenSavedList={onOpenSavedList}
+                    theme={theme}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+
+            {isScheduleLoading ? (
+              <FeedbackCard
+                body="Loading your scheduled workouts."
+                isLoading
+                theme={theme}
+                title="Loading schedule"
+              />
+            ) : scheduledError ? (
+              <FeedbackCard
+                actionLabel="Try Again"
+                body={scheduledError}
+                icon="alert-circle-outline"
+                onAction={onRetry}
+                theme={theme}
+                title="Couldn't load your schedule"
+              />
+            ) : nextUpcomingWorkout ? (
+              <View style={styles.hubBottomUpcomingBlock}>
+                <Text
+                  style={[styles.hubBottomSectionLabel, { color: accent }]}
+                  translate={false}
+                >
+                  Upcoming
+                </Text>
+                <WorkoutCard
+                  accent="scheduled"
+                  onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
+                  onViewed={() =>
+                    onWorkoutCardViewed?.({
+                      ...getWorkoutEventContextFromRoutine(nextUpcomingWorkout, "hub_scheduled"),
+                      cardType: "upcoming",
+                      tab: "saved",
+                    })
+                  }
+                  onRemove={
+                    nextUpcomingWorkout.scheduledWorkoutId
+                      ? () =>
+                          onUnschedule(
+                            nextUpcomingWorkout.scheduledWorkoutId || nextUpcomingWorkout.id,
+                          )
+                      : undefined
+                  }
+                  onReschedule={
+                    nextUpcomingWorkout.scheduledWorkoutId
+                      ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
+                      : undefined
+                  }
+                  onStart={() => onStartSession(nextUpcomingWorkout)}
+                  removeLabel="Unschedule"
+                  routine={nextUpcomingWorkout}
+                  theme={theme}
+                />
+              </View>
+            ) : null}
+          </View>
+        </LinearGradient>
       ) : null}
-
-      <View style={styles.section}>
-        {isScheduleLoading ? (
-          <FeedbackCard
-            body="Loading your scheduled workouts."
-            isLoading
-            theme={theme}
-            title="Loading schedule"
-          />
-        ) : scheduledError ? (
-          <FeedbackCard
-            actionLabel="Try Again"
-            body={scheduledError}
-            icon="alert-circle-outline"
-            onAction={onRetry}
-            theme={theme}
-            title="Couldn't load your schedule"
-          />
-        ) : nextUpcomingWorkout ? (
-          <>
-            <Text style={[styles.calendarScheduledEyebrow, { color: accent }]} translate={false}>
-              Upcoming
-            </Text>
-            <WorkoutCard
-              accent="scheduled"
-              onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
-              onViewed={() =>
-                onWorkoutCardViewed?.({
-                  ...getWorkoutEventContextFromRoutine(nextUpcomingWorkout, "hub_scheduled"),
-                  cardType: "upcoming",
-                  tab: "saved",
-                })
-              }
-              onRemove={
-                nextUpcomingWorkout.scheduledWorkoutId
-                  ? () =>
-                      onUnschedule(
-                        nextUpcomingWorkout.scheduledWorkoutId || nextUpcomingWorkout.id,
-                      )
-                  : undefined
-              }
-              onReschedule={
-                nextUpcomingWorkout.scheduledWorkoutId
-                  ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
-                  : undefined
-              }
-              onStart={() => onStartSession(nextUpcomingWorkout)}
-              removeLabel="Unschedule"
-              routine={nextUpcomingWorkout}
-              theme={theme}
-            />
-          </>
-        ) : null}
-      </View>
     </ScrollView>
   );
 }
@@ -1394,10 +1485,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       backgroundColor: theme.colors.background,
     },
+    hubScrollContent: {
+      flexGrow: 1,
+      gap: 0,
+    },
     content: {
       paddingHorizontal: 20,
       paddingTop: 24,
       gap: 10,
+    },
+    hubTopShell: {
+      gap: 0,
+      paddingBottom: 4,
+    },
+    hubTopFeatured: {
+      marginTop: 14,
     },
     headerRow: {
       flexDirection: "row",
@@ -1464,6 +1566,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     bentoPressed: {
       opacity: 0.92,
       transform: [{ scale: 0.99 }],
+    },
+    hubCardPressed: {
+      opacity: 0.94,
+      transform: [{ scale: 0.988 }],
+    },
+    hubCardText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    hubCardTitle: {
+      color: theme.mode === "dark" ? "#FFFFFF" : theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 17,
+      letterSpacing: -0.3,
+    },
+    hubCardSub: {
+      color:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.72)"
+          : theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 13,
     },
 
     resumeWorkoutCard: {
@@ -1682,17 +1809,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 12,
       paddingHorizontal: 16,
       borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.32)"
-          : "rgba(71, 88, 240, 0.20)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.07)",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      ...theme.shadows.softCard,
     },
-    creatorSpotlightPressed: {
-      opacity: 0.85,
+    creatorSpotlightInset: {
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      shadowOpacity: 0,
+      elevation: 0,
     },
     creatorSpotlightText: {
       flex: 1,
@@ -1728,30 +1853,76 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
       fontSize: 13,
     },
-    creatorSpotlightCta: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: "center",
-      justifyContent: "center",
-    },
     todayHubCard: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      borderRadius: 20,
+      borderRadius: 22,
       paddingVertical: 15,
       paddingHorizontal: 16,
       marginBottom: 0,
       borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : theme.colors.surface,
       ...theme.shadows.softCard,
     },
     dayHeroSection: {
       gap: 12,
-      paddingTop: 2,
+      paddingTop: 0,
       paddingBottom: 0,
+    },
+    hubNavBridge: {
+      marginVertical: 12,
+      flexShrink: 0,
+    },
+    hubBottomPanel: {
+      flexGrow: 1,
+      marginHorizontal: -20,
+      paddingTop: 22,
+      paddingHorizontal: 20,
+      borderTopLeftRadius: 32,
+      borderTopRightRadius: 32,
+      overflow: "hidden",
+      ...Platform.select({
+        ios: {
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -4 },
+          shadowOpacity: theme.mode === "dark" ? 0.35 : 0.08,
+          shadowRadius: 16,
+        },
+        android: {
+          elevation: 12,
+        },
+      }),
+    },
+    hubBottomPanelInner: {
+      gap: 14,
+    },
+    hubAssignedByLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      letterSpacing: -0.1,
+    },
+    hubAssignedByCoach: {
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    hubBottomUpcomingBlock: {
+      gap: 10,
+    },
+    hubBottomSectionLabel: {
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
     },
     hubCardsStack: {
       gap: 8,
@@ -1766,10 +1937,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingVertical: 12,
       paddingHorizontal: 8,
       borderRadius: theme.radii.large,
-      backgroundColor: theme.colors.surface,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
+      overflow: "hidden",
     },
     hubIconItem: {
       flex: 1,
@@ -1782,12 +1950,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.05)"
-          : theme.colors.surfaceMuted,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: "rgba(255, 255, 255, 0.07)",
+      backgroundColor: "rgba(255, 255, 255, 0.16)",
     },
     hubIconBadge: {
       position: "absolute",
@@ -1796,9 +1959,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minWidth: 13,
       height: 13,
       borderRadius: 6.5,
-      backgroundColor: getBrandAccent(theme),
+      backgroundColor: "#FFFFFF",
       borderWidth: 2.5,
-      borderColor: theme.colors.surface,
+      borderColor: "rgba(0, 0, 0, 0.18)",
     },
     todayHubEyebrowRow: {
       flexDirection: "row",

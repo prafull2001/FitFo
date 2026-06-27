@@ -20,9 +20,21 @@ import { WorkoutContributionGraph } from "../components/profile/WorkoutContribut
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
 import { PostCard } from "../components/profile/PostCard";
 import { ProfileSection } from "../components/profile/ProfileSection";
-import { buildContributionWeeks } from "../lib/stats";
+import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
+import {
+  buildContributionWeeks,
+  getLongestStreakDays,
+  getStreakDays,
+  getThisWeekStats,
+  getTotalWorkouts,
+} from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord, UserProfile, WorkoutPost } from "../types";
+import type {
+  CoachingClientMe,
+  CompletedWorkoutRecord,
+  UserProfile,
+  WorkoutPost,
+} from "../types";
 import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
@@ -55,6 +67,8 @@ interface ProfileScreenProps {
   onBrowseCreators?: () => void;
   /** Opens the dedicated referral screen (Invite Friends card). */
   onOpenReferrals?: () => void;
+  coachingMe?: CoachingClientMe | null;
+  onOpenCoaching?: () => void;
 }
 
 export function ProfileScreen({
@@ -73,6 +87,8 @@ export function ProfileScreen({
   onOpenCreator,
   onBrowseCreators,
   onOpenReferrals,
+  coachingMe = null,
+  onOpenCoaching,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
 
@@ -173,6 +189,40 @@ export function ProfileScreen({
     () => buildContributionWeeks(completedWorkouts, { weeks: CONTRIBUTION_WEEKS }),
     [completedWorkouts],
   );
+
+  const profileStats = useMemo(() => {
+    const streak = getStreakDays(completedWorkouts);
+    const thisWeek = getThisWeekStats(completedWorkouts);
+    const total = getTotalWorkouts(completedWorkouts);
+    const best = getLongestStreakDays(completedWorkouts);
+
+    return [
+      { key: "streak", label: "Streak", value: String(streak) },
+      { key: "week", label: "This week", value: String(thisWeek.count) },
+      { key: "total", label: "Workouts", value: String(total) },
+      { key: "best", label: "Best", value: String(best) },
+    ];
+  }, [completedWorkouts]);
+
+  const coachingSummary = useMemo(() => {
+    if (!coachingMe?.linked) {
+      return null;
+    }
+    const coachName =
+      coachingMe.coach?.brand_name?.trim() ||
+      coachingMe.coach?.name?.trim() ||
+      "Your coach";
+    const totalWeeks = coachingMe.program?.weeks?.length ?? 0;
+    const weekNumber = coachingMe.current_week ?? 1;
+    if (totalWeeks > 0) {
+      const clampedWeek = Math.min(Math.max(weekNumber, 1), totalWeeks);
+      return `${coachName} · Week ${clampedWeek} of ${totalWeeks}`;
+    }
+    if (coachingMe.program?.name?.trim()) {
+      return `${coachName} · ${coachingMe.program.name.trim()}`;
+    }
+    return coachName;
+  }, [coachingMe]);
 
   const postsSubtitle =
     posts.length > 0 ? `${posts.length} post${posts.length === 1 ? "" : "s"}` : null;
@@ -293,18 +343,20 @@ export function ProfileScreen({
           </View>
         </View>
 
-        {onOpenReferrals ? (
-          <Pressable onPress={onOpenReferrals} style={styles.inviteCard}>
-            <View style={styles.inviteIconWrap}>
-              <Ionicons color={theme.colors.primary} name="gift" size={20} />
-            </View>
-            <View style={styles.inviteTextWrap}>
-              <Text style={styles.inviteTitle}>Invite friends</Text>
-              <Text style={styles.inviteBody} numberOfLines={2}>
-                Give a month, get a month of Fitfo Pro.
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
+        <View style={styles.statsRowWrap}>
+          <ProfileStatsRow stats={profileStats} themeMode={themeMode} />
+        </View>
+
+        {coachingSummary ? (
+          <Text style={styles.coachingSummary}>{coachingSummary}</Text>
+        ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenCoaching}
+            style={styles.coachingCta}
+          >
+            <Text style={styles.coachingCtaText}>Find a coach</Text>
+            <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
           </Pressable>
         ) : null}
 
@@ -316,9 +368,9 @@ export function ProfileScreen({
               <ActivityIndicator color={theme.colors.primary} />
             </View>
           ) : posts.length === 0 ? (
-            <View style={styles.postsEmptyState}>              
+            <View style={styles.postsEmptyState}>
               <Text style={styles.emptyBody}>
-                Finish a workout and post an update.
+                Log a workout to post your first update.
               </Text>
             </View>
           ) : (
@@ -336,6 +388,21 @@ export function ProfileScreen({
             </View>
           )}
         </ProfileSection>
+
+        {onOpenReferrals ? (
+          <Pressable onPress={onOpenReferrals} style={styles.inviteCard}>
+            <View style={styles.inviteIconWrap}>
+              <Ionicons color={theme.colors.primary} name="gift" size={20} />
+            </View>
+            <View style={styles.inviteTextWrap}>
+              <Text style={styles.inviteTitle}>Invite friends</Text>
+              <Text style={styles.inviteBody} numberOfLines={2}>
+                Give a month, get a month of Fitfo Pro.
+              </Text>
+            </View>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {/* Username edit modal */}
@@ -454,8 +521,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
-      gap: 16,
+      paddingTop: 20,
+      gap: 11,
     },
     header: {
       flexDirection: "row",
@@ -494,9 +561,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     profileHero: {
       alignItems: "center",
-      paddingTop: 4,
-      paddingBottom: 8,
-      gap: 12,
+      paddingTop: 0,
+      paddingBottom: 2,
+      gap: 8,
     },
     avatarShell: {
       width: 88,
@@ -542,8 +609,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     profileCopy: {
       alignItems: "center",
-      gap: 4,
+      gap: 3,
       paddingHorizontal: 12,
+    },
+    statsRowWrap: {
+      marginTop: -2,
+      marginBottom: -2,
     },
     followingStrip: {
       marginTop: 10,
@@ -583,6 +654,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
+    },
+    coachingSummary: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+      marginTop: -4,
+    },
+    coachingCta: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 2,
+      marginTop: -4,
+    },
+    coachingCtaText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     feed: {
       gap: 0,

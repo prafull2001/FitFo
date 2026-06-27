@@ -752,7 +752,7 @@ export function CustomProgramBuilderModal({
     <Modal
       animationType="slide"
       visible={visible}
-      presentationStyle="pageSheet"
+      presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
       <View style={styles.container}>

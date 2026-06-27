@@ -1,0 +1,519 @@
+from __future__ import annotations
+
+"""
+Creator data-ingestion orchestrator (V1).
+
+Two Celery-driven entry points:
+
+  sync_tiktok_creator_source(source_id, sync_run_id)
+      Scrape-ONLY. Crawls one creator's TikTok profile via Apify, upserts
+      content_items (de-duped by external video id), and enqueues per-video
+      processing for *new* videos only. Never downloads/transcribes here.
+
+  process_content_item(content_item_id)
+      Sequential per-video processing. Advances content_items.current_stage
+      through the pipeline so the dashboard feels alive:
+        asset_downloading -> asset_stored -> transcribing -> classifying
+        -> extracting_knowledge -> generating_content -> needs_review
+
+This is intentionally split so the scrape job stays cheap and fast while the
+heavy per-video work fans out across workers.
+"""
+
+import json
+import logging
+import os
+from typing import Any, Optional
+
+import httpx
+
+from app.services import (
+    apify_tiktok,
+    apify_tiktok_profile,
+    pipeline_db,
+    transcribe_only,
+)
+from app.services.openai_retry import post_with_retries
+
+
+_log = logging.getLogger(__name__)
+
+PLATFORM = "tiktok"
+OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+DEFAULT_MODEL = "gpt-4.1-mini"
+
+
+class CreatorPipelineError(RuntimeError):
+    pass
+
+
+# ─── apify item mapping ─────────────────────────────────────────────────────
+
+
+def _first_int(item: dict[str, Any], *keys: str) -> Optional[int]:
+    for key in keys:
+        value = item.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+    return None
+
+
+def _extract_hashtags(item: dict[str, Any]) -> list[str]:
+    raw = item.get("hashtags")
+    tags: list[str] = []
+    if isinstance(raw, list):
+        for entry in raw:
+            if isinstance(entry, dict):
+                name = entry.get("name") or entry.get("title")
+            else:
+                name = entry
+            if isinstance(name, str) and name.strip():
+                tags.append(name.strip().lstrip("#").lower())
+    # De-dupe preserving order.
+    return list(dict.fromkeys(tags))
+
+
+def _extract_music(item: dict[str, Any]) -> Optional[dict[str, Any]]:
+    music = item.get("musicMeta") or item.get("music")
+    if isinstance(music, dict):
+        return {
+            k: music.get(k)
+            for k in ("musicName", "musicAuthor", "musicId", "musicOriginal")
+            if music.get(k) is not None
+        } or None
+    return None
+
+
+def _extract_posted_at(item: dict[str, Any]) -> Optional[str]:
+    iso = item.get("createTimeISO")
+    if isinstance(iso, str) and iso.strip():
+        return iso.strip()
+    epoch = item.get("createTime")
+    if isinstance(epoch, (int, float)) and epoch > 0:
+        from datetime import datetime, timezone
+
+        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).isoformat()
+    return None
+
+
+def _extract_thumbnail(item: dict[str, Any]) -> Optional[str]:
+    video_meta = item.get("videoMeta")
+    if isinstance(video_meta, dict):
+        for key in ("coverUrl", "originalCoverUrl", "cover"):
+            value = video_meta.get(key)
+            if isinstance(value, str) and value.startswith("http"):
+                return value
+    for key in ("covers", "cover"):
+        value = item.get(key)
+        if isinstance(value, str) and value.startswith("http"):
+            return value
+    return None
+
+
+def _map_item_fields(item: dict[str, Any], video_url: Optional[str]) -> dict[str, Any]:
+    """Map a raw Apify profile item to content_items metadata columns."""
+    return {
+        "url": video_url,
+        "caption": apify_tiktok_profile.pick_caption(item),
+        "posted_at": _extract_posted_at(item),
+        "thumbnail_url": _extract_thumbnail(item),
+        "view_count": _first_int(item, "playCount", "viewCount"),
+        "like_count": _first_int(item, "diggCount", "likeCount"),
+        "comment_count": _first_int(item, "commentCount"),
+        "share_count": _first_int(item, "shareCount"),
+        "favorite_count": _first_int(item, "collectCount", "favoriteCount"),
+        "hashtags": _extract_hashtags(item),
+        "music_metadata": _extract_music(item),
+        "raw_json": item,
+    }
+
+
+# ─── scrape job ─────────────────────────────────────────────────────────────
+
+
+async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
+    """Scrape one creator's TikTok profile and queue processing for new videos."""
+    source = pipeline_db.get_source(source_id)
+    if source is None:
+        pipeline_db.update_sync_run(
+            sync_run_id,
+            status="failed",
+            current_stage="failed",
+            error_message=f"Source {source_id} not found",
+        )
+        raise CreatorPipelineError(f"Source {source_id} not found")
+
+    run = pipeline_db.get_sync_run(sync_run_id) or {}
+    mode = str(run.get("mode") or "recent")
+    limit = 200 if mode == "backfill" else 30
+
+    creator_id = str(source["creator_id"])
+    handle = str(source["source_value"])
+
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        status="running",
+        current_stage="scraping",
+        started_at=pipeline_db._utc_now_iso(),
+    )
+
+    try:
+        items = await apify_tiktok_profile.fetch_profile_videos(
+            handle, results_per_page=limit
+        )
+    except Exception as exc:  # noqa: BLE001 - surface any Apify failure on the run
+        pipeline_db.update_sync_run(
+            sync_run_id,
+            status="failed",
+            current_stage="failed",
+            error_message=f"Apify scrape failed: {exc}"[:500],
+            completed_at=pipeline_db._utc_now_iso(),
+        )
+        raise CreatorPipelineError(str(exc)) from exc
+
+    pipeline_db.update_sync_run(
+        sync_run_id, current_stage="saving_metadata", items_found=len(items)
+    )
+
+    created = 0
+    updated = 0
+    new_item_ids: list[str] = []
+    for item in items:
+        external_id = apify_tiktok_profile.pick_video_id(item)
+        video_url = apify_tiktok_profile.pick_video_url(item)
+        if not external_id:
+            continue
+        row, is_new = pipeline_db.upsert_content_item(
+            creator_id=creator_id,
+            source_id=source_id,
+            platform=PLATFORM,
+            external_id=external_id,
+            fields=_map_item_fields(item, video_url),
+        )
+        if is_new:
+            created += 1
+            new_item_ids.append(str(row["id"]))
+        else:
+            updated += 1
+
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        current_stage="queueing_processing",
+        items_created=created,
+        items_updated=updated,
+    )
+
+    # Enqueue processing for new videos only. Import locally to avoid a circular
+    # import (job_queue -> tasks -> creator_pipeline).
+    from app.services import job_queue
+
+    queued = 0
+    for content_item_id in new_item_ids:
+        try:
+            job_queue.enqueue_process_content_item(content_item_id)
+            queued += 1
+        except job_queue.JobQueueError as exc:
+            _log.warning(
+                "[creator-pipeline] failed to queue processing for %s: %s",
+                content_item_id,
+                exc,
+            )
+
+    pipeline_db.mark_source_synced(
+        source_id, backfill_completed=True if mode == "backfill" else None
+    )
+    pipeline_db.update_sync_run(
+        sync_run_id,
+        status="completed",
+        current_stage="completed",
+        completed_at=pipeline_db._utc_now_iso(),
+    )
+    _log.info(
+        "[creator-pipeline] sync done handle=%s found=%d new=%d updated=%d queued=%d",
+        handle,
+        len(items),
+        created,
+        updated,
+        queued,
+    )
+
+
+# ─── per-video processing ───────────────────────────────────────────────────
+
+
+async def process_content_item(content_item_id: str) -> None:
+    """Run one video through the sequential pipeline to needs_review."""
+    item = pipeline_db.get_content_item(content_item_id)
+    if item is None:
+        raise CreatorPipelineError(f"Content item {content_item_id} not found")
+
+    creator_id = str(item["creator_id"])
+    source_url = item.get("url")
+    caption = item.get("caption") or ""
+
+    # Reprocess: clear any prior drafts so we don't pile up duplicates.
+    pipeline_db.delete_generated_for_item(content_item_id)
+
+    try:
+        # 1. asset download (resolve a playable URL via Apify; we don't persist
+        #    raw bytes — transcribe_only re-resolves for the actual download).
+        _stage(content_item_id, "asset_downloading", status="processing")
+        download_url = await _resolve_download_url(source_url)
+        pipeline_db.add_content_asset(
+            content_item_id=content_item_id, kind="video", source_url=download_url
+        )
+        _stage(content_item_id, "asset_stored")
+
+        # 2. transcribe (reuse the corpus transcript-only flow).
+        transcript = ""
+        if source_url:
+            with _job(content_item_id, "transcribing"):
+                _stage(content_item_id, "transcribing")
+                result = await transcribe_only.transcribe_tiktok_url(source_url)
+                transcript = (result.text or "").strip()
+        else:
+            _stage(content_item_id, "transcribing")
+
+        # 3. classify.
+        with _job(content_item_id, "classifying"):
+            _stage(content_item_id, "classifying")
+            classification = await _classify(transcript, caption)
+
+        # 4. extract knowledge.
+        with _job(content_item_id, "extracting_knowledge"):
+            _stage(content_item_id, "extracting_knowledge")
+            knowledge = await _extract_knowledge(transcript, caption)
+
+        # 5. generate content into the review queue.
+        with _job(content_item_id, "generating_content"):
+            _stage(content_item_id, "generating_content")
+            await _generate_and_store(
+                content_item_id=content_item_id,
+                creator_id=creator_id,
+                transcript=transcript,
+                caption=caption,
+                classification=classification,
+                knowledge=knowledge,
+            )
+
+        _stage(content_item_id, "needs_review", status="needs_review", error="")
+        _log.info("[creator-pipeline] processed item=%s", content_item_id)
+    except Exception as exc:  # noqa: BLE001 - any failure parks the item
+        _log.warning(
+            "[creator-pipeline] processing failed item=%s: %s", content_item_id, exc
+        )
+        pipeline_db.set_item_stage(
+            content_item_id,
+            stage="failed",
+            status="failed",
+            error=str(exc)[:500],
+        )
+        raise
+
+
+def _stage(
+    content_item_id: str,
+    stage: str,
+    *,
+    status: Optional[str] = None,
+    error: Optional[str] = None,
+) -> None:
+    pipeline_db.set_item_stage(
+        content_item_id, stage=stage, status=status, error=error
+    )
+
+
+class _job:
+    """Context manager that records a content_processing_jobs row for a stage."""
+
+    def __init__(self, content_item_id: str, stage: str) -> None:
+        self.content_item_id = content_item_id
+        self.stage = stage
+        self.job_id: Optional[str] = None
+
+    def __enter__(self) -> "_job":
+        row = pipeline_db.create_processing_job(
+            content_item_id=self.content_item_id, stage=self.stage
+        )
+        self.job_id = str(row["id"])
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        if self.job_id is None:
+            return False
+        if exc is None:
+            pipeline_db.finish_processing_job(self.job_id, status="completed")
+        else:
+            pipeline_db.finish_processing_job(
+                self.job_id, status="failed", error_message=str(exc)[:500]
+            )
+        return False  # never suppress; the caller's try/except parks the item
+
+
+async def _resolve_download_url(source_url: Optional[str]) -> Optional[str]:
+    if not source_url:
+        return None
+    try:
+        apify_item = await apify_tiktok.fetch_post(source_url)
+        return apify_tiktok.pick_download_url(apify_item)
+    except Exception as exc:  # noqa: BLE001 - best-effort asset pointer
+        _log.info("[creator-pipeline] asset resolve failed for %s: %s", source_url, exc)
+        return None
+
+
+# ─── LLM helpers ────────────────────────────────────────────────────────────
+
+
+def _model() -> str:
+    return (os.environ.get("OPENAI_PARSE_MODEL") or DEFAULT_MODEL).strip()
+
+
+def _openai_api_key() -> str:
+    key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not key:
+        raise CreatorPipelineError("OPENAI_API_KEY is not set")
+    return key
+
+
+async def _chat_json(
+    system_prompt: str, user_payload: dict[str, Any], *, label: str
+) -> dict[str, Any]:
+    """One JSON-mode chat completion with shared retry policy. Returns {} on a
+    non-200 final response or unparseable body so the pipeline degrades instead
+    of dying on a single bad LLM call."""
+    key = _openai_api_key()
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    payload = {
+        "model": _model(),
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+        ],
+        "temperature": 0.4,
+        "max_tokens": 2048,
+        "response_format": {"type": "json_object"},
+    }
+    timeout = httpx.Timeout(90.0, connect=15.0)
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async def _do() -> httpx.Response:
+            return await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+
+        resp = await post_with_retries(_do, log_label=f"creator_pipeline:{label}")
+
+    if resp.status_code != 200:
+        _log.warning(
+            "[creator-pipeline] %s OpenAI HTTP %s: %s",
+            label,
+            resp.status_code,
+            (resp.text or "")[:300],
+        )
+        return {}
+    try:
+        choices = resp.json().get("choices") or []
+        raw = (choices[0].get("message") or {}).get("content", "").strip()
+        parsed = json.loads(raw)
+    except (ValueError, KeyError, IndexError) as exc:
+        _log.warning("[creator-pipeline] %s parse failed: %s", label, exc)
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+_CLASSIFY_SYSTEM = """\
+You classify a fitness creator's short-form video for a content pipeline.
+Return ONLY JSON: {"is_training_content": bool, "content_type": str, \
+"primary_topic": str, "summary": str}. content_type is one of \
+"workout", "exercise_tip", "nutrition", "mindset", "qna", "promo", "other". \
+Keep summary to one sentence."""
+
+_EXTRACT_SYSTEM = """\
+You extract structured training knowledge from a fitness creator's video \
+transcript and caption. Return ONLY JSON: {"exercises": [{"name": str, \
+"target_muscles": [str], "cues": [str]}], "key_points": [str], \
+"faq_pairs": [{"question": str, "answer": str}]}. Use only what is supported \
+by the transcript/caption; return empty arrays when nothing applies."""
+
+_GENERATE_SYSTEM = """\
+You turn one fitness creator's video into draft content for an admin review \
+queue. Write in the creator's voice based on the transcript and caption. \
+Return ONLY JSON with this shape:
+{
+  "workout_draft": {"title": str, "summary": str, "blocks": [{"name": str, \
+"sets": str, "reps": str, "notes": str}]} | null,
+  "community_posts": [{"title": str, "body": str}],
+  "exercise_cues": [{"exercise": str, "cue": str}],
+  "faq_answers": [{"question": str, "answer": str}],
+  "sales_post": {"title": str, "body": str} | null
+}
+Only produce a workout_draft when the video describes a workout or exercises. \
+Produce 1-3 community_posts. Keep everything concise and usable as-is."""
+
+
+async def _classify(transcript: str, caption: str) -> dict[str, Any]:
+    return await _chat_json(
+        _CLASSIFY_SYSTEM,
+        {"transcript": transcript[:6000], "caption": caption[:1000]},
+        label="classify",
+    )
+
+
+async def _extract_knowledge(transcript: str, caption: str) -> dict[str, Any]:
+    return await _chat_json(
+        _EXTRACT_SYSTEM,
+        {"transcript": transcript[:6000], "caption": caption[:1000]},
+        label="extract",
+    )
+
+
+async def _generate_and_store(
+    *,
+    content_item_id: str,
+    creator_id: str,
+    transcript: str,
+    caption: str,
+    classification: dict[str, Any],
+    knowledge: dict[str, Any],
+) -> None:
+    bundle = await _chat_json(
+        _GENERATE_SYSTEM,
+        {
+            "transcript": transcript[:6000],
+            "caption": caption[:1000],
+            "classification": classification,
+            "knowledge": knowledge,
+        },
+        label="generate",
+    )
+
+    def _store(kind: str, title: Optional[str], body: dict[str, Any]) -> None:
+        pipeline_db.insert_generated_content(
+            content_item_id=content_item_id,
+            creator_id=creator_id,
+            kind=kind,
+            title=title,
+            body=body,
+        )
+
+    workout = bundle.get("workout_draft")
+    if isinstance(workout, dict) and (workout.get("blocks") or workout.get("summary")):
+        _store("workout_draft", workout.get("title"), workout)
+
+    for post in bundle.get("community_posts") or []:
+        if isinstance(post, dict) and (post.get("body") or post.get("title")):
+            _store("community_post", post.get("title"), post)
+
+    for cue in bundle.get("exercise_cues") or []:
+        if isinstance(cue, dict) and cue.get("cue"):
+            _store("exercise_cue", cue.get("exercise"), cue)
+
+    for faq in bundle.get("faq_answers") or []:
+        if isinstance(faq, dict) and faq.get("answer"):
+            _store("faq_answer", faq.get("question"), faq)
+
+    sales = bundle.get("sales_post")
+    if isinstance(sales, dict) and sales.get("body"):
+        _store("sales_post", sales.get("title"), sales)

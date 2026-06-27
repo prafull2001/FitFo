@@ -25,6 +25,8 @@ celery_app.conf.update(
         "run_ingestion_job": {"queue": _default_queue},
         "run_slideshow_job": {"queue": _default_queue},
         "run_library_ingest_job": {"queue": _default_queue},
+        "sync_tiktok_creator_source": {"queue": _default_queue},
+        "process_content_item": {"queue": _default_queue},
     },
     task_serializer="json",
     accept_content=["json"],
