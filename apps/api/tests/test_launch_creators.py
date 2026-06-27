@@ -6,11 +6,11 @@ from app.services.launch_creators import (
 )
 
 
-def test_launch_roster_has_six_coaches():
-    assert len(LAUNCH_CREATOR_ROSTER) == 6
+def test_launch_roster_has_three_coaches():
+    assert len(LAUNCH_CREATOR_ROSTER) == 3
     handles = roster_handles()
     assert "jesse_wilson7" in handles
-    assert "surajravuri" in handles
+    assert "nunoliftz" in handles
 
 
 def test_normalize_handle():

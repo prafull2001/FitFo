@@ -41,33 +41,6 @@ const CREATORS: Creator[] = [
     tiktok: "https://www.tiktok.com/@jesse_wilson7?lang=en",
   },
   {
-    name: "Nirv",
-    role: "Fitness Creator",
-    handle: "@nirvdoesfitness",
-    followers: 60_000,
-    src: "/assets/team/nirv.png",
-    instagram: "https://www.instagram.com/nirvdoesfitness/",
-    tiktok: "https://www.tiktok.com/@nirvdoesfitness?lang=en",
-  },
-  {
-    name: "Justin",
-    role: "Strength & Conditioning",
-    handle: "@justinpf951",
-    followers: 120_000,
-    src: "/assets/team/justin.jpg",
-    instagram: "https://www.instagram.com/justinpf951/",
-    tiktok: "https://www.tiktok.com/@justinpf951?lang=en",
-  },
-  {
-    name: "Suraj",
-    role: "Fitness Creator",
-    handle: "@surajravuri",
-    followers: 81_000,
-    src: "/assets/team/suraj.jpg",
-    instagram: "https://www.instagram.com/surajravuri/",
-    tiktok: "https://www.tiktok.com/@surajravuri?lang=en",
-  },
-  {
     name: "Nuno",
     role: "Strength Coach",
     handle: "@nunoliftz",
@@ -78,7 +51,7 @@ const CREATORS: Creator[] = [
   },
 ];
 
-const TEAM_COMBINED_FOLLOWERS = "2.7M+";
+const TEAM_COMBINED_FOLLOWERS = "2.5M+";
 
 function formatFollowers(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
