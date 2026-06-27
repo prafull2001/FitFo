@@ -207,21 +207,33 @@ async def sync_tiktok_creator_source(source_id: str, sync_run_id: str) -> None:
         items_updated=updated,
     )
 
-    # Enqueue processing for new videos only. Import locally to avoid a circular
-    # import (job_queue -> tasks -> creator_pipeline).
+    # Process new videos. Celery when PIPELINE_USE_CELERY=1; otherwise run
+    # sequentially in-process so dev/small deploys don't need a worker.
     from app.services import job_queue
 
     queued = 0
-    for content_item_id in new_item_ids:
-        try:
-            job_queue.enqueue_process_content_item(content_item_id)
-            queued += 1
-        except job_queue.JobQueueError as exc:
-            _log.warning(
-                "[creator-pipeline] failed to queue processing for %s: %s",
-                content_item_id,
-                exc,
-            )
+    if job_queue.pipeline_uses_celery():
+        for content_item_id in new_item_ids:
+            try:
+                job_queue.enqueue_process_content_item(content_item_id)
+                queued += 1
+            except job_queue.JobQueueError as exc:
+                _log.warning(
+                    "[creator-pipeline] failed to queue processing for %s: %s",
+                    content_item_id,
+                    exc,
+                )
+    else:
+        for content_item_id in new_item_ids:
+            try:
+                await process_content_item(content_item_id)
+                queued += 1
+            except CreatorPipelineError as exc:
+                _log.warning(
+                    "[creator-pipeline] inline processing failed for %s: %s",
+                    content_item_id,
+                    exc,
+                )
 
     pipeline_db.mark_source_synced(
         source_id, backfill_completed=True if mode == "backfill" else None

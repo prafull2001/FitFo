@@ -11,14 +11,15 @@ Routes are mounted under `/api/admin` to match the paths the V1 spec and the
 Next.js admin client expect.
 """
 
+import asyncio
 import logging
 import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.services import corpus_db, job_queue, pipeline_db
+from app.services import corpus_db, creator_pipeline, job_queue, pipeline_db
 
 
 _log = logging.getLogger(__name__)
@@ -41,6 +42,20 @@ def _require_creator(creator_id: str) -> dict[str, Any]:
     if creator is None:
         raise HTTPException(status_code=404, detail="Creator not found")
     return creator
+
+
+def _use_celery() -> bool:
+    return job_queue.pipeline_uses_celery()
+
+
+def _run_sync_inline(source_id: str, sync_run_id: str) -> None:
+    asyncio.run(
+        creator_pipeline.sync_tiktok_creator_source(source_id, sync_run_id)
+    )
+
+
+def _run_process_inline(content_item_id: str) -> None:
+    asyncio.run(creator_pipeline.process_content_item(content_item_id))
 
 
 # ─── schemas ────────────────────────────────────────────────────────────────
@@ -108,7 +123,9 @@ async def get_pipeline(creator_id: str) -> dict[str, Any]:
     response_model=SyncResponse,
     dependencies=[Depends(_admin_enabled)],
 )
-async def tiktok_sync(creator_id: str, body: SyncRequest) -> SyncResponse:
+async def tiktok_sync(
+    creator_id: str, body: SyncRequest, background_tasks: BackgroundTasks
+) -> SyncResponse:
     _require_creator(creator_id)
 
     mode = body.mode.strip().lower()
@@ -129,25 +146,23 @@ async def tiktok_sync(creator_id: str, body: SyncRequest) -> SyncResponse:
         mode=mode,
     )
     sync_run_id = str(run["id"])
+    source_id = str(source["id"])
 
-    try:
-        job_queue.enqueue_creator_sync(
-            source_id=str(source["id"]), sync_run_id=sync_run_id
-        )
-    except job_queue.JobQueueError as exc:
-        pipeline_db.update_sync_run(
-            sync_run_id,
-            status="failed",
-            current_stage="failed",
-            error_message="Sync queue is unavailable. Try again shortly.",
-            completed_at=pipeline_db._utc_now_iso(),
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Sync queue is unavailable. Try again shortly.",
-        ) from exc
+    if _use_celery():
+        try:
+            job_queue.enqueue_creator_sync(
+                source_id=source_id, sync_run_id=sync_run_id
+            )
+            return SyncResponse(sync_run_id=sync_run_id, status="queued")
+        except job_queue.JobQueueError as exc:
+            _log.warning(
+                "Celery enqueue failed for sync %s, falling back to inline: %s",
+                sync_run_id,
+                exc,
+            )
 
-    return SyncResponse(sync_run_id=sync_run_id, status="queued")
+    background_tasks.add_task(_run_sync_inline, source_id, sync_run_id)
+    return SyncResponse(sync_run_id=sync_run_id, status="running")
 
 
 # ─── 4. sync run status ─────────────────────────────────────────────────────
@@ -212,7 +227,9 @@ async def get_content_item(content_item_id: str) -> dict[str, Any]:
     "/content-items/{content_item_id}/reprocess",
     dependencies=[Depends(_admin_enabled)],
 )
-async def reprocess_content_item(content_item_id: str) -> dict[str, Any]:
+async def reprocess_content_item(
+    content_item_id: str, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
     item = pipeline_db.get_content_item(content_item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Content item not found")
@@ -220,13 +237,19 @@ async def reprocess_content_item(content_item_id: str) -> dict[str, Any]:
     pipeline_db.set_item_stage(
         content_item_id, stage="discovered", status="discovered", error=""
     )
-    try:
-        job_queue.enqueue_process_content_item(content_item_id)
-    except job_queue.JobQueueError as exc:
-        raise HTTPException(
-            status_code=503, detail="Processing queue is unavailable."
-        ) from exc
-    return {"status": "queued", "content_item_id": content_item_id}
+    if _use_celery():
+        try:
+            job_queue.enqueue_process_content_item(content_item_id)
+            return {"status": "queued", "content_item_id": content_item_id}
+        except job_queue.JobQueueError as exc:
+            _log.warning(
+                "Celery enqueue failed for %s, falling back to inline: %s",
+                content_item_id,
+                exc,
+            )
+
+    background_tasks.add_task(_run_process_inline, content_item_id)
+    return {"status": "running", "content_item_id": content_item_id}
 
 
 # ─── 8. generated content review queue ──────────────────────────────────────

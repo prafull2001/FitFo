@@ -77,6 +77,10 @@ class SyncDedupeTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=_fake_upsert,
             ),
             patch(
+                "app.services.job_queue.pipeline_uses_celery",
+                return_value=True,
+            ),
+            patch(
                 "app.services.job_queue.enqueue_process_content_item",
                 side_effect=lambda cid: queued.append(cid),
             ),

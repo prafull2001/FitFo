@@ -14,7 +14,8 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Run the import worker in a second process:
+Run the import worker in a second process (only needed when using Celery for
+mobile ingest, library ingest, or the creator data pipeline):
 
 ```bash
 celery -A app.celery_app:celery_app worker --loglevel=info -Q imports
@@ -25,6 +26,11 @@ DigitalOcean Valkey/Redis instance (`rediss://...` for managed TLS endpoints,
 `redis://...` for local Redis). The API writes the Supabase job row and
 publishes one Celery task; the worker does the slow video/slideshow parsing
 and writes completion back to Supabase for `GET /jobs/{job_id}` polling.
+
+**Creator data pipeline** (`/admin/creators/.../tiktok-sync`) runs **in-process
+by default** (FastAPI `BackgroundTasks`) so the admin UI works without a
+worker. Set `PIPELINE_USE_CELERY=1` when a Celery worker is running in
+production. Same pattern as `LIBRARY_USE_CELERY` for `/admin/library` ingest.
 
 Health check: `GET http://localhost:8000/health`
 

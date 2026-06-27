@@ -21,6 +21,18 @@ def _broker_url() -> str | None:
     return value or None
 
 
+def pipeline_uses_celery() -> bool:
+    """Use Celery for creator pipeline jobs only when explicitly enabled.
+
+    Without this, sync + per-video processing run in-process (BackgroundTasks)
+    so local dev and small deploys work without a separate worker. Production
+    can set PIPELINE_USE_CELERY=1 alongside a running Celery worker.
+    """
+    if (os.environ.get("PIPELINE_USE_CELERY") or "").strip() != "1":
+        return False
+    return _broker_url() is not None
+
+
 def enqueue_import_job(
     *,
     job_id: str,
