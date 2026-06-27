@@ -37,15 +37,16 @@ function Hero() {
             className="animate-blur-fade-up text-[clamp(2.1rem,5.2vw,3.4rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-white text-balance"
             style={{ fontFamily: "var(--font-display)", animationDelay: "60ms" }}
           >
-            Training that feels like your coach is{" "}
-            <span className="text-primary-bright">actually in your corner.</span>
+            Training from your favorite fitness creators,{" "}
+            <span className="text-primary-bright">built for you.</span>
           </h1>
 
           <p
-            className="animate-blur-fade-up mx-auto mt-5 max-w-md text-[16px] leading-relaxed text-white/75 sm:text-[17px]"
+            className="animate-blur-fade-up mx-auto mt-5 max-w-xl text-[16px] leading-relaxed text-white/75 sm:text-[17px]"
             style={{ animationDelay: "160ms" }}
           >
-            Personalized coaching, delivered like a real relationship.
+            FitFo turns creator content into real workouts, personalized plans,
+            and coaching you can actually follow in the gym.
           </p>
 
           <div

@@ -150,7 +150,7 @@ export function CreatorBoard() {
             <span className="font-semibold text-primary-bright">
               {TEAM_COMBINED_FOLLOWERS}
             </span>{" "}
-            combined followers across our creators
+            combined followers across our creator network
           </Reveal>
         </div>
 
