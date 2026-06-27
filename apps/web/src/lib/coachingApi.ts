@@ -1092,8 +1092,30 @@ export interface CoachNotification {
   created_at?: string | null;
 }
 
+export interface LinkedCreatorProfile {
+  id: string;
+  handle: string | null;
+  display_name: string | null;
+  platform: string | null;
+  avatar_url: string | null;
+  coach_type?: string | null;
+  tagline?: string | null;
+  bio?: string | null;
+  accent_color?: string | null;
+  location?: string | null;
+  years_coaching?: number | null;
+  audience?: string | null;
+  certifications?: string[];
+  specialties?: string[];
+  training_styles?: string[];
+  social_links?: Record<string, string | null>;
+  featured?: boolean;
+  sort_order?: number;
+}
+
 export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
+  creator?: LinkedCreatorProfile | null;
   clients: CohortClient[];
   pending_reviews: Record<string, unknown>[];
   leads: CohortLead[];
@@ -1192,8 +1214,14 @@ export interface ClientIntakeResponse {
   completed_at?: string | null;
 }
 
-export function fetchCoachProfile(): Promise<CoachProfile> {
-  return request<{ coach: CoachProfile }>("/me", { auth: "coach" }).then((r) => r.coach);
+export function fetchCoachProfile(): Promise<{
+  coach: CoachProfile;
+  creator: LinkedCreatorProfile | null;
+}> {
+  return request<{ coach: CoachProfile; creator: LinkedCreatorProfile | null }>(
+    "/me",
+    { auth: "coach" },
+  );
 }
 
 export function updateCoachProfile(patch: CoachProfileUpdate): Promise<CoachProfile> {

@@ -283,14 +283,17 @@ def get_cohort_overview(
     projected_sales_cents = coaching_price_cents * client_count
 
     try:
-        from app.services import coaching_notifications
+        from app.services import coaching_notifications, creator_library_db, creator_profile_enrich
 
         notifications = coaching_notifications.list_coach_notifications(coach["id"])
     except Exception:
         notifications = {"items": [], "unread": 0}
 
+    linked_creator = creator_library_db.resolve_creator_for_coach(coach_full)
+
     return {
         "coach": coach_full,
+        "creator": creator_profile_enrich.creator_public_shape(linked_creator),
         "clients": enriched,
         "pending_reviews": pending_reviews,
         "leads": leads,

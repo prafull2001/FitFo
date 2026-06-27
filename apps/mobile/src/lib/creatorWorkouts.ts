@@ -676,13 +676,15 @@ export function buildCreatorWorkoutCatalogFromApi(
         thumbnailUrl: firstThumb,
       });
 
+      const name =
+        creator.display_name ||
+        bundled?.name ||
+        creator.handle ||
+        "Creator";
+
       return {
         id: creator.id,
-        name:
-          creator.display_name ||
-          bundled?.name ||
-          creator.handle ||
-          "Creator",
+        name,
         specialty:
           formatCoachType(creator.coach_type) ||
           deriveSpecialty(creator.workouts) ||
@@ -695,6 +697,7 @@ export function buildCreatorWorkoutCatalogFromApi(
         accent: creator.accent_color ?? bundled?.accent,
         tagline: creator.tagline ?? bundled?.tagline,
         bio: creator.bio ?? bundled?.bio,
+        communityName: name,
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
     });

@@ -252,7 +252,9 @@ export async function createCreator(args: {
   handle: string;
   display_name?: string | null;
   avatar_url?: string | null;
-}): Promise<Creator> {
+} & Partial<
+  Omit<CreatorProfileUpdate, "platform" | "handle" | "display_name" | "avatar_url">
+>): Promise<Creator> {
   return request<Creator>(`/admin/library/creators`, {
     method: "POST",
     body: JSON.stringify(args),
@@ -270,6 +272,14 @@ export async function updateCreator(
       body: JSON.stringify(args),
     },
   );
+}
+
+export async function fetchCreatorSocialProfile(
+  creatorId: string,
+): Promise<{ found: boolean; updated_fields?: string[]; error?: string }> {
+  return request(`/admin/library/creators/${creatorId}/fetch-profile`, {
+    method: "POST",
+  });
 }
 
 export async function deleteCreator(creatorId: string): Promise<void> {

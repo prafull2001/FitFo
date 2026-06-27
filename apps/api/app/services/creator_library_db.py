@@ -14,6 +14,11 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.services.launch_creators import (
+    LAUNCH_CREATOR_ROSTER,
+    normalize_handle,
+    seed_profile,
+)
 from app.services.supabase_db import (
     AVATAR_MAX_UPLOAD_BYTES,
     create_signed_download_url_for_path,
@@ -99,6 +104,117 @@ def _creator_public_payload(creator: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def ensure_launch_creators() -> None:
+    """Upsert every launch-roster coach into ``creators`` (idempotent)."""
+    for seed in LAUNCH_CREATOR_ROSTER:
+        handle = normalize_handle(seed["handle"])
+        profile = seed_profile(seed)
+        display_name = seed.get("display_name")
+
+        existing = (
+            get_supabase()
+            .table("creators")
+            .select("*")
+            .eq("platform", "tiktok")
+            .eq("handle", handle)
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            row = existing.data[0]
+            patch: dict[str, Any] = {}
+            for key, value in profile.items():
+                if key not in _CREATOR_UPDATE_FIELDS:
+                    continue
+                current = row.get(key)
+                if current in (None, "", [], {}):
+                    patch[key] = value
+                elif key == "social_links" and isinstance(current, dict) and isinstance(value, dict):
+                    merged = dict(current)
+                    changed = False
+                    for link_key, link_val in value.items():
+                        if link_val and not merged.get(link_key):
+                            merged[link_key] = link_val
+                            changed = True
+                    if changed:
+                        patch[key] = merged
+            if not (row.get("display_name") or "").strip() and display_name:
+                patch["display_name"] = display_name
+            if patch:
+                get_supabase().table("creators").update(patch).eq("id", row["id"]).execute()
+            continue
+
+        create_creator(
+            platform="tiktok",
+            handle=handle,
+            display_name=display_name,
+            profile=profile,
+        )
+
+
+def link_coaching_coaches_to_creators() -> None:
+    """Match ``coaching_coaches`` rows to ``creators`` by handle; set creator_id."""
+    try:
+        supa = get_supabase()
+        creators = supa.table("creators").select("id, handle, platform").execute().data or []
+        by_handle: dict[str, str] = {}
+        for row in creators:
+            handle = normalize_handle(str(row.get("handle") or ""))
+            if handle and row.get("id"):
+                by_handle[handle] = str(row["id"])
+
+        coaches = (
+            supa.table("coaching_coaches")
+            .select("id, handle, creator_id")
+            .execute()
+            .data
+            or []
+        )
+        for coach in coaches:
+            coach_id = coach.get("id")
+            handle = normalize_handle(str(coach.get("handle") or ""))
+            creator_id = by_handle.get(handle)
+            if not coach_id or not creator_id:
+                continue
+            if coach.get("creator_id") == creator_id:
+                continue
+            supa.table("coaching_coaches").update({"creator_id": creator_id}).eq(
+                "id", coach_id
+            ).execute()
+    except Exception as exc:
+        _log.info("link_coaching_coaches_to_creators skipped: %s", exc)
+
+
+def resolve_creator_for_coach(coach: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Find the linked ``creators`` row for a coaching dashboard coach."""
+    from app.services import corpus_db
+
+    ensure_launch_creators()
+    link_coaching_coaches_to_creators()
+
+    creator_id = coach.get("creator_id")
+    if creator_id:
+        return corpus_db.get_creator_by_id(str(creator_id))
+
+    handle = normalize_handle(str(coach.get("handle") or ""))
+    if not handle:
+        return None
+
+    for platform in ("tiktok", "instagram"):
+        creator = corpus_db.get_creator_by_handle(platform, handle)
+        if creator:
+            coach_id = coach.get("id")
+            if coach_id:
+                try:
+                    get_supabase().table("coaching_coaches").update(
+                        {"creator_id": creator["id"]}
+                    ).eq("id", coach_id).execute()
+                except Exception:
+                    pass
+            return creator
+    return None
+
+
 def list_creators_with_counts() -> list[dict[str, Any]]:
     """
     Return every creator plus a count of their library workouts by approval
@@ -106,6 +222,8 @@ def list_creators_with_counts() -> list[dict[str, Any]]:
     creator volume is small.
     """
     supa = get_supabase()
+    ensure_launch_creators()
+    link_coaching_coaches_to_creators()
     creators = supa.table("creators").select("*").order("handle", desc=False).execute()
     workouts = (
         supa.table("library_workouts")
@@ -555,6 +673,8 @@ def list_approved_grouped_by_creator() -> list[dict[str, Any]]:
     creator are skipped. Thumbnails are signed on read. Creators ordered by
     handle; workouts newest-first within each creator.
     """
+    ensure_launch_creators()
+    link_coaching_coaches_to_creators()
     supa = get_supabase()
     rows = (
         supa.table("library_workouts")

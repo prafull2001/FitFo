@@ -18,6 +18,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -937,6 +938,7 @@ export function SavedWorkoutsScreen({
   assignedByCoachName = null,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -960,6 +962,7 @@ export function SavedWorkoutsScreen({
   }, []);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const hubBottomPanelMinHeight = Math.round(Math.max(280, screenHeight * 0.38));
+  const hubBottomInset = tabBarScrollPad + Math.max(insets.bottom, 8);
   const calendarStripRef = useRef<ScrollView>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 
@@ -1129,11 +1132,6 @@ export function SavedWorkoutsScreen({
     !activeWorkout &&
     isCoachingProgramWorkout(todayScheduledWorkout!);
 
-  const hubBottomGradientColors =
-    theme.mode === "dark"
-      ? (["#2A1810", "#141010", theme.colors.background, theme.colors.background] as const)
-      : (["#EDE8FF", "#F0EEFF", theme.colors.background, theme.colors.background] as const);
-
   return (
     <ScrollView
       refreshControl={
@@ -1151,7 +1149,9 @@ export function SavedWorkoutsScreen({
       contentContainerStyle={[
         styles.content,
         styles.hubScrollContent,
-        { paddingBottom: tabBarScrollPad },
+        showHubBottomPanel
+          ? { minHeight: screenHeight, paddingBottom: 0 }
+          : { paddingBottom: tabBarScrollPad },
       ]}
       showsVerticalScrollIndicator={false}
     >
@@ -1358,14 +1358,13 @@ export function SavedWorkoutsScreen({
       </View>
 
       {showHubBottomPanel ? (
-        <LinearGradient
-          colors={hubBottomGradientColors}
-          end={{ x: 0.5, y: 1 }}
-          locations={[0, 0.22, 0.55, 1]}
-          start={{ x: 0.5, y: 0 }}
+        <View
           style={[
             styles.hubBottomPanel,
-            { minHeight: hubBottomPanelMinHeight, paddingBottom: 24 },
+            {
+              minHeight: hubBottomPanelMinHeight,
+              paddingBottom: hubBottomInset,
+            },
           ]}
         >
           <View style={styles.hubBottomPanelInner}>
@@ -1473,8 +1472,9 @@ export function SavedWorkoutsScreen({
               </View>
             ) : null}
           </View>
-        </LinearGradient>
+        </View>
       ) : null}
+      {showHubBottomPanel ? <View style={styles.hubBottomSurfaceBleed} /> : null}
     </ScrollView>
   );
 }
@@ -1880,13 +1880,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexShrink: 0,
     },
     hubBottomPanel: {
-      flexGrow: 1,
+      flexGrow: 0,
+      flexShrink: 0,
+      alignSelf: "stretch",
       marginHorizontal: -20,
       paddingTop: 22,
       paddingHorizontal: 20,
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
       overflow: "hidden",
+      backgroundColor: theme.colors.surface,
       ...Platform.select({
         ios: {
           shadowColor: "#000",
@@ -1901,6 +1904,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubBottomPanelInner: {
       gap: 14,
+    },
+    hubBottomSurfaceBleed: {
+      flexGrow: 1,
+      alignSelf: "stretch",
+      marginHorizontal: -20,
+      marginTop: -1,
+      backgroundColor: theme.colors.surface,
     },
     hubAssignedByLabel: {
       color: theme.colors.textMuted,

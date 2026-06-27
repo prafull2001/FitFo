@@ -75,6 +75,7 @@ import {
   type CoachProfile,
   type CohortClient,
   type CohortLead,
+  type LinkedCreatorProfile,
   type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
@@ -609,6 +610,7 @@ export function CoachDashboard() {
               <div className="space-y-4">
                 <CoachSettingsPanel
                   coach={overview.coach}
+                  creator={overview.creator}
                   clientCount={overview.clients.length}
                   activeCount={stats?.active_clients ?? 0}
                   onSaved={(updated) =>
@@ -2232,7 +2234,7 @@ function CoachCallsPanel({
   useEffect(() => {
     let cancelled = false;
     void fetchCoachProfile()
-      .then((p) => {
+      .then(({ coach: p }) => {
         if (cancelled) return;
         setEnabled(!!p.calls_enabled);
         setBookingUrl(p.calls_booking_url ?? "");
@@ -2388,26 +2390,51 @@ type CoachSettingsCoach = {
 
 type CoachSettingsPanelProps = {
   coach: CoachSettingsCoach;
+  creator?: LinkedCreatorProfile | null;
   clientCount: number;
   activeCount: number;
   onSaved: (updated: CoachProfile) => void;
 };
 
+function applyCreatorFallbacks(
+  coach: CoachSettingsCoach,
+  creator: LinkedCreatorProfile | null | undefined,
+): {
+  name: string;
+  brandName: string;
+  handle: string;
+  bio: string;
+  pitch: string;
+  photoUrl: string | null;
+} {
+  return {
+    name: coachField(coach.name) || coachField(creator?.display_name) || "",
+    brandName: coachField(coach.brand_name) || coachField(creator?.display_name) || "",
+    handle:
+      coachField(coach.handle).replace(/^@/, "") ||
+      coachField(creator?.handle).replace(/^@/, "") ||
+      "",
+    bio: coachField(coach.bio) || coachField(creator?.bio) || "",
+    pitch: coachField(coach.pitch) || coachField(creator?.tagline) || "",
+    photoUrl: coachField(coach.photo_url) || coachField(creator?.avatar_url) || null,
+  };
+}
+
 function CoachSettingsPanel({
   coach,
+  creator = null,
   clientCount,
   activeCount,
   onSaved,
 }: CoachSettingsPanelProps) {
-  const [name, setName] = useState(coachField(coach.name));
-  const [brandName, setBrandName] = useState(coachField(coach.brand_name));
-  const [handle, setHandle] = useState(coachField(coach.handle).replace(/^@/, ""));
+  const fallbacks = applyCreatorFallbacks(coach, creator);
+  const [name, setName] = useState(fallbacks.name);
+  const [brandName, setBrandName] = useState(fallbacks.brandName);
+  const [handle, setHandle] = useState(fallbacks.handle);
   const [email, setEmail] = useState(coachField(coach.email));
-  const [bio, setBio] = useState(coachField(coach.bio));
-  const [pitch, setPitch] = useState(coachField(coach.pitch));
-  const [photoUrl, setPhotoUrl] = useState<string | null>(
-    coachField(coach.photo_url) || null,
-  );
+  const [bio, setBio] = useState(fallbacks.bio);
+  const [pitch, setPitch] = useState(fallbacks.pitch);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(fallbacks.photoUrl);
   const [onboarding, setOnboarding] = useState<CoachOnboardingData | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -2529,6 +2556,11 @@ function CoachSettingsPanel({
           <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
           <p className="mt-1 text-sm text-text-muted">
             This is how you show up to clients in the app.
+            {creator ? (
+              <span className="mt-1 block text-text-secondary">
+                Prefilled from your FitFo creator profile (@{creator.handle ?? "creator"}).
+              </span>
+            ) : null}
           </p>
 
           <label className="mt-5 block text-xs font-medium text-text-secondary">

@@ -29,7 +29,7 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field
 
-from app.services import creator_library, creator_library_db, job_queue
+from app.services import corpus_db, creator_library, creator_library_db, job_queue
 
 
 def _use_celery() -> bool:
@@ -140,8 +140,19 @@ class BulkReviewResponse(BaseModel):
 
 
 @router.get("/creators", dependencies=[Depends(_admin_enabled)])
-async def list_creators() -> dict[str, Any]:
-    return {"items": creator_library_db.list_creators_with_counts()}
+async def list_creators(background_tasks: BackgroundTasks) -> dict[str, Any]:
+    items = creator_library_db.list_creators_with_counts()
+    background_tasks.add_task(_enrich_sparse_launch_creators_bg)
+    return {"items": items}
+
+
+async def _enrich_sparse_launch_creators_bg() -> None:
+    from app.services import creator_profile_enrich
+
+    try:
+        await creator_profile_enrich.enrich_sparse_launch_creators()
+    except Exception:
+        _log.exception("background creator profile enrich failed")
 
 
 @router.post("/creators", dependencies=[Depends(_admin_enabled)])
@@ -189,6 +200,26 @@ async def delete_creator(creator_id: str) -> None:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return None
+
+
+@router.post(
+    "/creators/{creator_id}/fetch-profile",
+    dependencies=[Depends(_admin_enabled)],
+)
+async def fetch_creator_profile(creator_id: str) -> dict[str, Any]:
+    """Best-effort TikTok/Instagram scrape into the creator row."""
+    from app.services import creator_profile_enrich
+
+    if not corpus_db.get_creator_by_id(creator_id):
+        raise HTTPException(status_code=404, detail="Creator not found.")
+    try:
+        return await creator_profile_enrich.enrich_creator_from_social(
+            creator_id, force=True
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Profile fetch failed: {exc}"
+        ) from exc
 
 
 @router.post("/creators/{creator_id}/avatar", dependencies=[Depends(_admin_enabled)])

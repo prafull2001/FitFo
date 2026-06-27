@@ -296,6 +296,8 @@ def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
 
 @router.get("/me")
 def get_me(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    from app.services import creator_library_db, creator_profile_enrich
+
     try:
         supa = get_coaching_supabase()
         try:
@@ -318,7 +320,12 @@ def get_me(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
             )
         if not res.data:
             raise HTTPException(status_code=404, detail="Coach not found.")
-        return {"coach": _coach_profile_out(res.data[0])}
+        row = res.data[0]
+        linked = creator_library_db.resolve_creator_for_coach(row)
+        return {
+            "coach": _coach_profile_out(row),
+            "creator": creator_profile_enrich.creator_public_shape(linked),
+        }
     except HTTPException:
         raise
     except SupabaseNotConfiguredError as exc:

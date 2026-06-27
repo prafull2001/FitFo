@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   DollarSign,
   Dumbbell,
+  Sparkles,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -27,6 +28,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Manage coaches and dashboard passwords.",
+  },
+  {
+    label: "Creators",
+    href: "/admin/creators",
+    icon: Sparkles,
+    description:
+      "Add coaches, run TikTok pipeline, edit profiles, and feed the mobile app.",
   },
   {
     label: "Payouts",
