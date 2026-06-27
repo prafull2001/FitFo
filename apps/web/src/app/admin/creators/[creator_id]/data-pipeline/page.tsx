@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { CreatorWorkspacePanel } from "@/components/admin/CreatorWorkspacePanel";
+import { Creator, LibraryApiError, listCreators } from "@/lib/library";
 import {
   ContentItem,
   GeneratedContent,
@@ -44,19 +46,28 @@ function StatCard({
   label,
   value,
   live,
+  tone = "default",
 }: {
   label: string;
   value: number | string;
   live?: boolean;
+  tone?: "default" | "warn" | "success";
 }) {
+  const toneClass =
+    tone === "warn"
+      ? "border-red-800/40 bg-red-950/10"
+      : tone === "success"
+        ? "border-emerald-800/40 bg-emerald-950/10"
+        : "border-border bg-surface-muted/40";
+
   return (
     <div
-      className={`rounded-2xl border bg-surface p-4 ${
-        live ? "border-primary/50 ring-1 ring-primary/20" : "border-border"
+      className={`rounded-xl border p-3 ${toneClass} ${
+        live ? "ring-1 ring-primary/30" : ""
       }`}
     >
-      <p className="text-2xl font-bold text-text-primary">{value}</p>
-      <p className="mt-1 text-xs uppercase tracking-wide text-text-muted">
+      <p className="text-xl font-bold tabular-nums text-text-primary">{value}</p>
+      <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-muted">
         {label}
         {live ? " · live" : ""}
       </p>
@@ -145,6 +156,7 @@ export default function DataPipelinePage() {
   const creatorId = params?.creator_id;
 
   const [summary, setSummary] = useState<PipelineSummary | null>(null);
+  const [creator, setCreator] = useState<Creator | null>(null);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [generated, setGenerated] = useState<GeneratedContent[]>([]);
   const [tab, setTab] = useState<Tab>("videos");
@@ -169,6 +181,16 @@ export default function DataPipelinePage() {
   const errMsg = (exc: unknown) =>
     exc instanceof PipelineApiError ? exc.message : String(exc);
 
+  const refreshCreator = useCallback(async () => {
+    if (!creatorId) return;
+    try {
+      const result = await listCreators();
+      setCreator(result.items.find((c) => c.id === creatorId) ?? null);
+    } catch (exc) {
+      if (exc instanceof LibraryApiError) setError(exc.message);
+    }
+  }, [creatorId]);
+
   const refreshQuiet = useCallback(async () => {
     if (!creatorId) return;
     try {
@@ -191,11 +213,11 @@ export default function DataPipelinePage() {
     setLoading(true);
     setError(null);
     try {
-      await refreshQuiet();
+      await Promise.all([refreshQuiet(), refreshCreator()]);
     } finally {
       setLoading(false);
     }
-  }, [creatorId, refreshQuiet]);
+  }, [creatorId, refreshQuiet, refreshCreator]);
 
   const refreshGenerated = useCallback(async () => {
     if (!creatorId) return;
@@ -211,6 +233,11 @@ export default function DataPipelinePage() {
     if (!ADMIN_ENABLED) return;
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!ADMIN_ENABLED || !creatorId) return;
+    void refreshCreator();
+  }, [creatorId, refreshCreator]);
 
   useEffect(() => {
     if (tab === "generated") void refreshGenerated();
@@ -362,9 +389,6 @@ export default function DataPipelinePage() {
     activeSyncRunId != null ||
     run?.status === "running" ||
     run?.status === "queued";
-  const creatorName =
-    summary?.creator.display_name ||
-    (summary?.creator.handle ? `@${summary.creator.handle}` : "Creator");
 
   const displayVideosFound = Math.max(
     summary?.videos_found ?? 0,
@@ -384,29 +408,9 @@ export default function DataPipelinePage() {
     <main className="mx-auto min-h-screen max-w-6xl px-6 py-10">
       <nav className="mb-4 text-sm">
         <Link href="/admin/creators" className="text-text-muted hover:text-text-primary">
-          ← Creators
+          ← All creators
         </Link>
       </nav>
-
-      {/* Header */}
-      <header className="mb-6">
-        <h1 className="font-display text-3xl font-bold">{creatorName}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-text-secondary">
-          <span>
-            TikTok source:{" "}
-            <span className="font-medium text-text-primary">
-              {summary?.source?.source_value || "Not set"}
-            </span>
-          </span>
-          <span>
-            Sync status:{" "}
-            <span className="font-medium text-text-primary">
-              {run?.status ?? "—"}
-            </span>
-          </span>
-          <span>Last sync: {fmtTime(summary?.source?.last_synced_at)}</span>
-        </div>
-      </header>
 
       {error && (
         <div className="mb-4 rounded-lg border border-red-700/60 bg-red-950/40 p-3 text-sm text-red-300">
@@ -414,88 +418,139 @@ export default function DataPipelinePage() {
         </div>
       )}
 
-      {/* TikTok handle editor */}
+      {creator ? (
+        <div className="mb-6">
+          <CreatorWorkspacePanel
+            creator={creator}
+            onUpdated={() => void refreshCreator()}
+          />
+        </div>
+      ) : null}
+
+      {/* Pipeline workspace — handle, stats, and sync actions in one card */}
       <section className="mb-6 rounded-2xl border border-border bg-surface p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
-            TikTok handle
-            <input
-              className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright disabled:opacity-60"
-              value={handleInput}
-              onChange={(e) => {
-                setHandleInput(e.target.value);
-                setEditingHandle(true);
-              }}
-              placeholder="@jessefitness"
-              disabled={savingHandle}
-            />
-          </label>
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="font-display text-2xl font-bold text-text-primary">
+              Data pipeline
+            </h1>
+            <p className="mt-1 text-sm text-text-secondary">
+              TikTok source:{" "}
+              <span className="font-medium text-text-primary">
+                {summary?.source?.source_value || "Not set"}
+              </span>
+              {" · "}
+              Last sync: {fmtTime(summary?.source?.last_synced_at)}
+              {run?.status ? (
+                <>
+                  {" · "}
+                  Status:{" "}
+                  <span className="font-medium text-text-primary">{run.status}</span>
+                </>
+              ) : null}
+            </p>
+          </div>
           <button
-            onClick={saveHandle}
-            disabled={savingHandle || !handleInput.trim()}
-            className="cta-lift rounded-lg bg-primary px-4 py-2 font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
           >
-            {savingHandle ? "Saving…" : hasSource ? "Update handle" : "Add handle"}
+            {loading ? "Loading…" : "Refresh"}
           </button>
         </div>
-      </section>
 
-      {/* Stat cards */}
-      <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <StatCard
-          label="Videos found"
-          value={displayVideosFound}
-          live={syncLive && displayVideosFound > 0}
-        />
-        <StatCard
-          label="New"
-          value={displayNew}
-          live={syncLive && displayNew > 0}
-        />
-        <StatCard
-          label="Processing"
-          value={displayProcessing}
-          live={displayProcessing > 0}
-        />
-        <StatCard
-          label="Failed"
-          value={displayFailed}
-          live={syncLive && displayFailed > 0}
-        />
-        <StatCard label="Needs review" value={summary?.needs_review ?? 0} />
-        <StatCard label="Generated" value={summary?.generated_content ?? 0} />
-      </section>
+        <div className="mb-5 border-t border-border-soft pt-5">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            TikTok source
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
+              Handle
+              <input
+                className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright disabled:opacity-60"
+                value={handleInput}
+                onChange={(e) => {
+                  setHandleInput(e.target.value);
+                  setEditingHandle(true);
+                }}
+                placeholder="@jessefitness"
+                disabled={savingHandle}
+              />
+            </label>
+            <button
+              onClick={saveHandle}
+              disabled={savingHandle || !handleInput.trim()}
+              className="cta-lift rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {savingHandle ? "Saving…" : hasSource ? "Update handle" : "Add handle"}
+            </button>
+          </div>
+        </div>
 
-      {/* Action buttons */}
-      <section className="mb-6 flex flex-wrap gap-2">
-        <button
-          onClick={() => runSync("recent", 30)}
-          disabled={!hasSource || syncing}
-          className="cta-lift rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {syncing ? "Syncing…" : "Sync Recent 30"}
-        </button>
-        <button
-          onClick={() => runSync("backfill", 200)}
-          disabled={!hasSource || syncing}
-          className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          Backfill 200
-        </button>
-        <button
-          onClick={retryFailed}
-          disabled={(summary?.failed ?? 0) === 0}
-          className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          Retry Failed
-        </button>
-        <button
-          onClick={() => refresh()}
-          disabled={loading}
-          className="ml-auto rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          {loading ? "Loading…" : "Refresh"}
-        </button>
+        <div className="mb-5 border-t border-border-soft pt-5">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Pipeline stats
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <StatCard
+              label="Videos found"
+              value={displayVideosFound}
+              live={syncLive && displayVideosFound > 0}
+            />
+            <StatCard label="New" value={displayNew} live={syncLive && displayNew > 0} />
+            <StatCard
+              label="Processing"
+              value={displayProcessing}
+              live={displayProcessing > 0}
+            />
+            <StatCard
+              label="Failed"
+              value={displayFailed}
+              live={syncLive && displayFailed > 0}
+              tone={displayFailed > 0 ? "warn" : "default"}
+            />
+            <StatCard label="Needs review" value={summary?.needs_review ?? 0} />
+            <StatCard
+              label="Generated"
+              value={summary?.generated_content ?? 0}
+              tone={(summary?.generated_content ?? 0) > 0 ? "success" : "default"}
+            />
+          </div>
+        </div>
+
+        <div className="border-t border-border-soft pt-5">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Sync &amp; processing
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => runSync("recent", 30)}
+              disabled={!hasSource || syncing}
+              className="cta-lift rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {syncing ? "Syncing…" : "Sync recent 30"}
+            </button>
+            <button
+              onClick={() => runSync("backfill", 200)}
+              disabled={!hasSource || syncing}
+              className="rounded-lg border border-border bg-surface-muted px-4 py-2 text-sm text-text-primary hover:border-text-muted disabled:opacity-50"
+            >
+              Backfill 200
+            </button>
+            <button
+              onClick={retryFailed}
+              disabled={(summary?.failed ?? 0) === 0}
+              className="rounded-lg border border-amber-800/50 bg-amber-950/20 px-4 py-2 text-sm text-amber-200 hover:bg-amber-950/40 disabled:opacity-50"
+            >
+              Retry failed
+            </button>
+          </div>
+          {!hasSource ? (
+            <p className="mt-2 text-xs text-text-muted">
+              Add a TikTok handle above before running a sync.
+            </p>
+          ) : null}
+        </div>
       </section>
 
       {/* Live sync panel */}
