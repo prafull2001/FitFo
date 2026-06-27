@@ -140,6 +140,14 @@ def ensure_launch_creators() -> None:
                         patch[key] = merged
             if not (row.get("display_name") or "").strip() and display_name:
                 patch["display_name"] = display_name
+            seed_avatar = profile.get("avatar_url")
+            current_avatar = (row.get("avatar_url") or "").strip()
+            stale_avatars = {
+                "/assets/team/jacob.jpg",
+                "/assets/team/nuno.png",
+            }
+            if seed_avatar and current_avatar in stale_avatars:
+                patch["avatar_url"] = seed_avatar
             if patch:
                 get_supabase().table("creators").update(patch).eq("id", row["id"]).execute()
             continue
