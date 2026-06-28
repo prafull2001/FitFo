@@ -6888,13 +6888,18 @@ export default function App() {
     ["saved", "coaching", "profile"].includes(activeTab);
 
   const tabSwipeGesture = useMemo(() => {
+    // runOnJS(true): callbacks call React setState, which must run on the JS
+    // thread. Without this, gesture-handler runs them on the UI thread (default
+    // when Reanimated is installed) and the app crashes on swipe.
     const flingLeft = Gesture.Fling()
       .direction(Directions.LEFT)
       .enabled(tabSwipeEnabled)
+      .runOnJS(true)
       .onEnd(() => goToAdjacentTab(1));
     const flingRight = Gesture.Fling()
       .direction(Directions.RIGHT)
       .enabled(tabSwipeEnabled)
+      .runOnJS(true)
       .onEnd(() => goToAdjacentTab(-1));
     return Gesture.Race(flingLeft, flingRight);
   }, [goToAdjacentTab, tabSwipeEnabled]);
