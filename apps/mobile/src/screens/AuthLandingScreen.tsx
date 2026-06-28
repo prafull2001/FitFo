@@ -986,8 +986,8 @@ export function AuthLandingScreen({
             style={styles.authSlideScroll}
             contentContainerStyle={[
               styles.authSlideScrollContent,
-              Platform.OS === "android"
-                ? { paddingBottom: 36 + insets.bottom }
+              Platform.OS === "android" || insets.bottom > 0
+                ? { paddingBottom: 36 + insets.bottom + 10 }
                 : null,
             ]}
           >
