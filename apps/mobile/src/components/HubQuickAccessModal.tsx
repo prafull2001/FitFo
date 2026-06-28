@@ -1,5 +1,6 @@
-import { Modal, Platform, Pressable, StyleSheet, View, type ReactNode } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import type { ReactNode } from "react";
 
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -111,7 +112,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.52)",
   },
   androidSheet: {
-    maxHeight: "92%",
+    height: "92%",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: StyleSheet.hairlineWidth,
