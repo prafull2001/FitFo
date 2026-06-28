@@ -693,7 +693,7 @@ export function AuthLandingScreen({
             style={[
               styles.welcome,
               Platform.OS === "android"
-                ? { paddingBottom: 20 + insets.bottom }
+                ? { paddingBottom: 24 + Math.max(insets.bottom, 24) }
                 : null,
             ]}
           >
