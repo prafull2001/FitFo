@@ -5,12 +5,14 @@ import {
   useState,
 } from "react";
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import Body, {
@@ -153,6 +155,8 @@ export function WorkoutPreviewScreen({
 }: WorkoutPreviewScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const accent = theme.colors.primary;
   const beginMeasureRef = useRef<View | null>(null);
   const { width: screenWidth } = useWindowDimensions();
@@ -286,7 +290,12 @@ export function WorkoutPreviewScreen({
   return (
     <View style={styles.screen}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          androidBottomInset > 0
+            ? { paddingBottom: 120 + androidBottomInset }
+            : null,
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.heroBlock}>
@@ -417,7 +426,14 @@ export function WorkoutPreviewScreen({
         themeMode={themeMode}
       />
 
-      <View style={styles.footer}>
+      <View
+        style={[
+          styles.footer,
+          androidBottomInset > 0
+            ? { paddingBottom: 12 + androidBottomInset }
+            : null,
+        ]}
+      >
         <View style={styles.footerRow}>
           <Pressable
             accessibilityRole="button"

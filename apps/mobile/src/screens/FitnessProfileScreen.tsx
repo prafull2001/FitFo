@@ -12,6 +12,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -296,6 +297,8 @@ export function FitnessProfileScreen({
 }: FitnessProfileScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const basePayload = useMemo(
     () => buildPayloadFromOnboarding(profile.onboarding),
     [profile.onboarding],
@@ -557,7 +560,7 @@ export function FitnessProfileScreen({
           <ScrollView
             contentContainerStyle={[
               styles.editorContent,
-              { paddingBottom: 132 },
+              { paddingBottom: 132 + androidBottomInset },
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -589,7 +592,14 @@ export function FitnessProfileScreen({
             {renderEditorBody(editingField)}
           </ScrollView>
 
-          <View style={styles.footer}>
+          <View
+            style={[
+              styles.footer,
+              androidBottomInset > 0
+                ? { paddingBottom: 20 + androidBottomInset }
+                : null,
+            ]}
+          >
             <Pressable
               disabled={!canSaveCurrentField || isSaving}
               onPress={() => {
@@ -626,7 +636,7 @@ export function FitnessProfileScreen({
     <ScrollView
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: 36 },
+        { paddingBottom: 36 + androidBottomInset },
       ]}
       showsVerticalScrollIndicator={false}
       style={styles.container}

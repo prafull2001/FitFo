@@ -19,6 +19,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -543,6 +544,8 @@ export function VoiceWorkoutButton({
   }, [clearSuccessTimer, isPaused, recorder, recorderState.isRecording]);
 
   const styles = useMemo(() => makeStyles(theme), [theme]);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const renderSheetBody = () => {
     if (phase === "uploading") {
@@ -837,7 +840,14 @@ export function VoiceWorkoutButton({
         presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
         visible={sheetVisible}
       >
-        <View style={styles.sheetShell}>
+        <View
+          style={[
+            styles.sheetShell,
+            androidBottomInset > 0
+              ? { paddingBottom: 28 + androidBottomInset }
+              : null,
+          ]}
+        >
           <View style={styles.handle} />
           {renderSheetBody()}
         </View>

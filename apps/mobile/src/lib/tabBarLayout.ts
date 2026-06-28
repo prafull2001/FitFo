@@ -1,4 +1,4 @@
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
@@ -16,5 +16,9 @@ export function useTabBarScrollPadding(): number {
   } else if (shortest > 420) {
     pad = 130;
   }
-  return pad + Math.max(insets.bottom, 8);
+  // Android's floating nav pill + system gesture/nav bar sit a touch higher than
+  // on iOS, so content needs a little extra clearance to fully scroll above it.
+  // (End padding only — content still slides under the blurred pill while scrolling.)
+  const platformExtra = Platform.OS === "android" ? 28 : 0;
+  return pad + platformExtra + Math.max(insets.bottom, 8);
 }

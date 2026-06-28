@@ -11,6 +11,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -53,6 +54,8 @@ export function SignUpScreen({
   const [agreed, setAgreed] = useState(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const canSubmit = fullName.trim() && phoneNumber.trim() && agreed && !isSubmitting;
 
   useEffect(() => {
@@ -77,7 +80,12 @@ export function SignUpScreen({
     >
       <ScrollView
         bounces={false}
-        contentContainerStyle={styles.shell}
+        contentContainerStyle={[
+          styles.shell,
+          androidBottomInset > 0
+            ? { paddingBottom: 24 + androidBottomInset }
+            : null,
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >

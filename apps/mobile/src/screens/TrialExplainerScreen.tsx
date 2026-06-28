@@ -3,11 +3,13 @@ import {
   useRef } from "react";
 import { Image,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -64,6 +66,8 @@ export function TrialExplainerScreen({
   const tracked = useRef(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   useEffect(() => {
     if (tracked.current) {
@@ -76,7 +80,12 @@ export function TrialExplainerScreen({
   return (
     <ScrollView
       bounces={false}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[
+        styles.container,
+        androidBottomInset > 0
+          ? { paddingBottom: 32 + androidBottomInset }
+          : null,
+      ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       style={styles.scrollRoot}

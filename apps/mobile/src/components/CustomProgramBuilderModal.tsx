@@ -12,6 +12,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -179,6 +180,7 @@ export function CustomProgramBuilderModal({
 }: CustomProgramBuilderModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
   const minimumDurationWeeks =
     generationMode === "update"
       ? getProgramCurrentWeek(initialProgram)
@@ -816,7 +818,14 @@ export function CustomProgramBuilderModal({
         </ScrollView>
 
         {step !== "complete" ? (
-          <View style={styles.footer}>
+          <View
+            style={[
+              styles.footer,
+              Platform.OS === "android"
+                ? { paddingBottom: 20 + insets.bottom }
+                : null,
+            ]}
+          >
             <Pressable
               disabled={isSubmitting}
               onPress={goNext}

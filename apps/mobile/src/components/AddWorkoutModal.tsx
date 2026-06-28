@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -475,6 +476,12 @@ export function AddWorkoutModal({
               styles.cardContent,
               isCompactPhone ? styles.cardContentCompact : null,
               isCompiling ? styles.cardContentCompiling : null,
+              // Android-only: lift all interactive content above the system
+              // navigation bar; the added space below is dead scroll area with
+              // nothing to tap. (iOS layout unchanged.)
+              Platform.OS === "android"
+                ? { paddingBottom: (isCompactPhone ? 40 : 48) + insets.bottom }
+                : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled

@@ -5,11 +5,13 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import {
   MANAGE_SUBSCRIPTIONS_PATH,
@@ -89,6 +91,8 @@ export function ViewPlansScreen({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [monthlyPrice, setMonthlyPrice] = useState<string | null>(null);
   const [yearlyPrice, setYearlyPrice] = useState<string | null>(null);
@@ -283,7 +287,12 @@ export function ViewPlansScreen({
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          androidBottomInset > 0
+            ? { paddingBottom: 36 + androidBottomInset }
+            : null,
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >

@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -48,6 +50,8 @@ export function WeeklyCheckInScreen({
 }: WeeklyCheckInScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [status, setStatus] = useState<WeeklyCheckInStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,7 +121,15 @@ export function WeeklyCheckInScreen({
   return (
     <View style={s.container}>
       <HubScreenHeader themeMode={themeMode} title="Weekly Check-In" onBack={onBack} />
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          s.content,
+          androidBottomInset > 0
+            ? { paddingBottom: 60 + androidBottomInset }
+            : null,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {loading ? (
           <View style={s.center}>
             <ActivityIndicator color={theme.colors.primary} />

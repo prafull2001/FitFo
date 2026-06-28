@@ -1,12 +1,14 @@
 import React, { useRef, useEffect } from "react";
 import {
   Modal,
+  Platform,
   View,
   Pressable,
   ScrollView,
   StyleSheet,
   Animated,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -31,6 +33,7 @@ export default function WorkoutEditSheet({
   onRemove,
   onSwap,
 }: WorkoutEditSheetProps) {
+  const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
 
   useEffect(() => {
@@ -119,7 +122,13 @@ export default function WorkoutEditSheet({
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Animated.View
-          style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
+          style={[
+            styles.sheet,
+            { transform: [{ translateY: slideAnim }] },
+            Platform.OS === "android"
+              ? { paddingBottom: 34 + insets.bottom }
+              : null,
+          ]}
         >
           <Pressable>
             <View style={styles.handle} />

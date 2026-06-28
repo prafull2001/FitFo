@@ -28,6 +28,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -283,6 +284,7 @@ export function AuthLandingScreen({
   themeMode = "dark",
 }: AuthLandingScreenProps) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
@@ -688,7 +690,12 @@ export function AuthLandingScreen({
         <View style={[styles.slide, { width }]}>
           <LinearGradient
             colors={colors.isDark ? ["#000000", "#070707", "#000000"] : [colors.background, colors.background]}
-            style={styles.welcome}
+            style={[
+              styles.welcome,
+              Platform.OS === "android"
+                ? { paddingBottom: 20 + insets.bottom }
+                : null,
+            ]}
           >
             <View style={styles.welcomeTopRow}>
               <Text translate={false} style={styles.welcomeEyebrow}>
@@ -977,7 +984,12 @@ export function AuthLandingScreen({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.authSlideScroll}
-            contentContainerStyle={styles.authSlideScrollContent}
+            contentContainerStyle={[
+              styles.authSlideScrollContent,
+              Platform.OS === "android"
+                ? { paddingBottom: 36 + insets.bottom }
+                : null,
+            ]}
           >
             <View style={styles.authSlideMain}>
               <Text style={styles.authTitle}>
@@ -1227,6 +1239,7 @@ function StepSlide({
   width: number;
 }) {
   const { colors, styles } = useAuthTheme();
+  const insets = useSafeAreaInsets();
   const { height: stepWindowHeight } = useWindowDimensions();
   const onboardingTight = stepWindowHeight < 720;
   const stepCode = String(index).padStart(2, "0");
@@ -1237,6 +1250,9 @@ function StepSlide({
           styles.stepSlide,
           compact && styles.stepSlideCompact,
           onboardingTight && styles.stepSlideTight,
+          Platform.OS === "android"
+            ? { paddingBottom: (onboardingTight ? 12 : 16) + insets.bottom }
+            : null,
         ]}
       >
         <View style={styles.progressShell}>

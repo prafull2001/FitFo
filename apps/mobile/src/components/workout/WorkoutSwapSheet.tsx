@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Modal,
+  Platform,
   View,
   Pressable,
   ScrollView,
   StyleSheet,
   Animated,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -35,6 +37,7 @@ export default function WorkoutSwapSheet({
   onSwap,
   onEdit,
 }: WorkoutSwapSheetProps) {
+  const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInput>(null);
@@ -79,7 +82,13 @@ export default function WorkoutSwapSheet({
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Animated.View
-          style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
+          style={[
+            styles.sheet,
+            { transform: [{ translateY: slideAnim }] },
+            Platform.OS === "android"
+              ? { paddingBottom: 34 + insets.bottom }
+              : null,
+          ]}
         >
           <Pressable>
             <View style={styles.handle} />

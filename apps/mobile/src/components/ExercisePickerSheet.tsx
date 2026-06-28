@@ -6,11 +6,13 @@ import {
 import {
   Animated,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -58,6 +60,7 @@ export function ExercisePickerSheet({
 }: ExercisePickerSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
 
   const [muscleFilter, setMuscleFilter] = useState<PickerMuscleFilter>("all");
@@ -144,7 +147,13 @@ export function ExercisePickerSheet({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Animated.View
-          style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
+          style={[
+            styles.sheet,
+            { transform: [{ translateY: slideAnim }] },
+            Platform.OS === "android"
+              ? { paddingBottom: 34 + insets.bottom }
+              : null,
+          ]}
         >
           <Pressable onPress={(event) => event.stopPropagation()}>
             <View style={styles.handle} />

@@ -3,10 +3,12 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -46,6 +48,7 @@ export function PostComposerModal({
 }: PostComposerModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
 
   const [photo, setPhoto] = useState<PickedPostPhoto | null>(null);
   const [isOpeningCamera, setIsOpeningCamera] = useState(false);
@@ -108,7 +111,14 @@ export function PostComposerModal({
           style={styles.backdrop}
         />
         <View style={styles.sheetWrap}>
-          <View style={styles.sheet}>
+          <View
+            style={[
+              styles.sheet,
+              Platform.OS === "android"
+                ? { paddingBottom: 32 + insets.bottom }
+                : null,
+            ]}
+          >
             <View style={styles.handle} />
             <View style={styles.headerRow}>
               <Pressable disabled={isSaving} hitSlop={8} onPress={onClose}>

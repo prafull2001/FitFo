@@ -9,11 +9,13 @@ import {
   Alert,
   Image,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -165,6 +167,8 @@ export function PaywallScreen({
   const tracked = useRef(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>("annual");
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
@@ -586,7 +590,12 @@ export function PaywallScreen({
 
   return (
     <ScrollView
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[
+        styles.scrollContent,
+        androidBottomInset > 0
+          ? { paddingBottom: 40 + androidBottomInset }
+          : null,
+      ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       style={styles.root}

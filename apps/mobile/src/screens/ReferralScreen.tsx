@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -29,6 +31,8 @@ export function ReferralScreen({
 }: ReferralScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [summary, setSummary] = useState<ReferralSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,7 +97,15 @@ export function ReferralScreen({
           </Pressable>
         </View>
       ) : summary ? (
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scroll,
+            androidBottomInset > 0
+              ? { paddingBottom: 48 + androidBottomInset }
+              : null,
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Hero */}
           <View style={styles.hero}>
             <View style={styles.heroBadge}>

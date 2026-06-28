@@ -2,11 +2,13 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Linking,
   Modal,
+  Platform,
   View,
   Pressable,
   StyleSheet,
   Animated,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../LocalizedText";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
@@ -58,6 +60,7 @@ export default function WorkoutOverviewSheet({
   onReorder,
   onRename,
 }: WorkoutOverviewSheetProps) {
+  const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const sourcePlatform = getImportSourcePlatform(sourceUrl);
@@ -337,7 +340,13 @@ export default function WorkoutOverviewSheet({
             style={styles.backdropPress}
           />
           <Animated.View
-            style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
+            style={[
+              styles.sheet,
+              { transform: [{ translateY: slideAnim }] },
+              Platform.OS === "android"
+                ? { paddingBottom: 34 + insets.bottom }
+                : null,
+            ]}
           >
             <View style={styles.handle} />
 

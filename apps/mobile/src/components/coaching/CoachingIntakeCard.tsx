@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -204,6 +205,7 @@ export function CoachingIntakeCard({
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
@@ -538,7 +540,14 @@ export function CoachingIntakeCard({
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
             </ScrollView>
 
-            <View style={styles.actions}>
+            <View
+              style={[
+                styles.actions,
+                Platform.OS === "android"
+                  ? { paddingBottom: 18 + insets.bottom }
+                  : null,
+              ]}
+            >
               {step > 0 ? (
                 <Pressable
                   accessibilityLabel="Previous intake step"

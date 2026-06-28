@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -58,6 +60,7 @@ export function ManageProMenuModal({
 }: ManageProMenuModalProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal
@@ -67,7 +70,15 @@ export function ManageProMenuModal({
       onRequestClose={onClose}
     >
       <Pressable accessibilityLabel="Dismiss" onPress={onClose} style={styles.backdrop}>
-        <Pressable onPress={(event) => event.stopPropagation()} style={styles.card}>
+        <Pressable
+          onPress={(event) => event.stopPropagation()}
+          style={[
+            styles.card,
+            Platform.OS === "android"
+              ? { paddingBottom: 22 + insets.bottom }
+              : null,
+          ]}
+        >
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>
               Manage Fitfo Pro

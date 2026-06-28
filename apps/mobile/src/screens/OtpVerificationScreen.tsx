@@ -14,6 +14,7 @@ import {
   TouchableWithoutFeedback,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons } from "@expo/vector-icons";
@@ -55,6 +56,7 @@ export function OtpVerificationScreen({
   const inputRef = useRef<TextInput | null>(null);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     setCode("");
@@ -86,7 +88,12 @@ export function OtpVerificationScreen({
     >
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <ScrollView
-          contentContainerStyle={styles.shell}
+          contentContainerStyle={[
+            styles.shell,
+            Platform.OS === "android"
+              ? { paddingBottom: 28 + insets.bottom }
+              : null,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           bounces={false}

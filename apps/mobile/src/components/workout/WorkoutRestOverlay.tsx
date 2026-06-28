@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
+  Platform,
   Pressable,
   StyleSheet,
   Image,
   Vibration,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../LocalizedText";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
@@ -47,6 +49,8 @@ export default function WorkoutRestOverlay({
   onCoach,
   onSwitchExercise,
 }: WorkoutRestOverlayProps) {
+  const insets = useSafeAreaInsets();
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const startedAtRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
 
@@ -106,7 +110,14 @@ export default function WorkoutRestOverlay({
   };
 
   return (
-    <View style={styles.overlay}>
+    <View
+      style={[
+        styles.overlay,
+        androidBottomInset > 0
+          ? { paddingBottom: 26 + androidBottomInset }
+          : null,
+      ]}
+    >
       {/* Header row */}
       <View style={styles.headerRow}>
         <View>
