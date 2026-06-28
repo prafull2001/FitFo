@@ -57,7 +57,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 60,
+      versionCode: 65,
       intentFilters: [
         {
           action: "VIEW",
