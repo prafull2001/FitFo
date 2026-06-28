@@ -22,7 +22,12 @@ import {
   SafeAreaView,
 } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
+import {
+  Directions,
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFonts } from "expo-font";
 import { PostHogProvider } from "posthog-react-native";
@@ -6826,6 +6831,74 @@ export default function App() {
   const hubQuickAccessBaseVisible =
     activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
 
+  // Switch to one of the three primary bottom-nav tabs, clearing any open
+  // subpage/modal state — shared by the BottomNav taps and the swipe gesture.
+  const handleSelectMainTab = useCallback((tab: AppTab) => {
+    setIsActiveWorkoutVisible(false);
+    setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
+    setWorkoutPreviewRoutine(null);
+    setWorkoutPreviewReplayRecord(null);
+    setIsFitnessProfileVisible(false);
+    setIsSettingsVisible(false);
+    setIsNotificationsVisible(false);
+    setIsProfileVisible(false);
+    setIsCustomProgramVisible(false);
+    setIsCustomProgramBuilderVisible(false);
+    setIsSavedLibraryVisible(false);
+    setHubSubpage(null);
+    setIsCoachingConnectionVisible(false);
+    setIsCoachHubVisible(false);
+    setActiveTab(tab);
+  }, []);
+
+  // Left/right swipe moves between the primary tabs in nav order (no wrap).
+  const goToAdjacentTab = useCallback(
+    (dir: 1 | -1) => {
+      const order: AppTab[] = ["saved", "coaching", "profile"];
+      const idx = order.indexOf(activeTab);
+      if (idx === -1) return;
+      const nextIdx = idx + dir;
+      if (nextIdx < 0 || nextIdx >= order.length) return;
+      handleSelectMainTab(order[nextIdx]);
+    },
+    [activeTab, handleSelectMainTab],
+  );
+
+  // Bottom nav (and therefore tab-swiping) is only available on the primary
+  // tab screens — not during a workout, modal, or subpage.
+  const isBottomNavVisible =
+    !isFitnessProfileVisible &&
+    !isSettingsVisible &&
+    !isNotificationsVisible &&
+    !isReferralsVisible &&
+    !isCustomProgramVisible &&
+    !isCustomProgramBuilderVisible &&
+    !isSavedLibraryVisible &&
+    !hubSubpage &&
+    activeTab !== "coach" &&
+    activeTab !== "logs" &&
+    !(activeSession && isActiveWorkoutVisible) &&
+    !workoutPreviewRoutine &&
+    !workoutCelebration &&
+    !coachingHubImmersive;
+
+  const tabSwipeEnabled =
+    isBottomNavVisible &&
+    ["saved", "coaching", "profile"].includes(activeTab);
+
+  const tabSwipeGesture = useMemo(() => {
+    const flingLeft = Gesture.Fling()
+      .direction(Directions.LEFT)
+      .enabled(tabSwipeEnabled)
+      .onEnd(() => goToAdjacentTab(1));
+    const flingRight = Gesture.Fling()
+      .direction(Directions.RIGHT)
+      .enabled(tabSwipeEnabled)
+      .onEnd(() => goToAdjacentTab(-1));
+    return Gesture.Race(flingLeft, flingRight);
+  }, [goToAdjacentTab, tabSwipeEnabled]);
+
   return (
     <RootErrorBoundary>
     <LocalizationProvider>
@@ -7005,6 +7078,7 @@ export default function App() {
             )
           ) : (
             <>
+              <GestureDetector gesture={tabSwipeGesture}>
               <View style={styles.screenArea}>
                 {renderAuthenticatedScreen()}
                 {workoutCelebration ? (
@@ -7082,40 +7156,11 @@ export default function App() {
                   }
                 />
               </View>
-              {!isFitnessProfileVisible &&
-              !isSettingsVisible &&
-              !isNotificationsVisible &&
-              !isReferralsVisible &&
-              !isCustomProgramVisible &&
-              !isCustomProgramBuilderVisible &&
-              !isSavedLibraryVisible &&
-              !hubSubpage &&
-              activeTab !== "coach" &&
-              activeTab !== "logs" &&
-              !(activeSession && isActiveWorkoutVisible) &&
-              !workoutPreviewRoutine &&
-              !workoutCelebration &&
-              !coachingHubImmersive ? (
+              </GestureDetector>
+              {isBottomNavVisible ? (
                 <BottomNav
                   activeTab={activeTab}
-                  onChangeTab={(tab) => {
-                    setIsActiveWorkoutVisible(false);
-                    setSelectedCompletedWorkout(null);
-    setWorkoutCelebration(null);
-                    setWorkoutPreviewRoutine(null);
-                    setWorkoutPreviewReplayRecord(null);
-                    setIsFitnessProfileVisible(false);
-                    setIsSettingsVisible(false);
-                    setIsNotificationsVisible(false);
-                    setIsProfileVisible(false);
-                    setIsCustomProgramVisible(false);
-                    setIsCustomProgramBuilderVisible(false);
-                    setIsSavedLibraryVisible(false);
-                    setHubSubpage(null);
-                    setIsCoachingConnectionVisible(false);
-                    setIsCoachHubVisible(false);
-                    setActiveTab(tab);
-                  }}
+                  onChangeTab={handleSelectMainTab}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);
                     setIsSettingsVisible(false);
@@ -7430,7 +7475,7 @@ export default function App() {
           <RecoveryMapScreen
             completedWorkouts={completedWorkouts}
             onBack={() => setHubSubpage(null)}
-            onBuildCustomProgram={handleOpenCustomProgramBuilder}
+            onBuildCustomProgram={handleBuildCustomProgram}
             onOpenWorkouts={() => setHubSubpage(null)}
             onStartWorkout={handleOpenAddWorkout}
             profile={currentUser}
