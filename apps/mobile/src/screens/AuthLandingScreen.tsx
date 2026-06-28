@@ -693,7 +693,7 @@ export function AuthLandingScreen({
             style={[
               styles.welcome,
               Platform.OS === "android"
-                ? { paddingBottom: 24 + Math.max(insets.bottom, 24) }
+                ? { paddingBottom: 72 + Math.max(insets.bottom, 32) }
                 : null,
             ]}
           >
@@ -752,7 +752,7 @@ export function AuthLandingScreen({
                 >
                   Terms
                 </Text>
-                {" and "}
+                {" & "}
                 <Text
                   accessibilityRole="link"
                   onPress={() => void Linking.openURL(PRIVACY_URL)}
