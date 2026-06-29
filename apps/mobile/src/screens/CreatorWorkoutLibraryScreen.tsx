@@ -38,6 +38,9 @@ interface CreatorWorkoutLibraryScreenProps {
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
   userId?: string | null;
+  /** When true, primary CTA opens the member hub instead of checkout. */
+  isCommunityMember?: boolean;
+  onGoToCommunity?: () => void;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -61,6 +64,8 @@ export function CreatorWorkoutLibraryScreen({
   onOpenWorkout,
   onStartSession,
   themeMode = "dark",
+  isCommunityMember = false,
+  onGoToCommunity,
 }: CreatorWorkoutLibraryScreenProps) {
   const theme = getTheme(themeMode);
   const accent = creator.accent ?? theme.colors.primary;
@@ -119,6 +124,19 @@ export function CreatorWorkoutLibraryScreen({
       : creator.workouts[0]?.id ?? null;
     startWorkoutById(workoutId);
   }, [conversion.programOffers, creator, startWorkoutById]);
+
+  const coachFirstName = creator.name.trim().split(/\s+/)[0] || creator.name;
+  const primaryCtaLabel = isCommunityMember
+    ? `View ${coachFirstName}'s community`
+    : conversion.primaryCta;
+
+  const handlePrimaryPress = useCallback(() => {
+    if (isCommunityMember && onGoToCommunity) {
+      onGoToCommunity();
+      return;
+    }
+    handlePrimaryStart();
+  }, [handlePrimaryStart, isCommunityMember, onGoToCommunity]);
 
   return (
     <ScrollView
@@ -201,14 +219,14 @@ export function CreatorWorkoutLibraryScreen({
       <View style={styles.body}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={conversion.primaryCta}
-          onPress={handlePrimaryStart}
+          accessibilityLabel={primaryCtaLabel}
+          onPress={handlePrimaryPress}
           style={({ pressed }) => [
             styles.primaryCta,
             pressed ? styles.pressed : null,
           ]}
         >
-          <Text style={styles.primaryCtaText}>{conversion.primaryCta}</Text>
+          <Text style={styles.primaryCtaText}>{primaryCtaLabel}</Text>
         </Pressable>
 
         <View style={styles.actionRow}>

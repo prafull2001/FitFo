@@ -1,4 +1,5 @@
-import { Image, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -10,6 +11,7 @@ interface HubCoachHeaderProps {
   coach: CoachingHubCoach;
   themeMode: ThemeMode;
   statusLabel?: string;
+  onPress?: () => void;
 }
 
 function coachInitials(name: string | null | undefined): string {
@@ -20,13 +22,18 @@ function coachInitials(name: string | null | undefined): string {
   return (parts[0]?.slice(0, 2) ?? "CO").toUpperCase();
 }
 
-export function HubCoachHeader({ coach, themeMode, statusLabel = "Active" }: HubCoachHeaderProps) {
+export function HubCoachHeader({
+  coach,
+  themeMode,
+  statusLabel = "Active",
+  onPress,
+}: HubCoachHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const name = coach.name ?? "Your coach";
 
-  return (
-    <View style={s.row}>
+  const content = (
+    <>
       {coach.avatarUrl ? (
         <Image source={{ uri: coach.avatarUrl }} style={s.avatar} />
       ) : (
@@ -42,11 +49,31 @@ export function HubCoachHeader({ coach, themeMode, statusLabel = "Active" }: Hub
         </Text>
       </View>
 
-      <View style={s.statusPill}>
-        <View style={s.statusDot} />
-        <Text style={s.statusText}>{statusLabel}</Text>
+      <View style={s.trailing}>
+        <View style={s.statusPill}>
+          <View style={s.statusDot} />
+          <Text style={s.statusText}>{statusLabel}</Text>
+        </View>
+        {onPress ? (
+          <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+        ) : null}
       </View>
-    </View>
+    </>
+  );
+
+  if (!onPress) {
+    return <View style={[s.bubble, s.row]}>{content}</View>;
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View ${name}'s coaching profile`}
+      onPress={onPress}
+      style={({ pressed }) => [s.bubble, s.row, pressed ? s.pressed : null]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -54,11 +81,23 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    row: {
+    bubble: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
       marginBottom: COACHING_PAGE.headerBottom,
+      paddingVertical: 14,
+      paddingHorizontal: COACHING_PAGE.cardPad,
+      borderRadius: COACHING_PAGE.cardRadius,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      ...theme.shadows.card,
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
     },
     avatar: {
       width: 52,
@@ -93,10 +132,14 @@ function createStyles(mode: ThemeMode) {
     },
     name: {
       fontFamily: F.bold,
-      fontSize: 26,
-      lineHeight: 30,
-      letterSpacing: -0.6,
+      fontSize: 22,
+      lineHeight: 26,
+      letterSpacing: -0.5,
       color: c.textPrimary,
+    },
+    trailing: {
+      alignItems: "flex-end",
+      gap: 8,
     },
     statusPill: {
       flexDirection: "row",
@@ -118,5 +161,6 @@ function createStyles(mode: ThemeMode) {
       fontSize: 12,
       color: c.success,
     },
+    pressed: { opacity: 0.9 },
   });
 }
