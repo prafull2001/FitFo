@@ -22,7 +22,7 @@ export interface NavMenuLink {
 export function NavMenu({
   links,
   showAppStore = true,
-  brand = "Fitfo",
+  brand = "FitFo",
   triggerLabel = "Open menu",
 }: {
   links: readonly NavMenuLink[];
@@ -138,7 +138,7 @@ export function NavMenu({
                 className="group mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full border border-white/25 bg-transparent px-6 text-[15px] font-medium text-white transition-colors duration-200 hover:border-white/45 hover:bg-white/5"
               >
                 <AppleLogo className="h-[18px] w-[18px] shrink-0" />
-                Join Fitfo · App&nbsp;Store
+                Join FitFo · App&nbsp;Store
               </a>
             ) : null}
           </div>
