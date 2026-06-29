@@ -14,14 +14,27 @@ const MESSAGE_MAX = 1200;
 const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
 const SENDBLUE_NUMBER_E164 = "+18458665930";
 
+const COACHES = ["Jacob", "Nuno"] as const;
+
+/** Stable per-lead coach pick (Jacob or Nuno) so the text doesn't flip on re-render. */
+function coachForLead(phone: string | null, name: string | null): string {
+  const seed = `${phone || ""}${name || ""}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return COACHES[hash % COACHES.length];
+}
+
 /** Personalized opt-in text we drop into Messages for a single lead. */
-function optInMessage(name: string | null): string {
+function optInMessage(phone: string | null, name: string | null): string {
   const first = ((name || "").trim().split(/\s+/)[0] || "").trim();
   const hi = first ? `Hey ${first}` : "Hey";
+  const coach = coachForLead(phone, name);
   return (
-    `${hi} — Arjun from FitFo. You reserved a spot for the Jacob/Nuno launch. ` +
-    `We're setting up the first group now. Text FITFO to ${SENDBLUE_NUMBER_DISPLAY} ` +
-    `and we'll get you in.`
+    `${hi}, ${coach} from FitFo. You reserved a spot for our launch. ` +
+    `We're setting up the first group now. Great to have you here! ` +
+    `Text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll get you in.`
   );
 }
 
@@ -32,7 +45,7 @@ function optInMessage(name: string | null): string {
 function smsHref(phone: string | null, name: string | null): string | null {
   const to = (phone || "").replace(/[^\d+]/g, "");
   if (to.replace(/\D/g, "").length < 7) return null;
-  return `sms:${to}?&body=${encodeURIComponent(optInMessage(name))}`;
+  return `sms:${to}?&body=${encodeURIComponent(optInMessage(phone, name))}`;
 }
 
 interface PresaleLead {
