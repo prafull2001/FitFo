@@ -1,0 +1,80 @@
+# apps/api/tests/test_client_training_profile.py
+from __future__ import annotations
+
+import unittest
+
+from app.services import client_training_profile as ctp
+
+
+def _legacy_snapshot(**overrides):
+    snap = {
+        "intake": {
+            "primary_goal": "build_muscle",
+            "experience_level": "beginner",
+            "training_days": [0, 2, 4],
+            "time_per_session": 60,
+            "equipment": ["barbell", "dumbbells", "machines", "cables"],
+            "injuries": "overhead pressing bothers my left shoulder",
+            "extra": {},
+        },
+        "profile": {"age": 30, "height_inches": 70, "current_weight_lbs": 180,
+                     "days_per_week": 3, "experience_level": "beginner"},
+        "activity": {"completed_workouts_last_28_days": 8},
+        "lifts": [{"exercise_name": "Barbell Bench Press", "weight_lbs": 135, "reps": 8}],
+    }
+    snap["intake"].update(overrides.get("intake", {}))
+    return snap
+
+
+class ClientTrainingProfileTests(unittest.TestCase):
+    def test_builds_from_legacy_snapshot(self):
+        p = ctp.build_client_training_profile(_legacy_snapshot())
+        self.assertEqual(p.goal, "build_muscle")
+        self.assertEqual(p.days_per_week, 3)
+        self.assertEqual(p.available_days, (0, 2, 4))
+        self.assertEqual(p.session_length, "sixty_to_75")
+        self.assertIn("barbell", p.equipment)
+
+    def test_pain_flags_derived_from_injuries_text(self):
+        p = ctp.build_client_training_profile(_legacy_snapshot())
+        self.assertIn("shoulder", p.pain_flags)
+        self.assertNotIn("knee", p.pain_flags)
+        self.assertTrue(p.pain_notes)
+
+    def test_empty_intake_does_not_crash(self):
+        p = ctp.build_client_training_profile({})
+        self.assertTrue(p.goal)            # safe default
+        self.assertGreaterEqual(p.days_per_week, 1)
+        self.assertEqual(p.pain_flags, tuple())
+
+    def test_consistency_buckets(self):
+        p = ctp.build_client_training_profile(_legacy_snapshot(intake={}))
+        self.assertEqual(p.recent_consistency, "five_plus_per_week")
+        low = _legacy_snapshot()
+        low["activity"]["completed_workouts_last_28_days"] = 2
+        self.assertEqual(
+            ctp.build_client_training_profile(low).recent_consistency,
+            "inconsistent_restart",
+        )
+
+    def test_new_fields_from_extra(self):
+        snap = _legacy_snapshot()
+        snap["intake"]["extra"] = {
+            "weak_points": ["glutes", "arms"],
+            "avoid_exercises": ["overhead_press"],
+            "intensity_comfort": "trains_one_to_two_rir",
+            "nutrition_phase": "fat_loss_deficit",
+        }
+        p = ctp.build_client_training_profile(snap)
+        self.assertEqual(p.weak_points, ("glutes", "arms"))
+        self.assertIn("overhead_press", p.exercises_to_avoid)
+        self.assertEqual(p.intensity_comfort, "trains_one_to_two_rir")
+        self.assertEqual(p.nutrition_phase, "fat_loss_deficit")
+
+    def test_validate_returns_list(self):
+        p = ctp.build_client_training_profile(_legacy_snapshot())
+        self.assertIsInstance(ctp.validate_client_training_profile(p), list)
+
+
+if __name__ == "__main__":
+    unittest.main()

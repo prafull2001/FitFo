@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Optional
+
+# Canonical enum values (see spec). Inputs are normalized to these.
+_GOALS = {
+    "build_muscle", "lose_fat_keep_muscle", "recomp", "get_stronger",
+    "strength_and_size", "athletic_performance", "weak_point",
+    "limited_time", "home_training",
+}
+_GOAL_ALIASES = {
+    "muscle": "build_muscle", "build": "build_muscle", "hypertrophy": "build_muscle",
+    "fat_loss": "lose_fat_keep_muscle", "lose_fat": "lose_fat_keep_muscle", "cut": "lose_fat_keep_muscle",
+    "strength": "get_stronger", "recomposition": "recomp",
+}
+_EXPERIENCE_ALIASES = {
+    "beginner": "three_to_twelve_months", "new": "zero_to_three_months",
+    "intermediate": "one_to_three_years", "advanced": "three_plus_years",
+    "some experience": "one_to_three_years", "very experienced": "three_plus_years",
+    "new to training": "zero_to_three_months",
+}
+_EXPERIENCE_VALUES = {
+    "zero_to_three_months", "three_to_twelve_months", "one_to_three_years",
+    "three_plus_years", "returning_after_layoff",
+}
+PAIN_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "shoulder": ("shoulder", "rotator", "delt"),
+    "elbow": ("elbow", "tricep tendon"),
+    "wrist": ("wrist",),
+    "lower_back": ("lower back", "low back", "lumbar", "back pain", "herniat", "sciatic"),
+    "hip": ("hip",),
+    "knee": ("knee", "patella", "acl", "meniscus"),
+    "ankle": ("ankle", "achilles"),
+    "neck": ("neck", "cervical"),
+}
+
+
+@dataclass
+class ClientTrainingProfile:
+    goal: str = "build_muscle"
+    experience_level: str = "three_to_twelve_months"
+    days_per_week: int = 3
+    available_days: tuple[int, ...] = ()
+    session_length: str = "sixty_to_75"
+    equipment: tuple[str, ...] = ()
+    recent_consistency: str = "three_to_four_per_week"
+    weak_points: tuple[str, ...] = ()
+    pain_flags: tuple[str, ...] = ()
+    pain_notes: str = ""
+    exercises_to_avoid: tuple[str, ...] = ()
+    intensity_comfort: str = "can_push_with_guidance"
+    recovery: dict = field(default_factory=dict)
+    cardio_preference: str = "ten_k_steps_only"
+    current_steps: str = "unknown"
+    nutrition_phase: str = "not_sure"
+    tracking_willingness: tuple[str, ...] = ()
+    body_data: dict = field(default_factory=dict)
+    current_lifts: dict = field(default_factory=dict)
+    program_commitment: str = "ongoing_coaching"
+    sport_context: Optional[str] = None
+    needs_human_review: bool = False
+
+
+def _norm(v: object) -> str:
+    return str(v or "").strip().lower()
+
+
+def _normalize_goal(raw: object) -> str:
+    s = _norm(raw)
+    if s in _GOALS:
+        return s
+    return _GOAL_ALIASES.get(s, "build_muscle")
+
+
+def _normalize_experience(raw: object) -> str:
+    s = _norm(raw)
+    if s in _EXPERIENCE_VALUES:
+        return s
+    return _EXPERIENCE_ALIASES.get(s, "three_to_twelve_months")
+
+
+def _clean_day_indices(value: object) -> tuple[int, ...]:
+    slugs = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+    out: list[int] = []
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            if isinstance(item, bool):
+                continue
+            if isinstance(item, int) and 0 <= item <= 6:
+                out.append(item)
+            else:
+                key = _norm(item)[:3]
+                if key in slugs:
+                    out.append(slugs[key])
+    # dedupe preserving order
+    seen: set[int] = set()
+    return tuple(d for d in out if not (d in seen or seen.add(d)))
+
+
+def _session_bucket(minutes: object) -> str:
+    try:
+        m = int(minutes)
+    except (TypeError, ValueError):
+        return "no_preference"
+    if m < 45:
+        return "under_45"
+    if m < 60:
+        return "fortyfive_to_60"
+    if m <= 75:
+        return "sixty_to_75"
+    return "seventyfive_to_90"
+
+
+def _consistency_bucket(completed_28d: object) -> str:
+    try:
+        n = int(completed_28d)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 2:
+        return "inconsistent_restart"
+    if n <= 5:
+        return "one_to_two_per_week"
+    if n <= 7:
+        return "three_to_four_per_week"
+    return "five_plus_per_week"
+
+
+def _pain_from_text(text: str) -> tuple[tuple[str, ...], str]:
+    low = _norm(text)
+    if not low:
+        return tuple(), ""
+    flags = [flag for flag, kws in PAIN_KEYWORDS.items() if any(k in low for k in kws)]
+    return tuple(flags), str(text).strip()
+
+
+def normalize_legacy_intake_to_training_profile(
+    intake: Mapping[str, Any], profile: Mapping[str, Any]
+) -> ClientTrainingProfile:
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    days = _clean_day_indices(intake.get("training_days")) or _clean_day_indices(profile.get("training_days"))
+    try:
+        dpw = int(profile.get("days_per_week") or 0)
+    except (TypeError, ValueError):
+        dpw = 0
+    days_per_week = len(days) or (dpw if dpw else 3)
+    pain_flags, pain_notes = _pain_from_text(str(intake.get("injuries") or ""))
+
+    return ClientTrainingProfile(
+        goal=_normalize_goal(intake.get("primary_goal")),
+        experience_level=_normalize_experience(intake.get("experience_level") or profile.get("experience_level")),
+        days_per_week=max(1, min(6, days_per_week)),
+        available_days=days,
+        session_length=_session_bucket(intake.get("time_per_session")),
+        equipment=tuple(_norm(e) for e in (intake.get("equipment") or profile.get("available_equipment") or []) if _norm(e)),
+        recent_consistency="three_to_four_per_week",
+        weak_points=tuple(_norm(w) for w in extra.get("weak_points", []) if _norm(w)),
+        pain_flags=pain_flags,
+        pain_notes=pain_notes,
+        exercises_to_avoid=tuple(_norm(a) for a in extra.get("avoid_exercises", []) if _norm(a)),
+        intensity_comfort=_norm(extra.get("intensity_comfort")) or "can_push_with_guidance",
+        recovery=dict(extra.get("recovery") or {}),
+        cardio_preference=_norm(extra.get("cardio_preference")) or "ten_k_steps_only",
+        current_steps=_norm(extra.get("current_steps")) or "unknown",
+        nutrition_phase=_norm(extra.get("nutrition_phase")) or _norm(intake.get("nutrition_support")) or "not_sure",
+        tracking_willingness=tuple(_norm(t) for t in extra.get("tracking_willingness", []) if _norm(t)),
+        body_data={
+            "height_inches": profile.get("height_inches"),
+            "weight_lbs": profile.get("current_weight_lbs") or profile.get("onboarding_weight_lbs"),
+            "age": profile.get("age"),
+            "sex": profile.get("sex"),
+        },
+        current_lifts={},
+        program_commitment=_norm(extra.get("program_commitment")) or "ongoing_coaching",
+        sport_context=_norm(extra.get("sport_context")) or None,
+    )
+
+
+def build_client_training_profile(snapshot: Mapping[str, Any]) -> ClientTrainingProfile:
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    activity = snapshot.get("activity") if isinstance(snapshot.get("activity"), dict) else {}
+    lifts = snapshot.get("lifts") if isinstance(snapshot.get("lifts"), list) else []
+
+    p = normalize_legacy_intake_to_training_profile(intake, profile)
+    p.recent_consistency = _consistency_bucket(activity.get("completed_workouts_last_28_days"))
+
+    lift_map: dict[str, Any] = {}
+    for row in lifts:
+        if isinstance(row, Mapping) and row.get("exercise_name"):
+            lift_map.setdefault(_norm(row["exercise_name"]), row.get("weight_lbs"))
+    p.current_lifts = lift_map
+
+    # Severe combination → human review (spec §6).
+    if p.pain_flags and len(p.exercises_to_avoid) >= 2 and p.intensity_comfort in {"does_not_know_failure", ""}:
+        p.needs_human_review = True
+    return p
+
+
+def validate_client_training_profile(p: ClientTrainingProfile) -> list[str]:
+    issues: list[str] = []
+    if p.goal not in _GOALS:
+        issues.append(f"unknown goal: {p.goal}")
+    if not 1 <= p.days_per_week <= 6:
+        issues.append(f"days_per_week out of range: {p.days_per_week}")
+    return issues
