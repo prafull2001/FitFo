@@ -1837,10 +1837,19 @@ export interface ChatRoomRef {
 
 export type CoachingChatKind = "announcement" | "general" | "ask" | "direct" | "community";
 
+export interface CoachingChatAttachment {
+  id: string;
+  url: string;
+  content_type: string;
+  filename?: string;
+}
+
 export interface CoachingChatMessage {
   id: string;
   content: string;
   created_at: string | null;
+  message_type?: "text" | "image" | "video";
+  attachments?: CoachingChatAttachment[];
   author: {
     id: string;
     name: string;
@@ -1913,4 +1922,74 @@ export async function sendCoachingChatMessage(
     `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
     { method: "POST", accessToken, body: JSON.stringify({ content }) },
   );
+}
+
+function guessVideoMimeFromUri(uri: string): string {
+  const lower = uri.split("?")[0]?.toLowerCase() ?? "";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".m4v")) return "video/mp4";
+  return "video/mp4";
+}
+
+export async function sendCoachingChatMessageWithMedia(
+  accessToken: string,
+  coachId: string,
+  kind: CoachingChatKind,
+  content: string,
+  asset: { uri: string; mimeType?: string | null; kind: "image" | "video" },
+): Promise<{ message: CoachingChatMessage }> {
+  const mime =
+    asset.mimeType?.trim() ||
+    (asset.kind === "video" ? guessVideoMimeFromUri(asset.uri) : guessImageMimeFromUri(asset.uri));
+  const name =
+    asset.kind === "video"
+      ? mime === "video/quicktime"
+        ? "form.mov"
+        : "form.mp4"
+      : mime === "image/png"
+        ? "progress.png"
+        : mime === "image/webp"
+          ? "progress.webp"
+          : "progress.jpg";
+
+  const form = new FormData();
+  form.append("content", content);
+  form.append(
+    "file",
+    {
+      uri: asset.uri,
+      name,
+      type: mime,
+    } as unknown as Blob,
+  );
+
+  const response = await fetch(
+    `${API_BASE}/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages/media`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: form,
+    },
+  );
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    let message = defaultMessageForStatus(response.status);
+    try {
+      const parsed = JSON.parse(bodyText) as { detail?: unknown };
+      const detail = parsed.detail;
+      if (typeof detail === "string" && detail.trim()) {
+        message = looksLikeHtmlPayload(detail)
+          ? defaultMessageForStatus(response.status)
+          : detail.trim();
+      }
+    } catch {
+      message = humanizeErrorPayload(response.status, bodyText);
+    }
+    throw new ApiError(response.status, normalizeApiErrorMessage(message));
+  }
+
+  return (await response.json()) as { message: CoachingChatMessage };
 }

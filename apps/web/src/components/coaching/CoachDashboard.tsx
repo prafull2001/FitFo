@@ -897,7 +897,11 @@ function ClientProfileScreen({
     };
   }, [client.id]);
 
-  const latestWeight = data?.weight?.[0]?.weight_lbs ?? null;
+  const latestWeight =
+    data?.weight?.[0]?.weight_lbs ??
+    gnum(data?.weekly_check_ins?.[0], "weight_lbs") ??
+    gnum(data?.weekly_check_ins?.[0], "weight") ??
+    null;
   const adherencePctVal =
     gnum(data?.adherence?.[0], "workout_adherence_pct") ??
     client.adherence?.workout_adherence_pct ??
@@ -1053,9 +1057,16 @@ function OverviewTab({ client, data }: { client: CohortClient; data: ClientDeepD
                   key={i}
                   className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-secondary"
                 >
-                  <span className="text-text-primary">{fmtDate(gv(w, "week_start"))}</span> · workout{" "}
-                  {pctLabel(gnum(w, "adherence_workout_pct"))} · nutrition{" "}
-                  {pctLabel(gnum(w, "adherence_nutrition_pct"))}
+                  <span className="text-text-primary">
+                    {fmtDate(gv(w, "week_start") ?? gv(w, "week_start_date"))}
+                  </span>
+                  {gnum(w, "weight_lbs") != null ? (
+                    <span>{` · ${Math.round(gnum(w, "weight_lbs")!)} lb`}</span>
+                  ) : null}
+                  {gv(w, "notes") ? <span>{` · ${gstr(w, "notes")}`}</span> : null}
+                  {gnum(w, "adherence_workout_pct") != null ? (
+                    <span>{` · workout ${pctLabel(gnum(w, "adherence_workout_pct"))}`}</span>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -1188,13 +1199,44 @@ function CheckinsTab({ data }: { data: ClientDeepDive }) {
             {data.weekly_check_ins.map((w, i) => (
               <div key={i} className="rounded-lg border border-border-soft bg-surface-muted p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-text-primary">{fmtDate(gv(w, "week_start"))}</p>
+                  <p className="text-sm font-semibold text-text-primary">
+                    {fmtDate(gv(w, "week_start") ?? gv(w, "week_start_date"))}
+                  </p>
                   <p className="text-xs text-text-muted">
-                    workout {pctLabel(gnum(w, "adherence_workout_pct"))} · nutrition{" "}
-                    {pctLabel(gnum(w, "adherence_nutrition_pct"))}
-                    {gnum(w, "weight_lbs") != null ? ` · ${Math.round(gnum(w, "weight_lbs")!)} lb` : ""}
+                    {gnum(w, "weight_lbs") != null ? `${Math.round(gnum(w, "weight_lbs")!)} lb` : null}
+                    {gnum(w, "adherence_workout_pct") != null
+                      ? `${gnum(w, "weight_lbs") != null ? " · " : ""}workout ${pctLabel(gnum(w, "adherence_workout_pct"))}`
+                      : null}
+                    {gnum(w, "adherence_nutrition_pct") != null
+                      ? ` · nutrition ${pctLabel(gnum(w, "adherence_nutrition_pct"))}`
+                      : null}
                   </p>
                 </div>
+                {Array.isArray(w.photo_urls) && w.photo_urls.length ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(w.photo_urls as string[]).map((url, photoIndex) => (
+                      <img
+                        key={`${url}-${photoIndex}`}
+                        src={url}
+                        alt="Progress"
+                        className="h-24 w-24 rounded-lg object-cover"
+                      />
+                    ))}
+                  </div>
+                ) : gv(w, "photo_url") ? (
+                  <div className="mt-3">
+                    <img
+                      src={gstr(w, "photo_url")}
+                      alt="Progress"
+                      className="h-24 w-24 rounded-lg object-cover"
+                    />
+                  </div>
+                ) : null}
+                {gv(w, "notes") ? (
+                  <p className="mt-2 text-sm text-text-secondary">
+                    <span className="text-text-muted">Notes:</span> {gstr(w, "notes")}
+                  </p>
+                ) : null}
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
                   {gnum(w, "energy_level") != null ? <span>Energy {gstr(w, "energy_level")}/5</span> : null}
                   {gnum(w, "sleep_quality") != null ? <span>Sleep {gstr(w, "sleep_quality")}/5</span> : null}

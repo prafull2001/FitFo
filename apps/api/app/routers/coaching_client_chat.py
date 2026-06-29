@@ -6,13 +6,13 @@ a private direct thread. Whop secret-key calls live in app.services.whop_chat.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import coaching_client_chat, coaching_entitlements, whop_chat
+from app.services import coaching_chat_media, coaching_client_chat, coaching_entitlements, whop_chat
 from app.services.coaching_db import SupabaseNotConfiguredError
 
 router = APIRouter(prefix="/coaching/client/chat", tags=["coaching-client-chat"])
@@ -103,10 +103,40 @@ def open_direct(
 
 def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
     author = message.get("user") or {}
+    attachments: List[Dict[str, Any]] = []
+    for raw in message.get("attachments") or []:
+        if not isinstance(raw, dict):
+            continue
+        url = raw.get("url")
+        if not url and isinstance(raw.get("file"), dict):
+            url = raw["file"].get("url")
+        attachments.append(
+            {
+                "id": str(raw.get("id") or raw.get("file_id") or ""),
+                "url": str(url or ""),
+                "content_type": str(
+                    raw.get("content_type")
+                    or (raw.get("file") or {}).get("content_type")
+                    or ""
+                ),
+                "filename": str(
+                    raw.get("filename") or (raw.get("file") or {}).get("filename") or ""
+                ),
+            }
+        )
+    attachments = [item for item in attachments if item.get("url")]
+
+    message_type = str(message.get("message_type") or "text")
+    if attachments and message_type == "text":
+        first_type = attachments[0].get("content_type") or ""
+        message_type = "video" if first_type.startswith("video/") else "image"
+
     return {
         "id": str(message.get("id") or ""),
         "content": str(message.get("content") or ""),
         "created_at": message.get("created_at"),
+        "message_type": message_type,
+        "attachments": attachments,
         "author": {
             "id": str(author.get("id") or ""),
             "name": author.get("name") or author.get("username") or "Member",
@@ -161,9 +191,60 @@ def send_message(
         )
         return {"message": _message_payload(message)}
     except PermissionError as exc:
-        if str(exc) == "announcements_read_only":
-            raise HTTPException(status_code=403, detail="announcements_read_only") from exc
+        detail = str(exc)
+        if detail == "announcements_read_only":
+            raise HTTPException(status_code=403, detail=detail) from exc
+        if detail == "uploads_not_allowed":
+            raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
+    except ValueError as exc:
+        if str(exc) in {"empty_message", "unsupported_media_type", "media_too_large", "empty_media"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="invalid_message") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_whop_error(exc) from exc
+
+
+@router.post("/{kind}/{coach_id}/messages/media")
+async def send_message_with_media(
+    kind: str,
+    coach_id: str,
+    profile_id: str = Depends(require_profile_id),
+    content: str = Form(default=""),
+    file: UploadFile = File(...),
+) -> Dict[str, Any]:
+    _require_chat()
+    if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
+        raise HTTPException(status_code=404, detail="chat_not_found")
+    try:
+        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        raw = await file.read()
+        media_type, filename, _is_video = coaching_chat_media.validate_chat_media(
+            raw,
+            content_type=file.content_type,
+            filename=file.filename,
+        )
+        message = coaching_client_chat.send_message_for_client(
+            profile_id,
+            coach_id,
+            kind=kind,
+            content=content,
+            media_bytes=raw,
+            media_filename=filename,
+            media_content_type=media_type,
+        )
+        return {"message": _message_payload(message)}
+    except PermissionError as exc:
+        detail = str(exc)
+        if detail in {"announcements_read_only", "uploads_not_allowed"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
+        raise HTTPException(status_code=403, detail="no_entitlement") from exc
+    except ValueError as exc:
+        if str(exc) in {"empty_message", "unsupported_media_type", "media_too_large", "empty_media"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="invalid_message") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

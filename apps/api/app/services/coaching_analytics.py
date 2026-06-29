@@ -243,7 +243,19 @@ def build_coach_analytics(
         for idx, msg in enumerate(unread_messages)
     ]
 
-    pending_check_ins = _safe_rows(
+    hub_pending = _safe_rows(
+        lambda: supa.table("coaching_checkins")
+        .select(
+            "id, client_id, week_start_date, submitted_at, notes, photo_urls, weight"
+        )
+        .in_("client_id", client_ids or ["00000000-0000-0000-0000-000000000000"])
+        .order("submitted_at", desc=True)
+        .limit(12)
+        .execute()
+        if client_ids
+        else []
+    )
+    legacy_pending = _safe_rows(
         lambda: supa.table("coaching_weekly_check_ins")
         .select(
             "id, client_id, week_start, submitted_at, photo_url, what_did_not, coach_reply"
@@ -257,14 +269,27 @@ def build_coach_analytics(
         if client_ids
         else []
     )
+    pending_check_ins = hub_pending + legacy_pending
+    pending_check_ins.sort(
+        key=lambda row: str(row.get("submitted_at") or ""),
+        reverse=True,
+    )
+    pending_check_ins = pending_check_ins[:12]
     check_ins_needing_reply = [
         {
             "id": row["id"],
             "client_id": row.get("client_id"),
             "client_name": client_name_by_id.get(row.get("client_id"), "Client"),
-            "week_start": row.get("week_start"),
-            "has_photo": bool(row.get("photo_url")),
-            "preview": str(row.get("what_did_not") or "Weekly check-in submitted")[:120],
+            "week_start": row.get("week_start") or row.get("week_start_date"),
+            "has_photo": bool(
+                row.get("photo_url")
+                or (isinstance(row.get("photo_urls"), list) and row.get("photo_urls"))
+            ),
+            "preview": str(
+                row.get("notes")
+                or row.get("what_did_not")
+                or "Weekly check-in submitted"
+            )[:120],
             "submitted_at": row.get("submitted_at"),
         }
         for row in pending_check_ins
