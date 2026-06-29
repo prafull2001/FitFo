@@ -69,14 +69,25 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     the UI flag who has already been texted.
     """
     supa = get_coaching_supabase()
-    query = (
-        supa.table(_TABLE)
-        .select("id, name, phone, email, source, notified_at, card_saved_at, created_at")
-        .order("created_at", desc=True)
-    )
-    if limit:
-        query = query.limit(limit)
-    return query.execute().data or []
+
+    def _run(columns: str) -> List[Mapping[str, Any]]:
+        query = supa.table(_TABLE).select(columns).order("created_at", desc=True)
+        if limit:
+            query = query.limit(limit)
+        return query.execute().data or []
+
+    # Include the Sendblue inbound columns when present; fall back to the base
+    # set if the 071 migration hasn't run yet so the admin sheet still loads.
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text"
+        )
+    except Exception:
+        _LOG.warning("2on1 list_leads: inbound columns missing (migration pending?)")
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at"
+        )
 
 
 def _fetch_leads(

@@ -206,10 +206,14 @@ def send_custom(
 @router.get("/2on1-presale", dependencies=[Depends(require_admin_users_access)])
 def get_2on1_presale_audience() -> dict[str, Any]:
     """Audience size + the individual signups for the 2:1 coaching presale."""
+    from app.services import sendblue
+
     audience = get_audience()
     return {
         **audience_to_dict(audience),
         "sms_configured": twilio_sms.sms_configured(),
+        "sendblue_configured": sendblue.configured(),
+        "sendblue_number": sendblue.get_number() or None,
         "leads": list_2on1_leads(),
     }
 

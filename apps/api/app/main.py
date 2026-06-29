@@ -43,6 +43,7 @@ from app.routers import (
     revenuecat,
     saved_workouts,
     scheduled_workouts,
+    sendblue_webhooks,
     voice_workouts,
     webhooks,
     whop_webhooks,
@@ -132,6 +133,7 @@ app.include_router(admin_users.router)
 app.include_router(admin_notifications.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
+app.include_router(sendblue_webhooks.router)
 app.include_router(revenuecat.router)
 # Whop webhook receiver, exposed at both /webhooks/whop (existing convention)
 # and /api/v1/webhooks/whop (path requested for the Whop dashboard).

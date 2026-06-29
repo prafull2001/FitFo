@@ -55,6 +55,10 @@ interface PresaleLead {
   source: string | null;
   notified_at: string | null;
   created_at: string | null;
+  pipeline_status?: string | null;
+  texted_in_at?: string | null;
+  last_inbound_at?: string | null;
+  last_inbound_text?: string | null;
 }
 
 interface Audience {
@@ -62,6 +66,8 @@ interface Audience {
   pending: number;
   notified: number;
   sms_configured: boolean;
+  sendblue_configured?: boolean;
+  sendblue_number?: string | null;
   leads: PresaleLead[];
 }
 
@@ -89,6 +95,16 @@ function formatSource(raw: string | null): string {
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+// Sendblue inbound pipeline → label + badge colors. Drives the live "command
+// center" view: who texted in, who got a link, who's ready/paid/needs help.
+const PIPELINE_META: Record<string, { label: string; className: string }> = {
+  texted_in: { label: "Texted in", className: "bg-sky-500/10 text-sky-300" },
+  sent_link: { label: "Link sent", className: "bg-indigo-500/10 text-indigo-300" },
+  ready: { label: "Ready", className: "bg-emerald-500/10 text-emerald-300" },
+  paid: { label: "Paid", className: "bg-primary/15 text-primary" },
+  needs_help: { label: "Needs help", className: "bg-amber-500/10 text-amber-300" },
+};
 
 function formatDate(raw: string | null): string {
   if (!raw) return "—";
@@ -280,6 +296,39 @@ export function TwoOnOnePresaleBlast() {
         </div>
       ) : null}
 
+      {audience ? (
+        <div
+          className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
+            audience.sendblue_configured
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+              : "border-border bg-surface-muted/60 text-text-secondary"
+          }`}
+        >
+          {audience.sendblue_configured ? (
+            <span>
+              Sendblue inbound command center is live
+              {audience.sendblue_number ? (
+                <>
+                  {" "}
+                  on <span className="font-mono">{formatPhone(audience.sendblue_number)}</span>
+                </>
+              ) : null}
+              . When a lead texts <strong>FITFO</strong>, they auto-get the setup
+              link and their pipeline status updates below.
+            </span>
+          ) : (
+            <span>
+              Sendblue isn&apos;t configured on the API yet. Set{" "}
+              <code className="font-mono text-xs">SENDBLUE_API_KEY</code>,{" "}
+              <code className="font-mono text-xs">SENDBLUE_API_SECRET</code>, and{" "}
+              <code className="font-mono text-xs">SENDBLUE_NUMBER</code>, then point
+              Sendblue&apos;s receive webhook at{" "}
+              <code className="font-mono text-xs">/webhooks/sendblue</code>.
+            </span>
+          )}
+        </div>
+      ) : null}
+
       {audience && !audience.sms_configured ? (
         <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
           Twilio SMS isn&apos;t configured yet. Set{" "}
@@ -428,6 +477,7 @@ function PresaleLeadsTable({
                 <th className="px-4 py-2.5 font-semibold">Joined</th>
                 <th className="px-4 py-2.5 font-semibold">Source</th>
                 <th className="px-4 py-2.5 font-semibold">Status</th>
+                <th className="px-4 py-2.5 font-semibold">Pipeline</th>
                 <th className="px-4 py-2.5 font-semibold">Opt-in text</th>
               </tr>
             </thead>
@@ -463,6 +513,9 @@ function PresaleLeadsTable({
                     )}
                   </td>
                   <td className="px-4 py-2.5">
+                    <PipelineCell lead={lead} />
+                  </td>
+                  <td className="px-4 py-2.5">
                     <TextLeadButton phone={lead.phone} name={lead.name} />
                   </td>
                 </tr>
@@ -471,6 +524,32 @@ function PresaleLeadsTable({
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function PipelineCell({ lead }: { lead: PresaleLead }) {
+  const status = (lead.pipeline_status || "").trim();
+  const meta = status ? PIPELINE_META[status] : undefined;
+  if (!meta) {
+    return <span className="text-xs text-text-muted">—</span>;
+  }
+  const preview = (lead.last_inbound_text || "").trim();
+  return (
+    <div className="flex flex-col gap-1">
+      <span
+        className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${meta.className}`}
+      >
+        {meta.label}
+      </span>
+      {preview ? (
+        <span
+          className="max-w-[200px] truncate text-[11px] text-text-muted"
+          title={preview}
+        >
+          &ldquo;{preview}&rdquo;
+        </span>
+      ) : null}
     </div>
   );
 }
