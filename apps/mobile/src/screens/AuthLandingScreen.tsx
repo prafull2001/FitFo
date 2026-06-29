@@ -1045,7 +1045,7 @@ export function AuthLandingScreen({
                   ? "Make any changes you want, then continue to Instagram."
                   : authMode === "login"
                   ? "Log in to pick up where you left off."
-                  : "Create an account so your imports and progress sync everywhere."}
+                  : "Create an account so your progress syncs."}
               </Text>
 
               {isReviewMode && !isReviewAuthSlide ? null : (

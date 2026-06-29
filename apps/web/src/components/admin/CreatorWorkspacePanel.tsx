@@ -121,7 +121,7 @@ export function CreatorWorkspacePanel({
     try {
       await enrichCreatorFitfo(creator.id);
       setSuccess(
-        "FitFo enrichment started — it runs in the background (scrape + transcribe + classify). Refresh in ~1 minute to see the Type A/B result.",
+        "FitFo enrichment started — scrape, classify, then Type 1 (extract from content) or Type 2 (demand from comments). Refresh in ~1 minute.",
       );
     } catch (exc) {
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
@@ -243,6 +243,16 @@ export function CreatorWorkspacePanel({
         <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
           Creator setup
         </p>
+        <div className="mb-4 space-y-2 rounded-xl border border-border-soft bg-surface-muted/40 px-3 py-3 text-sm text-text-secondary">
+          <p>
+            <span className="font-medium text-text-primary">Type 1</span> — extract
+            from existing instructional content.
+          </p>
+          <p>
+            <span className="font-medium text-text-primary">Type 2</span> — infer
+            demand from comments, then collect missing knowledge from the creator.
+          </p>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"

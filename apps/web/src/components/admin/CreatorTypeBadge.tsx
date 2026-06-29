@@ -17,17 +17,26 @@ function fitfoMeta(creator: Creator): FitfoMeta | null {
   return fitfo && typeof fitfo === "object" ? (fitfo as FitfoMeta) : null;
 }
 
-const TYPE_BADGE: Record<CreatorType, { label: string; className: string }> = {
+const TYPE_BADGE: Record<
+  CreatorType,
+  { label: string; description: string; className: string }
+> = {
   type_a: {
-    label: "Type A · Instructional",
+    label: "Type 1 · Extract from content",
+    description:
+      "Extract training profile from existing instructional posts and videos.",
     className: "border-emerald-700/50 bg-emerald-950/40 text-emerald-300",
   },
   type_b: {
-    label: "Type B · Aesthetic",
+    label: "Type 2 · Demand from comments",
+    description:
+      "Infer audience demand from comments, then collect missing knowledge from the creator.",
     className: "border-amber-700/50 bg-amber-950/40 text-amber-300",
   },
   hybrid: {
-    label: "Hybrid",
+    label: "Type 1 + 2 · Mixed",
+    description:
+      "Blend instructional extraction with comment-driven demand signals.",
     className: "border-sky-700/50 bg-sky-950/40 text-sky-300",
   },
 };
@@ -44,10 +53,16 @@ export function CreatorTypeBadge({ creator }: { creator: Creator }) {
   }
   const badge = TYPE_BADGE[type];
   const completeness = fitfo?.training_profile_completeness;
+  const missingCount = fitfo?.missing_fields?.length ?? 0;
+  const titleParts = [badge.description];
+  if (fitfo?.enriched_at) titleParts.push(`Enriched ${fitfo.enriched_at}`);
+  if (type === "type_b" && missingCount > 0) {
+    titleParts.push(`${missingCount} fields still need creator input`);
+  }
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
-      title={fitfo?.enriched_at ? `Enriched ${fitfo.enriched_at}` : undefined}
+      title={titleParts.join(" · ")}
     >
       {badge.label}
       {typeof completeness === "number" ? (

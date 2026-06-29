@@ -850,6 +850,49 @@ function HubAction({
   );
 }
 
+function HubBottomFill({
+  accent,
+  onPress,
+  theme,
+}: {
+  accent: string;
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Schedule workout"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.hubScheduleButton,
+        pressed ? styles.bentoPressed : null,
+      ]}
+    >
+      <View
+        style={[
+          styles.hubScheduleIcon,
+          {
+            backgroundColor:
+              theme.mode === "dark"
+                ? "rgba(255, 111, 34, 0.14)"
+                : "rgba(71, 88, 240, 0.10)",
+          },
+        ]}
+      >
+        <Ionicons color={accent} name="calendar-outline" size={20} />
+      </View>
+      <View style={styles.hubScheduleCopy}>
+        <Text style={styles.hubScheduleTitle}>Schedule workout</Text>
+        <Text style={styles.hubScheduleSub}>Pick from saved library</Text>
+      </View>
+      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+    </Pressable>
+  );
+}
+
 export function SavedWorkoutsScreen({
   activeWorkout = null,
   completedWorkouts,
@@ -1071,6 +1114,8 @@ export function SavedWorkoutsScreen({
     Boolean(nextUpcomingWorkout) ||
     isScheduleLoading ||
     Boolean(scheduledError);
+  const showHubBottomFill =
+    isViewingToday && !nextUpcomingWorkout && !isScheduleLoading && !scheduledError;
 
   const showAssignedByCoach =
     Boolean(assignedByCoachName?.trim()) &&
@@ -1418,6 +1463,14 @@ export function SavedWorkoutsScreen({
                   theme={theme}
                 />
               </View>
+            ) : null}
+
+            {showHubBottomFill ? (
+              <HubBottomFill
+                accent={accent}
+                onPress={onOpenSavedList}
+                theme={theme}
+              />
             ) : null}
           </View>
         </View>
@@ -1916,9 +1969,44 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       height: "100%",
     },
     hubFillSection: {
-      marginTop: 8,
-      gap: 10,
-      paddingHorizontal: 2,
+      marginTop: 2,
+    },
+    hubScheduleButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      padding: 16,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
+    hubScheduleIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    hubScheduleCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    hubScheduleTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    hubScheduleSub: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     hubFillEyebrow: {
       color: theme.colors.textMuted,

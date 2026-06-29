@@ -6,8 +6,10 @@ Per-coach FitFo enrichment.
 Triggered per creator from the admin Creators tab. Scrapes a small, fast sample
 of one creator's recent TikToks + comments, classifies the creator into:
 
-  - Type A (instructional)  — already teaches; their content is source of truth.
-  - Type B (aesthetic)      — demand/brand signal; comments reveal audience wants.
+  - Type 1 (type_a) — extract from existing instructional content; posts are
+    the source of truth for the training profile.
+  - Type 2 (type_b) — infer demand from comments, then collect missing
+    knowledge from the creator (questionnaire + gaps).
 
 then enriches the creator's ``creators.metadata.fitfo`` blob with a structured
 training profile, a creator questionnaire (the still-missing training fields),
@@ -15,9 +17,9 @@ and comment demand clusters. Writes via the same ``creator_library_db`` patch
 path the social-profile enrich uses, so the result flows straight to the
 Creators tab (which already returns ``metadata``).
 
-Type-conditional cost: Type A is the data-heavy path (transcribe ≤10 videos +
-extract instructional content + comments). Type B skips transcription and uses
-comments only. Both produce a questionnaire; Type A just pre-fills more of it.
+Type-conditional cost: Type 1 is the data-heavy path (transcribe ≤10 videos +
+extract instructional content + comments). Type 2 skips transcription and uses
+comments only. Both produce a questionnaire; Type 1 just pre-fills more of it.
 """
 
 import logging
@@ -67,13 +69,15 @@ _CLASSIFY_SYSTEM = """\
 You classify a fitness creator from a sample of their recent short-form videos \
 and top comments. Decide whether the creator mostly TEACHES (instruction, \
 explanations, exercise demos, programming advice, form cues) or mostly posts \
-PHYSIQUE / aesthetic / lifestyle / personality content with little direct \
-instruction. Return ONLY JSON:
+content where audience demand lives in comments more than in the posts themselves \
+(lifestyle, physique, motivation, personality — little direct instruction). \
+Return ONLY JSON:
 {"creator_type": "type_a" | "type_b" | "hybrid", "confidence": 0..1, \
 "instructional_ratio": 0..1, "rationale": str}
-type_a = instructional. type_b = aesthetic/flex. hybrid = a real mix. \
-instructional_ratio is the fraction of sampled posts that actually teach. \
-Keep rationale to one sentence."""
+type_a = Type 1: extract training profile from existing instructional content. \
+type_b = Type 2: infer demand from comments, then collect missing knowledge \
+from the creator. hybrid = a real mix of both. instructional_ratio is the \
+fraction of sampled posts that actually teach. Keep rationale to one sentence."""
 
 _EXTRACT_SYSTEM = """\
 You build a structured training profile for a fitness creator from their video \
@@ -243,7 +247,7 @@ async def enrich_creator_fitfo(
     )
     creator_type = _normalize_type(classification.get("creator_type"))
 
-    # 4. Branch: Type A transcribes + extracts; Type B skips transcription.
+    # 4. Branch: Type 1 transcribes + extracts; Type 2 skips transcription.
     transcribed = False
     training_profile = _empty_training_profile()
     key_teaching_points: list[str] = []

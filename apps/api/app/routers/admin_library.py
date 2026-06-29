@@ -247,7 +247,7 @@ def _run_fitfo_enrich_inline(creator_id: str) -> None:
 async def enrich_creator_fitfo(
     creator_id: str, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
-    """Kick off creator classification (Type A instructional / Type B aesthetic)
+    """Kick off creator classification (Type 1 extract / Type 2 demand-from-comments)
     + ``metadata.fitfo`` enrichment in the background and return immediately.
 
     The work is too slow to run inline (it would time out the gateway → 502), so
