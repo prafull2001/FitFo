@@ -15,6 +15,7 @@ Env:
 
 REST endpoints used (https://docs.whop.com):
     POST /companies        enroll a connected account  -> owner_user.id
+    GET  /companies        list connected accounts (recover duplicate enrollments)
     POST /access_tokens    mint an embedded-chat token -> token
     POST /experiences      create a Chat experience    -> exp_...
     GET  /chat_channels/{id}  resolve channel by exp/channel id -> chat_feed_...
@@ -136,31 +137,120 @@ def _request(
 # ─── User sync (connected accounts) ──────────────────────────────────────
 
 
+def _company_title(*, display_name: str, fitfo_id: str) -> str:
+    """Whop requires unique connected-account titles under a platform company."""
+    label = (display_name or "Member").strip()
+    stable_id = str(fitfo_id).strip()
+    title = f"{label} · {stable_id}"
+    if len(title) > 200:
+        title = f"FitFo · {stable_id}"
+    return title
+
+
+def _owner_user_id_from_company(data: Dict[str, Any]) -> Optional[str]:
+    owner = data.get("owner_user") or {}
+    uid = owner.get("id") or data.get("user_id")
+    return str(uid) if uid else None
+
+
+def _is_duplicate_company_name_error(exc: WhopChatError) -> bool:
+    msg = str(exc).lower()
+    return exc.status_code == 400 and (
+        "same name" in msg or "already created a company" in msg
+    )
+
+
+def _find_enrolled_user_id(*, fitfo_id: str, email: Optional[str]) -> Optional[str]:
+    """Look up an existing connected account by FitFo metadata or email."""
+    biz = company_id()
+    if not biz:
+        return None
+
+    want_id = str(fitfo_id).strip()
+    want_email = (email or "").strip().lower()
+    cursor: Optional[str] = None
+
+    for _ in range(10):
+        params: Dict[str, Any] = {"parent_company_id": biz, "first": 100}
+        if cursor:
+            params["after"] = cursor
+        try:
+            data = _request("GET", "/companies", params=params)
+        except WhopChatError as exc:
+            _LOG.warning("whop list companies failed: %s", exc)
+            return None
+
+        rows = data.get("data") or []
+        if not isinstance(rows, list):
+            break
+
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            meta = row.get("metadata") or {}
+            if isinstance(meta, dict) and str(meta.get("fitfo_id") or "") == want_id:
+                uid = _owner_user_id_from_company(row)
+                if uid:
+                    return uid
+            if want_email:
+                owner = row.get("owner_user") or {}
+                owner_email = str(
+                    owner.get("email") or row.get("email") or ""
+                ).strip().lower()
+                if owner_email == want_email:
+                    uid = _owner_user_id_from_company(row)
+                    if uid:
+                        return uid
+
+        page_info = data.get("page_info") or {}
+        if not isinstance(page_info, dict) or not page_info.get("has_next_page"):
+            break
+        cursor = page_info.get("end_cursor")
+        if not cursor:
+            break
+
+    return None
+
+
 def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str) -> str:
     """Create a Whop connected account for a FitFo user and return its user id.
 
-    Each call creates a new connected company under the FitFo platform company;
-    callers should persist the returned id and skip this once they have it.
+    Each FitFo user gets a unique connected-company title (display name + fitfo_id)
+    so coach and client rows with the same human name do not collide in Whop.
+    Callers should persist the returned id and skip this once they have it.
     """
     biz = company_id()
     if not biz:
         raise WhopNotConfiguredError("WHOP_COMPANY_ID is not set; chat is unavailable.")
 
     display_name = (name or email or f"FitFo {fitfo_id}").strip()
+    stable_id = str(fitfo_id).strip()
     payload: Dict[str, Any] = {
         "parent_company_id": biz,
-        "title": display_name,
-        "metadata": {"fitfo_id": str(fitfo_id)},
+        "title": _company_title(display_name=display_name, fitfo_id=stable_id),
+        "metadata": {"fitfo_id": stable_id},
     }
     if email:
         payload["email"] = email.strip().lower()
 
-    data = _request("POST", "/companies", json=payload)
-    owner = data.get("owner_user") or {}
-    whop_user_id = owner.get("id") or data.get("user_id")
+    try:
+        data = _request("POST", "/companies", json=payload)
+    except WhopChatError as exc:
+        if not _is_duplicate_company_name_error(exc):
+            raise
+        existing = _find_enrolled_user_id(fitfo_id=stable_id, email=payload.get("email"))
+        if not existing:
+            _LOG.warning(
+                "whop duplicate company name for fitfo_id=%s but no existing row found",
+                stable_id,
+            )
+            raise
+        sync_user_display_name(user_id=existing, name=display_name)
+        return existing
+
+    whop_user_id = _owner_user_id_from_company(data)
     if not whop_user_id:
         raise WhopChatError(f"whop_user_sync_no_id: {str(data)[:200]}")
-    whop_user_id = str(whop_user_id)
     sync_user_display_name(user_id=whop_user_id, name=display_name)
     return whop_user_id
 

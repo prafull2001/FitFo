@@ -82,6 +82,50 @@ class WhopChatTests(unittest.TestCase):
             params={"company_id": "biz_1"},
         )
 
+    def test_ensure_whop_user_uses_unique_company_title(self):
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request", return_value={"owner_user": {"id": "user_1"}}
+        ) as request, patch.object(whop_chat, "sync_user_display_name") as sync_name:
+            user_id = whop_chat.ensure_whop_user(
+                email="coach@fitfo.app",
+                name="Rohan",
+                fitfo_id="coach-1",
+            )
+        self.assertEqual(user_id, "user_1")
+        payload = request.call_args.kwargs["json"]
+        self.assertEqual(payload["title"], "Rohan · coach-1")
+        self.assertEqual(payload["metadata"]["fitfo_id"], "coach-1")
+        sync_name.assert_called_once_with(user_id="user_1", name="Rohan")
+
+    def test_ensure_whop_user_recovers_duplicate_company_by_fitfo_id(self):
+        duplicate = whop_chat.WhopChatError(
+            'whop_error_400: {"error":{"message":"You have already created a company with the same name."}}',
+            status_code=400,
+        )
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat,
+            "_request",
+            side_effect=[
+                duplicate,
+                {
+                    "data": [
+                        {
+                            "metadata": {"fitfo_id": "client-1"},
+                            "owner_user": {"id": "user_existing"},
+                        }
+                    ],
+                    "page_info": {"has_next_page": False},
+                },
+            ],
+        ), patch.object(whop_chat, "sync_user_display_name") as sync_name:
+            user_id = whop_chat.ensure_whop_user(
+                email="member@fitfo.app",
+                name="Rohan",
+                fitfo_id="client-1",
+            )
+        self.assertEqual(user_id, "user_existing")
+        sync_name.assert_called_once_with(user_id="user_existing", name="Rohan")
+
 
 if __name__ == "__main__":
     unittest.main()
