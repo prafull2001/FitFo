@@ -135,6 +135,12 @@ export interface CreatorCounts {
   ready: number;
 }
 
+export interface CreatorCorpusCounts {
+  sources: number;
+  chunks: number;
+  approved_chunks: number;
+}
+
 export interface CreatorSocialLinks {
   instagram?: string | null;
   tiktok?: string | null;
@@ -166,6 +172,7 @@ export interface Creator {
   created_at: string;
   updated_at: string;
   counts: CreatorCounts;
+  corpus_counts?: CreatorCorpusCounts;
 }
 
 export type CreatorProfileUpdate = {

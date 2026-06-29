@@ -360,10 +360,16 @@ def list_creators_with_counts() -> list[dict[str, Any]]:
             bucket["ready"] += 1
 
     out: list[dict[str, Any]] = []
+    creator_ids = [str(c["id"]) for c in creators if c.get("id")]
+    from app.services import corpus_db
+
+    corpus_counts = corpus_db.corpus_counts_by_creator(creator_ids)
+    empty_corpus = {"sources": 0, "chunks": 0, "approved_chunks": 0}
     for creator in creators:
         creator["counts"] = counts.get(
             creator["id"], {"total": 0, "approved": 0, "pending": 0, "ready": 0}
         )
+        creator["corpus_counts"] = corpus_counts.get(str(creator["id"]), empty_corpus)
         out.append(creator)
     return out
 
