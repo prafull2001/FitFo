@@ -243,6 +243,36 @@ def _read_storefront_duo(supa, coach_id: str) -> Optional[Dict[str, Any]]:
     return raw if isinstance(raw, dict) else None
 
 
+def _coach_status(entry: Optional[Mapping[str, Any]]) -> str:
+    """Invite status for a duo coach entry. Entries without a status (the owner,
+    manually-typed partners, and legacy snapshots created before invites) are
+    treated as ``accepted`` so existing communities keep working."""
+    if not isinstance(entry, dict):
+        return "accepted"
+    s = (entry.get("status") or "").strip().lower()
+    return s or "accepted"
+
+
+def _visible_duo(
+    raw: Optional[Mapping[str, Any]], owner_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """A copy of the duo snapshot with only coaches who should appear publicly:
+    the owner plus partners who have *accepted* their invite. Pending/declined
+    invitees are hidden so the page stays solo until someone accepts."""
+    if not isinstance(raw, dict):
+        return None
+    visible = [
+        c
+        for c in (raw.get("coaches") or [])
+        if isinstance(c, dict)
+        and (
+            (owner_id and c.get("coachId") == owner_id)
+            or _coach_status(c) == "accepted"
+        )
+    ]
+    return {**raw, "coaches": visible}
+
+
 def _is_enabled_duo(raw: Optional[Mapping[str, Any]]) -> bool:
     """A duo config is live when it's not explicitly disabled and has enough
     coaches for its layout ("lead" needs 1 partner, "equal" needs 2 people)."""
@@ -322,13 +352,17 @@ def _find_community_owner_handle(
         return None
     for row in rows:
         duo = row.get("storefront_duo")
-        if not _is_enabled_duo(duo):
+        # Only mirror once the page is publicly live with this coach accepted.
+        if not _is_enabled_duo(_visible_duo(duo, row.get("id"))):
             continue
         if (duo.get("layout") or "equal") != "equal":
             continue
         coaches = duo.get("coaches") or []
         if not any(
-            isinstance(c, dict) and c.get("coachId") == coach_id for c in coaches
+            isinstance(c, dict)
+            and c.get("coachId") == coach_id
+            and _coach_status(c) == "accepted"
+            for c in coaches
         ):
             continue
         owner_handle = (row.get("handle") or "").strip().lower()
@@ -363,8 +397,13 @@ def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
         if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
             continue
         coaches = duo.get("coaches") or []
+        # Only an *accepted* partner is a co-coach; pending/declined invites are
+        # surfaced separately via pending_invites_for().
         if not any(
-            isinstance(c, dict) and c.get("coachId") == coach_id for c in coaches
+            isinstance(c, dict)
+            and c.get("coachId") == coach_id
+            and _coach_status(c) == "accepted"
+            for c in coaches
         ):
             continue
         firsts = [
@@ -387,13 +426,58 @@ def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def pending_invites_for(coach_id: str) -> List[Dict[str, Any]]:
+    """Community invites awaiting this coach's response — i.e. another coach
+    added them to a community page and their entry is still ``pending``."""
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, name, brand_name, handle, storefront_duo")
+            .eq("active", True)
+            .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
+            .limit(10)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        duo = row.get("storefront_duo")
+        if not isinstance(duo, dict) or duo.get("enabled") is False:
+            continue
+        entry = next(
+            (
+                c
+                for c in (duo.get("coaches") or [])
+                if isinstance(c, dict) and c.get("coachId") == coach_id
+            ),
+            None,
+        )
+        if entry is None or _coach_status(entry) != "pending":
+            continue
+        out.append(
+            {
+                "owner_id": row.get("id"),
+                "owner_handle": row.get("handle"),
+                "owner_name": row.get("brand_name") or row.get("name"),
+                "community_name": _community_name_from_duo(duo),
+                "layout": duo.get("layout") or "equal",
+            }
+        )
+    return out
+
+
 def _duo_member_ids(duo: Optional[Mapping[str, Any]]) -> set:
-    """Coach ids referenced in a duo snapshot's coaches[]."""
+    """Coach ids referenced in a duo snapshot's coaches[] — accepted members only
+    (the owner and partners who accepted; pending/declined invites are skipped)."""
     out: set = set()
     if not isinstance(duo, dict):
         return out
     for c in duo.get("coaches") or []:
-        if isinstance(c, dict) and c.get("coachId"):
+        if isinstance(c, dict) and c.get("coachId") and _coach_status(c) == "accepted":
             out.add(c["coachId"])
     return out
 
@@ -596,7 +680,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     # their route should render the exact same page as the community owner —
     # same name, photos, pricing, and presale/live state. Serve the owner's
     # storefront so /partner and /owner are identical.
-    own_duo = _read_storefront_duo(supa, coach_id)
+    # Hide pending/declined invitees: the page only goes "community" once a
+    # partner accepts, otherwise it renders as the owner solo.
+    own_duo = _visible_duo(_read_storefront_duo(supa, coach_id), coach_id)
     if not _is_enabled_duo(own_duo):
         owner_handle = _find_community_owner_handle(supa, coach_id, explicit)
         if owner_handle:
@@ -780,8 +866,9 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             if isinstance(raw_includes, list)
             else []
         )
-        own_duo = coach.get("storefront_duo")
-        own_duo = own_duo if isinstance(own_duo, dict) else None
+        # Only count accepted members so a community with all-pending invites
+        # still lists as the owner solo (mirrors the storefront behaviour).
+        own_duo = _visible_duo(coach.get("storefront_duo"), coach.get("id"))
         partner_membership = (
             None
             if _is_enabled_duo(own_duo)

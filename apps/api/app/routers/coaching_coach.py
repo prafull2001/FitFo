@@ -693,6 +693,9 @@ class DuoCoachIn(BaseModel):
     photoUrl: Optional[str] = Field(default=None, max_length=2000)
     href: Optional[str] = Field(default=None, max_length=2000)
     coachId: Optional[str] = Field(default=None, max_length=64)
+    # Invite lifecycle for a linked partner: "pending" | "accepted" | "declined".
+    # Server-controlled — the client's value is ignored on save (see upsert_my_duo).
+    status: Optional[str] = Field(default=None, max_length=20)
 
 
 class StorefrontDuoRequest(BaseModel):
@@ -745,20 +748,61 @@ def upsert_my_duo(
     and checkout are unchanged. Stored as a JSON snapshot so the public storefront
     never has to resolve other coaches at read time."""
     layout = body.layout if body.layout in ("equal", "lead") else "equal"
+    owner_id = coach["id"]
+
+    # Preserve any existing invite statuses so re-saving the page doesn't
+    # re-invite a coach who already accepted (or declined). Only brand-new
+    # partners start as "pending".
+    prev_status: Dict[str, str] = {}
+    try:
+        prev = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("storefront_duo")
+            .eq("id", owner_id)
+            .limit(1)
+            .execute()
+        )
+        prev_duo = (prev.data or [{}])[0].get("storefront_duo") or {}
+        for c in prev_duo.get("coaches") or []:
+            if isinstance(c, dict) and c.get("coachId"):
+                s = (c.get("status") or "").strip().lower()
+                if s:
+                    prev_status[c["coachId"]] = s
+    except Exception:  # noqa: BLE001 — first save / missing column is fine
+        prev_status = {}
+
+    coaches_out: List[Dict[str, Any]] = []
+    for c in body.coaches:
+        entry = c.model_dump(exclude_none=True)
+        cid = c.coachId
+        if cid and cid == owner_id:
+            # The owner is always an accepted member of their own community.
+            entry["status"] = "accepted"
+        elif cid:
+            # A linked partner with an account is invited and must accept before
+            # they appear on the page. Keep their prior status when re-saving.
+            entry["status"] = prev_status.get(cid) or "pending"
+        else:
+            # Manually-typed partner without an account can't accept — drop any
+            # stray status so it renders immediately (legacy behaviour).
+            entry.pop("status", None)
+        coaches_out.append(entry)
+
     config = {
         "enabled": bool(body.enabled),
         "layout": layout,
         "name": (body.name or "").strip() or None,
         "headline": (body.headline or "").strip() or None,
         "tagline": (body.tagline or "").strip() or None,
-        "coaches": [c.model_dump(exclude_none=True) for c in body.coaches],
+        "coaches": coaches_out,
     }
     try:
         res = (
             get_coaching_supabase()
             .table("coaching_coaches")
             .update({"storefront_duo": config})
-            .eq("id", coach["id"])
+            .eq("id", owner_id)
             .execute()
         )
         if not res.data:
@@ -770,15 +814,17 @@ def upsert_my_duo(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save duo: {exc}") from exc
 
-    # An *equal* duo runs as a single shared in-app community: ensure one
-    # community exists with both coaches in it. Best-effort — never block the
-    # save if community setup hiccups.
+    # An *equal* duo runs as a single shared in-app community. Only partners who
+    # have already accepted become members now; pending invitees are added when
+    # they accept. Best-effort — never block the save if community setup hiccups.
     if config["enabled"] and layout == "equal":
         try:
             partner_ids = [
                 c.coachId
                 for c in body.coaches
-                if c.coachId and c.coachId != coach["id"]
+                if c.coachId
+                and c.coachId != owner_id
+                and prev_status.get(c.coachId) == "accepted"
             ]
             if partner_ids:
                 firsts = [
@@ -805,6 +851,110 @@ def upsert_my_duo(
             _LOG.exception("shared duo community setup failed for coach=%s", coach["id"])
 
     return {"duo": config}
+
+
+@router.get("/me/duo/invites")
+def list_my_duo_invites(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Community invites awaiting *this* coach's response.
+
+    Another coach added them to a community page; they appear on that page only
+    once they accept here.
+    """
+    try:
+        invites = coaching_public.pending_invites_for(coach["id"])
+    except Exception:  # noqa: BLE001 — never 500 the dashboard over invites
+        invites = []
+    return {"invites": invites}
+
+
+def _respond_to_duo_invite(
+    owner_id: str, coach_id: str, *, accept: bool
+) -> Dict[str, Any]:
+    """Set this coach's invite status in the owner's community snapshot."""
+    supa = get_coaching_supabase()
+    row = (
+        supa.table("coaching_coaches")
+        .select("id, name, brand_name, storefront_duo")
+        .eq("id", owner_id)
+        .limit(1)
+        .execute()
+    )
+    owner = (row.data or [None])[0]
+    if not owner:
+        raise HTTPException(status_code=404, detail="Community not found.")
+
+    duo = owner.get("storefront_duo")
+    if not isinstance(duo, dict):
+        raise HTTPException(status_code=404, detail="No community invite found.")
+
+    coaches = duo.get("coaches") or []
+    entry = next(
+        (
+            c
+            for c in coaches
+            if isinstance(c, dict) and c.get("coachId") == coach_id
+        ),
+        None,
+    )
+    if entry is None:
+        raise HTTPException(status_code=404, detail="No community invite found.")
+
+    entry["status"] = "accepted" if accept else "declined"
+    try:
+        supa.table("coaching_coaches").update(
+            {"storefront_duo": duo}
+        ).eq("id", owner_id).execute()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=400, detail=f"Could not update invite: {exc}"
+        ) from exc
+
+    # On accept, fold the coach into the shared in-app community so both sides
+    # see the same members. Best-effort.
+    if accept and (duo.get("layout") or "equal") == "equal":
+        try:
+            from app.services import coaching_community
+
+            coaching_community.ensure_shared_duo_community(
+                owner_id,
+                [coach_id],
+                name=duo.get("name") or None,
+                owner_name=owner.get("brand_name") or owner.get("name"),
+            )
+        except Exception:  # noqa: BLE001
+            _LOG.exception(
+                "shared duo community join failed owner=%s coach=%s",
+                owner_id,
+                coach_id,
+            )
+
+    return {"ok": True, "status": entry["status"]}
+
+
+@router.post("/me/duo/invites/{owner_id}/accept")
+def accept_duo_invite(
+    owner_id: str, coach: Dict[str, Any] = Depends(require_coach)
+) -> Dict[str, Any]:
+    """Accept a community invite — the coach now appears on the shared page."""
+    try:
+        return _respond_to_duo_invite(owner_id, coach["id"], accept=True)
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/me/duo/invites/{owner_id}/decline")
+def decline_duo_invite(
+    owner_id: str, coach: Dict[str, Any] = Depends(require_coach)
+) -> Dict[str, Any]:
+    """Decline a community invite — the coach stays off the shared page."""
+    try:
+        return _respond_to_duo_invite(owner_id, coach["id"], accept=False)
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/onboarding/social-import")

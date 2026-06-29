@@ -21,6 +21,8 @@ export type DuoCoach = {
   href?: string;
   /** Source coach id when picked from the roster (dashboard-built duos). */
   coachId?: string;
+  /** Invite status for a linked partner; only "accepted" partners are shown. */
+  status?: "pending" | "accepted" | "declined";
 };
 
 export type CoachingDuo = {
@@ -114,8 +116,13 @@ export function normalizeStoredDuo(
   raw: CoachingDuo | null | undefined,
 ): CoachingDuo | null {
   if (!raw || raw.enabled === false) return null;
+  // Only show the owner + partners who accepted their invite. Entries with no
+  // status (owner, manually-typed partners, legacy snapshots) are treated as
+  // accepted; "pending"/"declined" invitees stay hidden until they accept.
   const coaches = Array.isArray(raw.coaches)
-    ? raw.coaches.filter((c) => c && c.name)
+    ? raw.coaches.filter(
+        (c) => c && c.name && (!c.status || c.status === "accepted"),
+      )
     : [];
   // "lead" shows this coach as the main photo + partner accents (1 partner is a
   // valid duo); "equal" lists everyone side by side (needs 2).

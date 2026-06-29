@@ -123,7 +123,7 @@ export function StorefrontLanding({
   const benefits = buildBenefits({ firstName, specialties, bestFor, primaryResult });
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(7rem+env(safe-area-inset-bottom))] lg:flex-row">
+    <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(7rem+env(safe-area-inset-bottom))] lg:h-screen lg:flex-row lg:overflow-hidden lg:pb-0">
       <CoachBrandPanel
         brandName={brandName}
         displayName={displayName}
@@ -135,7 +135,7 @@ export function StorefrontLanding({
         socialLinks={socialLinks}
       />
 
-      <CoachRightPanel>
+      <CoachRightPanel fitViewport>
         <div className="fo-presale-rise">
           <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
             Online coaching

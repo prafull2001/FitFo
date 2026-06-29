@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { Globe } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
@@ -9,6 +10,41 @@ const COACH_NAV_LINKS: readonly NavMenuLink[] = [
   { label: "For coaches", href: "/coaching" },
   { label: "Help", href: "/support" },
 ];
+
+const COACH_LEGAL_LINKS: readonly { label: string; href: string }[] = [
+  { label: "Terms", href: "/terms" },
+  { label: "Privacy", href: "/privacy" },
+  { label: "Refunds", href: "/refund-policy" },
+  { label: "Community Rules", href: "/community-rules" },
+  { label: "Coaching Disclaimer", href: "/coaching-disclaimer" },
+];
+
+/**
+ * Compact legal footer shown on every coach storefront, community, and presale
+ * page. These pages use the split-screen layout and never render the site
+ * Footer, so this keeps the required legal/community links reachable
+ * (App Store + Stripe compliance) without disrupting the sales layout.
+ */
+export function CoachLegalLinks() {
+  return (
+    <div className="mt-10 border-t border-border-soft pt-6">
+      <nav className="flex flex-wrap gap-x-4 gap-y-2">
+        {COACH_LEGAL_LINKS.map((l) => (
+          <Link
+            key={l.href}
+            href={l.href}
+            className="text-[12px] text-text-muted transition-colors hover:text-text-secondary"
+          >
+            {l.label}
+          </Link>
+        ))}
+      </nav>
+      <p className="mt-3 text-[11px] text-text-muted/70">
+        © {new Date().getFullYear()} Vaayu Athletics LLC
+      </p>
+    </div>
+  );
+}
 
 export type SocialLinks = {
   instagram_url?: string;
@@ -383,18 +419,36 @@ export function CoachBrandPanel({
 export function CoachRightPanel({
   children,
   align = "center",
+  fitViewport = false,
 }: {
   children: ReactNode;
   /** "start" for tall scrollable pages (presale); "center" for shorter checkout-style layouts. */
   align?: "start" | "center";
+  /**
+   * Locks the column to the viewport on desktop (no whole-page scroll) and lets
+   * it scroll internally if the content is ever taller than the screen. Used by
+   * the short "checkout-style" storefront so the fixed buy bar doesn't create a
+   * sliver of dead scroll below the fold. Tall/scrollable presale pages leave
+   * this off and keep normal document flow.
+   */
+  fitViewport?: boolean;
 }) {
+  // In fit mode the bottom padding clears the fixed buy bar so the legal footer
+  // never hides behind it while the column is pinned to the viewport.
+  const heightCls = fitViewport
+    ? "lg:h-screen lg:overflow-y-auto lg:pb-[calc(7rem+env(safe-area-inset-bottom))]"
+    : "lg:min-h-screen";
+
   return (
     <section
-      className={`flex flex-1 flex-col px-5 py-12 sm:px-10 lg:min-h-screen lg:w-1/2 lg:px-14 lg:py-12 ${
+      className={`flex flex-1 flex-col px-5 py-12 sm:px-10 lg:w-1/2 lg:px-14 lg:py-12 ${heightCls} ${
         align === "start" ? "justify-start" : "justify-center"
       }`}
     >
-      <div className="mx-auto w-full max-w-md">{children}</div>
+      <div className="mx-auto w-full max-w-md">
+        {children}
+        <CoachLegalLinks />
+      </div>
     </section>
   );
 }

@@ -1,12 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Search, UserPlus, Users } from "lucide-react";
+import { Check, Clock, Search, UserPlus, Users, X } from "lucide-react";
 
 import {
+  acceptCommunityInvite,
+  declineCommunityInvite,
+  fetchMyCommunityInvites,
   fetchMyStorefrontDuo,
   fetchPublicCoaches,
   saveMyStorefrontDuo,
+  type CommunityInvite,
   type DuoCoachConfig,
   type PublicCoachListItem,
   type StorefrontDuoConfig,
@@ -47,20 +51,26 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [partnerOfName, setPartnerOfName] = useState<string | null>(null);
+  const [invites, setInvites] = useState<CommunityInvite[]>([]);
+  const [inviteBusy, setInviteBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [coaches, mine] = await Promise.all([
+      const [coaches, mine, myInvites] = await Promise.all([
         fetchPublicCoaches(),
         fetchMyStorefrontDuo(),
+        fetchMyCommunityInvites(),
       ]);
       setRoster(coaches.filter((c) => c.id !== coach.id));
+      setInvites(myInvites);
       if (mine.partnerOf) {
         setPartnerOfName(
           mine.partnerOf.owner_name || mine.partnerOf.owner_handle || "another coach",
         );
+      } else {
+        setPartnerOfName(null);
       }
       const duo = mine.duo;
       if (duo) {
@@ -76,6 +86,27 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
     }
   }, [coach.id]);
 
+  const respondToInvite = useCallback(
+    async (ownerId: string, accept: boolean) => {
+      if (inviteBusy) return;
+      setInviteBusy(ownerId);
+      setError(null);
+      try {
+        if (accept) {
+          await acceptCommunityInvite(ownerId);
+        } else {
+          await declineCommunityInvite(ownerId);
+        }
+        await load();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not update invite.");
+      } finally {
+        setInviteBusy(null);
+      }
+    },
+    [inviteBusy, load],
+  );
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -84,6 +115,15 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
     () => new Set(partners.map((p) => p.coachId).filter(Boolean)),
     [partners],
   );
+
+  // coachId → invite status, so the roster can show "Pending"/"Joined" badges.
+  const statusByCoachId = useMemo(() => {
+    const map = new Map<string, DuoCoachConfig["status"]>();
+    for (const p of partners) {
+      if (p.coachId) map.set(p.coachId, p.status);
+    }
+    return map;
+  }, [partners]);
 
   const togglePartner = (c: PublicCoachListItem) => {
     setSaved(false);
@@ -142,24 +182,79 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       ? names.join(" & ")
       : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 
+  const invitesBlock =
+    invites.length > 0 ? (
+      <section className="rounded-2xl border border-primary/30 bg-primary/6 p-6">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
+          <UserPlus size={17} className="text-primary" />
+          Community {invites.length === 1 ? "invite" : "invites"}
+        </h2>
+        <p className="mt-0.5 text-sm text-text-muted">
+          You&apos;ve been invited to co-coach a community. Accept to appear on
+          the shared page.
+        </p>
+        <div className="mt-4 space-y-2.5">
+          {invites.map((inv) => (
+            <div
+              key={inv.owner_id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-soft bg-surface p-3.5"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-text-primary">
+                  {inv.community_name || inv.owner_name || "Community"}
+                </p>
+                <p className="truncate text-xs text-text-muted">
+                  Invited by {inv.owner_name || inv.owner_handle || "a coach"}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void respondToInvite(inv.owner_id, false)}
+                  disabled={inviteBusy === inv.owner_id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-sm font-medium text-text-secondary transition hover:bg-white/4 disabled:opacity-50"
+                >
+                  <X size={14} /> Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void respondToInvite(inv.owner_id, true)}
+                  disabled={inviteBusy === inv.owner_id}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                >
+                  <Check size={14} />
+                  {inviteBusy === inv.owner_id ? "Saving…" : "Accept"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    ) : null;
+
   // Read-only state when this coach is a partner in someone else's community.
   if (partnerOfName) {
     return (
-      <section className="rounded-2xl border border-border-soft bg-surface p-6">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
-          <Users size={17} className="text-primary" />
-          Community / 2-on-1 page
-        </h2>
-        <p className="mt-1 text-sm text-text-muted">
-          You&apos;re a co-coach in <strong>{partnerOfName}</strong>&apos;s community.
-          They manage the shared page and you both see the same members and leads.
-        </p>
-      </section>
+      <div className="space-y-4">
+        {invitesBlock}
+        <section className="rounded-2xl border border-border-soft bg-surface p-6">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
+            <Users size={17} className="text-primary" />
+            Community / 2-on-1 page
+          </h2>
+          <p className="mt-1 text-sm text-text-muted">
+            You&apos;re a co-coach in <strong>{partnerOfName}</strong>&apos;s community.
+            They manage the shared page and you both see the same members and leads.
+          </p>
+        </section>
+      </div>
     );
   }
 
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface p-6">
+    <div className="space-y-4">
+      {invitesBlock}
+      <section className="rounded-2xl border border-border-soft bg-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
@@ -168,7 +263,7 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
           </h2>
           <p className="mt-0.5 text-sm text-text-muted">
             {enabled
-              ? `Your page runs as a community: ${previewName}.`
+              ? `Your page runs as a community: ${previewName}. Coaches you add are invited and appear once they accept.`
               : "Run a joint community with another coach — shown together on one plan, with a shared community and pooled leads."}
           </p>
         </div>
@@ -305,6 +400,7 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
                           {c.handle ? `@${c.handle}` : c.specialty || ""}
                         </span>
                       </span>
+                      {active ? <PartnerStatusBadge status={statusByCoachId.get(c.id)} /> : null}
                       <span
                         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
                           active
@@ -348,6 +444,31 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
           </span>
         ) : null}
       </div>
-    </section>
+      </section>
+    </div>
+  );
+}
+
+/** Small invite-status pill shown on a selected partner in the roster. */
+function PartnerStatusBadge({ status }: { status?: DuoCoachConfig["status"] }) {
+  if (status === "accepted") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+        <Check size={11} strokeWidth={3} /> Joined
+      </span>
+    );
+  }
+  if (status === "declined") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-300">
+        <X size={11} /> Declined
+      </span>
+    );
+  }
+  // No status yet = freshly added (not saved) or pending an accept.
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+      <Clock size={11} /> Pending
+    </span>
   );
 }

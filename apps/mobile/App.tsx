@@ -2393,22 +2393,51 @@ export default function App() {
     }
   }, [accessToken]);
 
+  // Single source of truth for redeeming a code: a coach claim code links to a
+  // specific coach; a 2:1 launch access code (JN-XXXXXX from the launch receipt)
+  // is redeemed separately. We try the coach claim first, then fall back to the
+  // launch redeem, so both kinds of code work from one field/modal. Throws on
+  // failure so callers can surface the error.
+  const redeemCodeWithFallback = useCallback(
+    async (code: string): Promise<{ coachName: string | null }> => {
+      if (!accessToken) {
+        throw new Error("You need to be signed in to redeem a code.");
+      }
+      try {
+        const result = await claimCoaching(accessToken, code);
+        return {
+          coachName: result?.coach?.brand_name || result?.coach?.name || null,
+        };
+      } catch (claimError) {
+        if (!(claimError instanceof ApiError && claimError.status === 404)) {
+          throw claimError;
+        }
+        const launch = await redeemLaunchCommunityCode(accessToken, code);
+        return {
+          coachName:
+            launch?.coach?.brand_name ||
+            launch?.coach?.name ||
+            launch?.community_name ||
+            null,
+        };
+      }
+    },
+    [accessToken],
+  );
+
   const handleClaimCoachingCode = useCallback(
     async (code: string) => {
       if (!accessToken) {
         return;
       }
-      const result = await claimCoaching(accessToken, code);
+      const { coachName } = await redeemCodeWithFallback(code);
       void loadCoachingMe(accessToken);
       void refreshProfileAfterClaim();
       setCoachingSection("hub");
       setActiveTab("coaching");
-      setCoachProUnlock({
-        coachName:
-          result?.coach?.brand_name || result?.coach?.name || null,
-      });
+      setCoachProUnlock({ coachName });
     },
-    [accessToken, loadCoachingMe, refreshProfileAfterClaim],
+    [accessToken, redeemCodeWithFallback, loadCoachingMe, refreshProfileAfterClaim],
   );
 
   // Onboarding "Join your community" step: redeem the access code the coach DM'd
@@ -2421,25 +2450,7 @@ export default function App() {
       setIsClaimingCommunity(true);
       setCommunityJoinError(null);
       try {
-        // A coach claim code links to a specific coach; a 2:1 launch access
-        // code (JN-XXXXXX from the launch receipt) is redeemed separately. Try
-        // the coach claim first, then fall back to the launch redeem so both
-        // kinds of code work in this one field.
-        let coachName: string | null = null;
-        try {
-          const result = await claimCoaching(accessToken, code);
-          coachName = result?.coach?.brand_name || result?.coach?.name || null;
-        } catch (claimError) {
-          if (!(claimError instanceof ApiError && claimError.status === 404)) {
-            throw claimError;
-          }
-          const launch = await redeemLaunchCommunityCode(accessToken, code);
-          coachName =
-            launch?.coach?.brand_name ||
-            launch?.coach?.name ||
-            launch?.community_name ||
-            null;
-        }
+        const { coachName } = await redeemCodeWithFallback(code);
         posthog.capture("coaching_community_claimed", {
           user_id: currentUser?.id ?? null,
           source: "onboarding",
@@ -2465,6 +2476,7 @@ export default function App() {
     },
     [
       accessToken,
+      redeemCodeWithFallback,
       currentUser?.id,
       isClaimingCommunity,
       loadCoachingMe,

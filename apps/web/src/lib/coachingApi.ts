@@ -283,6 +283,12 @@ export interface DuoCoachConfig {
   href?: string;
   /** Source coach id when picked from the roster (lets us refresh photos later). */
   coachId?: string;
+  /**
+   * Invite lifecycle for a linked partner. Server-controlled: a newly-added
+   * partner is "pending" until they accept; the owner is always "accepted".
+   * Absent for manually-typed partners / legacy snapshots (treated as accepted).
+   */
+  status?: "pending" | "accepted" | "declined";
 }
 
 export interface StorefrontDuoConfig {
@@ -350,6 +356,39 @@ export async function saveMyStorefrontDuo(
     body: config,
   });
   return res.duo;
+}
+
+/** A community invite awaiting the signed-in coach's response. */
+export interface CommunityInvite {
+  owner_id: string;
+  owner_handle?: string | null;
+  owner_name?: string | null;
+  community_name?: string | null;
+  layout?: "equal" | "lead";
+}
+
+/** Community invites another coach has sent the signed-in coach (pending only). */
+export async function fetchMyCommunityInvites(): Promise<CommunityInvite[]> {
+  const res = await request<{ invites: CommunityInvite[] }>("/me/duo/invites", {
+    auth: "coach",
+  });
+  return res.invites ?? [];
+}
+
+/** Accept a community invite — the coach then appears on the shared page. */
+export async function acceptCommunityInvite(ownerId: string): Promise<void> {
+  await request(`/me/duo/invites/${encodeURIComponent(ownerId)}/accept`, {
+    method: "POST",
+    auth: "coach",
+  });
+}
+
+/** Decline a community invite — the coach stays off the shared page. */
+export async function declineCommunityInvite(ownerId: string): Promise<void> {
+  await request(`/me/duo/invites/${encodeURIComponent(ownerId)}/decline`, {
+    method: "POST",
+    auth: "coach",
+  });
 }
 
 /** Capture a pre-launch interest signup (phone, no payment). */
