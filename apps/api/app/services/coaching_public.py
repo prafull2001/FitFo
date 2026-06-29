@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import stripe_billing
@@ -885,13 +885,23 @@ def effective_2on1_presale_max(count: int) -> int:
 
 
 def _2on1_presale_trial_end() -> int:
-    """Unix timestamp for the 2:1 presale launch / trial end."""
+    """Unix timestamp for the 2:1 presale launch / trial end.
+
+    Stripe requires a subscription ``trial_end`` to be at least 48 hours in the
+    future. The presale subscription is cancelled in the webhook the moment the
+    card is saved, so this value never actually bills anyone — we only need a
+    valid future timestamp so $0 is due today. Once we're inside Stripe's 48h
+    window of launch (or past it), fall back to a safe buffer so checkout keeps
+    working instead of 500-ing.
+    """
     launch = datetime.fromisoformat(TWOON1_PRESALE_LAUNCH_AT.replace("Z", "+00:00"))
     if launch.tzinfo is None:
         launch = launch.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
-    if launch <= now:
-        return int(now.timestamp()) + 3600
+    # 72h buffer over Stripe's 48h minimum to absorb any clock skew.
+    min_trial_end = now + timedelta(hours=72)
+    if launch < min_trial_end:
+        return int(min_trial_end.timestamp())
     return int(launch.timestamp())
 
 
