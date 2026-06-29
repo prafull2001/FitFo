@@ -75,7 +75,7 @@ import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
-import { Field, TagInput, TextList, inputCls } from "./coachOnboardingUi";
+import { Field, TagInput, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
@@ -586,8 +586,6 @@ export function CoachDashboard() {
                 <CoachSettingsPanel
                   coach={overview.coach}
                   creator={overview.creator}
-                  clientCount={overview.clients.length}
-                  activeCount={stats?.active_clients ?? 0}
                   onSaved={(updated) =>
                     setOverview((prev) =>
                       prev
@@ -2291,8 +2289,6 @@ type CoachSettingsCoach = {
 type CoachSettingsPanelProps = {
   coach: CoachSettingsCoach;
   creator?: LinkedCreatorProfile | null;
-  clientCount: number;
-  activeCount: number;
   onSaved: (updated: CoachProfile) => void;
 };
 
@@ -2323,8 +2319,6 @@ function applyCreatorFallbacks(
 function CoachSettingsPanel({
   coach,
   creator = null,
-  clientCount,
-  activeCount,
   onSaved,
 }: CoachSettingsPanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
@@ -2494,10 +2488,6 @@ function CoachSettingsPanel({
                     <p className="mt-2 text-xs text-text-muted">{email}</p>
                   ) : null}
                 </div>
-                <div className="grid w-full grid-cols-2 gap-3 sm:w-auto sm:min-w-[200px]">
-                  <ProfileStat label="Total clients" value={clientCount} />
-                  <ProfileStat label="Active" value={activeCount} />
-                </div>
               </div>
               <button
                 type="button"
@@ -2536,43 +2526,6 @@ function CoachSettingsPanel({
             </div>
 
             <section className="rounded-xl border border-border-soft bg-surface p-5">
-              <div className="flex items-center gap-5">
-                <div className="relative">
-                  <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
-                    {photoUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={photoUrl}
-                        alt=""
-                        className="h-full w-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      initialsFrom(name || brandName || "Coach")
-                    )}
-                  </div>
-                  <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg transition hover:bg-primary-bright">
-                    {avatarBusy ? (
-                      <span className="text-[10px] font-bold">…</span>
-                    ) : (
-                      <Camera size={15} />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
-                      onChange={(e) => void onPickAvatar(e)}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-                <div className="grid flex-1 grid-cols-2 gap-3">
-                  <ProfileStat label="Total clients" value={clientCount} />
-                  <ProfileStat label="Active" value={activeCount} />
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-border-soft bg-surface p-5">
               <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
               <p className="mt-1 text-sm text-text-muted">
                 This is how you show up to clients in the app.
@@ -2583,6 +2536,35 @@ function CoachSettingsPanel({
                   </span>
                 ) : null}
               </p>
+
+              <div className="relative mt-5 w-fit">
+                <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
+                  {photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    initialsFrom(name || brandName || "Coach")
+                  )}
+                </div>
+                <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg transition hover:bg-primary-bright">
+                  {avatarBusy ? (
+                    <span className="text-[10px] font-bold">…</span>
+                  ) : (
+                    <Camera size={15} />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
+                    onChange={(e) => void onPickAvatar(e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
 
               <label className="mt-5 block text-xs font-medium text-text-secondary">
                 Display name
@@ -2720,17 +2702,6 @@ function CoachSettingsPanel({
   );
 }
 
-function ProfileStat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-xl border border-border-soft bg-surface-muted/50 px-3 py-2.5 text-center">
-      <div className="text-xl font-bold text-text-primary">{value}</div>
-      <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-        {label}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Editable version of the public sales-page fields captured during onboarding.
  * Coaches can change price, promise, who-it's-for, experience badges, etc.
@@ -2778,9 +2749,6 @@ function OnboardingSummary({
   const [certifications, setCertifications] = useState<string[]>(
     pub?.certifications?.filter(Boolean) ?? [],
   );
-  const [testimonials, setTestimonials] = useState<string[]>(
-    pub?.testimonials?.filter(Boolean) ?? [],
-  );
   const [yearsCoaching, setYearsCoaching] = useState(
     pub?.years_coaching != null ? String(pub.years_coaching) : "",
   );
@@ -2818,7 +2786,6 @@ function OnboardingSummary({
       specialties,
       bestFor,
       certifications,
-      testimonials,
       yearsCoaching,
       yearsTraining,
       clientsHelped,
@@ -2836,7 +2803,6 @@ function OnboardingSummary({
     specialties,
     bestFor,
     certifications,
-    testimonials,
     yearsCoaching,
     yearsTraining,
     clientsHelped,
@@ -2862,7 +2828,6 @@ function OnboardingSummary({
       const cleanSpecialties = specialties.map((s) => s.trim()).filter(Boolean);
       const cleanBestFor = bestFor.map((s) => s.trim()).filter(Boolean);
       const cleanCerts = certifications.map((s) => s.trim()).filter(Boolean);
-      const cleanTestimonials = testimonials.map((s) => s.trim()).filter(Boolean);
 
       const nextPub: CoachPublicProfileData = {
         ...(pub ?? {}),
@@ -2872,7 +2837,6 @@ function OnboardingSummary({
         training_specialties: cleanSpecialties,
         best_for: cleanBestFor,
         certifications: cleanCerts,
-        testimonials: cleanTestimonials,
         years_coaching: numOrNull(yearsCoaching),
         years_training: numOrNull(yearsTraining),
         clients_helped: numOrNull(clientsHelped),
@@ -2885,7 +2849,6 @@ function OnboardingSummary({
         ideal_client: trimOrUndef(idealClient),
         specialties: cleanSpecialties,
         best_for: cleanBestFor,
-        testimonials: cleanTestimonials,
       };
 
       const dollars = numOrNull(price);
@@ -3042,14 +3005,6 @@ function OnboardingSummary({
             items={certifications}
             onChange={setCertifications}
             placeholder="NASM CPT"
-          />
-        </Field>
-
-        <Field label="Testimonials" hint="One quote per line">
-          <TextList
-            items={testimonials}
-            onChange={setTestimonials}
-            placeholder="“Best coach I've ever had.”"
           />
         </Field>
 

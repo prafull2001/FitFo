@@ -1566,6 +1566,14 @@ export interface CoachingHubSubscription {
   currentPeriodEnd: string | null;
 }
 
+export interface CoachingHubTestimonial {
+  canSubmit: boolean;
+  locked: boolean;
+  daysRemaining: number;
+  hasSubmitted: boolean;
+  submittedQuote?: string | null;
+}
+
 export interface CoachingHubEntitlement {
   id: string;
   coach: CoachingHubCoach;
@@ -1575,6 +1583,7 @@ export interface CoachingHubEntitlement {
   communityRoom: CoachingHubRoomRef;
   directRoom: CoachingHubRoomRef;
   live: CoachingHubLive;
+  testimonial?: CoachingHubTestimonial;
 }
 
 export interface CoachingHubResponse {
@@ -1584,6 +1593,28 @@ export interface CoachingHubResponse {
 /** One payload for the mobile Coach Hub. Empty list when the user has no access. */
 export async function getCoachingHub(accessToken: string): Promise<CoachingHubResponse> {
   return request<CoachingHubResponse>("/coaching/client/hub", { method: "GET", accessToken });
+}
+
+export interface ClientTestimonialRecord {
+  id: string;
+  quote: string;
+  status: string | null;
+  createdAt: string | null;
+}
+
+/** Submit a testimonial for a coach (unlocked after 2 weeks of coaching). */
+export async function submitClientTestimonial(
+  accessToken: string,
+  input: { coachId: string; quote: string },
+): Promise<ClientTestimonialRecord> {
+  return request<ClientTestimonialRecord>("/coaching/client/testimonials", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({
+      coach_id: input.coachId,
+      quote: input.quote,
+    }),
+  });
 }
 
 /** Current billing/cancellation state for one of the caller's subscriptions. */

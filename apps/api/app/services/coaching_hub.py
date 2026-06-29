@@ -17,9 +17,11 @@ from typing import Any, Dict, List, Optional
 from app.services import (
     coaching_checkins,
     coaching_client_chat,
+    coaching_client_testimonials,
     coaching_entitlements,
     coaching_live,
 )
+from app.services.coaching_db import get_coaching_supabase
 
 
 def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
@@ -44,11 +46,26 @@ def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
     }
 
 
+def _clients_by_id(client_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    ids = [cid for cid in client_ids if cid]
+    if not ids:
+        return {}
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, created_at")
+        .in_("id", ids)
+        .execute()
+    )
+    return {row["id"]: row for row in (res.data or []) if row.get("id")}
+
+
 def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     today = now.date()
 
     entitlements = coaching_entitlements.get_active_entitlements(profile_id)
+    clients = _clients_by_id([ent.get("client_id") for ent in entitlements if ent.get("client_id")])
     out: List[Dict[str, Any]] = []
 
     for ent in entitlements:
@@ -86,6 +103,11 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                 "communityRoom": {"id": community["id"]} if community else {},
                 "directRoom": {"id": direct["id"]} if direct else {},
                 "live": coaching_live.summary_for_coach(coach_id, now=now) if coach_id else {"status": "none"},
+                "testimonial": coaching_client_testimonials.hub_block(
+                    ent,
+                    client=clients.get(client_id) if client_id else None,
+                    now=now,
+                ),
             }
         )
 

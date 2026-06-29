@@ -14,7 +14,6 @@ export type SalesPagePreviewDraft = {
   specialties: string[];
   bestFor: string[];
   certifications: string[];
-  testimonials: string[];
   yearsCoaching: string;
   yearsTraining: string;
   clientsHelped: string;
@@ -101,10 +100,9 @@ export function buildCoachSettingsPreviewInput(options: {
     certifications: draft
       ? cleanList(draft.certifications)
       : cleanList(pub.certifications),
-    testimonials: draft
-      ? cleanList(draft.testimonials)
-      : cleanList(pub.testimonials) ||
-        cleanList(options.onboarding?.testimonials ?? undefined),
+    testimonials:
+      cleanList(pub.testimonials) ||
+      cleanList(options.onboarding?.testimonials ?? undefined),
     years_coaching: draft
       ? numOrNull(draft.yearsCoaching)
       : pub.years_coaching ?? null,

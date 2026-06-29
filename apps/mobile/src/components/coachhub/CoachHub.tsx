@@ -23,6 +23,7 @@ import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
 import type { CoachingChatKind } from "../../lib/api";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
+import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
 import { HubCoachHeader } from "./HubCoachHeader";
 import { HubGridCard } from "./HubGridCard";
@@ -61,6 +62,7 @@ type SubView =
   | { name: "live" }
   | { name: "chat"; kind: CoachingChatKind }
   | { name: "manage" }
+  | { name: "testimonial" }
   | { name: "plan" };
 
 export function CoachHub({
@@ -147,6 +149,30 @@ export function CoachHub({
     : checkInBadgeLabel({ ...checkIn, intervalDays: checkInInterval }).replace(/^Due /, "Due ");
   const liveSubtitle = liveSubtitleText(live);
   const livePrimary = computeLivePrimary(live, () => setView({ name: "live" }));
+  const testimonial = active.testimonial ?? {
+    canSubmit: false,
+    locked: true,
+    daysRemaining: 14,
+    hasSubmitted: false,
+  };
+
+  const openTestimonial = () => {
+    if (testimonial.hasSubmitted) {
+      setView({ name: "testimonial" });
+      return;
+    }
+    if (testimonial.locked || !testimonial.canSubmit) {
+      const days = testimonial.daysRemaining;
+      Alert.alert(
+        "Not available yet",
+        days > 0
+          ? `You can add a testimonial after 2 weeks of coaching. ${days} day${days === 1 ? "" : "s"} left.`
+          : "You can add a testimonial after 2 weeks of coaching.",
+      );
+      return;
+    }
+    setView({ name: "testimonial" });
+  };
 
   const checkInRingProgress = checkInSubmitted
     ? 100
@@ -268,6 +294,41 @@ export function CoachHub({
           <Text style={s.membershipText}>Membership</Text>
           <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
         </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={openTestimonial}
+          style={({ pressed }) => [
+            s.membershipLink,
+            testimonial.locked && !testimonial.hasSubmitted ? s.membershipLinkLocked : null,
+            pressed ? s.pressed : null,
+          ]}
+        >
+          <Ionicons
+            name={
+              testimonial.hasSubmitted
+                ? "checkmark-circle-outline"
+                : testimonial.locked
+                  ? "lock-closed-outline"
+                  : "chatbox-ellipses-outline"
+            }
+            size={16}
+            color={
+              testimonial.locked && !testimonial.hasSubmitted
+                ? theme.colors.textMuted
+                : theme.colors.textSecondary
+            }
+          />
+          <Text
+            style={[
+              s.membershipText,
+              testimonial.locked && !testimonial.hasSubmitted ? s.membershipTextLocked : null,
+            ]}
+          >
+            {testimonial.hasSubmitted ? "Testimonial submitted" : "Add testimonial"}
+          </Text>
+          <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
+        </Pressable>
       </ScrollView>
 
       <HubQuickAccessModal
@@ -328,6 +389,22 @@ export function CoachHub({
           themeMode={themeMode}
           onBack={goHub}
           onChanged={onRefresh}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "testimonial"}
+      >
+        <AddTestimonialScreen
+          accessToken={accessToken}
+          coachId={coachId}
+          coachName={coachName}
+          testimonial={testimonial}
+          themeMode={themeMode}
+          onBack={goHub}
+          onSubmitted={onRefresh}
         />
       </HubQuickAccessModal>
 
@@ -500,6 +577,12 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.bold,
       fontSize: 14,
       color: c.textPrimary,
+    },
+    membershipLinkLocked: {
+      opacity: 0.72,
+    },
+    membershipTextLocked: {
+      color: c.textMuted,
     },
     pressed: { opacity: 0.88 },
   });

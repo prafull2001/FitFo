@@ -13,7 +13,8 @@ from app.services.coaching_db import get_coaching_supabase
 
 _ENT_COLS = (
     "id, coach_id, offer_id, client_id, profile_id, access_active, status, email, "
-    "stripe_subscription_id, current_period_end, cancel_at_period_end"
+    "stripe_subscription_id, current_period_end, cancel_at_period_end, "
+    "granted_at, claimed_at, created_at"
 )
 
 

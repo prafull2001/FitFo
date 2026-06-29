@@ -15,6 +15,7 @@ from app.routers.deps import require_profile_id
 from app.services import (
     coaching_checkins,
     coaching_client,
+    coaching_client_testimonials,
     coaching_hub,
     coaching_plan_delivery,
     coaching_programs,
@@ -97,6 +98,11 @@ class CancelSubscriptionRequest(BaseModel):
 class ReactivateSubscriptionRequest(BaseModel):
     entitlement_id: Optional[str] = None
     coach_id: Optional[str] = None
+
+
+class SubmitTestimonialRequest(BaseModel):
+    coach_id: str = Field(..., min_length=1)
+    quote: str = Field(..., min_length=3, max_length=500)
 
 
 @router.get("/me")
@@ -504,3 +510,35 @@ def reactivate_my_subscription(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not reactivate subscription: {exc}") from exc
+
+
+@router.post("/testimonials", status_code=201)
+def submit_client_testimonial(
+    body: SubmitTestimonialRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Submit a testimonial for a coach after at least 2 weeks of coaching."""
+    try:
+        return coaching_client_testimonials.submit(
+            profile_id,
+            body.coach_id,
+            quote=body.quote,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except coaching_client_testimonials.TestimonialLockedError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "testimonial_locked", "daysRemaining": exc.days_remaining},
+        ) from exc
+    except coaching_client_testimonials.TestimonialAlreadySubmittedError:
+        raise HTTPException(status_code=409, detail="testimonial_already_submitted")
+    except ValueError as exc:
+        code = str(exc)
+        if code in {"quote_too_short", "quote_too_long"}:
+            raise HTTPException(status_code=400, detail=code) from exc
+        raise HTTPException(status_code=400, detail="invalid_quote") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not save testimonial: {exc}") from exc
