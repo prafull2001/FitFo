@@ -78,6 +78,7 @@ class CoachCreator(BaseModel):
     coach_name: Optional[str] = None
     fitfo_handle: Optional[str] = None
     tiktok_handle: Optional[str] = None
+    instagram_handle: Optional[str] = None
     sources: int = 0
     chunks: int = 0
     approved_chunks: int = 0
@@ -216,6 +217,8 @@ async def list_coach_creators() -> CoachCreatorsResponse:
                 coach_name=(coach or {}).get("name"),
                 fitfo_handle=creator.get("handle"),
                 tiktok_handle=corpus_pipeline.resolve_scrape_handle(creator) or None,
+                instagram_handle=corpus_pipeline.resolve_instagram_scrape_handle(creator)
+                or None,
                 sources=bucket.get("sources", 0),
                 chunks=bucket.get("chunks", 0),
                 approved_chunks=bucket.get("approved_chunks", 0),

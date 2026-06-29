@@ -22,6 +22,12 @@ const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "true";
 
 type StatusFilter = "pending" | "needs_review" | "approved" | "rejected";
+type IngestPlatform = "tiktok" | "instagram";
+
+const INGEST_PLATFORMS: { id: IngestPlatform; label: string }[] = [
+  { id: "tiktok", label: "TikTok" },
+  { id: "instagram", label: "Instagram" },
+];
 
 type Edits = {
   chunk_text: string;
@@ -72,7 +78,11 @@ export default function AdminReviewPage() {
   const [coaches, setCoaches] = useState<CoachCreator[]>([]);
   const [coachesLoading, setCoachesLoading] = useState(false);
   const [selectedCreatorId, setSelectedCreatorId] = useState("");
-  const [ingestHandle, setIngestHandle] = useState("");
+  const [ingestPlatform, setIngestPlatform] = useState<IngestPlatform>("tiktok");
+  const [ingestHandles, setIngestHandles] = useState<Record<IngestPlatform, string>>({
+    tiktok: "",
+    instagram: "",
+  });
   const [ingestLimit, setIngestLimit] = useState(50);
   const [ingestRunning, setIngestRunning] = useState(false);
   const [ingestSummary, setIngestSummary] = useState<string | null>(null);
@@ -100,10 +110,17 @@ export default function AdminReviewPage() {
     [coaches, selectedCreatorId],
   );
 
-  // When the picked coach changes, default the handle field to their stored one.
+  // When the picked coach changes, default handle fields from their stored links.
   useEffect(() => {
-    setIngestHandle(selectedCoach?.tiktok_handle ?? "");
+    setIngestHandles({
+      tiktok: selectedCoach?.tiktok_handle ?? "",
+      instagram: selectedCoach?.instagram_handle ?? selectedCoach?.fitfo_handle ?? "",
+    });
   }, [selectedCoach]);
+
+  const ingestHandle = ingestHandles[ingestPlatform];
+  const ingestPlatformLabel =
+    INGEST_PLATFORMS.find((p) => p.id === ingestPlatform)?.label ?? "TikTok";
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -224,15 +241,18 @@ export default function AdminReviewPage() {
       return;
     }
     if (!ingestHandle.trim()) {
-      setIngestError("Set the coach's TikTok handle.");
+      setIngestError(`Set the coach's ${ingestPlatformLabel} handle.`);
       return;
     }
     setIngestRunning(true);
     setIngestSummary(null);
     setIngestError(null);
     try {
+      const handle = ingestHandle.trim();
       const result = await ingestCreatorById(selectedCreatorId, {
-        tiktok_handle: ingestHandle.trim(),
+        platform: ingestPlatform,
+        tiktok_handle: ingestPlatform === "tiktok" ? handle : undefined,
+        instagram_handle: ingestPlatform === "instagram" ? handle : undefined,
         results_per_page: ingestLimit,
         run_full_pipeline: true,
       });
@@ -292,13 +312,43 @@ export default function AdminReviewPage() {
               ))}
             </select>
           </label>
+          <div className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
+            <span>Platform</span>
+            <div className="flex rounded-lg border border-border bg-surface-muted p-0.5">
+              {INGEST_PLATFORMS.map((platform) => {
+                const selected = ingestPlatform === platform.id;
+                return (
+                  <button
+                    key={platform.id}
+                    type="button"
+                    onClick={() => setIngestPlatform(platform.id)}
+                    disabled={ingestRunning || !selectedCreatorId}
+                    className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition disabled:opacity-50 ${
+                      selected
+                        ? "bg-primary text-white shadow-sm"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    {platform.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
-            TikTok handle
+            {ingestPlatformLabel} handle
             <input
               className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
               value={ingestHandle}
-              onChange={(e) => setIngestHandle(e.target.value)}
-              placeholder="jacoboestreichercoaching"
+              onChange={(e) =>
+                setIngestHandles((prev) => ({
+                  ...prev,
+                  [ingestPlatform]: e.target.value,
+                }))
+              }
+              placeholder={
+                ingestPlatform === "tiktok" ? "jacoboestreichercoaching" : "cristianlagerfit"
+              }
               disabled={ingestRunning || !selectedCreatorId}
             />
           </label>
@@ -319,13 +369,13 @@ export default function AdminReviewPage() {
             disabled={ingestRunning || !selectedCreatorId}
             className="cta-lift rounded-lg bg-primary px-4 py-2 font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {ingestRunning ? "Ingesting…" : "Ingest"}
+            {ingestRunning ? "Starting…" : "Ingest"}
           </button>
         </div>
         {selectedCoach && (
           <p className="mt-2 text-xs text-text-muted">
-            FitFo handle <code>{selectedCoach.fitfo_handle ?? "—"}</code> · the
-            TikTok handle above is saved to this coach before scraping.
+            FitFo handle <code>{selectedCoach.fitfo_handle ?? "—"}</code> · the{" "}
+            {ingestPlatformLabel} handle above is saved to this coach before scraping.
           </p>
         )}
         {ingestSummary && (
@@ -335,7 +385,7 @@ export default function AdminReviewPage() {
           <p className="mt-3 text-sm text-red-400">Error: {ingestError}</p>
         )}
         <p className="mt-3 text-xs text-text-muted">
-          Scrape → transcribe → chunk → tag → embed runs inline and writes
+          Scrape → transcribe → chunk → tag → embed runs in the background and writes
           content_embeddings scoped to the coach. For large crawls, prefer the
           CLI: <code>python -m app.scripts.ingest_creator --creator-id …</code>
         </p>

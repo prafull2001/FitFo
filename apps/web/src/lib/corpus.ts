@@ -107,6 +107,7 @@ export interface CoachCreator {
   coach_name: string | null;
   fitfo_handle: string | null;
   tiktok_handle: string | null;
+  instagram_handle: string | null;
   sources: number;
   chunks: number;
   approved_chunks: number;
