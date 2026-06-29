@@ -17,10 +17,7 @@ import {
   CreatorProfileConversionSections,
   useCreatorConversionProfile,
 } from "../components/creator/CreatorProfileConversionSections";
-import {
-  buildCreatorConversionProfile,
-  resolveProgramWorkoutId,
-} from "../lib/creatorProfileConversion";
+import { resolveProgramWorkoutId } from "../lib/creatorProfileConversion";
 import {
   coachCheckoutUrl,
   coachWorkoutsMeta,
@@ -173,16 +170,13 @@ export function CreatorWorkoutLibraryScreen({
             <View style={[styles.verifiedBadge, { backgroundColor: accent }]}>
               <Ionicons color="#FFFFFF" name="checkmark" size={11} />
             </View>
-            <Text style={styles.verifiedLabel}>coach</Text>
-          </View>
-          <View style={styles.heroNameRow}>
-            <Text numberOfLines={1} style={styles.heroName}>
-              {creator.name}
+            <Text style={styles.verifiedLabel}>
+              {conversion.specialtyLabel.toLowerCase()} coach
             </Text>
-            <View style={[styles.heroVerifiedBadge, { backgroundColor: accent }]}>
-              <Ionicons color="#FFFFFF" name="checkmark" size={17} />
-            </View>
           </View>
+          <Text numberOfLines={1} style={styles.heroName}>
+            {creator.name}
+          </Text>
           {(() => {
             const motto = splitMottoPromise(conversion.heroPromise);
             if (motto) {
@@ -278,7 +272,6 @@ export function CreatorWorkoutLibraryScreen({
           creator={creator}
           conversion={conversion}
           themeMode={themeMode}
-          onStartProgram={startWorkoutById}
         />
 
         {creator.workouts.length > 0 ? (
@@ -380,11 +373,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       letterSpacing: 0.6,
       textTransform: "capitalize",
     },
-    heroNameRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
     heroName: {
       flexShrink: 1,
       color: "#FFFFFF",
@@ -393,13 +381,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -1.6,
-    },
-    heroVerifiedBadge: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
     },
     heroTagline: {
       color: "rgba(255,255,255,0.86)",

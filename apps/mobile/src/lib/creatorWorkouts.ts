@@ -38,6 +38,8 @@ export interface CreatorWorkoutCatalog {
   notBestFor?: string[];
   coachingPriceCents?: number | null;
   pricingModel?: string | null;
+  /** Coach-defined offer inclusions from onboarding (coach_offer.includes). */
+  offerIncludes?: string[];
   /** Active clients + presale waitlist members (community-pooled). */
   memberCount?: number | null;
   /** Public community / brand label for discover cards. */
@@ -801,6 +803,7 @@ export function buildCatalogFromCoachingCoaches(
       notBestFor: coach.not_best_for ?? [],
       coachingPriceCents: coach.coaching_price_cents ?? null,
       pricingModel: coach.pricing_model ?? null,
+      offerIncludes: coach.offer_includes ?? [],
       memberCount: coach.member_count ?? null,
       communityName:
         coach.community_name?.trim() ||

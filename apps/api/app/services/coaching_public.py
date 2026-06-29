@@ -706,6 +706,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             .select(
                 "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
                 "instagram_url, tiktok_url, youtube_url, website_url, "
+                "years_training, years_coaching, clients_helped, "
                 "onboarded_at, created_at, storefront_duo"
             )
             .eq("active", True)
@@ -765,6 +766,12 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         coach_offer = dict(coach_offer) if isinstance(coach_offer, dict) else {}
         price_cents = coach_offer.get("price_cents") or onboarding.get("offer_price_cents")
         pricing_model = coach_offer.get("pricing_model")
+        raw_includes = coach_offer.get("includes")
+        offer_includes = (
+            [str(x).strip() for x in raw_includes if str(x).strip()]
+            if isinstance(raw_includes, list)
+            else []
+        )
         own_duo = coach.get("storefront_duo")
         own_duo = own_duo if isinstance(own_duo, dict) else None
         partner_membership = (
@@ -797,6 +804,7 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "not_best_for": not_best_for,
                 "coaching_price_cents": int(price_cents) if price_cents else None,
                 "pricing_model": pricing_model,
+                "offer_includes": offer_includes,
                 "member_count": public_member_count(coach["id"]),
             }
         )
@@ -1312,9 +1320,9 @@ def _build_public_profile(
             pub.get("client_requirements"), onboarding.get("client_requirements")
         ),
         "proof_line": _first_nonempty(pub.get("proof_line"), coach.get("proof_line")),
-        "years_training": _first_nonempty(pub.get("years_training")),
-        "years_coaching": _first_nonempty(pub.get("years_coaching")),
-        "clients_helped": _first_nonempty(pub.get("clients_helped")),
+        "years_training": _first_nonempty(pub.get("years_training"), coach.get("years_training")),
+        "years_coaching": _first_nonempty(pub.get("years_coaching"), coach.get("years_coaching")),
+        "clients_helped": _first_nonempty(pub.get("clients_helped"), coach.get("clients_helped")),
         "certifications": _first_nonempty(pub.get("certifications")) or [],
         "training_specialties": _first_nonempty(
             pub.get("training_specialties"), onboarding.get("training_specialties")
@@ -1324,6 +1332,9 @@ def _build_public_profile(
         "transformation_images": _first_nonempty(pub.get("transformation_images")) or [],
         "social_links": social,
     }
+    show_not_best = pub.get("show_not_best_for_publicly")
+    if show_not_best is not None:
+        profile["show_not_best_for_publicly"] = bool(show_not_best)
     return {k: v for k, v in profile.items() if v not in (None, "", [], {})}
 
 

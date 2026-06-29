@@ -19,6 +19,8 @@ import { SITE_URL } from "@/lib/siteUrls";
 import {
   AUDIENCE_SIZES,
   BEST_FOR_GROUPS,
+  customBestForItems,
+  predefinedBestForItems,
   COACHING_LEVELS,
   CTA_OPTIONS,
   INCLUDES_GROUPS,
@@ -808,10 +810,28 @@ export function CoachOnboarding({
                   <GroupedMultiChip
                     groups={BEST_FOR_GROUPS}
                     selected={pub.best_for || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, pub.best_for || [], (best_for) => setPublic({ best_for }))
-                    }
+                    onToggle={(v) => {
+                      const custom = customBestForItems(pub.best_for || []);
+                      toggleMulti(
+                        v,
+                        predefinedBestForItems(pub.best_for || []),
+                        (predefined) => setPublic({ best_for: [...predefined, ...custom] }),
+                      );
+                    }}
                   />
+                  <div className="mt-4">
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
+                      Other goals
+                    </p>
+                    <TagInput
+                      items={customBestForItems(pub.best_for || [])}
+                      onChange={(custom) => {
+                        const predefined = predefinedBestForItems(pub.best_for || []);
+                        setPublic({ best_for: [...predefined, ...custom] });
+                      }}
+                      placeholder="Type a goal and press comma or enter"
+                    />
+                  </div>
                 </Field>
               </StepShell>
             ) : null}

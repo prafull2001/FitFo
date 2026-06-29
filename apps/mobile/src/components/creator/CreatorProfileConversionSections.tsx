@@ -1,12 +1,10 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import {
   buildCreatorConversionProfile,
-  resolveProgramWorkoutId,
   type CreatorConversionProfile,
-  type CreatorProgramOffer,
 } from "../../lib/creatorProfileConversion";
 import type { CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -15,7 +13,6 @@ type CreatorProfileConversionSectionsProps = {
   creator: CreatorWorkoutCatalog;
   conversion: CreatorConversionProfile;
   themeMode?: ThemeMode;
-  onStartProgram: (workoutId: string | null) => void;
 };
 
 export function useCreatorConversionProfile(creator: CreatorWorkoutCatalog) {
@@ -23,114 +20,85 @@ export function useCreatorConversionProfile(creator: CreatorWorkoutCatalog) {
 }
 
 export function CreatorProfileConversionSections({
-  creator,
   conversion,
   themeMode = "dark",
-  onStartProgram,
 }: CreatorProfileConversionSectionsProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   return (
     <>
-      <View style={styles.fitBlock}>
-        <Text style={styles.sectionLabel}>Best for</Text>
-        <BulletList items={conversion.bestFor} theme={theme} positive />
-      </View>
+      {conversion.bestFor.length > 0 ? (
+        <View style={styles.fitBlock}>
+          <Text style={styles.sectionLabel}>Best for</Text>
+          <BulletList items={conversion.bestFor} theme={theme} positive />
+        </View>
+      ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionLabel}>What you get</Text>
-        <View style={styles.includesList}>
-          {conversion.includes.map((item) => (
-            <View key={item} style={styles.includeRow}>
-              <Ionicons color={theme.colors.primary} name="checkmark-circle" size={16} />
-              <Text style={styles.includeText}>{item}</Text>
+      {conversion.showNotBestFor && conversion.notBestFor.length > 0 ? (
+        <View style={styles.fitBlock}>
+          <Text style={styles.sectionLabel}>Not best for</Text>
+          <BulletList items={conversion.notBestFor} theme={theme} />
+        </View>
+      ) : null}
+
+      {conversion.trustStats.length > 0 ? (
+        <View style={styles.trustTable}>
+          {conversion.trustStats.map((row, index) => (
+            <View
+              key={row.label}
+              style={[styles.trustTableRow, index > 0 ? styles.trustTableRowBorder : null]}
+            >
+              <Text style={styles.trustTableLabel}>{row.label}</Text>
+              <Text style={styles.trustTableValue}>{row.value}</Text>
             </View>
           ))}
         </View>
-      </View>
+      ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionLabel}>Why trust {creator.name.split(" ")[0]}</Text>
-        {conversion.trustStats.length > 0 ? (
-          <View style={styles.trustTable}>
-            {conversion.trustStats.map((row, index) => (
-              <View
-                key={row.label}
-                style={[styles.trustTableRow, index > 0 ? styles.trustTableRowBorder : null]}
-              >
-                <Text style={styles.trustTableLabel}>{row.label}</Text>
-                <Text style={styles.trustTableValue}>{row.value}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {conversion.trustSignals.length > 0 ? (
-          <View style={styles.trustSignalList}>
-            {conversion.trustSignals.map((signal) => (
-              <View key={signal} style={styles.trustSignalChip}>
-                <Ionicons color={theme.colors.primary} name="shield-checkmark" size={13} />
-                <Text style={styles.trustSignalText}>{signal}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {conversion.testimonials.length > 0 ? (
-          <View style={styles.testimonialList}>
-            {conversion.testimonials.map((item) => (
-              <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
-                <Text style={styles.testimonialQuote}>"{item.quote}"</Text>
-                <Text style={styles.testimonialAuthor}>— {item.author}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </View>
-
-    </>
-  );
-}
-
-function ProgramOfferCard({
-  offer,
-  creator,
-  theme,
-  onStart,
-}: {
-  offer: CreatorProgramOffer;
-  creator: CreatorWorkoutCatalog;
-  theme: ReturnType<typeof getTheme>;
-  onStart: () => void;
-}) {
-  const styles = createStyles(theme);
-  // A bundled workout = "Start Program" (in-app). No workout = a coaching coach,
-  // so the CTA sells the vibe here and hands off to the web checkout.
-  const hasWorkout = Boolean(resolveProgramWorkoutId(offer, creator));
-
-  return (
-    <View style={[styles.programCard, offer.recommended ? styles.programCardFeatured : null]}>
-      {offer.recommended ? (
-        <View style={styles.recommendedBadge}>
-          <Text style={styles.recommendedBadgeText}>Recommended</Text>
+      {conversion.trustSignals.length > 0 ? (
+        <View style={styles.trustSignalList}>
+          {conversion.trustSignals.map((signal) => (
+            <View key={signal} style={styles.trustSignalRow}>
+              <Ionicons color={theme.colors.primary} name="checkmark" size={14} />
+              <Text style={styles.trustSignalText}>{signal}</Text>
+            </View>
+          ))}
         </View>
       ) : null}
-      <Text style={styles.programTitle}>{offer.title}</Text>
-      <Text style={styles.programSubtitle}>{offer.subtitle}</Text>
-      <Text style={styles.programDescription}>{offer.description}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={hasWorkout ? `Start ${offer.title}` : `Get coaching from ${creator.name}`}
-        onPress={onStart}
-        style={({ pressed }) => [
-          styles.programCta,
-          pressed ? styles.pressed : null,
-        ]}
-      >
-        <Text style={styles.programCtaText}>
-          {hasWorkout ? "Start Program" : "Get coaching"}
-        </Text>
-      </Pressable>
-    </View>
+
+      {conversion.includes.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionLabel}>What you get</Text>
+          <View style={styles.includesList}>
+            {conversion.includes.map((item) => (
+              <View key={item} style={styles.includeRow}>
+                <Ionicons color={theme.colors.primary} name="checkmark-circle" size={16} />
+                <Text style={styles.includeText}>{item}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {conversion.clientRequirements ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionLabel}>Requirements</Text>
+          <Text style={styles.bodyText}>{conversion.clientRequirements}</Text>
+        </View>
+      ) : null}
+
+      {conversion.testimonials.length > 0 ? (
+        <View style={styles.testimonialList}>
+          {conversion.testimonials.map((item) => (
+            <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
+              <Text style={styles.testimonialQuote}>"{item.quote}"</Text>
+              <Text style={styles.testimonialAuthor}>— {item.author}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -174,13 +142,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       letterSpacing: 1.4,
       textTransform: "uppercase",
     },
-    sectionLabelSpaced: {
-      marginTop: 10,
-    },
-    sectionHeading: {
-      marginTop: 28,
-      marginBottom: 12,
-    },
     bulletList: {
       gap: 8,
     },
@@ -223,6 +184,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "500",
     },
     trustTable: {
+      marginTop: 24,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
       overflow: "hidden",
@@ -255,29 +217,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       textAlign: "right",
     },
     trustSignalList: {
-      flexDirection: "row",
-      flexWrap: "wrap",
+      marginTop: 16,
       gap: 8,
     },
-    trustSignalChip: {
+    trustSignalRow: {
       flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
+      alignItems: "flex-start",
+      gap: 8,
     },
     trustSignalText: {
+      flex: 1,
       color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 16,
+      fontSize: 14,
+      lineHeight: 20,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
     testimonialList: {
+      marginTop: 20,
       gap: 10,
     },
     testimonialCard: {
@@ -299,99 +256,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },
-    programList: {
-      gap: 12,
-    },
-    programCard: {
-      borderRadius: 20,
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-      padding: 16,
-      gap: 6,
-    },
-    programCardFeatured: {
-      borderColor: theme.colors.primary,
-      borderWidth: 1.5,
-    },
-    recommendedBadge: {
-      alignSelf: "flex-start",
-      borderRadius: 999,
-      backgroundColor: "rgba(255, 111, 34, 0.14)",
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      marginBottom: 4,
-    },
-    recommendedBadgeText: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
-    },
-    programTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    programSubtitle: {
-      color: theme.colors.primary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    programDescription: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      marginTop: 2,
-      marginBottom: 8,
-    },
-    programCta: {
-      alignSelf: "flex-start",
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-    },
-    programCtaDisabled: {
-      opacity: 0.45,
-    },
-    programCtaText: {
-      color: "#FFFFFF",
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
     bodyText: {
       color: theme.colors.textSecondary,
       fontSize: 15,
       lineHeight: 22,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-    },
-    offerPill: {
-      alignSelf: "flex-start",
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-    },
-    offerPillText: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    pressed: {
-      opacity: 0.86,
     },
   });
 }

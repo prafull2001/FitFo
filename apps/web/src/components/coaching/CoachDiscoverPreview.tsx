@@ -123,20 +123,13 @@ function DiscoverProfileBody({
               {display.specialtyLabel} coach
             </span>
           </div>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2">
             <p
               className="truncate text-[46px] font-black leading-[48px] tracking-[-1.6px] text-white"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {heroName}
             </p>
-            <span
-              className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full"
-              style={{ backgroundColor: MOBILE.primary }}
-              aria-label="Verified"
-            >
-              <Check size={17} className="text-white" strokeWidth={3.2} />
-            </span>
           </div>
           {(() => {
             const motto = isDraft && !hasPromise ? null : splitMottoPromise(promiseText);

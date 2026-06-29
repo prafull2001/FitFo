@@ -23,16 +23,19 @@ export interface CreatorTestimonial {
 }
 
 export interface CreatorConversionProfile {
+  specialtyLabel: string;
   heroPromise: string;
   metaSuffix: string;
   aboutText: string;
   aboutTraits: string[];
   bestFor: string[];
   notBestFor: string[];
+  showNotBestFor: boolean;
   includes: string[];
   trustStats: CoachTrustStat[];
   trustSignals: string[];
   testimonials: CreatorTestimonial[];
+  clientRequirements: string | null;
   programOffers: CreatorProgramOffer[];
   afterJoinText: string;
   offerLabel: string;
@@ -137,6 +140,25 @@ function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] || "Coach";
 }
 
+/** Build a minimal public profile from top-level catalog fields when jsonb is sparse. */
+function sparsePublicProfile(creator: CreatorWorkoutCatalog): CoachPublicProfileJson | null {
+  const pub = creator.publicProfile;
+  if (pub && Object.keys(pub).length > 0) return pub;
+
+  const hasTopLevel =
+    creator.tagline?.trim() ||
+    creator.bio?.trim() ||
+    creator.specialty?.trim();
+  if (!hasTopLevel) return null;
+
+  return {
+    display_name: creator.name,
+    one_line_promise: creator.tagline?.trim() || undefined,
+    bio: creator.bio?.trim() || undefined,
+    training_specialties: creator.specialty ? [creator.specialty] : undefined,
+  };
+}
+
 function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversionProfile {
   const specialty = coachSpecialtyLabel(creator.specialty);
   const name = firstName(creator.name);
@@ -164,7 +186,13 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
           },
         ];
 
+  const includes =
+    creator.offerIncludes && creator.offerIncludes.length > 0
+      ? creator.offerIncludes
+      : DEFAULT_INCLUDES;
+
   return {
+    specialtyLabel: specialty,
     heroPromise: `${specialty} coaching with structured training, clear progression, and workouts you can log in Fitfo.`,
     metaSuffix: `${specialty} programs · Coaching access`,
     aboutText:
@@ -177,12 +205,9 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
       "Intermediate lifters",
       "Training 3–5x per week",
     ],
-    notBestFor: [
-      "Complete beginners needing 1:1 onboarding",
-      "At-home-only workouts",
-      "Sport-specific peaking only",
-    ],
-    includes: DEFAULT_INCLUDES,
+    notBestFor: creator.notBestFor ?? [],
+    showNotBestFor: false,
+    includes,
     trustStats: [],
     trustSignals: [
       `Specializes in ${lowerSpecialty}`,
@@ -190,8 +215,8 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
       "Exercise demos and form notes",
       "Active on social media",
     ],
-    // No fake testimonials — only show real ones a coach provides.
     testimonials: [],
+    clientRequirements: null,
     programOffers: workoutOffers,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
     offerLabel: "Coaching program · Sample workouts available",
@@ -219,18 +244,27 @@ function conversionFromPublicProfile(
     ? `Monthly coaching · ${display.priceLabel}`
     : generic.offerLabel;
 
+  const includes =
+    creator.offerIncludes && creator.offerIncludes.length > 0
+      ? creator.offerIncludes
+      : generic.includes;
+
   return {
     ...generic,
+    specialtyLabel: display.specialtyLabel,
     heroPromise: display.heroPromise,
     metaSuffix: display.metaSuffix,
     aboutText: display.aboutText,
     aboutTraits: display.aboutTraits,
     bestFor: display.bestFor,
     notBestFor: display.notBestFor,
+    showNotBestFor: display.showNotBestFor,
+    includes,
     trustStats: display.trustStats,
     trustSignals: display.trustSignals.length > 0 ? display.trustSignals : generic.trustSignals,
     testimonials:
       display.testimonials.length > 0 ? display.testimonials : generic.testimonials,
+    clientRequirements: display.clientRequirements,
     primaryCta: display.primaryCta,
     offerLabel,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
@@ -241,15 +275,16 @@ function conversionFromPublicProfile(
 export function buildCreatorConversionProfile(
   creator: CreatorWorkoutCatalog,
 ): CreatorConversionProfile {
-  if (creator.publicProfile && Object.keys(creator.publicProfile).length > 0) {
-    return conversionFromPublicProfile(creator, creator.publicProfile);
+  const pub = sparsePublicProfile(creator);
+  if (pub) {
+    return conversionFromPublicProfile(creator, pub);
   }
 
   const generic = buildGenericConversion(creator);
   const key = creatorKey(creator);
 
   if (key === "jacob" || creator.handle.replace(/^@/, "").toLowerCase().includes("jacoboestreich")) {
-    return { ...generic, ...JACOB_CONVERSION };
+    return { ...generic, ...JACOB_CONVERSION, specialtyLabel: generic.specialtyLabel };
   }
 
   return generic;
