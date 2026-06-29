@@ -16,9 +16,44 @@ import {
   enrichCreatorFitfo,
   fetchCreatorSocialProfile,
   updateCreator,
+  type FitfoEnrichCreatorType,
 } from "@/lib/library";
 
 const PLATFORMS = ["tiktok", "instagram"] as const;
+
+const FITFO_ENRICH_MODES: {
+  id: FitfoEnrichCreatorType;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    id: "auto",
+    label: "Auto",
+    hint: "Classify from a TikTok sample (videos + comments).",
+  },
+  {
+    id: "type_a",
+    label: "Type 1",
+    hint: "Extract training profile from existing instructional content.",
+  },
+  {
+    id: "type_b",
+    label: "Type 2",
+    hint: "Infer demand from comments; collect missing knowledge from the creator.",
+  },
+];
+
+function readEnrichMode(creator: Creator): FitfoEnrichCreatorType {
+  const meta = creator.metadata as Record<string, unknown> | undefined;
+  const fitfo = meta?.fitfo;
+  if (fitfo && typeof fitfo === "object") {
+    const type = (fitfo as { creator_type?: string }).creator_type;
+    if (type === "type_a" || type === "type_b" || type === "hybrid") {
+      return type;
+    }
+  }
+  return "auto";
+}
 
 const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
   jacoboestreichercoaching: "/assets/team/jacob1.jpeg",
@@ -51,6 +86,9 @@ export function CreatorWorkspacePanel({
   const [savingSource, setSavingSource] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [enrichMode, setEnrichMode] = useState<FitfoEnrichCreatorType>(() =>
+    readEnrichMode(creator),
+  );
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -58,7 +96,8 @@ export function CreatorWorkspacePanel({
   useEffect(() => {
     setPlatform(creator.platform || "tiktok");
     setHandle(creator.handle || "");
-  }, [creator.platform, creator.handle, creator.id]);
+    setEnrichMode(readEnrichMode(creator));
+  }, [creator.platform, creator.handle, creator.id, creator.metadata]);
 
   const sourceDirty =
     platform !== (creator.platform || "tiktok") ||
@@ -119,9 +158,15 @@ export function CreatorWorkspacePanel({
     setError(null);
     setSuccess(null);
     try {
-      await enrichCreatorFitfo(creator.id);
+      await enrichCreatorFitfo(creator.id, { creatorType: enrichMode });
+      const modeLabel =
+        enrichMode === "type_a"
+          ? "Type 1"
+          : enrichMode === "type_b"
+            ? "Type 2"
+            : "auto-classify";
       setSuccess(
-        "FitFo enrichment started — scrape, classify, then Type 1 (extract from content) or Type 2 (demand from comments). Refresh in ~1 minute.",
+        `FitFo enrichment started (${modeLabel}) — refresh in ~1 minute to see results. TikTok handle required for scrape.`,
       );
     } catch (exc) {
       setError(exc instanceof LibraryApiError ? exc.message : String(exc));
@@ -149,6 +194,9 @@ export function CreatorWorkspacePanel({
       setDeleting(false);
     }
   };
+
+  const selectedEnrichHint =
+    FITFO_ENRICH_MODES.find((mode) => mode.id === enrichMode)?.hint ?? "";
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-5">
@@ -243,14 +291,34 @@ export function CreatorWorkspacePanel({
         <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
           Creator setup
         </p>
-        <div className="mb-4 space-y-2 rounded-xl border border-border-soft bg-surface-muted/40 px-3 py-3 text-sm text-text-secondary">
-          <p>
-            <span className="font-medium text-text-primary">Type 1</span> — extract
-            from existing instructional content.
+        <div className="mb-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            FitFo scrape mode
           </p>
-          <p>
-            <span className="font-medium text-text-primary">Type 2</span> — infer
-            demand from comments, then collect missing knowledge from the creator.
+          <div className="flex flex-wrap gap-2">
+            {FITFO_ENRICH_MODES.map((mode) => {
+              const selected = enrichMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setEnrichMode(mode.id)}
+                  disabled={fetching || enriching || deleting || savingSource}
+                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition disabled:opacity-50 ${
+                    selected
+                      ? "border-sky-600/60 bg-sky-950/40 text-sky-200"
+                      : "border-border bg-surface-muted text-text-secondary hover:border-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-sm text-text-secondary">{selectedEnrichHint}</p>
+          <p className="mt-1 text-xs text-text-muted">
+            Enrichment scrapes TikTok (not Instagram). Set platform to TikTok above
+            if needed.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

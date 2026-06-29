@@ -282,6 +282,8 @@ export async function fetchCreatorSocialProfile(
   });
 }
 
+export type FitfoEnrichCreatorType = "auto" | "type_a" | "type_b" | "hybrid";
+
 export interface FitfoEnrichStarted {
   status: "running";
   creator_id: string;
@@ -292,12 +294,23 @@ export interface FitfoEnrichStarted {
  * ({ status: "running" }). The work (scrape + transcribe + classify) is too slow
  * to run inline, so the caller should refresh the creator shortly after to pick
  * up the written `metadata.fitfo`.
+ *
+ * Pass `creatorType` to force Type 1 (`type_a`) or Type 2 (`type_b`) instead of
+ * auto-classifying from content.
  */
 export async function enrichCreatorFitfo(
   creatorId: string,
+  options?: { creatorType?: FitfoEnrichCreatorType },
 ): Promise<FitfoEnrichStarted> {
+  const creatorType = options?.creatorType;
+  const body =
+    creatorType && creatorType !== "auto"
+      ? JSON.stringify({ creator_type: creatorType })
+      : undefined;
   return request(`/admin/library/creators/${creatorId}/enrich-fitfo`, {
     method: "POST",
+    body,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
   });
 }
 

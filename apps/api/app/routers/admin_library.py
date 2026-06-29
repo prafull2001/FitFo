@@ -136,6 +136,15 @@ class BulkReviewResponse(BaseModel):
     updated: int
 
 
+class FitfoEnrichRequest(BaseModel):
+    """Optional manual Type 1 / Type 2 override for FitFo enrichment."""
+
+    creator_type: Optional[str] = Field(
+        default=None,
+        description="type_a (Type 1), type_b (Type 2), hybrid, or omit/auto for LLM classify",
+    )
+
+
 # ─── creators ───────────────────────────────────────────────────────────
 
 
@@ -222,7 +231,9 @@ async def fetch_creator_profile(creator_id: str) -> dict[str, Any]:
         ) from exc
 
 
-def _run_fitfo_enrich_inline(creator_id: str) -> None:
+def _run_fitfo_enrich_inline(
+    creator_id: str, creator_type_override: str | None = None
+) -> None:
     """Threadpool entry point for the FitFo enrichment background task.
 
     Wrapping the async service in ``asyncio.run`` keeps the heavy work (Apify
@@ -235,7 +246,13 @@ def _run_fitfo_enrich_inline(creator_id: str) -> None:
     from app.services import creator_fitfo_enrich
 
     try:
-        asyncio.run(creator_fitfo_enrich.enrich_creator_fitfo(creator_id, force=True))
+        asyncio.run(
+            creator_fitfo_enrich.enrich_creator_fitfo(
+                creator_id,
+                force=True,
+                creator_type_override=creator_type_override,
+            )
+        )
     except Exception:  # noqa: BLE001 - background task; just log, never crash worker
         _log.exception("FitFo enrich failed for creator %s", creator_id)
 
@@ -245,17 +262,32 @@ def _run_fitfo_enrich_inline(creator_id: str) -> None:
     dependencies=[Depends(_admin_enabled)],
 )
 async def enrich_creator_fitfo(
-    creator_id: str, background_tasks: BackgroundTasks
+    creator_id: str,
+    background_tasks: BackgroundTasks,
+    body: FitfoEnrichRequest | None = None,
 ) -> dict[str, Any]:
     """Kick off creator classification (Type 1 extract / Type 2 demand-from-comments)
     + ``metadata.fitfo`` enrichment in the background and return immediately.
+
+    Pass ``creator_type`` in the body to force Type 1 (``type_a``) or Type 2
+    (``type_b``) instead of auto-classifying.
 
     The work is too slow to run inline (it would time out the gateway → 502), so
     it runs as a threadpool background task; the admin UI refreshes to pick up the
     written ``metadata.fitfo`` once it completes."""
     if not corpus_db.get_creator_by_id(creator_id):
         raise HTTPException(status_code=404, detail="Creator not found.")
-    background_tasks.add_task(_run_fitfo_enrich_inline, creator_id)
+    override = (body.creator_type if body else None) or None
+    if override:
+        normalized = override.strip().lower()
+        if normalized not in ("type_a", "type_b", "hybrid", "auto"):
+            raise HTTPException(
+                status_code=400,
+                detail="creator_type must be type_a, type_b, hybrid, or auto",
+            )
+        if normalized == "auto":
+            override = None
+    background_tasks.add_task(_run_fitfo_enrich_inline, creator_id, override)
     return {"status": "running", "creator_id": creator_id}
 
 

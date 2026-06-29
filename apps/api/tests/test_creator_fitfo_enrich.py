@@ -157,6 +157,60 @@ class EnrichBranchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(fitfo["demand_clusters"]), 1)
         self.assertIn("weekly_split", fitfo["missing_fields"])
 
+    async def test_manual_type_b_skips_classify_and_transcribe(self) -> None:
+        videos = [
+            {"id": "v1", "webVideoUrl": "https://tiktok.com/v/1", "text": "leg day"}
+        ]
+        comments_raw = [{"cid": "c1", "text": "drop your split", "diggCount": 10}]
+        transcribe = AsyncMock(
+            return_value=SimpleNamespace(
+                text="do 3 sets", language="en", model="m", audio_state="audio_present"
+            )
+        )
+        chat = AsyncMock(side_effect=_fake_chat_json("type_a"))
+
+        with (
+            patch.object(
+                creator_fitfo_enrich.corpus_db,
+                "get_creator_by_id",
+                return_value=dict(self.CREATOR),
+            ),
+            patch.object(
+                creator_fitfo_enrich.apify_tiktok_profile,
+                "fetch_profile_videos",
+                AsyncMock(return_value=videos),
+            ),
+            patch.object(
+                creator_fitfo_enrich.apify_tiktok_comments,
+                "fetch_comments",
+                AsyncMock(return_value=comments_raw),
+            ),
+            patch.object(creator_fitfo_enrich.llm_json, "chat_json", chat),
+            patch.object(
+                creator_fitfo_enrich.transcribe_only,
+                "transcribe_tiktok_url",
+                transcribe,
+            ),
+            patch.object(
+                creator_fitfo_enrich.creator_library_db,
+                "update_creator",
+            ) as update_creator,
+        ):
+            result = await creator_fitfo_enrich.enrich_creator_fitfo(
+                "creator-1",
+                creator_type_override="type_b",
+            )
+
+        self.assertEqual(result["creator_type"], "type_b")
+        self.assertFalse(result["transcribed"])
+        transcribe.assert_not_awaited()
+        classify_calls = [c for c in chat.call_args_list if c.kwargs.get("label") == "classify"]
+        self.assertEqual(len(classify_calls), 0)
+
+        fitfo = update_creator.call_args.kwargs["fields"]["metadata"]["fitfo"]
+        self.assertEqual(fitfo["creator_type_source"], "manual")
+        self.assertEqual(fitfo["rationale"], "Manually selected in admin.")
+
     async def test_missing_creator_returns_not_found(self) -> None:
         with patch.object(
             creator_fitfo_enrich.corpus_db, "get_creator_by_id", return_value=None

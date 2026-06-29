@@ -190,7 +190,10 @@ def _int(item: dict[str, Any], *keys: str) -> Optional[int]:
 
 
 async def enrich_creator_fitfo(
-    creator_id: str, *, force: bool = False
+    creator_id: str,
+    *,
+    force: bool = False,
+    creator_type_override: str | None = None,
 ) -> dict[str, Any]:
     """Classify a creator and write the FitFo enrichment onto their row."""
     creator = corpus_db.get_creator_by_id(creator_id)
@@ -235,17 +238,39 @@ async def enrich_creator_fitfo(
         except Exception as exc:  # noqa: BLE001 - comments are best-effort
             _log.info("[fitfo-enrich] comment scrape failed for %s: %s", handle, exc)
 
-    # 3. Classify creator type (cheap; captions + hashtags + comment sample).
-    classification = await llm_json.chat_json(
-        _CLASSIFY_SYSTEM,
-        {
-            "handle": handle,
-            "videos": _video_summaries(videos),
-            "comment_sample": [c["text"] for c in comments[:40] if c.get("text")],
-        },
-        label="classify",
+    # 3. Classify creator type (cheap; captions + hashtags + comment sample),
+    #    unless admin picked Type 1 / Type 2 manually.
+    manual_override = (
+        str(creator_type_override or "").strip().lower()
+        if creator_type_override
+        else ""
     )
-    creator_type = _normalize_type(classification.get("creator_type"))
+    type_source = "auto"
+    if manual_override and manual_override != "auto":
+        creator_type = _normalize_type(manual_override)
+        classification: dict[str, Any] = {
+            "confidence": 1.0,
+            "instructional_ratio": (
+                1.0
+                if creator_type == "type_a"
+                else 0.0
+                if creator_type == "type_b"
+                else 0.5
+            ),
+            "rationale": "Manually selected in admin.",
+        }
+        type_source = "manual"
+    else:
+        classification = await llm_json.chat_json(
+            _CLASSIFY_SYSTEM,
+            {
+                "handle": handle,
+                "videos": _video_summaries(videos),
+                "comment_sample": [c["text"] for c in comments[:40] if c.get("text")],
+            },
+            label="classify",
+        )
+        creator_type = _normalize_type(classification.get("creator_type"))
 
     # 4. Branch: Type 1 transcribes + extracts; Type 2 skips transcription.
     transcribed = False
@@ -299,6 +324,7 @@ async def enrich_creator_fitfo(
     # 6. Assemble + write the enrichment blob.
     fitfo = {
         "creator_type": creator_type,
+        "creator_type_source": type_source,
         "confidence": _num(classification.get("confidence")),
         "instructional_ratio": _num(classification.get("instructional_ratio")),
         "rationale": str(classification.get("rationale") or "").strip() or None,
