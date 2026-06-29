@@ -170,7 +170,10 @@ _UPPER_LOWER = Template(
     creator_id=JACOB_CREATOR_ID,
     name="Upper / Lower Hypertrophy",
     goal_tags=("build_muscle", "recomp"),
-    experience_levels=("one_to_three_years",),
+    # Advanced lifters can also run a 4-day upper/lower; including them lets the
+    # matcher route an advanced, low-consistency client here instead of to a
+    # high-frequency split it would otherwise penalize.
+    experience_levels=("one_to_three_years", "three_plus_years"),
     days_per_week=4,
     length_weeks=10,
     session_length_minutes=70,
