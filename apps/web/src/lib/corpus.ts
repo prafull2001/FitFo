@@ -91,6 +91,7 @@ export interface ContentSource {
 
 export interface IngestCreatorResponse {
   creator_id: string;
+  status?: string | null;
   discovered: number;
   new_sources: number;
   skipped_no_url: number;
@@ -122,13 +123,22 @@ export class CorpusApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...init?.headers,
+      },
+    });
+  } catch (exc) {
+    const message =
+      exc instanceof TypeError
+        ? "Could not reach the API. Check your connection or try again in a moment."
+        : String(exc);
+    throw new CorpusApiError(0, message);
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     let message = `HTTP ${res.status}`;

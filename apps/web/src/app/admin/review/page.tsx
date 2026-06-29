@@ -236,13 +236,17 @@ export default function AdminReviewPage() {
         results_per_page: ingestLimit,
         run_full_pipeline: true,
       });
-      setIngestSummary(
-        `discovered ${result.discovered} · new ${result.new_sources} · transcribed ${
-          result.transcribed ?? 0
-        } · chunks +${result.chunks_inserted ?? 0} · tagged ${
-          result.chunks_tagged ?? 0
-        } · embedded ${result.chunks_embedded ?? 0}`,
-      );
+      if (result.status === "running") {
+        setIngestSummary("Corpus build started in the background. Refresh in a minute.");
+      } else {
+        setIngestSummary(
+          `discovered ${result.discovered} · new ${result.new_sources} · transcribed ${
+            result.transcribed ?? 0
+          } · chunks +${result.chunks_inserted ?? 0} · tagged ${
+            result.chunks_tagged ?? 0
+          } · embedded ${result.chunks_embedded ?? 0}`,
+        );
+      }
       await Promise.all([refresh(), loadCoaches()]);
     } catch (exc) {
       setIngestError(exc instanceof CorpusApiError ? exc.message : String(exc));

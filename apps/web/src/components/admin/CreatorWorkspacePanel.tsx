@@ -74,6 +74,7 @@ export function CreatorWorkspacePanel({
   const [instagramHandle, setInstagramHandle] = useState(instagramHandleProp);
 
   const [busy, setBusy] = useState<null | "corpus" | "tiktok" | "instagram" | "delete">(null);
+  const [corpusRunning, setCorpusRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -85,6 +86,19 @@ export function CreatorWorkspacePanel({
     setTiktokHandle(tiktokHandleProp);
     setInstagramHandle(instagramHandleProp);
   }, [tiktokHandleProp, instagramHandleProp, creator.id]);
+
+  useEffect(() => {
+    if (!corpusRunning || !onUpdated) return;
+
+    const timer = setInterval(() => {
+      onUpdated();
+    }, 4000);
+    const stop = setTimeout(() => setCorpusRunning(false), 120_000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [corpusRunning, onUpdated]);
 
   const corpusHandle = corpusHandles[corpusPlatform];
   const corpusMeta = CORPUS_PLATFORMS.find((p) => p.id === corpusPlatform)!;
@@ -190,16 +204,23 @@ export function CreatorWorkspacePanel({
     setError(null);
     setSuccess(null);
     try {
-      await ingestCreatorById(creator.id, {
+      const result = await ingestCreatorById(creator.id, {
         platform: corpusPlatform,
         tiktok_handle: corpusPlatform === "tiktok" ? handle : undefined,
         instagram_handle: corpusPlatform === "instagram" ? handle : undefined,
         results_per_page: 100,
         run_full_pipeline: true,
       });
-      setSuccess(
-        `Corpus scrape started for ${corpusMeta.label} @${handle}. Refresh in ~1 minute.`,
-      );
+      if (result.status === "running") {
+        setCorpusRunning(true);
+        setSuccess(
+          `Corpus scrape started for ${corpusMeta.label} @${handle}. Building in the background — stats will update shortly.`,
+        );
+      } else {
+        setSuccess(
+          `Corpus scrape finished for ${corpusMeta.label} @${handle}.`,
+        );
+      }
       onUpdated?.();
     } catch (exc) {
       showError(exc);
@@ -261,6 +282,11 @@ export function CreatorWorkspacePanel({
       {success ? (
         <p className="rounded-lg border border-emerald-800/50 bg-emerald-950/30 px-3 py-2 text-sm text-emerald-300">
           {success}
+        </p>
+      ) : null}
+      {corpusRunning ? (
+        <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary">
+          Building corpus in the background…
         </p>
       ) : null}
 
@@ -391,7 +417,7 @@ export function CreatorWorkspacePanel({
               disabled={busy !== null || !corpusHandle.trim()}
               className="cta-lift w-full shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50 sm:w-auto"
             >
-              {busy === "corpus" ? "Scraping…" : "Scrape"}
+              {busy === "corpus" ? "Starting…" : corpusRunning ? "Running…" : "Scrape"}
             </button>
           </div>
         </div>

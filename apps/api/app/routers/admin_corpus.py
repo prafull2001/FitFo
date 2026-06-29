@@ -14,7 +14,7 @@ import logging
 import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services import corpus_db, corpus_pipeline, creator_library_db
@@ -89,9 +89,13 @@ class CoachCreatorsResponse(BaseModel):
 
 class IngestCreatorResponse(BaseModel):
     creator_id: str
-    discovered: int
-    new_sources: int
-    skipped_no_url: int
+    status: Optional[str] = Field(
+        None,
+        description="When set to 'running', the full pipeline is executing in the background.",
+    )
+    discovered: int = 0
+    new_sources: int = 0
+    skipped_no_url: int = 0
     transcribed: Optional[int] = None
     chunks_inserted: Optional[int] = None
     chunks_tagged: Optional[int] = None
@@ -117,6 +121,29 @@ class BulkChunkReviewRequest(BaseModel):
 
 class BulkChunkReviewResponse(BaseModel):
     updated: int
+
+
+def _run_corpus_ingest_inline(
+    creator_id: str,
+    *,
+    platform: str,
+    results_per_page: int,
+) -> None:
+    """Threadpool entry point for the corpus background ingest task."""
+    import asyncio
+
+    try:
+        asyncio.run(
+            corpus_pipeline.run_full_pipeline_by_id(
+                creator_id,
+                platform=platform,
+                results_per_page=results_per_page,
+            )
+        )
+    except Exception:  # noqa: BLE001 - background task; just log, never crash worker
+        _log.exception(
+            "Corpus ingest failed for creator %s (%s)", creator_id, platform
+        )
 
 
 # ─── endpoints ──────────────────────────────────────────────────────────
@@ -203,7 +230,9 @@ async def list_coach_creators() -> CoachCreatorsResponse:
     dependencies=[Depends(_admin_enabled)],
 )
 async def ingest_creator_by_id(
-    creator_id: str, body: IngestByCreatorRequest
+    creator_id: str,
+    body: IngestByCreatorRequest,
+    background_tasks: BackgroundTasks,
 ) -> IngestCreatorResponse:
     """
     Build a coach's knowledge base from an existing creator row.
@@ -248,20 +277,15 @@ async def ingest_creator_by_id(
 
     try:
         if body.run_full_pipeline:
-            result = await corpus_pipeline.run_full_pipeline_by_id(
+            background_tasks.add_task(
+                _run_corpus_ingest_inline,
                 creator_id,
                 platform=platform,
                 results_per_page=body.results_per_page,
             )
             return IngestCreatorResponse(
-                creator_id=result.discover.creator_id,
-                discovered=result.discover.discovered,
-                new_sources=result.discover.new_sources,
-                skipped_no_url=result.discover.skipped_no_url,
-                transcribed=result.transcribe.processed,
-                chunks_inserted=result.chunk.chunks_inserted,
-                chunks_tagged=result.tag.chunks_tagged,
-                chunks_embedded=result.embed.chunks_embedded,
+                creator_id=creator_id,
+                status="running",
             )
 
         discover = await corpus_pipeline.discover_creator_by_id(
