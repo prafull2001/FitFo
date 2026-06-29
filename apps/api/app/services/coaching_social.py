@@ -370,6 +370,14 @@ async def fetch_instagram_profile_apify(handle: str) -> Dict[str, Any]:
     bio = _first_str(item, "biography", "bio", "signature", "description")
     username = _first_str(item, "username", "userName") or clean
     followers = _first_int(item, "followersCount", "followers", "followerCount")
+    following = _first_int(item, "followsCount", "followingCount", "following")
+    posts = _first_int(item, "postsCount", "posts", "mediaCount")
+    is_private = item.get("private")
+    if not isinstance(is_private, bool) and isinstance(item.get("isPrivate"), bool):
+        is_private = item.get("isPrivate")
+    is_verified = item.get("verified")
+    if not isinstance(is_verified, bool) and isinstance(item.get("isVerified"), bool):
+        is_verified = item.get("isVerified")
     external_url = _first_str(item, "externalUrl", "website", "url")
 
     if not (name or avatar or bio):
@@ -384,7 +392,12 @@ async def fetch_instagram_profile_apify(handle: str) -> Dict[str, Any]:
         "bio": bio,
         "profile_url": _instagram_profile_url(username),
         "followers": followers,
+        "following_count": following,
+        "posts_count": posts,
+        "is_private": is_private,
+        "is_verified_on_instagram": is_verified,
         "external_url": external_url,
+        "raw": item,
     }
 
 

@@ -343,22 +343,32 @@ export function ProfileScreen({
           </View>
         </View>
 
-        <View style={styles.statsRowWrap}>
+        <View style={styles.metricsCard}>
           <ProfileStatsRow stats={profileStats} themeMode={themeMode} />
-        </View>
 
-        {coachingSummary ? (
-          <Text style={styles.coachingSummary}>{coachingSummary}</Text>
-        ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenCoaching}
-            style={styles.coachingCta}
-          >
-            <Text style={styles.coachingCtaText}>Find a coach</Text>
-            <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
-          </Pressable>
-        ) : null}
+          {coachingSummary ? (
+            <>
+              <View style={styles.metricsDivider} />
+              <Text style={styles.coachingSummary}>{coachingSummary}</Text>
+            </>
+          ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
+            <>
+              <View style={styles.metricsDivider} />
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenCoaching}
+                style={({ pressed }) => [
+                  styles.coachingCta,
+                  pressed ? styles.coachingCtaPressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.primary} name="people-outline" size={16} />
+                <Text style={styles.coachingCtaText}>Find a coach</Text>
+                <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
+              </Pressable>
+            </>
+          ) : null}
+        </View>
 
         <WorkoutContributionGraph graph={contributionGraph} themeMode={themeMode} />
 
@@ -522,7 +532,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 20,
-      gap: 11,
+      gap: 14,
     },
     header: {
       flexDirection: "row",
@@ -612,9 +622,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 3,
       paddingHorizontal: 12,
     },
-    statsRowWrap: {
-      marginTop: -2,
-      marginBottom: -2,
+    metricsCard: {
+      marginTop: 6,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      overflow: "hidden",
+      ...theme.shadows.softCard,
+    },
+    metricsDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
+      marginHorizontal: 16,
     },
     followingStrip: {
       marginTop: 10,
@@ -662,14 +682,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
-      marginTop: -4,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
     },
     coachingCta: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 2,
-      marginTop: -4,
+      gap: 6,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
+    },
+    coachingCtaPressed: {
+      opacity: 0.82,
     },
     coachingCtaText: {
       color: theme.colors.primary,

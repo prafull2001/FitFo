@@ -680,7 +680,9 @@ def save_instagram_handle(
     clean = _clean_instagram_handle(body.instagram_handle)
     try:
         profile = supabase_db.update_profile_instagram_handle(
-            profile_id, instagram_handle=clean
+            profile_id,
+            instagram_handle=clean,
+            instagram_status=body.instagram_status,
         )
         return SaveInstagramHandleResponse(
             ok=True,

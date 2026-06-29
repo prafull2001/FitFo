@@ -14,8 +14,15 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { MeasurementUnitsToggle } from "../components/MeasurementUnitsToggle";
+import { InstagramLookupPreview } from "../components/InstagramLookupPreview";
 import { StatField, StepScaffold } from "../components/v2migration/StepScaffold";
+import { useInstagramLookup } from "../hooks/useInstagramLookup";
 import { checkUsername } from "../lib/api";
+import {
+  INSTAGRAM_HANDLE_RE,
+  normalizeInstagramInput,
+  type InstagramProfileStatus,
+} from "../lib/instagramLookup";
 import {
   cmToInches,
   computeAgeFromBirthDate,
@@ -42,7 +49,10 @@ const COACH_LOGO = require("../../assets/coach.png") as ImageSourcePropType;
 interface V2MigrationScreenProps {
   accessToken?: string | null;
   onComplete: () => void;
-  onSaveInstagram: (handle: string) => Promise<void>;
+  onSaveInstagram: (
+    handle: string,
+    instagramStatus?: "none" | "valid" | "invalid" | "unavailable",
+  ) => Promise<void>;
   onSaveProfile: (payload: SaveOnboardingRequest) => Promise<void>;
   onSaveUsername: (username: string) => Promise<void>;
   onUnitSystemChange: (system: MeasurementUnitSystem) => void;
@@ -181,8 +191,11 @@ export function V2MigrationScreen({
   return (
     <InstagramStep
       {...common}
+      accessToken={accessToken}
       onSkip={goNext}
-      onSubmit={(handle) => void runSave(() => onSaveInstagram(handle))}
+      onSubmit={(handle, instagramStatus) =>
+        void runSave(() => onSaveInstagram(handle, instagramStatus))
+      }
     />
   );
 }
@@ -665,17 +678,8 @@ function MeasurementsStep({
 
 /* -------------------------------------------------------------- Instagram */
 
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
-
-function normalizeInstagramInput(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/^@+/, "")
-    .replace(/[^a-z0-9._]/g, "");
-}
-
 function InstagramStep({
+  accessToken,
   current,
   error,
   isSubmitting,
@@ -684,15 +688,29 @@ function InstagramStep({
   themeMode = "dark",
   total,
 }: StepCommon & {
+  accessToken?: string | null;
   onSkip: () => void;
-  onSubmit: (handle: string) => void;
+  onSubmit: (handle: string, instagramStatus?: InstagramProfileStatus) => void;
 }) {
   const theme = getTheme(themeMode);
   const styles = createLocalStyles(theme);
   const [handle, setHandle] = useState("");
 
-  const clean = useMemo(() => normalizeInstagramInput(handle), [handle]);
-  const isValid = INSTAGRAM_HANDLE_RE.test(clean);
+  const { cleanHandle, formatValid, preview, loading } = useInstagramLookup(
+    accessToken,
+    handle,
+  );
+  const canContinue =
+    formatValid &&
+    !loading &&
+    !isSubmitting &&
+    (preview?.status === "valid" || preview?.status === "unavailable");
+  const instagramStatus: InstagramProfileStatus | undefined =
+    preview?.status === "valid"
+      ? "valid"
+      : preview?.status === "unavailable"
+        ? "unavailable"
+        : undefined;
 
   return (
     <StepScaffold
@@ -700,10 +718,11 @@ function InstagramStep({
       error={error}
       icon="logo-instagram"
       isSubmitting={isSubmitting}
-      onPrimary={() => isValid && onSubmit(clean)}
+      onPrimary={() => canContinue && onSubmit(cleanHandle, instagramStatus)}
       onSkip={onSkip}
-      primaryDisabled={!isValid}
-      subtitle="Optional. Connect your handle to personalize your profile and upcoming social features. You can skip this."
+      primaryDisabled={!canContinue}
+      primaryLabel={preview?.status === "valid" ? "Use this Instagram" : "Continue"}
+      subtitle="Optional. We'll check that the account exists — this does not verify ownership."
       themeMode={themeMode}
       title="Add your Instagram?"
       total={total}
@@ -723,11 +742,18 @@ function InstagramStep({
           value={handle}
         />
       </View>
-      <Text style={[styles.hint, isValid && styles.hintValid]}>
-        {handle && !isValid
+      <Text style={[styles.hint, formatValid && styles.hintValid]}>
+        {handle && !formatValid
           ? "Cannot start or end with a period."
           : "Letters, numbers, periods, and underscores only."}
       </Text>
+      {formatValid ? (
+        <InstagramLookupPreview
+          loading={loading}
+          preview={preview}
+          themeMode={themeMode}
+        />
+      ) : null}
     </StepScaffold>
   );
 }

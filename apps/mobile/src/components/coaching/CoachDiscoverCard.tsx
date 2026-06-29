@@ -1,21 +1,15 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 
 import { FitfoLoadingAnimation } from "../FitfoLoadingAnimation";
 import { CreatorAvatar } from "../CreatorAvatar";
 import { type CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
+import { coachDiscoverMetaLine } from "../../lib/coachDiscoverUtils";
 import { getTheme, type ThemeMode } from "../../theme";
 import { coachingCardBorder } from "./coachingTabStyles";
 
-function formatMemberCount(count: number | null | undefined): string {
-  const n = count ?? 0;
-  if (n === 1) return "1 member";
-  return `${n} members`;
-}
-
-function CoachDiscoverCard({
+export function CoachDiscoverCard({
   creator,
   fullBleed = false,
   onPress,
@@ -40,27 +34,32 @@ function CoachDiscoverCard({
         pressed ? styles.pressed : null,
       ]}
     >
-      <View style={[styles.hero, fullBleed ? styles.heroFullBleed : null]}>
+      <View style={styles.avatarWrap}>
         <CreatorAvatar
           creator={creator}
-          style={StyleSheet.absoluteFill}
+          style={styles.avatar}
           resizeMode="cover"
-        />
-        <LinearGradient
-          colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"]}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
         />
       </View>
 
-      <View style={[styles.meta, fullBleed ? styles.metaFullBleed : null]}>
-        <View style={styles.metaTop}>
-          <Text numberOfLines={1} style={styles.communityName}>
+      <View style={styles.copy}>
+        <View style={styles.titleRow}>
+          <Text numberOfLines={1} style={styles.name}>
             {creator.communityName || creator.name}
           </Text>
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
         </View>
-        <Text style={styles.members}>{formatMemberCount(creator.memberCount)}</Text>
+        <Text numberOfLines={1} style={styles.specialty}>
+          {creator.specialty}
+        </Text>
+        {creator.tagline ? (
+          <Text numberOfLines={1} style={styles.tagline}>
+            {creator.tagline}
+          </Text>
+        ) : null}
+        <Text numberOfLines={1} style={styles.meta}>
+          {coachDiscoverMetaLine(creator)}
+        </Text>
       </View>
     </Pressable>
   );
@@ -131,71 +130,78 @@ export function CoachDiscoverCards({
 function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     list: {
-      gap: 22,
+      gap: 10,
     },
     listFullBleed: {
-      gap: 16,
+      gap: 10,
       paddingHorizontal: 16,
       paddingTop: 4,
       paddingBottom: 8,
     },
     card: {
-      gap: 10,
-    },
-    cardFullBleed: {
-      gap: 0,
-      overflow: "hidden",
-      borderRadius: 20,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      padding: 12,
+      borderRadius: 18,
       borderWidth: 1,
       borderColor: coachingCardBorder(theme),
       backgroundColor: theme.colors.surface,
       ...theme.shadows.card,
     },
-    hero: {
-      height: 184,
-      overflow: "hidden",
+    cardFullBleed: {
       borderRadius: 16,
+    },
+    avatarWrap: {
+      width: 72,
+      height: 72,
+      borderRadius: 16,
+      overflow: "hidden",
       backgroundColor: theme.colors.surfaceMuted,
+      flexShrink: 0,
     },
-    heroFullBleed: {
-      borderRadius: 0,
-      height: 176,
+    avatar: {
+      width: "100%",
+      height: "100%",
     },
-    meta: {
-      gap: 3,
-      paddingHorizontal: 2,
+    copy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
     },
-    metaFullBleed: {
-      paddingHorizontal: 14,
-      paddingTop: 12,
-      paddingBottom: 13,
-      gap: 4,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surface,
-    },
-    stateFullBleed: {
-      paddingHorizontal: 16,
-    },
-    metaTop: {
+    titleRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 8,
     },
-    communityName: {
+    name: {
       flex: 1,
       minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.3,
+      letterSpacing: -0.25,
     },
-    members: {
-      color: theme.colors.textMuted,
+    specialty: {
+      color: theme.colors.textSecondary,
       fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    tagline: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    meta: {
+      marginTop: 2,
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
@@ -211,6 +217,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingVertical: 24,
       paddingHorizontal: 16,
       gap: 8,
+    },
+    stateFullBleed: {
+      paddingHorizontal: 16,
     },
     emptyIcon: {
       width: 48,

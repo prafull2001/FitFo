@@ -23,6 +23,7 @@ TrainingSplit = Literal[
 ]
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 OnboardingSex = Literal["male", "female", "prefer_not_to_say"]
+InstagramProfileStatus = Literal["none", "valid", "invalid", "unavailable"]
 ONBOARDING_MIN_AGE = 1
 ONBOARDING_MAX_AGE = 100
 
@@ -48,6 +49,7 @@ class UserProfileResponse(BaseModel):
     full_name: str
     username: Optional[str] = None
     instagram_handle: Optional[str] = None
+    instagram_status: InstagramProfileStatus = "none"
     phone: Optional[str] = None
     email: Optional[str] = None
     apple_user_id: Optional[str] = None
@@ -130,6 +132,7 @@ class SaveUsernameResponse(BaseModel):
 
 class SaveInstagramHandleRequest(BaseModel):
     instagram_handle: str = Field(..., min_length=1, max_length=30)
+    instagram_status: Optional[InstagramProfileStatus] = None
 
 
 class SaveInstagramHandleResponse(BaseModel):

@@ -42,6 +42,10 @@ export interface CreatorWorkoutCatalog {
   memberCount?: number | null;
   /** Public community / brand label for discover cards. */
   communityName?: string | null;
+  /** Admin creators library — featured coaches surface first in discover. */
+  featured?: boolean;
+  /** Admin creators library — lower values rank higher within featured tier. */
+  sortOrder?: number;
   workouts: readonly CreatorWorkoutCatalogEntry[];
 }
 
@@ -698,9 +702,72 @@ export function buildCreatorWorkoutCatalogFromApi(
         tagline: creator.tagline ?? bundled?.tagline,
         bio: creator.bio ?? bundled?.bio,
         communityName: name,
+        featured: creator.featured ?? false,
+        sortOrder: creator.sort_order ?? 999,
         workouts: entries,
       } satisfies CreatorWorkoutCatalog;
     });
+}
+
+function normalizeCreatorHandle(handle: string | null | undefined): string {
+  return (handle ?? "").replace(/^@/, "").trim().toLowerCase();
+}
+
+/**
+ * Merges the coaching admin roster (community metadata, pricing, members) with
+ * the creators library (programs, featured, sort_order).
+ */
+export function mergeCoachingAndCreatorCatalogs(
+  coachingCoaches: CoachingCoachApi[],
+  creatorRows: CreatorWorkoutApiCreator[],
+): CreatorWorkoutCatalog[] {
+  const libraryByHandle = new Map<string, CreatorWorkoutCatalog>();
+  for (const row of creatorRows) {
+    const handle = normalizeCreatorHandle(row.handle);
+    if (!handle) continue;
+    libraryByHandle.set(handle, buildCreatorWorkoutCatalogFromApi([row])[0]!);
+  }
+
+  const coachingHandles = new Set<string>();
+  const merged: CreatorWorkoutCatalog[] = [];
+
+  for (const coach of coachingCoaches) {
+    const base = buildCatalogFromCoachingCoaches([coach])[0]!;
+    const handle = normalizeCreatorHandle(base.handle);
+    coachingHandles.add(handle);
+    const library = libraryByHandle.get(handle);
+    if (library) {
+      merged.push({
+        ...base,
+        workouts: library.workouts,
+        accent: library.accent ?? base.accent,
+        avatar: library.avatarUrl ? library.avatar : base.avatar,
+        avatarUrl: library.avatarUrl ?? base.avatarUrl,
+        tagline: base.tagline ?? library.tagline,
+        bio: base.bio ?? library.bio,
+        specialty: base.specialty || library.specialty,
+        featured: library.featured ?? false,
+        sortOrder: library.sortOrder ?? 999,
+      });
+      continue;
+    }
+    merged.push({ ...base, featured: false, sortOrder: 999 });
+  }
+
+  for (const row of creatorRows) {
+    const handle = normalizeCreatorHandle(row.handle);
+    if (!handle || coachingHandles.has(handle)) continue;
+    const library = libraryByHandle.get(handle);
+    if (library) {
+      merged.push({
+        ...library,
+        featured: row.featured ?? false,
+        sortOrder: row.sort_order ?? 999,
+      });
+    }
+  }
+
+  return merged;
 }
 
 /**

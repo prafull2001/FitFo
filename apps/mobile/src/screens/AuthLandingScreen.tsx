@@ -283,8 +283,9 @@ export function AuthLandingScreen({
   onUnitSystemChange,
   themeMode = "dark",
 }: AuthLandingScreenProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const compactWelcome = height < 780;
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
@@ -692,9 +693,10 @@ export function AuthLandingScreen({
             colors={colors.isDark ? ["#000000", "#070707", "#000000"] : [colors.background, colors.background]}
             style={[
               styles.welcome,
-              Platform.OS === "android"
-                ? { paddingBottom: 72 + Math.max(insets.bottom, 32) }
-                : null,
+              {
+                paddingTop: compactWelcome ? 6 : 10,
+                paddingBottom: Math.max(insets.bottom, 12) + 8,
+              },
             ]}
           >
             <View style={styles.welcomeTopRow}>
@@ -704,33 +706,66 @@ export function AuthLandingScreen({
               <View style={styles.welcomeStatusDot} />
             </View>
 
-            <View style={styles.welcomeBody}>
+            <View
+              style={[
+                styles.welcomeBody,
+                compactWelcome ? styles.welcomeBodyCompact : null,
+              ]}
+            >
               <View style={styles.wordmarkRow}>
                 <Image
                   source={require("../../assets/vector-no-bg.png")}
-                  style={styles.wordmarkLogo}
+                  style={[
+                    styles.wordmarkLogo,
+                    compactWelcome ? styles.wordmarkLogoCompact : null,
+                  ]}
                   resizeMode="contain"
                 />
-                <Text style={styles.wordmark}>
+                <Text
+                  style={[
+                    styles.wordmark,
+                    compactWelcome ? styles.wordmarkCompact : null,
+                  ]}
+                >
                   Fit<Text style={styles.wordmarkAccent}>Fo</Text>
                 </Text>
               </View>
-              <Text style={styles.welcomeHeadline}>
-                Join your{"\n"}creators’{"\n"}communities
+              <Text
+                style={[
+                  styles.welcomeHeadline,
+                  compactWelcome ? styles.welcomeHeadlineCompact : null,
+                ]}
+              >
+                Join your{"\n"}creators’ communities
                 <Text style={styles.welcomeAccent}>.</Text>
               </Text>
-              <Text style={styles.welcomeSub}>
-                Train inside your favorite creators’ communities. Their exact
-                programs, coaching, and check-ins, all in one app.
+              <Text
+                style={[
+                  styles.welcomeSub,
+                  compactWelcome ? styles.welcomeSubCompact : null,
+                ]}
+              >
+                Their programs, coaching, and check-ins in one app.
               </Text>
 
-              <View style={styles.specCard}>
+              <View
+                style={[
+                  styles.specCard,
+                  compactWelcome ? styles.specCardCompact : null,
+                ]}
+              >
                 {[
                   { k: "COMMUNITY", v: "Your creator + their crew" },
                   { k: "PROGRAMS", v: "Their exact training, weekly" },
                   { k: "COACHING", v: "Check-ins, chat, guidance" },
                 ].map((row) => (
-                  <View key={row.k} style={styles.specRow}>
+                  <View
+                    key={row.k}
+                    style={[
+                      styles.specRow,
+                      compactWelcome ? styles.specRowCompact : null,
+                    ]}
+                  >
                     <Text translate={false} style={styles.specKey}>
                       {row.k}
                     </Text>
@@ -740,7 +775,12 @@ export function AuthLandingScreen({
               </View>
             </View>
 
-            <View style={styles.bottomStack}>
+            <View
+              style={[
+                styles.bottomStack,
+                compactWelcome ? styles.bottomStackCompact : null,
+              ]}
+            >
               <PrimaryButton label="Begin" onPress={handleGetStarted} />
               <SecondaryButton label="Log in" onPress={() => onSelectMode("login")} />
               <Text style={styles.welcomeLegal}>
@@ -916,7 +956,7 @@ export function AuthLandingScreen({
               />
             ))}
           </View>
-          <Text style={styles.fieldLabel}>Weekly frequency</Text>
+          <Text style={styles.fieldLabel}>Weekly training frequency</Text>
           <DayFrequencySelector
             value={daysPerWeek}
             options={dayOptions}
@@ -1757,10 +1797,7 @@ function createAuthStyles(colors: AuthColors) {
   welcome: {
     backgroundColor: colors.isDark ? "#000000" : colors.welcomeBackground,
     flex: 1,
-    justifyContent: "space-between",
-    paddingBottom: Platform.OS === "ios" ? 28 : 20,
     paddingHorizontal: 26,
-    paddingTop: Platform.OS === "ios" ? 30 : 24,
   },
   welcomeTopRow: {
     alignItems: "center",
@@ -1781,8 +1818,15 @@ function createAuthStyles(colors: AuthColors) {
   },
   welcomeBody: {
     alignItems: "flex-start",
-    gap: 18,
+    flex: 1,
+    flexShrink: 1,
+    gap: 16,
+    justifyContent: "center",
+    minHeight: 0,
     width: "100%",
+  },
+  welcomeBodyCompact: {
+    gap: 10,
   },
   wordmarkRow: {
     alignItems: "center",
@@ -1793,6 +1837,10 @@ function createAuthStyles(colors: AuthColors) {
     width: 28,
     height: 28,
   },
+  wordmarkLogoCompact: {
+    width: 24,
+    height: 24,
+  },
   wordmark: {
     color: colors.text,
     fontFamily: F.black,
@@ -1800,17 +1848,26 @@ function createAuthStyles(colors: AuthColors) {
     letterSpacing: -0.5,
     lineHeight: 28,
   },
+  wordmarkCompact: {
+    fontSize: 21,
+    lineHeight: 24,
+  },
   wordmarkAccent: {
     color: colors.accent,
   },
   welcomeHeadline: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 44,
-    letterSpacing: -1.4,
-    lineHeight: 46,
+    fontSize: 40,
+    letterSpacing: -1.2,
+    lineHeight: 42,
     textAlign: "left",
     width: "100%",
+  },
+  welcomeHeadlineCompact: {
+    fontSize: 34,
+    letterSpacing: -1,
+    lineHeight: 36,
   },
   welcomeSub: {
     color: colors.textSecondary,
@@ -1819,12 +1876,19 @@ function createAuthStyles(colors: AuthColors) {
     lineHeight: 22,
     maxWidth: 340,
   },
+  welcomeSubCompact: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
   specCard: {
     borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
     borderRadius: 4,
     borderWidth: 1,
-    marginTop: 4,
+    marginTop: 2,
     width: "100%",
+  },
+  specCardCompact: {
+    marginTop: 0,
   },
   specRow: {
     alignItems: "center",
@@ -1833,7 +1897,10 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 13,
+    paddingVertical: 11,
+  },
+  specRowCompact: {
+    paddingVertical: 9,
   },
   specKey: {
     color: colors.textMuted,
@@ -1860,7 +1927,12 @@ function createAuthStyles(colors: AuthColors) {
     textAlign: "left",
   },
   bottomStack: {
+    flexShrink: 0,
     gap: 8,
+    marginTop: "auto",
+  },
+  bottomStackCompact: {
+    gap: 6,
   },
   themeModalRoot: {
     flex: 1,

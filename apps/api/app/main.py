@@ -36,6 +36,7 @@ from app.routers import (
     exercises,
     feedback,
     ingest,
+    instagram,
     jobs,
     lift_history,
     referrals,
@@ -103,6 +104,7 @@ app.include_router(auth.router)
 app.include_router(billing.router)
 app.include_router(exercises.router)
 app.include_router(ingest.router)
+app.include_router(instagram.router)
 app.include_router(jobs.router)
 app.include_router(saved_workouts.router)
 app.include_router(voice_workouts.router)

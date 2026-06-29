@@ -17,12 +17,20 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { EquipmentSelector } from "../components/EquipmentSelector";
+import { InstagramLookupPreview } from "../components/InstagramLookupPreview";
+import { useInstagramLookup } from "../hooks/useInstagramLookup";
 import {
   DEFAULT_AVAILABLE_EQUIPMENT,
   formatEquipmentSummary,
   normalizeEquipmentList,
   type EquipmentToken,
 } from "../lib/equipment";
+import {
+  getInstagramHint,
+  INSTAGRAM_HANDLE_RE,
+  normalizeInstagramInput,
+  type InstagramProfileStatus,
+} from "../lib/instagramLookup";
 import {
   cmToInches,
   computeAgeFromBirthDate,
@@ -60,10 +68,14 @@ type FitnessProfileField =
 type IconName = keyof typeof Ionicons.glyphMap;
 
 interface FitnessProfileScreenProps {
+  accessToken: string | null;
   profile: UserProfile;
   onBack: () => void;
   onSave: (payload: SaveOnboardingRequest) => Promise<void>;
-  onSaveInstagram: (handle: string) => Promise<void>;
+  onSaveInstagram: (
+    handle: string,
+    instagramStatus?: InstagramProfileStatus,
+  ) => Promise<void>;
   onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
   themeMode?: ThemeMode;
   unitSystem?: MeasurementUnitSystem;
@@ -73,7 +85,6 @@ const DEFAULT_AGE = 22;
 const DEFAULT_WEIGHT_LBS = 180;
 const DEFAULT_HEIGHT_INCHES = 70;
 const dayOptions = [3, 4, 5, 6, 7] as const;
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
 
 const goalOptions: Array<{
   icon: IconName;
@@ -269,24 +280,8 @@ function sanitizeDecimal(value: string): string {
   return rest.length > 0 ? `${first}.${rest.join("")}` : first;
 }
 
-function normalizeInstagramInput(value: string): string {
-  return value.trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9._]/g, "");
-}
-
-function getInstagramHint(handle: string): string {
-  if (!handle) {
-    return "Letters, numbers, periods, and underscores only.";
-  }
-  if (handle.length > 30) {
-    return "Handle is too long (30 characters max).";
-  }
-  if (!INSTAGRAM_HANDLE_RE.test(handle)) {
-    return "Cannot start or end with a period.";
-  }
-  return "Looks good.";
-}
-
 export function FitnessProfileScreen({
+  accessToken,
   profile,
   onBack,
   onSave,
@@ -329,6 +324,10 @@ export function FitnessProfileScreen({
   );
   const [instagramHandle, setInstagramHandle] = useState(
     profile.instagram_handle ?? "",
+  );
+  const instagramLookup = useInstagramLookup(
+    editingField === "instagram" ? accessToken : null,
+    instagramHandle,
   );
 
   function resetDraftFromPayload(payload: SaveOnboardingRequest) {
@@ -455,7 +454,13 @@ export function FitnessProfileScreen({
       case "equipment":
         return availableEquipment.length > 0;
       case "instagram":
-        return isInstagramValid && !instagramIsUnchanged;
+        return (
+          isInstagramValid &&
+          !instagramIsUnchanged &&
+          (instagramLookup.preview?.status === "valid" ||
+            instagramLookup.preview?.status === "unavailable") &&
+          !instagramLookup.loading
+        );
       case "sex":
       case "experience":
       case "trainingSplit":
@@ -471,6 +476,8 @@ export function FitnessProfileScreen({
     hasValidWeight,
     instagramIsUnchanged,
     isInstagramValid,
+    instagramLookup.loading,
+    instagramLookup.preview?.status,
     availableEquipment.length,
     selectedGoals.length,
   ]);
@@ -534,7 +541,13 @@ export function FitnessProfileScreen({
     setIsSaving(true);
     try {
       if (editingField === "instagram") {
-        await onSaveInstagram(cleanInstagramHandle);
+        const instagramStatus: InstagramProfileStatus | undefined =
+          instagramLookup.preview?.status === "valid"
+            ? "valid"
+            : instagramLookup.preview?.status === "unavailable"
+              ? "unavailable"
+              : undefined;
+        await onSaveInstagram(cleanInstagramHandle, instagramStatus);
       } else {
         await onSave(currentPayload);
       }
@@ -963,6 +976,13 @@ export function FitnessProfileScreen({
                   : getInstagramHint(cleanInstagramHandle)}
               </Text>
             </View>
+            {isInstagramValid ? (
+              <InstagramLookupPreview
+                loading={instagramLookup.loading}
+                preview={instagramLookup.preview}
+                themeMode={themeMode}
+              />
+            ) : null}
           </View>
         );
       case "sex":

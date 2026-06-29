@@ -882,6 +882,70 @@ export async function saveInstagramHandle(
   });
 }
 
+export interface InstagramLookupResponse {
+  status: "valid" | "invalid" | "unavailable";
+  username: string;
+  reason?: string;
+  display_name?: string | null;
+  profile_picture_url?: string | null;
+  followers_count?: number | null;
+  following_count?: number | null;
+  posts_count?: number | null;
+  bio?: string | null;
+  is_private?: boolean | null;
+  is_verified_on_instagram?: boolean | null;
+  source?: string | null;
+}
+
+export async function lookupInstagramProfile(
+  accessToken: string,
+  username: string,
+): Promise<InstagramLookupResponse> {
+  const response = await performFetch(
+    "/instagram/lookup",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ username }),
+      retries: 0,
+      timeoutMs: 45000,
+    },
+    45000,
+  );
+
+  let parsed: InstagramLookupResponse | null = null;
+  try {
+    parsed = (await response.json()) as InstagramLookupResponse;
+  } catch {
+    parsed = null;
+  }
+
+  if (parsed && typeof parsed.status === "string") {
+    return parsed;
+  }
+
+  if (!response.ok) {
+    throw await errorFromResponse(response);
+  }
+
+  throw new ApiError(500, "Invalid Instagram lookup response");
+}
+
+export function instagramHandleSaveErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      return "That Instagram handle is already linked to another Fitfo account.";
+    }
+    if (/profiles_instagram_handle_lower_key/i.test(error.message)) {
+      return "That Instagram handle is already linked to another Fitfo account.";
+    }
+    return error.message;
+  }
+  return error instanceof Error
+    ? error.message
+    : "Unable to save that Instagram handle right now.";
+}
+
 export interface DeleteAccountResponse {
   ok: boolean;
   message: string;

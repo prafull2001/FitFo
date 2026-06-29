@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
-import { getCreatorWorkouts } from "../lib/api";
+import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
 import {
-  buildCreatorWorkoutCatalogFromApi,
+  mergeCoachingAndCreatorCatalogs,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
 
@@ -19,7 +19,6 @@ type CatalogSnapshot = {
   error: string | null;
 };
 
-// Start empty — coaches are the admin ``creators`` rows (/creator-workouts).
 let snapshot: CatalogSnapshot = {
   catalog: [],
   loading: true,
@@ -51,9 +50,15 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
 
   inflight = (async () => {
     try {
-      const data = await getCreatorWorkouts();
+      const [coachingData, workoutData] = await Promise.all([
+        getCoachingCoaches(),
+        getCreatorWorkouts(),
+      ]);
       snapshot = {
-        catalog: buildCreatorWorkoutCatalogFromApi(data.creators),
+        catalog: mergeCoachingAndCreatorCatalogs(
+          coachingData.coaches,
+          workoutData.creators,
+        ),
         loading: false,
         error: null,
       };
@@ -72,13 +77,12 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
   return inflight;
 }
 
-// Warm the shared cache once per app session.
 void loadCoaches();
 
 /**
- * Loads coaches from the admin creators library (`/creator-workouts`) and maps
- * them into the CreatorWorkoutCatalog shape the Discover screen consumes.
- * Module-level cache so every consumer shares one fetch.
+ * Loads coaches from the coaching admin roster merged with the creators
+ * library (programs + featured ordering). Module-level cache so every consumer
+ * shares one fetch.
  */
 export function useCoachingCoaches(): UseCoachingCoachesReturn {
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

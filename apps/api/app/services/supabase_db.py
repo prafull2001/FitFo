@@ -237,7 +237,7 @@ def _utc_now_iso() -> str:
 
 
 PROFILE_SELECT_FIELDS = (
-    "id, full_name, username, instagram_handle, phone, email, apple_user_id, "
+    "id, full_name, username, instagram_handle, instagram_status, phone, email, apple_user_id, "
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
@@ -1481,13 +1481,19 @@ def update_profile_username(profile_id: str, *, username: str) -> Dict[str, Any]
 
 
 def update_profile_instagram_handle(
-    profile_id: str, *, instagram_handle: str
+    profile_id: str,
+    *,
+    instagram_handle: str,
+    instagram_status: str | None = None,
 ) -> Dict[str, Any]:
     clean = instagram_handle.strip().lower().lstrip("@")
+    patch: Dict[str, Any] = {"instagram_handle": clean}
+    if instagram_status:
+        patch["instagram_status"] = instagram_status
     supa = get_supabase()
     result = (
         supa.table("profiles")
-        .update({"instagram_handle": clean})
+        .update(patch)
         .eq("id", profile_id)
         .execute()
     )

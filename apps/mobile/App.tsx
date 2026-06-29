@@ -149,6 +149,7 @@ import {
   redeemReferralCode,
   requestCoachingPlanChanges,
   saveInstagramHandle,
+  instagramHandleSaveErrorMessage,
   saveOnboarding,
   saveUsername,
   saveWorkoutForLater,
@@ -5011,7 +5012,10 @@ export default function App() {
   );
 
   const handleUpdateFitnessProfileInstagram = useCallback(
-    async (handle: string) => {
+    async (
+      handle: string,
+      instagramStatus?: "none" | "valid" | "invalid" | "unavailable",
+    ) => {
       if (!accessToken) {
         throw new Error("You need to be signed in to update your Instagram.");
       }
@@ -5019,6 +5023,7 @@ export default function App() {
       try {
         const response = await saveInstagramHandle(accessToken, {
           instagram_handle: handle,
+          instagram_status: instagramStatus,
         });
         const nextProfile = {
           ...response.profile,
@@ -5167,7 +5172,10 @@ export default function App() {
   );
 
   const handleInstagramOnboardingContinue = useCallback(
-    async (handle: string) => {
+    async (
+      handle: string,
+      instagramStatus?: "none" | "valid" | "invalid" | "unavailable",
+    ) => {
       if (!accessToken || !currentUser) {
         setInstagramError("You need to be signed in to save your Instagram handle.");
         return;
@@ -5179,6 +5187,7 @@ export default function App() {
       try {
         const response = await saveInstagramHandle(accessToken, {
           instagram_handle: handle,
+          instagram_status: instagramStatus,
         });
         const nextProfile = {
           ...response.profile,
@@ -5194,11 +5203,7 @@ export default function App() {
           handleRejectedAuthSession();
           return;
         }
-        setInstagramError(
-          error instanceof Error
-            ? error.message
-            : "Unable to save that Instagram handle right now.",
-        );
+        setInstagramError(instagramHandleSaveErrorMessage(error));
         setIsInstagramSubmitting(false);
       }
     },
@@ -6230,6 +6235,7 @@ export default function App() {
     if (isFitnessProfileVisible && currentUser) {
       return (
         <FitnessProfileScreen
+          accessToken={accessToken}
           onBack={() => setIsFitnessProfileVisible(false)}
           onSave={handleUpdateFitnessProfile}
           onSaveInstagram={handleUpdateFitnessProfileInstagram}
@@ -6997,6 +7003,7 @@ export default function App() {
             />
           ) : pendingInstagramOnboarding ? (
             <InstagramHandleScreen
+              accessToken={accessToken}
               error={instagramError}
               isSubmitting={isInstagramSubmitting}
               onBack={handleBackFromInstagramOnboarding}

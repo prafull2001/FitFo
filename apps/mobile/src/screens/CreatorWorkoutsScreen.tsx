@@ -5,6 +5,7 @@ import {
 } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Platform,
   Pressable,
   ScrollView,
@@ -36,7 +37,12 @@ import {
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
-import { CoachDiscoverCards } from "../components/coaching/CoachDiscoverCard";
+import {
+  COACH_DISCOVER_SORT_OPTIONS,
+  sortDiscoverCoaches,
+  type CoachDiscoverSort,
+} from "../lib/coachDiscoverUtils";
+import { CoachDiscoverCard, CoachDiscoverCards } from "../components/coaching/CoachDiscoverCard";
 import { FitfoLoadingAnimation } from "../components/FitfoLoadingAnimation";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
@@ -83,6 +89,7 @@ function matchesCreatorSearch(
   }
   const haystack = [
     creator.name,
+    creator.communityName ?? "",
     creator.specialty,
     creator.handle,
     creator.tagline ?? "",
@@ -431,6 +438,52 @@ function CoachListRows({
   );
 }
 
+function CoachSortChips({
+  accent,
+  active,
+  onChange,
+  styles,
+}: {
+  accent: string;
+  active: CoachDiscoverSort;
+  onChange: (sort: CoachDiscoverSort) => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.sortChipRow}
+    >
+      {COACH_DISCOVER_SORT_OPTIONS.map((option) => {
+        const selected = option.id === active;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.id)}
+            style={({ pressed }) => [
+              styles.sortChip,
+              selected ? { backgroundColor: accent, borderColor: accent } : null,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Text
+              style={[
+                styles.sortChipText,
+                selected ? styles.sortChipTextSelected : null,
+              ]}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 export function CreatorWorkoutsScreen({
   onBack,
   onOpenCreator,
@@ -450,11 +503,13 @@ export function CreatorWorkoutsScreen({
     isCoachingTab ? "coaches" : "all",
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [coachSort, setCoachSort] = useState<CoachDiscoverSort>("recommended");
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   useEffect(() => {
     setActiveFilter(isCoachingTab ? "coaches" : "all");
     setSearchQuery("");
+    setCoachSort("recommended");
   }, [isCoachingTab]);
 
   const equipmentFilter = useMemo(
@@ -488,6 +543,11 @@ export function CreatorWorkoutsScreen({
         .filter((creator) => !creatorMatchesFollow(creator, followedRefs))
         .filter((creator) => matchesCreatorSearch(creator, normalizedSearch)),
     [catalog, followedRefs, normalizedSearch],
+  );
+
+  const sortedDiscoverCreators = useMemo(
+    () => sortDiscoverCoaches(discoverCreators, coachSort),
+    [coachSort, discoverCreators],
   );
 
   const shelf = useMemo<ShelfItem[]>(() => {
@@ -528,8 +588,8 @@ export function CreatorWorkoutsScreen({
       ? `${followedCreators.length} following`
       : null;
   const discoverCountLabel =
-    discoverCreators.length > 0
-      ? `${discoverCreators.length} ${discoverCreators.length === 1 ? "community" : "communities"}`
+    sortedDiscoverCreators.length > 0
+      ? `${sortedDiscoverCreators.length} ${sortedDiscoverCreators.length === 1 ? "community" : "communities"}`
       : null;
   const coachingSectionVariant = isCoachingTab
     ? "inset"
@@ -547,47 +607,18 @@ export function CreatorWorkoutsScreen({
     />
   );
 
-  const coachingPanelContent = (
-    <View style={[styles.coachingBrowseShell, { paddingBottom: tabBarScrollPad }]}>
-      {showDiscover ? (
-        <View style={styles.coachingBrowseLower}>
-          <View style={styles.coachingBrowseLowerPad}>
-            {discoverSearchBar}
-            <View style={styles.coachingDiscoverHeaderRow}>
-              <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
-              {discoverCountLabel ? (
-                <Text style={styles.coachingDiscoverCount}>{discoverCountLabel}</Text>
-              ) : null}
-            </View>
-          </View>
-          <CoachDiscoverCards
-            creators={discoverCreators}
-            emptyBody="New coaches are on the way."
-            emptyTitle="Nothing here yet"
-            fullBleed
-            loading={loading}
-            onOpenCreator={onOpenCreator}
-            themeMode={themeMode}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-
   const browseContent = (
     <>
-      {!isCoachingTab ? discoverSearchBar : null}
+      {discoverSearchBar}
 
-      {!isCoachingTab ? (
-        <FilterTabs
-          accent={accent}
-          active={activeFilter}
-          tabs={FILTER_TABS}
-          onChange={setActiveFilter}
-          styles={styles}
-          theme={theme}
-        />
-      ) : null}
+      <FilterTabs
+        accent={accent}
+        active={activeFilter}
+        tabs={FILTER_TABS}
+        onChange={setActiveFilter}
+        styles={styles}
+        theme={theme}
+      />
 
       {showPrograms && !hasPrograms ? (
         <ProgramsEmptyCard accent={accent} loading={loading} styles={styles} />
@@ -612,7 +643,7 @@ export function CreatorWorkoutsScreen({
         </ProfileSection>
       ) : null}
 
-      {!isCoachingTab && showFollowing ? (
+      {showFollowing ? (
         <ProfileSection
           subtitle={followedCountLabel}
           themeMode={themeMode}
@@ -632,19 +663,25 @@ export function CreatorWorkoutsScreen({
         </ProfileSection>
       ) : null}
 
-      {showFollowing && followedCreators.length > 0 && showDiscover && !isCoachingTab ? (
+      {showFollowing && followedCreators.length > 0 && showDiscover ? (
         <View style={styles.sectionDivider} />
       ) : null}
 
-      {!isCoachingTab && showDiscover ? (
+      {showDiscover ? (
         <ProfileSection
           subtitle={discoverCountLabel}
           themeMode={themeMode}
           title="Discover coaches"
           variant={coachingSectionVariant}
         >
+          <CoachSortChips
+            accent={accent}
+            active={coachSort}
+            onChange={setCoachSort}
+            styles={styles}
+          />
           <CoachDiscoverCards
-            creators={discoverCreators}
+            creators={sortedDiscoverCreators}
             emptyBody="New coaches are on the way."
             emptyTitle="Nothing here yet"
             loading={loading}
@@ -656,77 +693,150 @@ export function CreatorWorkoutsScreen({
     </>
   );
 
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.content,
-        isCoachingTab ? styles.coachingContent : null,
-        isCoachingTab ? styles.coachingScrollContent : null,
-        { paddingBottom: isCoachingTab ? 0 : tabBarScrollPad },
-      ]}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      {isCoachingTab ? (
+  const coachingListHeader = (
+    <>
+      <View style={styles.coachingListHeaderPad}>
         <CoachingPageHeader
           eyebrow="Your community"
           style={styles.coachingPageHeader}
           title="Coaches"
           themeMode={themeMode}
         />
-      ) : (
-        <View style={styles.headerRow}>
-          {onBack ? (
-            <Pressable
-              onPress={onBack}
-              style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-            >
-              <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={22} />
-            </Pressable>
-          ) : null}
-          <Text style={styles.title}>Discover</Text>
-        </View>
-      )}
 
-      {isCoachingTab && onOpenConnection ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enter a coaching access code"
-          onPress={onOpenConnection}
-          style={({ pressed }) => [pressed ? styles.pressed : null]}
-        >
-          <LinearGradient
-            colors={
-              theme.mode === "dark"
-                ? ["#FF853D", "#FF6F22", "#E05612"]
-                : ["#6B76F6", "#4758F0", "#3A48D6"]
-            }
-            end={{ x: 1, y: 1 }}
-            start={{ x: 0, y: 0 }}
-            style={styles.connectionCard}
+        {onOpenConnection ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Enter a coaching access code"
+            onPress={onOpenConnection}
+            style={({ pressed }) => [pressed ? styles.pressed : null]}
           >
-            <View style={styles.connectionIcon}>
-              <Ionicons color="#FFFFFF" name="key-outline" size={20} />
-            </View>
-            <View style={styles.connectionCopy}>
-              <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
-              <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
-            </View>
-            <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
-          </LinearGradient>
-        </Pressable>
-      ) : null}
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["#FF853D", "#FF6F22", "#E05612"]
+                  : ["#6B76F6", "#4758F0", "#3A48D6"]
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.connectionCard}
+            >
+              <View style={styles.connectionIcon}>
+                <Ionicons color="#FFFFFF" name="key-outline" size={20} />
+              </View>
+              <View style={styles.connectionCopy}>
+                <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
+                <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
+              </View>
+              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
+            </LinearGradient>
+          </Pressable>
+        ) : null}
+      </View>
 
-      {isCoachingTab ? coachingPanelContent : browseContent}
+      <View style={styles.coachingBrowseShell}>
+        <View style={styles.coachingBrowseLowerPad}>
+          {discoverSearchBar}
+          <CoachSortChips
+            accent={accent}
+            active={coachSort}
+            onChange={setCoachSort}
+            styles={styles}
+          />
+          <View style={styles.coachingDiscoverHeaderRow}>
+            <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
+            {discoverCountLabel ? (
+              <Text style={styles.coachingDiscoverCount}>{discoverCountLabel}</Text>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    </>
+  );
+
+  if (isCoachingTab) {
+    return (
+      <FlatList
+        style={styles.container}
+        data={sortedDiscoverCreators}
+        keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.coachingFlatListContent,
+          { paddingBottom: tabBarScrollPad },
+        ]}
+        ListHeaderComponent={coachingListHeader}
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.coachingBrowseEmpty}>
+              <FitfoLoadingAnimation
+                caption="Loading Coaches"
+                label="Loading coaches"
+                showBackground={false}
+                size={112}
+                themeMode={themeMode}
+              />
+            </View>
+          ) : (
+            <View style={styles.coachingBrowseEmpty}>
+              <View style={styles.emptyDiscoverIcon}>
+                <Ionicons color={accent} name="people-outline" size={22} />
+              </View>
+              <Text style={styles.emptyDiscoverTitle}>Nothing here yet</Text>
+              <Text style={styles.emptyDiscoverBody}>New coaches are on the way.</Text>
+            </View>
+          )
+        }
+        ListFooterComponent={<View style={styles.coachingBrowseFooter} />}
+        ItemSeparatorComponent={() => <View style={styles.coachingBrowseSeparator} />}
+        renderItem={({ item }) => (
+          <View style={styles.coachingBrowseRow}>
+            <CoachDiscoverCard
+              creator={item}
+              fullBleed
+              onPress={() => onOpenCreator(item)}
+              themeMode={themeMode}
+            />
+          </View>
+        )}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: tabBarScrollPad },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.headerRow}>
+        {onBack ? (
+          <Pressable
+            onPress={onBack}
+            style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={22} />
+          </Pressable>
+        ) : null}
+        <Text style={styles.title}>Discover</Text>
+      </View>
+
+      {browseContent}
     </ScrollView>
   );
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
+  const browseBg =
+    theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface;
+
   return StyleSheet.create({
     container: {
       flex: 1,
@@ -741,6 +851,96 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       paddingTop: 24,
       gap: 18,
     },
+    coachingFlatListContent: {
+      flexGrow: 1,
+      paddingTop: 24,
+    },
+    coachingListHeaderPad: {
+      gap: 18,
+      paddingHorizontal: COACHING_PAGE.padH,
+    },
+    coachingBrowseRow: {
+      backgroundColor: browseBg,
+      borderColor: theme.colors.borderSoft,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      paddingHorizontal: COACHING_PAGE.padH,
+    },
+    coachingBrowseSeparator: {
+      backgroundColor: browseBg,
+      borderColor: theme.colors.borderSoft,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      height: 10,
+    },
+    coachingBrowseEmpty: {
+      alignItems: "center",
+      backgroundColor: browseBg,
+      borderColor: theme.colors.borderSoft,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      gap: 8,
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingVertical: 28,
+    },
+    coachingBrowseFooter: {
+      backgroundColor: browseBg,
+      borderBottomLeftRadius: 28,
+      borderBottomRightRadius: 28,
+      borderColor: theme.colors.borderSoft,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      height: 16,
+    },
+    emptyDiscoverIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.10)",
+      marginBottom: 4,
+    },
+    emptyDiscoverTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    emptyDiscoverBody: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    sortChipRow: {
+      gap: 8,
+      paddingVertical: 2,
+    },
+    sortChip: {
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface,
+    },
+    sortChipText: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    sortChipTextSelected: {
+      color: "#FFFFFF",
+    },
     coachingPageHeader: {
       marginTop: 4,
       marginBottom: 4,
@@ -749,35 +949,20 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       flexGrow: 1,
     },
     coachingBrowseShell: {
-      marginHorizontal: -COACHING_PAGE.padH,
+      marginTop: 14,
       alignSelf: "stretch",
-      flexGrow: 1,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       overflow: "hidden",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface,
+      backgroundColor: browseBg,
       borderWidth: 1,
+      borderBottomWidth: 0,
       borderColor: theme.colors.borderSoft,
-      ...Platform.select({
-        ios: {
-          shadowColor: "#000000",
-          shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: theme.mode === "dark" ? 0.28 : 0.08,
-          shadowRadius: 16,
-        },
-        android: {
-          elevation: 6,
-        },
-      }),
-    },
-    coachingBrowseLower: {
-      flexGrow: 1,
-      paddingTop: 18,
-      gap: 14,
     },
     coachingBrowseLowerPad: {
-      paddingHorizontal: COACHING_PAGE.padH,
+      paddingHorizontal: 16,
+      paddingTop: 18,
+      paddingBottom: 8,
       gap: 14,
     },
     coachingDiscoverHeaderRow: {

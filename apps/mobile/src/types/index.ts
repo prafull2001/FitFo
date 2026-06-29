@@ -84,6 +84,7 @@ export interface UserProfile {
   full_name: string;
   username?: string | null;
   instagram_handle?: string | null;
+  instagram_status?: "none" | "valid" | "invalid" | "unavailable" | null;
   phone: string | null;
   email: string | null;
   apple_user_id: string | null;
@@ -370,6 +371,7 @@ export interface SaveUsernameResponse {
 
 export interface SaveInstagramHandleRequest {
   instagram_handle: string;
+  instagram_status?: "none" | "valid" | "invalid" | "unavailable";
 }
 
 export interface SaveInstagramHandleResponse {

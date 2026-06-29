@@ -1,6 +1,7 @@
 import {
   useMemo,
-  useState } from "react";
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,37 +13,37 @@ import {
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { InstagramLookupPreview } from "../components/InstagramLookupPreview";
+import { useInstagramLookup } from "../hooks/useInstagramLookup";
+import {
+  getInstagramHint,
+  normalizeInstagramInput,
+  type InstagramProfileStatus,
+} from "../lib/instagramLookup";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface InstagramHandleScreenProps {
+  accessToken: string | null;
   error?: string | null;
   isSubmitting?: boolean;
   onBack?: () => void;
-  onContinue: (handle: string) => void;
+  onContinue: (handle: string, instagramStatus?: InstagramProfileStatus) => void;
   onSkip: () => void;
   themeMode?: ThemeMode;
 }
 
-const INSTAGRAM_HANDLE_RE = /^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$/;
-
-function normalizeInstagramInput(value: string): string {
-  return value.trim().toLowerCase().replace(/^@+/, "").replace(/[^a-z0-9._]/g, "");
-}
-
-function getInstagramHint(handle: string): string {
-  if (!handle) {
-    return "Letters, numbers, periods, and underscores only.";
-  }
-  if (handle.length > 30) {
-    return "Handle is too long (30 characters max).";
-  }
-  if (!INSTAGRAM_HANDLE_RE.test(handle)) {
-    return "Cannot start or end with a period.";
-  }
-  return "Looks good.";
+function resolveInstagramStatus(
+  preview: ReturnType<typeof useInstagramLookup>["preview"],
+): InstagramProfileStatus | undefined {
+  if (!preview) return undefined;
+  if (preview.status === "valid") return "valid";
+  if (preview.status === "unavailable") return "unavailable";
+  if (preview.status === "invalid") return "invalid";
+  return undefined;
 }
 
 export function InstagramHandleScreen({
+  accessToken,
   error,
   isSubmitting = false,
   onBack,
@@ -54,19 +55,32 @@ export function InstagramHandleScreen({
   const styles = createStyles(theme);
   const [handle, setHandle] = useState("");
 
-  const cleanHandle = useMemo(() => normalizeInstagramInput(handle), [handle]);
-  const isValid = INSTAGRAM_HANDLE_RE.test(cleanHandle);
+  const { cleanHandle, formatValid, preview, loading } = useInstagramLookup(
+    accessToken,
+    handle,
+  );
   const hint = getInstagramHint(cleanHandle);
+  const instagramStatus = resolveInstagramStatus(preview);
+
+  const canContinue = useMemo(() => {
+    if (!formatValid || isSubmitting || loading) {
+      return false;
+    }
+    if (preview?.status === "valid" || preview?.status === "unavailable") {
+      return true;
+    }
+    return false;
+  }, [formatValid, isSubmitting, loading, preview?.status]);
 
   const handleChange = (value: string) => {
     setHandle(normalizeInstagramInput(value));
   };
 
   const handleSubmit = () => {
-    if (!isValid || isSubmitting) {
+    if (!canContinue) {
       return;
     }
-    onContinue(cleanHandle);
+    onContinue(cleanHandle, instagramStatus);
   };
 
   return (
@@ -114,8 +128,8 @@ export function InstagramHandleScreen({
         </View>
         <Text style={styles.title}>Add your Instagram?</Text>
         <Text style={styles.subtitle}>
-          Connect your handle so Fitfo can personalize your profile and future social
-          features.
+          We&apos;ll check that the account exists and show a preview. This does not
+          verify that you own the account.
         </Text>
 
         <View style={styles.inputShell}>
@@ -136,7 +150,15 @@ export function InstagramHandleScreen({
           />
         </View>
 
-        <Text style={[styles.hint, isValid ? styles.hintValid : null]}>{hint}</Text>
+        <Text style={[styles.hint, formatValid ? styles.hintValid : null]}>{hint}</Text>
+
+        {formatValid ? (
+          <InstagramLookupPreview
+            loading={loading}
+            preview={preview}
+            themeMode={themeMode}
+          />
+        ) : null}
 
         {error ? (
           <View style={styles.errorCard}>
@@ -146,11 +168,11 @@ export function InstagramHandleScreen({
 
         <Pressable
           accessibilityRole="button"
-          disabled={!isValid || isSubmitting}
+          disabled={!canContinue}
           onPress={handleSubmit}
           style={({ pressed }) => [
             styles.primaryButton,
-            (!isValid || isSubmitting) && styles.primaryButtonDisabled,
+            !canContinue && styles.primaryButtonDisabled,
             pressed && styles.primaryButtonPressed,
           ]}
         >
@@ -158,7 +180,9 @@ export function InstagramHandleScreen({
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
             <>
-              <Text style={styles.primaryButtonText}>Continue</Text>
+              <Text style={styles.primaryButtonText}>
+                {preview?.status === "valid" ? "Use this Instagram" : "Continue"}
+              </Text>
               <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
             </>
           )}
