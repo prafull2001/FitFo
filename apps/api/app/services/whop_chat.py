@@ -20,6 +20,8 @@ REST endpoints used (https://docs.whop.com):
     POST /experiences      create a Chat experience    -> exp_...
     GET  /chat_channels/{id}  resolve channel by exp/channel id -> chat_feed_...
     PATCH /chat_channels/{id}  configure member posting and attachments
+    POST /files               create file + presigned upload URL
+    GET  /files/{id}          poll upload status
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import hashlib
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -435,15 +438,88 @@ def list_messages_as_user(
     return messages if isinstance(messages, list) else []
 
 
-def create_message_as_user(*, user_id: str, channel_id: str, content: str) -> Dict[str, Any]:
+def create_message_as_user(
+    *,
+    user_id: str,
+    channel_id: str,
+    content: str,
+    attachment_ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """Post as the FitFo member, never as the platform's Whop API key."""
     token = create_access_token(user_id=user_id)
+    payload: Dict[str, Any] = {
+        "channel_id": channel_id,
+        "content": content or "",
+    }
+    clean_ids = [str(item).strip() for item in (attachment_ids or []) if str(item).strip()]
+    if clean_ids:
+        payload["attachments"] = [{"id": file_id} for file_id in clean_ids]
     return _request(
         "POST",
         "/messages",
-        json={"channel_id": channel_id, "content": content},
+        json=payload,
         access_token=token,
     )
+
+
+def upload_file_as_user(
+    *,
+    user_id: str,
+    data: bytes,
+    filename: str,
+    content_type: Optional[str] = None,
+    visibility: str = "public",
+) -> str:
+    """Upload bytes to Whop Files as a member; return the ready ``file_…`` id."""
+    if not data:
+        raise WhopChatError("whop_file_empty")
+    token = create_access_token(user_id=user_id)
+    created = _request(
+        "POST",
+        "/files",
+        json={"filename": filename, "visibility": visibility},
+        access_token=token,
+    )
+    file_id = str(created.get("id") or "")
+    upload_url = created.get("upload_url")
+    upload_headers = created.get("upload_headers") or {}
+    if not file_id or not upload_url:
+        raise WhopChatError("whop_file_create_missing_upload_url")
+
+    put_headers: Dict[str, str] = {}
+    if isinstance(upload_headers, dict):
+        put_headers = {str(k): str(v) for k, v in upload_headers.items()}
+    if content_type and "Content-Type" not in put_headers and "content-type" not in {
+        key.lower() for key in put_headers
+    }:
+        put_headers["Content-Type"] = content_type
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(120.0)) as client:
+            resp = client.put(upload_url, content=data, headers=put_headers)
+    except httpx.HTTPError as exc:
+        raise WhopChatError(f"whop_file_upload_failed: {exc}") from exc
+    if resp.status_code >= 400:
+        raise WhopChatError(
+            f"whop_file_upload_failed: {resp.status_code}", status_code=resp.status_code
+        )
+
+    for _ in range(40):
+        meta = _request("GET", f"/files/{file_id}", access_token=token)
+        status = str(meta.get("upload_status") or "")
+        if status == "ready":
+            return file_id
+        if status == "failed":
+            raise WhopChatError("whop_file_upload_failed")
+        time.sleep(0.5)
+    raise WhopChatError("whop_file_upload_timeout")
+
+
+def get_file_as_user(*, user_id: str, file_id: str) -> Dict[str, Any]:
+    """Fetch file metadata (including a fresh URL) as a member."""
+    token = create_access_token(user_id=user_id)
+    data = _request("GET", f"/files/{file_id}", access_token=token)
+    return data if isinstance(data, dict) else {}
 
 
 def _resolve_channel_id(experience_or_channel_id: str) -> str:

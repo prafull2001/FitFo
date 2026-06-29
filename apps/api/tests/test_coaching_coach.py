@@ -176,6 +176,37 @@ class CoachingCohortTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 404)
 
+    def test_deep_dive_includes_hub_weekly_checkins(self):
+        store = {
+            "coaching_coaches": [COACH],
+            "coaching_clients": [
+                {"id": "c1", "coach_id": "coach-1", "name": "Rohan", "status": "active"}
+            ],
+            "coaching_checkins": [
+                {
+                    "id": "chk-1",
+                    "client_id": "c1",
+                    "coach_id": "coach-1",
+                    "weight": 182,
+                    "notes": "Kk",
+                    "photo_urls": ["https://example.com/progress.jpg"],
+                    "week_start_date": "2026-06-23",
+                    "submitted_at": "2026-06-28T22:57:00+00:00",
+                }
+            ],
+        }
+        with _patch(store):
+            resp = self.client.get(
+                "/coaching/me-cohort?client_id=c1",
+                headers={"X-Coach-Passcode": "secret"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        weekly = resp.json()["weekly_check_ins"]
+        self.assertEqual(len(weekly), 1)
+        self.assertEqual(weekly[0]["weight_lbs"], 182.0)
+        self.assertEqual(weekly[0]["notes"], "Kk")
+        self.assertEqual(weekly[0]["week_start"], "2026-06-23")
+
     def test_deep_dive_includes_account_and_coaching_onboarding(self):
         store = {
             "coaching_coaches": [COACH],

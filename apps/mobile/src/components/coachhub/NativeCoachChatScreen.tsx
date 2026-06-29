@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,15 +13,22 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import {
   getCoachingChatMessages,
   sendCoachingChatMessage,
+  sendCoachingChatMessageWithMedia,
   type CoachingChatKind,
   type CoachingChatMessage,
 } from "../../lib/api";
+import {
+  pickAskChatMediaFromLibrary,
+  takeAskChatPhotoFromCamera,
+  type PickedAskChatMedia,
+} from "../../lib/pickAskChatMedia";
 import { getTheme, type ThemeMode } from "../../theme";
 import { HubScreenHeader } from "./HubScreenHeader";
 
@@ -47,6 +56,9 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   announcements_read_only: "Only your coach can post in Announcements.",
   chat_not_found:
     "This chat isn't set up on the server yet. Ask your coach to update, or try again after the app is updated.",
+  uploads_not_allowed: "Uploads are only allowed in Ask.",
+  unsupported_media_type: "Use a JPG, PNG, WebP, MP4, or MOV file.",
+  media_too_large: "That file is too large. Try a shorter video or smaller photo.",
 };
 
 function formatCoachingChatError(error: unknown): string {
@@ -89,6 +101,53 @@ function formatCoachingChatError(error: unknown): string {
   return raw;
 }
 
+function ChatVideoAttachment({ uri, style }: { uri: string; style: object }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+  });
+  return (
+    <VideoView
+      player={player}
+      style={style}
+      nativeControls
+      contentFit="cover"
+    />
+  );
+}
+
+function MessageMedia({ message }: { message: CoachingChatMessage }) {
+  const attachment = message.attachments?.[0];
+  const url = attachment?.url;
+  if (!url) return null;
+
+  const isVideo =
+    message.message_type === "video" ||
+    attachment.content_type?.startsWith("video/") ||
+    /\.(mp4|mov|m4v)(\?|$)/i.test(url);
+
+  if (isVideo) {
+    return <ChatVideoAttachment uri={url} style={messageMediaStyles.video} />;
+  }
+
+  return <Image source={{ uri: url }} style={messageMediaStyles.image} resizeMode="cover" />;
+}
+
+const messageMediaStyles = StyleSheet.create({
+  image: {
+    width: 220,
+    height: 220,
+    borderRadius: 14,
+    marginBottom: 6,
+  },
+  video: {
+    width: 220,
+    height: 220,
+    borderRadius: 14,
+    marginBottom: 6,
+    backgroundColor: "#111",
+  },
+});
+
 export function NativeCoachChatScreen({
   accessToken,
   coachId,
@@ -110,6 +169,7 @@ export function NativeCoachChatScreen({
   const [error, setError] = useState<string | null>(null);
   const [canPost, setCanPost] = useState(true);
   const [allowUploads, setAllowUploads] = useState(false);
+  const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
   const title =
@@ -167,13 +227,22 @@ export function NativeCoachChatScreen({
 
   const send = useCallback(async () => {
     const content = draft.trim();
-    if (!content || sending) return;
+    if ((!content && !pendingMedia) || sending) return;
 
     setSending(true);
     try {
-      const result = await sendCoachingChatMessage(accessToken, coachId, kind, content);
+      const result = pendingMedia
+        ? await sendCoachingChatMessageWithMedia(
+            accessToken,
+            coachId,
+            kind,
+            content,
+            pendingMedia,
+          )
+        : await sendCoachingChatMessage(accessToken, coachId, kind, content);
       setMessages((current) => [...current, result.message]);
       setDraft("");
+      setPendingMedia(null);
       setError(null);
       scrollToBottom();
     } catch (cause: unknown) {
@@ -181,7 +250,31 @@ export function NativeCoachChatScreen({
     } finally {
       setSending(false);
     }
-  }, [accessToken, coachId, draft, kind, scrollToBottom, sending]);
+  }, [accessToken, coachId, draft, kind, pendingMedia, scrollToBottom, sending]);
+
+  const chooseMedia = useCallback(() => {
+    Alert.alert("Add photo or video", undefined, [
+      {
+        text: "Photo library",
+        onPress: () => {
+          void pickAskChatMediaFromLibrary().then((picked) => {
+            if (picked) setPendingMedia(picked);
+          });
+        },
+      },
+      {
+        text: "Camera",
+        onPress: () => {
+          void takeAskChatPhotoFromCamera().then((picked) => {
+            if (picked) setPendingMedia(picked);
+          });
+        },
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, []);
+
+  const canSend = Boolean(draft.trim() || pendingMedia);
 
   const body = useMemo(() => {
     if (loading) {
@@ -259,7 +352,12 @@ export function NativeCoachChatScreen({
                 <View style={[s.messageColumn, mine ? s.messageColumnMine : null]}>
                   {!mine && normalizedKind !== "direct" ? <Text style={s.author}>{message.author.name}</Text> : null}
                   <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
-                    <Text style={[s.messageText, mine ? s.messageTextMine : null]}>{message.content}</Text>
+                    <MessageMedia message={message} />
+                    {message.content.trim() ? (
+                      <Text style={[s.messageText, mine ? s.messageTextMine : null]}>
+                        {message.content}
+                      </Text>
+                    ) : null}
                   </View>
                   <Text style={[s.timestamp, mine ? s.timestampMine : null]}>{formatTime(message.created_at)}</Text>
                 </View>
@@ -292,15 +390,44 @@ export function NativeCoachChatScreen({
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
       {!loading && !(error && messages.length === 0) && canPost ? (
       <View style={s.composerShell}>
+        {pendingMedia ? (
+          <View style={s.pendingMediaRow}>
+            {pendingMedia.kind === "video" ? (
+              <View style={s.pendingVideoBadge}>
+                <Ionicons name="videocam" size={18} color={theme.colors.textPrimary} />
+              </View>
+            ) : (
+              <Image source={{ uri: pendingMedia.uri }} style={s.pendingThumb} />
+            )}
+            <Text style={s.pendingLabel}>
+              {pendingMedia.kind === "video" ? "Form video attached" : "Photo attached"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove attachment"
+              onPress={() => setPendingMedia(null)}
+              style={s.pendingRemove}
+            >
+              <Ionicons name="close" size={16} color={theme.colors.textSecondary} />
+            </Pressable>
+          </View>
+        ) : null}
         <View style={s.composer}>
+          {allowUploads ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add photo or video"
+              disabled={sending}
+              onPress={chooseMedia}
+              style={s.attachButton}
+            >
+              <Ionicons name="image-outline" size={20} color={theme.colors.textSecondary} />
+            </Pressable>
+          ) : null}
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={
-              allowUploads
-                ? "Write a message… (uploads coming soon)"
-                : "Write a message…"
-            }
+            placeholder={allowUploads ? "Write a message or attach media…" : "Write a message…"}
             placeholderTextColor={theme.colors.textMuted}
             style={s.input}
             multiline
@@ -312,9 +439,9 @@ export function NativeCoachChatScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Send message"
-            disabled={!draft.trim() || sending}
+            disabled={!canSend || sending}
             onPress={() => void send()}
-            style={[s.sendButton, !draft.trim() || sending ? s.sendButtonDisabled : null]}
+            style={[s.sendButton, !canSend || sending ? s.sendButtonDisabled : null]}
           >
             {sending ? (
               <ActivityIndicator size="small" color={theme.colors.primarySoftText} />
@@ -431,7 +558,41 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       paddingBottom: 8,
     },
     composerShell: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Math.max(bottomInset, 12), backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
-    composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, borderWidth: 1, borderColor: c.borderSoft, borderRadius: 20, paddingLeft: 14, paddingVertical: 6, paddingRight: 6, backgroundColor: c.background },
+    pendingMediaRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginBottom: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 14,
+      backgroundColor: c.surfaceMuted,
+    },
+    pendingThumb: { width: 44, height: 44, borderRadius: 10 },
+    pendingVideoBadge: {
+      width: 44,
+      height: 44,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceStrong,
+    },
+    pendingLabel: { flex: 1, fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
+    pendingRemove: {
+      width: 28,
+      height: 28,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.background,
+    },
+    composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, borderWidth: 1, borderColor: c.borderSoft, borderRadius: 20, paddingLeft: 8, paddingVertical: 6, paddingRight: 6, backgroundColor: c.background },
+    attachButton: {
+      width: 34,
+      height: 38,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     input: { flex: 1, maxHeight: 110, minHeight: 38, paddingTop: 9, paddingBottom: 8, color: c.textPrimary, fontFamily: F.regular, fontSize: 15, lineHeight: 20 },
     sendButton: { width: 38, height: 38, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: c.primary },
     sendButtonDisabled: { backgroundColor: c.surfaceStrong },

@@ -514,6 +514,43 @@ def _label_chat_messages(
     return relabeled
 
 
+def _enrich_message_attachments(
+    messages: List[Dict[str, Any]], *, user_id: str
+) -> List[Dict[str, Any]]:
+    enriched: List[Dict[str, Any]] = []
+    for message in messages:
+        attachments = message.get("attachments")
+        if not isinstance(attachments, list) or not attachments:
+            enriched.append(message)
+            continue
+        next_attachments: List[Dict[str, Any]] = []
+        for raw in attachments:
+            if not isinstance(raw, dict):
+                continue
+            attachment = dict(raw)
+            if not attachment.get("url"):
+                file_id = str(
+                    attachment.get("id")
+                    or attachment.get("file_id")
+                    or (attachment.get("file") or {}).get("id")
+                    or ""
+                )
+                if file_id:
+                    try:
+                        meta = whop_chat.get_file_as_user(user_id=user_id, file_id=file_id)
+                        if meta.get("url"):
+                            attachment["url"] = meta.get("url")
+                        if not attachment.get("content_type") and meta.get("content_type"):
+                            attachment["content_type"] = meta.get("content_type")
+                        if not attachment.get("filename") and meta.get("filename"):
+                            attachment["filename"] = meta.get("filename")
+                    except whop_chat.WhopChatError:
+                        pass
+            next_attachments.append(attachment)
+        enriched.append({**message, "attachments": next_attachments})
+    return enriched
+
+
 def get_messages_for_client(
     profile_id: str, coach_id: str, *, kind: str
 ) -> Dict[str, Any]:
@@ -533,6 +570,7 @@ def get_messages_for_client(
     if not channel_id:
         raise whop_chat.WhopChatError("chat_channel_missing")
     messages = whop_chat.list_messages_as_user(user_id=user_id, channel_id=channel_id)
+    messages = _enrich_message_attachments(messages, user_id=user_id)
     can_post = normalized != "announcement"
     allow_uploads = normalized == "ask"
     return {
@@ -545,7 +583,14 @@ def get_messages_for_client(
 
 
 def send_message_for_client(
-    profile_id: str, coach_id: str, *, kind: str, content: str
+    profile_id: str,
+    coach_id: str,
+    *,
+    kind: str,
+    content: str,
+    media_bytes: Optional[bytes] = None,
+    media_filename: Optional[str] = None,
+    media_content_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post a native-chat message using the member's Whop identity."""
     client = _get_client(profile_id, coach_id=coach_id)
@@ -564,13 +609,33 @@ def send_message_for_client(
     if not channel_id:
         raise whop_chat.WhopChatError("chat_channel_missing")
     user_id = ensure_client_whop_user(client)
+
+    attachment_ids: Optional[List[str]] = None
+    if media_bytes:
+        if normalized != "ask":
+            raise PermissionError("uploads_not_allowed")
+        attachment_ids = [
+            whop_chat.upload_file_as_user(
+                user_id=user_id,
+                data=media_bytes,
+                filename=(media_filename or "upload.bin").strip(),
+                content_type=media_content_type,
+            )
+        ]
+
+    clean_content = content.strip()
+    if not clean_content and not attachment_ids:
+        raise ValueError("empty_message")
+
     message = whop_chat.create_message_as_user(
         user_id=user_id,
         channel_id=channel_id,
-        content=content.strip(),
+        content=clean_content,
+        attachment_ids=attachment_ids,
     )
     labeled = _label_chat_messages([message], coach_id=coach_id, client=client)
-    return labeled[0]
+    enriched = _enrich_message_attachments(labeled, user_id=user_id)
+    return enriched[0]
 
 
 def _upgrade_direct_room(room: Dict[str, Any]) -> Dict[str, Any]:

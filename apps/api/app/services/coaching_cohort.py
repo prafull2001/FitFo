@@ -20,6 +20,111 @@ from app.services import coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
+_HUB_CHECKIN_COLS = (
+    "id, client_id, coach_id, profile_id, weight, notes, photo_urls, "
+    "week_start_date, submitted_at, created_at"
+)
+_LEGACY_WEEKLY_COLS = (
+    "id, client_id, week_start, submitted_at, weight_lbs, "
+    "adherence_nutrition_pct, adherence_workout_pct, energy_level, "
+    "sleep_quality, stress_level, hunger_level, what_worked, "
+    "what_did_not, next_week_focus, photo_url, coach_reply"
+)
+
+
+def _normalize_hub_checkin(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Map mobile hub check-ins onto the dashboard's weekly_check_ins shape."""
+    weight = row.get("weight")
+    return {
+        **row,
+        "week_start": row.get("week_start_date"),
+        "weight_lbs": float(weight) if weight is not None else None,
+        "source": "hub",
+    }
+
+
+def _weekly_check_ins_for_client(
+    supa: Any, client_id: str, *, limit: int = 12
+) -> List[Dict[str, Any]]:
+    hub_rows = _safe_rows(
+        lambda: supa.table("coaching_checkins")
+        .select(_HUB_CHECKIN_COLS)
+        .eq("client_id", client_id)
+        .order("week_start_date", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    legacy_rows = _safe_rows(
+        lambda: supa.table("coaching_weekly_check_ins")
+        .select(_LEGACY_WEEKLY_COLS)
+        .eq("client_id", client_id)
+        .order("week_start", desc=True)
+        .limit(limit)
+        .execute()
+    )
+
+    hub_weeks = {str(row.get("week_start_date") or "") for row in hub_rows}
+    merged = [_normalize_hub_checkin(row) for row in hub_rows]
+    for row in legacy_rows:
+        week = str(row.get("week_start") or "")
+        if week and week not in hub_weeks:
+            merged.append({**row, "source": "legacy"})
+    merged.sort(
+        key=lambda row: str(row.get("week_start") or row.get("week_start_date") or ""),
+        reverse=True,
+    )
+    return merged[:limit]
+
+
+def _weekly_check_ins_by_client(
+    supa: Any, client_ids: List[str], *, limit_per_client: int = 12
+) -> Dict[str, List[Dict[str, Any]]]:
+    if not client_ids:
+        return {}
+    hub_rows = _safe_rows(
+        lambda: supa.table("coaching_checkins")
+        .select(_HUB_CHECKIN_COLS)
+        .in_("client_id", client_ids)
+        .order("week_start_date", desc=True)
+        .execute()
+    )
+    legacy_rows = _safe_rows(
+        lambda: supa.table("coaching_weekly_check_ins")
+        .select(_LEGACY_WEEKLY_COLS)
+        .in_("client_id", client_ids)
+        .order("week_start", desc=True)
+        .execute()
+    )
+
+    by_client: Dict[str, List[Dict[str, Any]]] = {cid: [] for cid in client_ids}
+    hub_weeks_by_client: Dict[str, set[str]] = {cid: set() for cid in client_ids}
+
+    for row in hub_rows:
+        cid = str(row.get("client_id") or "")
+        if cid not in by_client:
+            continue
+        week = str(row.get("week_start_date") or "")
+        hub_weeks_by_client[cid].add(week)
+        by_client[cid].append(_normalize_hub_checkin(row))
+
+    for row in legacy_rows:
+        cid = str(row.get("client_id") or "")
+        if cid not in by_client:
+            continue
+        week = str(row.get("week_start") or "")
+        if week and week in hub_weeks_by_client.get(cid, set()):
+            continue
+        by_client[cid].append({**row, "source": "legacy"})
+
+    for cid in client_ids:
+        rows = by_client.get(cid) or []
+        rows.sort(
+            key=lambda row: str(row.get("week_start") or row.get("week_start_date") or ""),
+            reverse=True,
+        )
+        by_client[cid] = rows[:limit_per_client]
+    return by_client
+
 ROSTER_COLS = (
     "id, name, preferred_name, email, phone, status, is_founder, source, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
@@ -168,19 +273,23 @@ def get_cohort_overview(
             if c.get("date") == today:
                 checked_in_today_by[cid] = True
 
-        for w in _safe_rows(
-            lambda: supa.table("coaching_weekly_check_ins")
-            .select(
-                "client_id, week_start, submitted_at, weight_lbs, "
-                "adherence_nutrition_pct, adherence_workout_pct, energy_level, "
-                "sleep_quality, stress_level, hunger_level, what_worked, "
-                "what_did_not, next_week_focus"
-            )
-            .in_("client_id", ids)
-            .order("week_start", desc=True)
-            .execute()
-        ):
-            weekly_by.setdefault(w["client_id"], []).append(w)
+        for cid, rows in _weekly_check_ins_by_client(supa, ids).items():
+            weekly_by[cid] = rows
+
+        for cid, checkins in weekly_by.items():
+            if cid in weight_by or not checkins:
+                continue
+            latest = checkins[0]
+            weight_val = latest.get("weight_lbs")
+            if weight_val is None and latest.get("weight") is not None:
+                weight_val = latest.get("weight")
+            if weight_val is None:
+                continue
+            weight_by[cid] = {
+                "client_id": cid,
+                "weight_lbs": weight_val,
+                "date": latest.get("week_start_date") or latest.get("week_start"),
+            }
 
         for f in _safe_rows(
             lambda: supa.table("coaching_weekly_review_flags")
@@ -378,9 +487,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         "weight": by_client("coaching_weight_trend", "*", "date", 180),
         "measurements": by_client("coaching_body_measurements", "*", "date", 20),
         "prs": by_client("coaching_client_prs", "*", "created_at", 100),
-        "weekly_check_ins": by_client(
-            "coaching_weekly_check_ins", "*", "week_start", 12
-        ),
+        "weekly_check_ins": _weekly_check_ins_for_client(supa, client_id, limit=12),
         "consents": by_client("coaching_client_consents", "*", "consented_at", 50),
         # Habit + adherence tracking: definitions, recent completions, streaks.
         "habits": _safe_rows(
