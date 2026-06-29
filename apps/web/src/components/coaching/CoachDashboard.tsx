@@ -989,7 +989,7 @@ function ClientProfileScreen({
           <p className="text-red-400">{error}</p>
         ) : data ? (
           tab === "about" ? (
-            <AboutTab client={client} data={data} />
+            <AboutTab data={data} />
           ) : tab === "program" ? (
             <ProgramTab data={data} onBuildProgram={onBuildProgram} />
           ) : tab === "logs" ? (
@@ -1018,20 +1018,13 @@ function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-sm text-text-muted">{children}</p>;
 }
 
-function AboutTab({ client, data }: { client: CohortClient; data: ClientDeepDive }) {
+function AboutTab({ data }: { data: ClientDeepDive }) {
   const completedCoaching = data.workouts.filter((session) => gv(session, "completed_at")).length;
   const appSessions = data.mobile?.completed_workouts?.length ?? 0;
   const adherencePctVal = gnum(data.adherence?.[0], "workout_adherence_pct");
 
   return (
     <div className="space-y-5">
-      <ProfileCard title="FitFo app account">
-        <LinkFitfoAccount
-          clientId={client.id}
-          initialLinked={Boolean((data.client as { profile_id?: string }).profile_id)}
-        />
-      </ProfileCard>
-
       <ProfileCard title="Training activity">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <MiniStat label="Coaching workouts" value={String(completedCoaching)} />
@@ -1533,43 +1526,6 @@ function CheckinsTab({ data }: { data: ClientDeepDive }) {
           </div>
         ) : (
           <EmptyNote>No weekly check-ins yet.</EmptyNote>
-        )}
-      </ProfileCard>
-
-      <ProfileCard title={`Daily check-ins (${data.checkins.length})`}>
-        {data.checkins.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead>
-                <tr className="text-[11px] uppercase tracking-wide text-text-muted">
-                  <th className="py-1.5 pr-3 font-semibold">Date</th>
-                  <th className="py-1.5 pr-3 font-semibold">Workout</th>
-                  <th className="py-1.5 pr-3 font-semibold">Nutrition</th>
-                  <th className="py-1.5 pr-3 font-semibold">Weight</th>
-                  <th className="py-1.5 pr-3 font-semibold">Mood</th>
-                  <th className="py-1.5 font-semibold">Sleep</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.checkins.slice(0, 30).map((c, i) => (
-                  <tr key={i} className="border-t border-border-soft/60">
-                    <td className="py-1.5 pr-3 text-text-primary">{fmtDate(gv(c, "date"))}</td>
-                    <td className="py-1.5 pr-3 text-text-secondary">{prettify(gstr(c, "workout_completed")) || "—"}</td>
-                    <td className="py-1.5 pr-3 text-text-secondary">{prettify(gstr(c, "nutrition_on_plan")) || "—"}</td>
-                    <td className="py-1.5 pr-3 text-text-secondary">
-                      {gnum(c, "weight") != null ? `${gstr(c, "weight")} lb` : "—"}
-                    </td>
-                    <td className="py-1.5 pr-3 text-text-secondary">{gstr(c, "mood") || "—"}</td>
-                    <td className="py-1.5 text-text-secondary">
-                      {gnum(c, "sleep_hours") != null ? `${gstr(c, "sleep_hours")}h` : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyNote>No daily check-ins yet.</EmptyNote>
         )}
       </ProfileCard>
     </div>

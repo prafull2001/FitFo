@@ -59,8 +59,7 @@ def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
 
 
 def _active_program(client_id: str) -> Optional[Dict[str, Any]]:
-    programs = coaching_programs.list_client_programs(client_id)
-    return next((p for p in programs if p.get("status") == "active"), programs[0] if programs else None)
+    return coaching_programs._active_program(client_id)
 
 
 def _current_week(program: Optional[Dict[str, Any]]) -> Optional[int]:

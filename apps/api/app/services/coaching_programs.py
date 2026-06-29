@@ -44,6 +44,12 @@ def list_client_programs(client_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def _active_program(client_id: str) -> Optional[Dict[str, Any]]:
+    """The client's current assigned plan (active first, else most recent)."""
+    programs = list_client_programs(client_id)
+    return next((p for p in programs if p.get("status") == "active"), programs[0] if programs else None)
+
+
 def list_templates(coach_id: str) -> List[Dict[str, Any]]:
     """Templates a coach can start from: their own plus the global starter library.
 
