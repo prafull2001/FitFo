@@ -77,6 +77,7 @@ import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
+import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
@@ -1843,6 +1844,7 @@ function CoachLiveControl() {
     "loading",
   );
   const [error, setError] = useState<string | null>(null);
+  const [hdMode, setHdMode] = useState(false);
   const videoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
@@ -1906,7 +1908,7 @@ function CoachLiveControl() {
     if (videoRef.current) videoRef.current.innerHTML = "";
   };
 
-  const connectAgora = async (payload: CoachLiveJoin) => {
+  const connectAgora = async (payload: CoachLiveJoin, quality: LiveVideoQuality) => {
     if (payload.provider !== "agora") {
       throw new Error("This live provider is not supported in the dashboard yet.");
     }
@@ -1915,15 +1917,30 @@ function CoachLiveControl() {
     if (!AgoraRTC.checkSystemRequirements()) {
       throw new Error("This browser does not support Agora livestreaming.");
     }
-    const client = AgoraRTC.createClient({ mode: "live", codec: "vp8", role: "host" });
+    const client = AgoraRTC.createClient({ mode: "live", codec: "h264", role: "host" });
     clientRef.current = client;
     await client.setClientRole("host");
-    const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks();
+    const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks(
+      {},
+      { encoderConfig: webLiveEncoderConfig(quality) },
+    );
     tracksRef.current = [audioTrack, videoTrack];
     await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
     await client.publish(tracksRef.current);
     if (videoRef.current) {
       (videoTrack as AgoraCameraTrack).play(videoRef.current);
+    }
+  };
+
+  const applyVideoQuality = async (enabled: boolean) => {
+    setHdMode(enabled);
+    const quality: LiveVideoQuality = enabled ? "hd" : "standard";
+    const videoTrack = tracksRef.current[1] as AgoraCameraTrack | undefined;
+    if (!videoTrack) return;
+    try {
+      await videoTrack.setEncoderConfiguration(webLiveEncoderConfig(quality));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update video quality.");
     }
   };
 
@@ -1943,7 +1960,7 @@ function CoachLiveControl() {
         provider_channel_id: payload.channel,
         started_at: new Date().toISOString(),
       });
-      await connectAgora(payload);
+      await connectAgora(payload, hdMode ? "hd" : "standard");
       setPhase("live");
       void loadLiveState();
     } catch (err) {
@@ -1960,7 +1977,7 @@ function CoachLiveControl() {
     try {
       const payload = await joinCoachLiveAsHost(activeSessionId);
       setJoin(payload);
-      await connectAgora(payload);
+      await connectAgora(payload, hdMode ? "hd" : "standard");
       setPhase("live");
     } catch (err) {
       await cleanupAgora();
@@ -2015,6 +2032,23 @@ function CoachLiveControl() {
               className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary disabled:opacity-60"
             />
           </label>
+
+          <div className="mt-4 rounded-xl border border-border-soft bg-surface-muted px-4 py-3">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={hdMode}
+                onChange={(e) => void applyVideoQuality(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-border-soft accent-primary"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-text-primary">HD Mode</span>
+                <span className="mt-0.5 block text-xs text-text-muted">
+                  720p at 30 fps for sharper video on member phones. Wi-Fi recommended.
+                </span>
+              </span>
+            </label>
+          </div>
 
           {error ? (
             <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -2073,6 +2107,11 @@ function CoachLiveControl() {
         <div className="w-full lg:w-72">
           <div className="relative aspect-[9/12] overflow-hidden rounded-xl border border-border-soft bg-black">
             <div ref={videoRef} className="absolute inset-0 h-full w-full" />
+            {isLive && hdMode ? (
+              <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                HD
+              </span>
+            ) : null}
             {!isLive ? (
               <div className="absolute inset-0 flex h-full w-full items-center justify-center px-6 text-center text-sm text-text-muted">
                 Camera preview appears when studio opens.
