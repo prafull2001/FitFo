@@ -53,11 +53,20 @@ def _first(result) -> Optional[Dict[str, Any]]:
     return data
 
 
+# Stripe rejects a subscription trial_end that is less than 48h in the future.
+# As a launch date approaches (and with clock skew), clamp up to just past that
+# minimum so checkout keeps working instead of 502-ing — the buyer is charged
+# right around launch instead of being blocked entirely.
+_STRIPE_MIN_TRIAL_SECONDS = 50 * 3600
+
+
 def _presale_trial_end(coach: Dict[str, Any]) -> Optional[int]:
     """Unix timestamp to charge a presale reservation, or None for a live sale.
 
     Only returns a value when the coach is in presale AND has a launch date that
     is still in the future — otherwise checkout charges immediately as usual.
+    The result is floored to Stripe's minimum trial window so a launch that is
+    now under ~48h away doesn't make Stripe reject the subscription.
     """
     if not coach.get("presale_enabled"):
         return None
@@ -71,10 +80,12 @@ def _presale_trial_end(coach: Dict[str, Any]) -> Optional[int]:
         return None
     if launch.tzinfo is None:
         launch = launch.replace(tzinfo=timezone.utc)
-    if launch <= datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if launch <= now:
         # Launch date has passed — sell at full price, charge now.
         return None
-    return int(launch.timestamp())
+    floor_ts = int(now.timestamp()) + _STRIPE_MIN_TRIAL_SECONDS
+    return max(int(launch.timestamp()), floor_ts)
 
 
 def _checkout_failure_detail(exc: Exception) -> str:
