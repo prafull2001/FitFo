@@ -12,11 +12,14 @@
       "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.fitfo.app",
+        "NODE_ENV": "production"
+      }
     }
   },
   "submit": {
     "production": {}
-  },
-  "metadataPath": "./store.config.json"
+  }
 }

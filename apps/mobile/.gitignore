@@ -39,3 +39,15 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Android signing secrets
+credentials.json
+credentials/android/
+*.jks
+*.keystore
+
+# Build artifacts (never commit — upload to EAS / Play Console instead)
+*.aab
+*.apk
+android-signing-info.txt
+eas.json.backup

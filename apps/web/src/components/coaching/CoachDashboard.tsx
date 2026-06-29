@@ -89,7 +89,9 @@ import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
+import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, TextList, ToggleField, inputCls } from "./coachOnboardingUi";
+import { normalizeImageFile } from "@/lib/normalizeImageFile";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
@@ -2440,6 +2442,7 @@ function CoachSettingsPanel({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -2466,12 +2469,22 @@ function CoachSettingsPanel({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    setError(null);
+    try {
+      setCropFile(await normalizeImageFile(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open photo.");
+    }
+  };
+
+  const onCropConfirm = async (cropped: File) => {
     setAvatarBusy(true);
     setError(null);
     try {
-      const updated = await uploadCoachAvatar(file);
+      const updated = await uploadCoachAvatar(cropped);
       setPhotoUrl(updated.photo_url ?? null);
       onSaved(updated);
+      setCropFile(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload photo.");
     } finally {
@@ -2539,8 +2552,8 @@ function CoachSettingsPanel({
                 )}
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={onPickAvatar}
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
+                  onChange={(e) => void onPickAvatar(e)}
                   className="hidden"
                 />
               </label>
@@ -2695,6 +2708,15 @@ function CoachSettingsPanel({
           socialRaw={null}
         />
       </div>
+
+      {cropFile ? (
+        <AvatarCropper
+          file={cropFile}
+          busy={avatarBusy}
+          onCancel={() => setCropFile(null)}
+          onConfirm={(cropped) => void onCropConfirm(cropped)}
+        />
+      ) : null}
     </div>
   );
 }

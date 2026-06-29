@@ -53,8 +53,10 @@ import {
   ToggleField,
   inputCls,
 } from "./coachOnboardingUi";
+import { AvatarCropper } from "./AvatarCropper";
 import { CoachDiscoverPreview } from "./CoachDiscoverPreview";
 import { CoachOnboardingPreview } from "./CoachOnboardingPreview";
+import { normalizeImageFile } from "@/lib/normalizeImageFile";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -130,6 +132,7 @@ export function CoachOnboarding({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
   // Top-bar toggle: flip between the setup wizard and a full-screen preview of
@@ -274,11 +277,21 @@ export function CoachOnboarding({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    setError(null);
+    try {
+      setCropFile(await normalizeImageFile(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open photo.");
+    }
+  };
+
+  const onCropConfirm = async (cropped: File) => {
     setAvatarBusy(true);
     setError(null);
     try {
-      const updated = await uploadCoachAvatar(file);
+      const updated = await uploadCoachAvatar(cropped);
       setPublic({ profile_photo_url: updated.photo_url ?? null });
+      setCropFile(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload photo.");
     } finally {
@@ -524,7 +537,7 @@ export function CoachOnboarding({
                     </div>
                     <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg">
                       {avatarBusy ? "..." : <Camera size={15} />}
-                      <input type="file" accept="image/*" onChange={onPickAvatar} className="hidden" />
+                      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif" onChange={(e) => void onPickAvatar(e)} className="hidden" />
                     </label>
                   </div>
                   <p className="text-sm text-text-muted">Profile photo (public)</p>
@@ -972,6 +985,14 @@ export function CoachOnboarding({
         </div>
       </div>
 
+      {cropFile ? (
+        <AvatarCropper
+          file={cropFile}
+          busy={avatarBusy}
+          onCancel={() => setCropFile(null)}
+          onConfirm={(cropped) => void onCropConfirm(cropped)}
+        />
+      ) : null}
     </div>
   );
 }
