@@ -145,7 +145,11 @@ export function FollowedCoachesSection({
                 style={({ pressed }) => [styles.coachTile, pressed ? styles.pressed : null]}
               >
                 <View style={[styles.avatarRing, { borderColor: `${accent}44` }]}>
-                  <CreatorAvatar creator={creator} style={styles.avatar} />
+                  <CreatorAvatar
+                    creator={creator}
+                    style={styles.avatar}
+                    allowBundledFallback={false}
+                  />
                 </View>
                 <Text numberOfLines={2} style={styles.coachName}>
                   {creator.name}

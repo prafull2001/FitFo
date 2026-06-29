@@ -412,7 +412,11 @@ function CoachListRows({
             ]}
           >
             <View style={[styles.coachAvatarRing, { borderColor: `${coachAccent}55` }]}>
-              <CreatorAvatar creator={creator} style={styles.coachAvatar} />
+              <CreatorAvatar
+                creator={creator}
+                style={styles.coachAvatar}
+                allowBundledFallback={false}
+              />
             </View>
             <View style={styles.coachTextBlock}>
               <Text numberOfLines={1} style={styles.coachName}>

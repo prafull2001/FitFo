@@ -10,19 +10,35 @@ const STEPS = [
 ];
 
 const PRIMARY_RESULT_VERB: Record<string, string> = {
+  bodybuilding_prep: "prep for the stage",
+  athletic_coach: "perform like an athlete",
+  hybrid_training: "train hybrid",
+  powerlifting: "get stronger on the platform",
+  strength_coaching: "get stronger",
+  fat_loss: "lose fat",
+  general_fitness: "get fitter",
   build_muscle: "build muscle",
   lose_fat: "lose fat",
   get_stronger: "get stronger",
   stay_consistent: "stay consistent",
-  general_fitness: "get fitter",
   athletic_performance: "perform better",
 };
 
-const MAIN_GOALS = new Set(["Muscle growth", "Fat loss", "Strength", "Consistency"]);
+const MAIN_GOALS = new Set([
+  "Bodybuilding",
+  "Hybrid athlete",
+  "Powerlifting",
+  "Muscle growth",
+  "Fat loss",
+  "Strength",
+  "Consistency",
+]);
 const EXPERIENCE_LEVELS = new Set([
   "Beginners",
   "Intermediate lifters",
   "Advanced lifters",
+  "Any experience level",
+  "All lifting levels",
 ]);
 
 /**

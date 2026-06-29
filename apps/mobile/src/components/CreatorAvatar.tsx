@@ -18,6 +18,8 @@ interface CreatorAvatarProps {
   creator: Pick<CreatorWorkoutCatalog, "id" | "handle" | "avatarUrl" | "name">;
   style: StyleProp<ImageStyle>;
   resizeMode?: "cover" | "contain" | "stretch" | "center";
+  /** Coaching coaches should only show dashboard-uploaded photos, not bundled fallbacks. */
+  allowBundledFallback?: boolean;
 }
 
 function initialsFor(creator: CreatorAvatarProps["creator"]): string {
@@ -34,6 +36,7 @@ export function CreatorAvatar({
   creator,
   style,
   resizeMode = "cover",
+  allowBundledFallback = true,
 }: CreatorAvatarProps) {
   const primary = useMemo<ImageSourcePropType | null>(
     () =>
@@ -41,8 +44,10 @@ export function CreatorAvatar({
         handle: creator.handle,
         id: creator.id,
         avatarUrl: creator.avatarUrl,
+        preferRemote: !allowBundledFallback,
+        allowBundledFallback,
       }),
-    [creator.avatarUrl, creator.handle, creator.id],
+    [allowBundledFallback, creator.avatarUrl, creator.handle, creator.id],
   );
   const [source, setSource] = useState<ImageSourcePropType | null>(primary);
 

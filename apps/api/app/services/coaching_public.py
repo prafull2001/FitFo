@@ -682,13 +682,19 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
 
 
 _PRIMARY_RESULT_LABELS = {
+    "bodybuilding_prep": "Bodybuilding Prep",
+    "athletic_coach": "Athletic Coach",
+    "hybrid_training": "Hybrid Training",
+    "powerlifting": "Powerlifting",
+    "strength_coaching": "Strength Coaching",
+    "fat_loss": "Fat Loss Coaching",
+    "general_fitness": "General Fitness",
+    # Legacy slugs
     "build_muscle": "Build muscle",
     "lose_fat": "Lose fat",
     "get_stronger": "Get stronger",
     "stay_consistent": "Stay consistent",
-    "general_fitness": "General fitness",
     "athletic_performance": "Athletic performance",
-    "bodybuilding_prep": "Bodybuilding prep",
 }
 
 

@@ -50,13 +50,13 @@ export const STEP_META = [
 ] as const;
 
 export const PRIMARY_RESULTS = [
-  { value: "build_muscle", label: "Build muscle" },
-  { value: "lose_fat", label: "Lose fat" },
-  { value: "get_stronger", label: "Get stronger" },
-  { value: "stay_consistent", label: "Stay consistent" },
-  { value: "general_fitness", label: "General fitness" },
-  { value: "athletic_performance", label: "Athletic performance" },
-  { value: "bodybuilding_prep", label: "Bodybuilding prep" },
+  { value: "bodybuilding_prep", label: "Bodybuilding Prep" },
+  { value: "athletic_coach", label: "Athletic Coach" },
+  { value: "hybrid_training", label: "Hybrid Training" },
+  { value: "powerlifting", label: "Powerlifting" },
+  { value: "strength_coaching", label: "Strength Coaching" },
+  { value: "fat_loss", label: "Fat Loss Coaching" },
+  { value: "general_fitness", label: "General Fitness" },
 ] as const;
 
 // The coach motto is always the phrase "I'm going to get you ___" — coaches only
@@ -98,7 +98,7 @@ export const IDEAL_CLIENT_TRAITS = [
 ] as const;
 
 export const BEST_FOR = [
-  "Beginners", "Intermediate lifters", "Advanced lifters", "All lifting levels",
+  "Beginners", "Intermediate lifters", "Advanced lifters", "Any experience level",
   "Full gym access", "Home workouts", "Dumbbells only", "Any training setup",
   "Bodybuilding", "Hybrid athlete", "Powerlifting",
   "3 days/week", "4–5 days/week", "6 days/week", "Any time commitment",
@@ -108,7 +108,7 @@ export const BEST_FOR = [
 export const BEST_FOR_GROUPS = [
   {
     label: "Experience level",
-    items: ["Beginners", "Intermediate lifters", "Advanced lifters", "All lifting levels"],
+    items: ["Beginners", "Intermediate lifters", "Advanced lifters", "Any experience level"],
   },
   { label: "Main goal", items: ["Bodybuilding", "Hybrid athlete", "Powerlifting"] },
   {
@@ -331,7 +331,7 @@ export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardi
       one_line_promise: coach?.pitch || "",
       ideal_client: coach?.ideal_client || "",
       ideal_client_traits: [],
-      primary_result: "build_muscle",
+      primary_result: "bodybuilding_prep",
       training_specialties: [],
       best_for: [],
       client_requirements: "",

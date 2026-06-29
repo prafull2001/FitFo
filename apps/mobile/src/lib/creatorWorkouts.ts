@@ -359,9 +359,12 @@ export function resolveCreatorAvatarOrNull(args: {
   avatarUrl?: string | null;
   thumbnailUrl?: string | null;
   preferRemote?: boolean;
+  /** When false, only use the explicit remote URL (dashboard upload) — no bundled team photos. */
+  allowBundledFallback?: boolean;
 }): ImageSourcePropType | null {
   const remote = args.avatarUrl?.trim() || "";
-  const bundled = bundledCatalogMatch(args.handle, args.id);
+  const allowBundled = args.allowBundledFallback !== false;
+  const bundled = allowBundled ? bundledCatalogMatch(args.handle, args.id) : undefined;
 
   if (remote && isHostedAvatarUrl(remote)) {
     return { uri: remote };
@@ -373,6 +376,8 @@ export function resolveCreatorAvatarOrNull(args: {
 
   if (remote) return { uri: remote };
   if (args.thumbnailUrl?.trim()) return { uri: args.thumbnailUrl.trim() };
+
+  if (!allowBundled) return null;
 
   const handleKey = (args.handle ?? "").replace(/^@/, "").toLowerCase();
   const localByHandle = handleKey ? LOCAL_AVATAR_BY_HANDLE.get(handleKey) : undefined;
@@ -742,12 +747,21 @@ export function mergeCoachingAndCreatorCatalogs(
     const handle = normalizeCreatorHandle(base.handle);
     const library = libraryByHandle.get(handle);
     if (library) {
+      const avatarUrl = base.avatarUrl ?? library.avatarUrl ?? null;
       merged.push({
         ...base,
         workouts: library.workouts,
         accent: library.accent ?? base.accent,
-        avatar: library.avatarUrl ? library.avatar : base.avatar,
-        avatarUrl: library.avatarUrl ?? base.avatarUrl,
+        avatar: avatarUrl
+          ? resolveCreatorAvatar({
+              handle,
+              id: base.id,
+              avatarUrl,
+              preferRemote: true,
+              allowBundledFallback: false,
+            })
+          : base.avatar,
+        avatarUrl,
         tagline: base.tagline ?? library.tagline,
         bio: base.bio ?? library.bio,
         specialty: base.specialty || library.specialty,
@@ -774,6 +788,11 @@ export function buildCatalogFromCoachingCoaches(
 ): CreatorWorkoutCatalog[] {
   return coaches.map((coach) => {
     const handle = (coach.handle ?? "").replace(/^@/, "");
+    const pub = coach.public_profile as CoachPublicProfileJson | null | undefined;
+    const avatarUrl =
+      coach.avatar_url?.trim() ||
+      pub?.profile_photo_url?.trim() ||
+      null;
     const links = coach.social_links ?? {};
     const urls: string[] = [];
     for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
@@ -789,13 +808,14 @@ export function buildCatalogFromCoachingCoaches(
       name: coach.brand_name || coach.name || handle || "Coach",
       specialty: coach.specialty || "Coaching",
       handle,
-      avatar: resolveCreatorAvatar({
+      avatar: resolveCreatorAvatarOrNull({
         handle,
         id: coach.id,
-        avatarUrl: coach.avatar_url,
+        avatarUrl,
         preferRemote: true,
-      }),
-      avatarUrl: coach.avatar_url,
+        allowBundledFallback: false,
+      }) ?? DEFAULT_CREATOR_AVATAR,
+      avatarUrl,
       profileUrls: dedupeProfileUrls(urls),
       tagline: coach.tagline ?? undefined,
       bio: coach.bio ?? undefined,
