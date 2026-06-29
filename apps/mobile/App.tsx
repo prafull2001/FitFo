@@ -88,6 +88,7 @@ import {
 import { useShareIntent } from "expo-share-intent";
 import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
+import { useCoachingHub } from "./src/hooks/useCoachingHub";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
 import {
   extractIngestibleUrlFromSharePayload,
@@ -1024,6 +1025,34 @@ export default function App() {
   const [coachingMeHydrated, setCoachingMeHydrated] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
   const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
+  const { hub: coachingHubPayload } = useCoachingHub(accessToken);
+  const hasCoachingHub = (coachingHubPayload?.activeEntitlements?.length ?? 0) > 0;
+
+  const isCreatorCommunityMember = useCallback(
+    (creator: CreatorWorkoutCatalog) => {
+      const handle = creator.handle.replace(/^@/, "").toLowerCase();
+      const inHub = (coachingHubPayload?.activeEntitlements ?? []).some((ent) => {
+        if (ent.coach.id === creator.id) return true;
+        const entHandle = ent.coach.handle?.replace(/^@/, "").toLowerCase();
+        return Boolean(handle) && entHandle === handle;
+      });
+      if (inHub) return true;
+      if (!coachingMe?.linked || !coachingMe.coach) return false;
+      if (coachingMe.coach.id === creator.id) return true;
+      const meHandle = coachingMe.coach.handle?.replace(/^@/, "").toLowerCase();
+      return Boolean(handle) && meHandle === handle;
+    },
+    [coachingHubPayload, coachingMe],
+  );
+
+  const openCoachingHub = useCallback(() => {
+    setSelectedCreator(null);
+    setIsCreatorWorkoutsVisible(false);
+    setIsCoachingDiscoveryVisible(false);
+    setIsCoachingConnectionVisible(false);
+    setCoachingSection("hub");
+    setActiveTab("coaching");
+  }, []);
   const [isSavingPost, setIsSavingPost] = useState(false);
   const [composerVisible, setComposerVisible] = useState(false);
   const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
@@ -2741,8 +2770,9 @@ export default function App() {
   useEffect(() => {
     if (activeTab !== "coaching") {
       setCoachingHubImmersive(false);
-      setCoachingSection("hub");
+      return;
     }
+    setCoachingSection("hub");
   }, [activeTab]);
 
   const refreshHubWorkoutData = useCallback(async () => {
@@ -6306,6 +6336,8 @@ export default function App() {
             onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser?.id ?? null}
+            isCommunityMember={isCreatorCommunityMember(selectedCreatorProfile)}
+            onGoToCommunity={openCoachingHub}
           />
         );
       }
@@ -6498,11 +6530,13 @@ export default function App() {
             onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser.id}
+            isCommunityMember={isCreatorCommunityMember(selectedCreator)}
+            onGoToCommunity={openCoachingHub}
           />
         );
       }
 
-      if (!coachingMeHydrated && coachingLoading) {
+      if (!coachingMeHydrated && coachingLoading && !hasCoachingHub) {
         return (
           <View
             style={[
@@ -6520,14 +6554,31 @@ export default function App() {
         );
       }
 
-      const isLinkedMember = Boolean(coachingMe?.linked);
+      const isCoachingMember = Boolean(coachingMe?.linked) || hasCoachingHub;
+      const hubEntitlement = coachingHubPayload?.activeEntitlements?.[0];
+      const coachingTabMe: CoachingClientMe = coachingMe?.linked
+        ? coachingMe
+        : {
+            linked: true,
+            ...coachingMe,
+            coach:
+              coachingMe?.coach ??
+              (hubEntitlement?.coach
+                ? {
+                    id: hubEntitlement.coach.id,
+                    name: hubEntitlement.coach.name,
+                    handle: hubEntitlement.coach.handle,
+                    photo_url: hubEntitlement.coach.avatarUrl,
+                  }
+                : null),
+          };
 
-      if (isLinkedMember) {
+      if (isCoachingMember) {
         return (
           <CoachingTabScreen
             section={coachingSection}
             onSectionChange={setCoachingSection}
-            me={coachingMe!}
+            me={coachingTabMe}
             accessToken={accessToken ?? ""}
             coachingLoading={coachingLoading}
             onRefresh={refreshCoachingMe}
@@ -6855,6 +6906,9 @@ export default function App() {
     setHubSubpage(null);
     setIsCoachingConnectionVisible(false);
     setIsCoachHubVisible(false);
+    if (tab === "coaching") {
+      setCoachingSection("hub");
+    }
     setActiveTab(tab);
   }, []);
 

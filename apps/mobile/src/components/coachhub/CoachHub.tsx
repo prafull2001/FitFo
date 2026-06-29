@@ -70,6 +70,7 @@ export function CoachHub({
   entitlements,
   themeMode,
   onRefresh,
+  onViewCoachProfile,
   onImmersiveChange,
   program = null,
   currentWeek = null,
@@ -149,6 +150,7 @@ export function CoachHub({
     : checkInBadgeLabel({ ...checkIn, intervalDays: checkInInterval }).replace(/^Due /, "Due ");
   const liveSubtitle = liveSubtitleText(live);
   const livePrimary = computeLivePrimary(live, () => setView({ name: "live" }));
+  const isLiveNow = live.status === "live";
   const testimonial = active.testimonial ?? {
     canSubmit: false,
     locked: true,
@@ -193,7 +195,19 @@ export function CoachHub({
         contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
         showsVerticalScrollIndicator={false}
       >
-        <HubCoachHeader coach={active.coach} themeMode={themeMode} />
+        <HubCoachHeader
+          coach={active.coach}
+          themeMode={themeMode}
+          onPress={
+            onViewCoachProfile
+              ? () =>
+                  onViewCoachProfile({
+                    id: active.coach.id,
+                    handle: active.coach.handle,
+                  })
+              : undefined
+          }
+        />
 
         {multiple ? (
           <ScrollView
@@ -243,7 +257,8 @@ export function CoachHub({
             primaryLabel={livePrimary.label}
             onPrimaryPress={livePrimary.onPress}
             icon="videocam-outline"
-            primaryVariant="secondary"
+            accent={isLiveNow ? "live" : undefined}
+            primaryVariant={isLiveNow ? "live" : "secondary"}
           />
         </View>
 

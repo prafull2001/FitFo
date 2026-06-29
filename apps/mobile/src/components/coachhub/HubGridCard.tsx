@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
@@ -17,7 +18,9 @@ interface HubGridCardProps {
   ringProgress?: number;
   ringComplete?: boolean;
   icon?: keyof typeof Ionicons.glyphMap;
-  primaryVariant?: "primary" | "secondary";
+  primaryVariant?: "primary" | "secondary" | "live";
+  /** Highlights the card when coach is live now. */
+  accent?: "live";
 }
 
 export function HubGridCard({
@@ -30,44 +33,86 @@ export function HubGridCard({
   ringComplete = false,
   icon = "videocam-outline",
   primaryVariant = "secondary",
+  accent,
 }: HubGridCardProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const c = theme.colors;
+  const isLive = accent === "live";
   const showRing = ringProgress !== undefined || ringComplete;
 
+  const btnStyle =
+    primaryVariant === "live"
+      ? s.btnLive
+      : primaryVariant === "primary"
+        ? s.btnPrimary
+        : s.btnSecondary;
+  const btnTextStyle =
+    primaryVariant === "live"
+      ? s.btnLiveText
+      : primaryVariant === "primary"
+        ? s.btnPrimaryText
+        : s.btnSecondaryText;
+
   return (
-    <View style={s.card}>
+    <View style={[s.card, isLive ? s.cardLive : null]}>
+      {isLive ? (
+        <LinearGradient
+          colors={[c.primary, c.primaryBright]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+      {isLive ? (
+        <LinearGradient
+          colors={["rgba(255,255,255,0.14)", "transparent"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.6, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+
       {showRing ? (
         <CheckInRing
           themeMode={themeMode}
           progress={ringComplete ? 100 : (ringProgress ?? 72)}
           complete={ringComplete}
         />
+      ) : isLive ? (
+        <View style={s.liveIconBox}>
+          <Ionicons name="videocam" size={22} color="#fff" />
+        </View>
       ) : (
         <View style={s.iconBox}>
           <Ionicons name={icon} size={20} color={c.textSecondary} />
         </View>
       )}
 
-      <Text style={s.title} numberOfLines={1}>
+      <Text style={[s.title, isLive ? s.titleLive : null]} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={s.subtitle} numberOfLines={2}>
-        {subtitle}
-      </Text>
+      {isLive ? (
+        <View style={s.liveSubtitleRow}>
+          <View style={s.liveDot} />
+          <Text style={s.liveSubtitle} numberOfLines={1}>
+            {subtitle.toUpperCase()}
+          </Text>
+        </View>
+      ) : (
+        <Text style={s.subtitle} numberOfLines={2}>
+          {subtitle}
+        </Text>
+      )}
 
       <Pressable
         accessibilityRole="button"
         onPress={onPrimaryPress}
-        style={({ pressed }) => [
-          primaryVariant === "primary" ? s.btnPrimary : s.btnSecondary,
-          pressed ? s.pressed : null,
-        ]}
+        style={({ pressed }) => [btnStyle, pressed ? s.pressed : null]}
       >
-        <Text style={primaryVariant === "primary" ? s.btnPrimaryText : s.btnSecondaryText}>
-          {primaryLabel}
-        </Text>
+        <Text style={btnTextStyle}>{primaryLabel}</Text>
       </Pressable>
     </View>
   );
@@ -138,7 +183,16 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
+      overflow: "hidden",
       ...theme.shadows.card,
+    },
+    cardLive: {
+      borderColor: "rgba(255,255,255,0.22)",
+      shadowColor: c.primary,
+      shadowOpacity: 0.35,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 8,
     },
     iconBox: {
       width: 48,
@@ -148,12 +202,25 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
+    liveIconBox: {
+      width: 48,
+      height: 48,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(255,255,255,0.18)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.28)",
+    },
     title: {
       fontFamily: F.bold,
       fontSize: 17,
       letterSpacing: -0.35,
       color: c.textPrimary,
       marginTop: 2,
+    },
+    titleLive: {
+      color: "#fff",
     },
     subtitle: {
       fontFamily: F.medium,
@@ -162,6 +229,25 @@ function createStyles(mode: ThemeMode) {
       color: c.textSecondary,
       flex: 1,
       minHeight: 34,
+    },
+    liveSubtitleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      flex: 1,
+      minHeight: 34,
+    },
+    liveDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 999,
+      backgroundColor: "#fff",
+    },
+    liveSubtitle: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      letterSpacing: 0.8,
+      color: "rgba(255,255,255,0.92)",
     },
     btnPrimary: {
       alignItems: "center",
@@ -188,6 +274,19 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.bold,
       fontSize: 14,
       color: c.textPrimary,
+    },
+    btnLive: {
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 14,
+      paddingVertical: 11,
+      backgroundColor: "#fff",
+      marginTop: 4,
+    },
+    btnLiveText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: c.primary,
     },
     pressed: { opacity: 0.88 },
   });
