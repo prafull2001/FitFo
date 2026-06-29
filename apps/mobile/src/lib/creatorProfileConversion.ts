@@ -237,6 +237,7 @@ function conversionFromPublicProfile(
     priceCents: creator.coachingPriceCents,
     pricingModel: creator.pricingModel,
     workoutCount: creator.workouts.length,
+    skipDefaultBestFor: true,
   });
 
   const name = firstName(display.displayName);
@@ -261,7 +262,7 @@ function conversionFromPublicProfile(
     showNotBestFor: display.showNotBestFor,
     includes,
     trustStats: display.trustStats,
-    trustSignals: display.trustSignals.length > 0 ? display.trustSignals : generic.trustSignals,
+    trustSignals: display.trustSignals,
     testimonials:
       display.testimonials.length > 0 ? display.testimonials : generic.testimonials,
     clientRequirements: display.clientRequirements,

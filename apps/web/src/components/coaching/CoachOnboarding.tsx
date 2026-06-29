@@ -797,7 +797,7 @@ export function CoachOnboarding({
                 <Field label="Primary result" required>
                   <ChipRow
                     options={PRIMARY_RESULTS}
-                    value={pub.primary_result || "build_muscle"}
+                    value={pub.primary_result || "bodybuilding_prep"}
                     onPick={(v) => setPublic({ primary_result: v })}
                   />
                 </Field>

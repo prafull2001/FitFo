@@ -39,6 +39,7 @@ export function CoachDiscoverCard({
           creator={creator}
           style={styles.avatar}
           resizeMode="cover"
+          allowBundledFallback={false}
         />
       </View>
 

@@ -131,6 +131,7 @@ export function CreatorWorkoutLibraryScreen({
           creator={creator}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
+          allowBundledFallback={false}
         />
         <LinearGradient
           colors={[hexToRgba(accent, 0.0), hexToRgba(accent, 0.32)]}

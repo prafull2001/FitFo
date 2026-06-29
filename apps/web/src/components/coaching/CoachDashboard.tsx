@@ -14,22 +14,19 @@ import {
   Bell,
   Camera,
   Check,
-  Copy,
   Dumbbell,
   LayoutDashboard,
   LogOut,
-  Megaphone,
   Menu,
   MessageSquare,
   Search,
   UserRound,
-  UserPlus,
   Users,
   Video,
   X,
 } from "lucide-react";
 
-import { CoachingClientPreview } from "./CoachingClientPreview";
+import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
 
 import {
@@ -40,12 +37,6 @@ import {
   fetchCoachOnboarding,
   fetchCoachLiveChat,
   fetchCoachLiveSessions,
-  fetchCoachProfile,
-  deletePresaleLead,
-  fetchMyPresale,
-  fetchMyStorefrontDuo,
-  fetchPublicCoaches,
-  saveMyStorefrontDuo,
   fetchCohort,
   fetchCurrentCoachLive,
   getCoachToken,
@@ -76,13 +67,8 @@ import {
   type CohortClient,
   type CohortLead,
   type LinkedCreatorProfile,
-  type MyPresale,
   type ProfileSearchResult,
   type CohortOverview,
-  type CommunityMembership,
-  type PublicCoachListItem,
-  type StorefrontDuoConfig,
-  type DuoCoachConfig,
 } from "@/lib/coachingApi";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
@@ -90,7 +76,7 @@ import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
-import { Field, TagInput, TextList, ToggleField, inputCls } from "./coachOnboardingUi";
+import { Field, TagInput, TextList, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
@@ -592,22 +578,7 @@ export function CoachDashboard() {
                 onAddClient={() => setShowAddClient(true)}
               />
             ) : view === "calls" ? (
-              <CoachCallsPanel
-                coach={overview.coach}
-                onSaved={(updated) =>
-                  setOverview((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          coach: {
-                            ...prev.coach,
-                            ...updated,
-                          } as CohortOverview["coach"],
-                        }
-                      : prev,
-                  )
-                }
-              />
+              <CoachCallsPanel />
             ) : (
               <div className="space-y-4">
                 <CoachSettingsPanel
@@ -2218,66 +2189,7 @@ function CoachLiveChatPanel({
   );
 }
 
-function CoachCallsPanel({
-  coach,
-  onSaved,
-}: {
-  coach: { id: string };
-  onSaved: (updated: CoachProfile) => void;
-}) {
-  const [loading, setLoading] = useState(true);
-  const [enabled, setEnabled] = useState(false);
-  const [bookingUrl, setBookingUrl] = useState("");
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchCoachProfile()
-      .then(({ coach: p }) => {
-        if (cancelled) return;
-        setEnabled(!!p.calls_enabled);
-        setBookingUrl(p.calls_booking_url ?? "");
-        setNote(p.calls_note ?? "");
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [coach.id]);
-
-  const trimmedUrl = bookingUrl.trim();
-  const missingUrl = enabled && trimmedUrl.length === 0;
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const updated = await updateCoachProfile({
-        calls_enabled: enabled,
-        calls_booking_url: trimmedUrl,
-        calls_note: note.trim(),
-      });
-      onSaved(updated);
-      setBookingUrl(updated.calls_booking_url ?? "");
-      setNote(updated.calls_note ?? "");
-      setSaved(true);
-      window.setTimeout(() => setSaved(false), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save calls setup.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
+function CoachCallsPanel() {
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-6">
@@ -2288,93 +2200,11 @@ function CoachCallsPanel({
           Calls
         </h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Drop in your booking link and clients can schedule calls with you. Use any tool
-          you already have — Calendly, Cal.com, Zoom, Google Meet, etc.
+          Go live with clients inside FitFo.
         </p>
       </div>
 
-      {loading ? (
-        <p className="text-text-muted">Loading…</p>
-      ) : (
-        <div className="space-y-4">
-          <CoachLiveControl />
-
-          <form onSubmit={submit} className="space-y-4">
-            <ToggleField
-              label="Offer calls to clients"
-              hint="When on, your booking link and note are ready to show clients."
-              checked={enabled}
-              onChange={setEnabled}
-            />
-
-            <section className="rounded-xl border border-border-soft bg-surface p-5">
-              <label className="block text-xs font-medium text-text-secondary">
-                Booking link
-                <input
-                  value={bookingUrl}
-                  onChange={(e) => setBookingUrl(e.target.value)}
-                  inputMode="url"
-                  autoComplete="off"
-                  placeholder="calendly.com/yourname/30min"
-                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-                />
-              </label>
-              {missingUrl ? (
-                <p className="mt-2 text-xs text-amber-400">
-                  Add a booking link so clients have somewhere to schedule.
-                </p>
-              ) : trimmedUrl ? (
-                <a
-                  href={trimmedUrl.startsWith("http") ? trimmedUrl : `https://${trimmedUrl}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                >
-                  Test link →
-                </a>
-              ) : (
-                <p className="mt-2 text-xs text-text-muted">
-                  Paste any scheduling or meeting link. We&apos;ll add{" "}
-                  <code className="font-mono">https://</code> if you leave it off.
-                </p>
-              )}
-
-              <label className="mt-5 block text-xs font-medium text-text-secondary">
-                Cadence / note
-                <input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={280}
-                  placeholder="Weekly 30-min check-in call"
-                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-                />
-              </label>
-              <p className="mt-1.5 text-xs text-text-muted">
-                A short line clients see next to the link, e.g. how often you meet.
-              </p>
-            </section>
-
-            {error ? (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-                {error}
-              </div>
-            ) : null}
-
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-              {saved ? (
-                <span className="text-sm font-medium text-primary">Saved ✓</span>
-              ) : null}
-            </div>
-          </form>
-        </div>
-      )}
+      <CoachLiveControl />
     </div>
   );
 }
@@ -2416,7 +2246,7 @@ function applyCreatorFallbacks(
       coachField(coach.handle).replace(/^@/, "") ||
       coachField(creator?.handle).replace(/^@/, "") ||
       "",
-    bio: coachField(coach.bio) || coachField(creator?.bio) || "",
+    bio: coachField(coach.bio) || "",
     pitch: coachField(coach.pitch) || coachField(creator?.tagline) || "",
     photoUrl: coachField(coach.photo_url) || coachField(creator?.avatar_url) || null,
   };
@@ -2438,6 +2268,7 @@ function CoachSettingsPanel({
   const [pitch, setPitch] = useState(fallbacks.pitch);
   const [photoUrl, setPhotoUrl] = useState<string | null>(fallbacks.photoUrl);
   const [onboarding, setOnboarding] = useState<CoachOnboardingData | null>(null);
+  const [salesPreviewDraft, setSalesPreviewDraft] = useState<SalesPagePreviewDraft | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -2460,10 +2291,20 @@ function CoachSettingsPanel({
     };
   }, [coach.id]);
 
-  const previewSpecialty =
-    onboarding?.coach_public_profile?.training_specialties?.[0] ??
-    onboarding?.specialties?.[0] ??
-    null;
+  const previewInput = useMemo(
+    () =>
+      buildCoachSettingsPreviewInput({
+        name,
+        brandName,
+        handle,
+        bio,
+        pitch,
+        photoUrl,
+        onboarding,
+        salesDraft: salesPreviewDraft,
+      }),
+    [name, brandName, handle, bio, pitch, photoUrl, onboarding, salesPreviewDraft],
+  );
 
   const onPickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2571,7 +2412,8 @@ function CoachSettingsPanel({
             This is how you show up to clients in the app.
             {creator ? (
               <span className="mt-1 block text-text-secondary">
-                Prefilled from your FitFo creator profile (@{creator.handle ?? "creator"}).
+                Name and handle may start from your FitFo creator profile (@
+                {creator.handle ?? "creator"}). Write your own bio for coaching clients.
               </span>
             ) : null}
           </p>
@@ -2649,12 +2491,9 @@ function CoachSettingsPanel({
             handle={coachField(coach.handle)}
             onboarding={onboarding}
             onChange={setOnboarding}
+            onPreviewDraftChange={setSalesPreviewDraft}
           />
         ) : null}
-
-        <CoachPresalePanel coachId={coach.id} onSaved={onSaved} />
-
-        <CoachDuoPanel coach={coach} />
 
         <section className="rounded-xl border border-border-soft bg-surface p-5">
           <h2 className="text-sm font-semibold text-text-primary">Password</h2>
@@ -2697,16 +2536,7 @@ function CoachSettingsPanel({
 
       {/* Live mobile preview */}
       <div className="xl:sticky xl:top-8">
-        <CoachingClientPreview
-          name={name}
-          brandName={brandName}
-          handle={handle}
-          bio={bio}
-          pitch={pitch}
-          photoUrl={photoUrl}
-          specialty={previewSpecialty}
-          socialRaw={null}
-        />
+        <CoachingClientPreview input={previewInput} />
       </div>
 
       {cropFile ? (
@@ -2732,593 +2562,6 @@ function ProfileStat({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** ISO 8601 → the `YYYY-MM-DDTHH:mm` value a <input type="datetime-local"> wants (local tz). */
-function toLocalInput(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
-}
-
-/**
- * 2-on-1 / community page builder. Lets a coach fetch the current coaches, pick
- * who they're running the community with, and publish it to their presale page —
- * no code. Presentational only: same plan, price, and checkout.
- */
-function duoSnapshotFromCoach(c: PublicCoachListItem): DuoCoachConfig {
-  return {
-    name: c.brand_name || c.name || c.handle || "Coach",
-    handle: undefined,
-    photoUrl: c.avatar_url || undefined,
-    specialty: c.specialty || undefined,
-    coachId: c.id,
-  };
-}
-
-function CoachDuoPanel({ coach }: { coach: CoachSettingsCoach }) {
-  const [roster, setRoster] = useState<PublicCoachListItem[]>([]);
-  const [enabled, setEnabled] = useState(false);
-  const [layout, setLayout] = useState<"equal" | "lead">("equal");
-  const [tagline, setTagline] = useState("");
-  const [partners, setPartners] = useState<DuoCoachConfig[]>([]);
-  const [partnerOf, setPartnerOf] = useState<CommunityMembership | null>(null);
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    Promise.all([fetchPublicCoaches(), fetchMyStorefrontDuo()])
-      .then(([coaches, my]) => {
-        if (cancelled) return;
-        setRoster(coaches.filter((c) => c.id !== coach.id));
-        setPartnerOf(my.partnerOf);
-        const duo = my.duo;
-        if (duo) {
-          setEnabled(duo.enabled !== false);
-          setLayout(duo.layout === "lead" ? "lead" : "equal");
-          setTagline(duo.tagline ?? "");
-          setPartners((duo.coaches ?? []).filter((c) => c.coachId !== coach.id));
-        }
-      })
-      .catch((err) =>
-        !cancelled &&
-        setError(err instanceof Error ? err.message : "Could not load coaches."),
-      )
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [coach.id]);
-
-  const selectedIds = new Set(partners.map((p) => p.coachId).filter(Boolean));
-
-  const togglePartner = (c: PublicCoachListItem) => {
-    setSaved(false);
-    setPartners((prev) =>
-      selectedIds.has(c.id)
-        ? prev.filter((p) => p.coachId !== c.id)
-        : [...prev, duoSnapshotFromCoach(c)],
-    );
-  };
-
-  const filtered = roster.filter((c) => {
-    if (!query.trim()) return true;
-    const q = query.trim().toLowerCase();
-    return (
-      (c.brand_name || "").toLowerCase().includes(q) ||
-      (c.name || "").toLowerCase().includes(q) ||
-      (c.handle || "").toLowerCase().includes(q)
-    );
-  });
-
-  const ownerSnapshot: DuoCoachConfig = {
-    name: coach.brand_name || coach.name || coach.handle || "You",
-    photoUrl: coach.photo_url || undefined,
-    coachId: coach.id,
-  };
-
-  const canSave = !enabled || partners.length >= 1;
-
-  const save = async () => {
-    if (busy || !canSave) return;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const coaches =
-        layout === "equal" ? [ownerSnapshot, ...partners] : [...partners];
-      const config: StorefrontDuoConfig = {
-        enabled,
-        layout,
-        tagline: tagline.trim() || null,
-        coaches,
-      };
-      await saveMyStorefrontDuo(config);
-      setSaved(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const names = [
-    (coach.brand_name || coach.name || "You").split(/\s+/)[0],
-    ...partners.map((p) => p.name.split(/\s+/)[0]),
-  ];
-  const previewName =
-    names.length <= 2
-      ? names.join(" & ")
-      : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
-
-  // When this coach is a partner in someone else's community, the owner runs the
-  // page — show it read-only here instead of the (owner-only) builder.
-  if (!enabled && partnerOf) {
-    const ownerName = partnerOf.owner_name || "another coach";
-    const communityName = partnerOf.community_name || "a community";
-    return (
-      <section className="rounded-xl border border-border-soft bg-surface p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-              <Users size={15} className="text-primary" />
-              Community / 2-on-1 page
-            </h2>
-            <p className="mt-1 text-sm text-text-muted">
-              You&apos;re part of {ownerName}&apos;s community:{" "}
-              <span className="font-semibold text-text-primary">{communityName}</span>.
-              Your page mirrors it, and waitlist signups are shared.
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
-            <Check size={13} strokeWidth={3} /> Active
-          </span>
-        </div>
-        <p className="mt-3 text-xs text-text-muted">
-          {ownerName} manages this community page. Ask them to update the lineup or
-          turn it off.
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rounded-xl border border-border-soft bg-surface p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-            <Users size={15} className="text-primary" />
-            Community / 2-on-1 page
-          </h2>
-          <p className="mt-1 text-sm text-text-muted">
-            {enabled
-              ? `Your page is presented as a community: ${previewName}.`
-              : "Run your page with other coaches — shown together, one plan."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEnabled((v) => !v);
-            setSaved(false);
-          }}
-          aria-pressed={enabled}
-          aria-label="Toggle community page"
-          className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-            enabled ? "bg-primary" : "border border-border-soft bg-surface-muted"
-          }`}
-        >
-          <span
-            className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
-              enabled ? "left-6" : "left-1"
-            }`}
-          />
-        </button>
-      </div>
-
-      {enabled ? (
-        <div className="mt-4 space-y-4">
-          {/* Layout */}
-          <div>
-            <p className="text-xs font-medium text-text-secondary">Layout</p>
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {(
-                [
-                  { id: "equal", title: "Equal co-hosts", desc: "Both shown together, combined name" },
-                  { id: "lead", title: "I'm the main coach", desc: "You're the big photo, partners as accents" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setLayout(opt.id);
-                    setSaved(false);
-                  }}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    layout === opt.id
-                      ? "border-primary bg-primary/10"
-                      : "border-border-soft bg-surface-muted hover:border-border"
-                  }`}
-                >
-                  <span className="block text-sm font-semibold text-text-primary">
-                    {opt.title}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-text-muted">{opt.desc}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Tagline */}
-          <label className="block text-xs font-medium text-text-secondary">
-            Tagline (optional)
-            <input
-              value={tagline}
-              onChange={(e) => {
-                setTagline(e.target.value);
-                setSaved(false);
-              }}
-              placeholder="One community, two coaches, all in the FitFo app."
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-
-          {/* Coach picker */}
-          <div>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-text-secondary">
-                Coaches in this community{partners.length ? ` · ${partners.length} selected` : ""}
-              </p>
-            </div>
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3">
-              <Search size={14} className="text-text-muted" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search coaches…"
-                className="w-full bg-transparent py-2.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
-              />
-            </div>
-
-            {loading ? (
-              <p className="mt-3 text-sm text-text-muted">Loading coaches…</p>
-            ) : filtered.length === 0 ? (
-              <p className="mt-3 text-sm text-text-muted">No other coaches found.</p>
-            ) : (
-              <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                {filtered.map((c) => {
-                  const active = selectedIds.has(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => togglePartner(c)}
-                      className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
-                        active
-                          ? "border-primary bg-primary/10"
-                          : "border-border-soft bg-surface-muted hover:border-border"
-                      }`}
-                    >
-                      <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
-                        {c.avatar_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={c.avatar_url}
-                            alt={c.brand_name || c.name || ""}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
-                            {(c.brand_name || c.name || "?").charAt(0).toUpperCase()}
-                          </span>
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-text-primary">
-                          {c.brand_name || c.name}
-                        </span>
-                        <span className="block truncate text-xs text-text-muted">
-                          {c.handle ? `@${c.handle}` : c.specialty || ""}
-                        </span>
-                      </span>
-                      <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                          active ? "bg-primary text-black" : "border border-border-soft text-text-muted"
-                        }`}
-                      >
-                        {active ? <Check size={13} strokeWidth={3} /> : <UserPlus size={13} />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {!canSave ? (
-            <p className="text-xs text-amber-400">Pick at least one other coach.</p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
-
-      <div className="mt-4 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy || loading || !canSave}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-        >
-          {busy ? "Saving…" : "Save community page"}
-        </button>
-        {saved ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-primary">
-            <Check size={14} /> Saved
-          </span>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-/**
- * Presale controls + captured leads, self-served from the coach's Profile tab.
- * Toggle presale on/off and (optionally) set a launch/charge date:
- *  - date set    → storefront runs card-reserve checkout (auto-charged on the date)
- *  - no date     → storefront collects phone numbers (waitlist)
- * Leads come from GET /coaching/me/presale (same data the admin panel shows).
- */
-function CoachPresalePanel({
-  coachId,
-  onSaved,
-}: {
-  coachId: string;
-  onSaved: (coach: CoachProfile) => void;
-}) {
-  const [data, setData] = useState<MyPresale | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [launchInput, setLaunchInput] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    fetchMyPresale()
-      .then((res) => {
-        setData(res);
-        setLaunchInput(toLocalInput(res.launch_at));
-      })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Could not load presale."),
-      )
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load, coachId]);
-
-  const enabled = data?.presale_enabled ?? false;
-
-  const toggle = async () => {
-    if (busy || !data) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const next = !enabled;
-      const updated = await updateCoachProfile({ presale_enabled: next });
-      onSaved(updated);
-      setData((d) => (d ? { ...d, presale_enabled: next } : d));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update presale.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveDate = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const iso = launchInput ? new Date(launchInput).toISOString() : "";
-      const updated = await updateCoachProfile({ launch_at: iso });
-      onSaved(updated);
-      setData((d) => (d ? { ...d, launch_at: iso || null } : d));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save launch date.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copyNumbers = async () => {
-    const nums = (data?.leads ?? [])
-      .map((l) => l.phone)
-      .filter(Boolean)
-      .join("\n");
-    if (!nums) return;
-    try {
-      await navigator.clipboard.writeText(nums);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard blocked — no-op */
-    }
-  };
-
-  const removeLead = async (leadId: string, name: string | null) => {
-    const label = name?.trim() || "this person";
-    if (!window.confirm(`Remove ${label} from your leads list?`)) return;
-    setDeletingLeadId(leadId);
-    setError(null);
-    try {
-      await deletePresaleLead(leadId);
-      setData((current) => {
-        if (!current) return current;
-        const leads = current.leads.filter((l) => l.id !== leadId);
-        return { ...current, leads, total: leads.length };
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not remove lead.");
-    } finally {
-      setDeletingLeadId(null);
-    }
-  };
-
-  const mode = !enabled
-    ? "Off — your storefront sells coaching normally."
-    : launchInput
-      ? "Card reserve — clients save a card now and are auto-charged on launch day."
-      : "Waitlist — clients leave their phone; you text them when you open.";
-
-  return (
-    <section className="rounded-xl border border-border-soft bg-surface p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-            <Megaphone size={15} className="text-primary" />
-            Presale
-          </h2>
-          <p className="mt-1 text-sm text-text-muted">{mode}</p>
-        </div>
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={busy || loading}
-          aria-pressed={enabled}
-          aria-label="Toggle presale"
-          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
-            enabled ? "bg-primary" : "border border-border-soft bg-surface-muted"
-          }`}
-        >
-          <span
-            className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
-              enabled ? "left-6" : "left-1"
-            }`}
-          />
-        </button>
-      </div>
-
-      {enabled ? (
-        <div className="mt-4 rounded-lg border border-border-soft bg-surface-muted/40 p-4">
-          <p className="text-xs font-medium text-text-secondary">
-            Launch / charge date (optional)
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <input
-              type="datetime-local"
-              value={launchInput}
-              onChange={(e) => setLaunchInput(e.target.value)}
-              className="rounded-xl border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
-            />
-            <button
-              type="button"
-              onClick={saveDate}
-              disabled={busy}
-              className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-            >
-              Save date
-            </button>
-            {launchInput ? (
-              <button
-                type="button"
-                onClick={() => setLaunchInput("")}
-                disabled={busy}
-                className="text-xs text-text-muted underline"
-              >
-                Clear
-              </button>
-            ) : null}
-          </div>
-          <p className="mt-2 text-xs text-text-muted">
-            Set a date to auto-charge reservations (card-on-file). Leave empty to
-            just collect phone numbers.
-          </p>
-        </div>
-      ) : null}
-
-      <div className="mt-4">
-        <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Leads{data ? ` · ${data.total}` : ""}
-          </p>
-          {data && data.leads.length > 0 ? (
-            <button
-              type="button"
-              onClick={copyNumbers}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary"
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              {copied ? "Copied" : "Copy numbers"}
-            </button>
-          ) : null}
-        </div>
-
-        {loading ? (
-          <p className="mt-3 text-sm text-text-muted">Loading…</p>
-        ) : !data || data.leads.length === 0 ? (
-          <p className="mt-3 text-sm text-text-muted">
-            No signups yet. Share your link to start collecting.
-          </p>
-        ) : (
-          <div className="mt-3 overflow-x-auto rounded-lg border border-border-soft">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-surface-muted/50 text-[11px] uppercase tracking-wide text-text-muted">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Name</th>
-                  <th className="px-3 py-2 font-medium">Phone</th>
-                  <th className="px-3 py-2 font-medium">Joined</th>
-                  <th className="px-3 py-2 font-medium">
-                    <span className="sr-only">Remove</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-soft">
-                {data.leads.map((l) => (
-                  <tr key={l.id}>
-                    <td className="px-3 py-2 text-text-primary">{l.name || "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-text-secondary">
-                      {l.phone}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-text-muted">
-                      {relativeTime(l.created_at)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void removeLead(l.id, l.name)}
-                        disabled={deletingLeadId === l.id || busy}
-                        aria-label={`Remove ${l.name || l.phone}`}
-                        className="inline-flex rounded-lg p-1.5 text-text-muted transition hover:bg-surface-muted hover:text-red-400 disabled:opacity-50"
-                      >
-                        <X size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
-    </section>
-  );
-}
-
 /**
  * Editable version of the public sales-page fields captured during onboarding.
  * Coaches can change price, promise, who-it's-for, experience badges, etc.
@@ -3328,10 +2571,12 @@ function OnboardingSummary({
   handle,
   onboarding,
   onChange,
+  onPreviewDraftChange,
 }: {
   handle: string;
   onboarding: CoachOnboardingData;
   onChange: (next: CoachOnboardingData) => void;
+  onPreviewDraftChange?: (draft: SalesPagePreviewDraft) => void;
 }) {
   const pub = onboarding.coach_public_profile ?? undefined;
   const offers =
@@ -3391,6 +2636,45 @@ function OnboardingSummary({
     return trimmed && Number.isFinite(n) ? n : null;
   };
   const trimOrUndef = (v: string) => (v.trim() ? v.trim() : undefined);
+
+  useEffect(() => {
+    if (!onPreviewDraftChange) return;
+    const dollars = numOrNull(price);
+    onPreviewDraftChange({
+      promise,
+      idealClient,
+      proofLine,
+      specialties,
+      bestFor,
+      certifications,
+      testimonials,
+      yearsCoaching,
+      yearsTraining,
+      clientsHelped,
+      instagram,
+      tiktok,
+      youtube,
+      website,
+      priceCents: dollars != null && dollars > 0 ? Math.round(dollars * 100) : null,
+    });
+  }, [
+    onPreviewDraftChange,
+    promise,
+    idealClient,
+    proofLine,
+    specialties,
+    bestFor,
+    certifications,
+    testimonials,
+    yearsCoaching,
+    yearsTraining,
+    clientsHelped,
+    instagram,
+    tiktok,
+    youtube,
+    website,
+    price,
+  ]);
 
   const save = async () => {
     if (saving) return;
