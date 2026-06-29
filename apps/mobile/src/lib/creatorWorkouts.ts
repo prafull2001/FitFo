@@ -38,6 +38,8 @@ export interface CreatorWorkoutCatalog {
   notBestFor?: string[];
   coachingPriceCents?: number | null;
   pricingModel?: string | null;
+  /** Coach-defined offer inclusions from onboarding (coach_offer.includes). */
+  offerIncludes?: string[];
   /** Active clients + presale waitlist members (community-pooled). */
   memberCount?: number | null;
   /** Public community / brand label for discover cards. */
@@ -714,8 +716,13 @@ function normalizeCreatorHandle(handle: string | null | undefined): string {
 }
 
 /**
- * Merges the coaching admin roster (community metadata, pricing, members) with
- * the creators library (programs, featured, sort_order).
+ * Builds the Discover coach catalog from the coaching admin roster
+ * (`/coaching/coaches`), which is the single source of truth for who appears
+ * as a coach in the app. The creators library is used only to overlay programs
+ * and profile assets onto coaches that already exist in the admin roster
+ * (matched by handle). Creator-library rows that have no matching coaching
+ * coach are intentionally excluded, so removing a coach in the admin dashboard
+ * removes them from the app.
  */
 export function mergeCoachingAndCreatorCatalogs(
   coachingCoaches: CoachingCoachApi[],
@@ -728,13 +735,11 @@ export function mergeCoachingAndCreatorCatalogs(
     libraryByHandle.set(handle, buildCreatorWorkoutCatalogFromApi([row])[0]!);
   }
 
-  const coachingHandles = new Set<string>();
   const merged: CreatorWorkoutCatalog[] = [];
 
   for (const coach of coachingCoaches) {
     const base = buildCatalogFromCoachingCoaches([coach])[0]!;
     const handle = normalizeCreatorHandle(base.handle);
-    coachingHandles.add(handle);
     const library = libraryByHandle.get(handle);
     if (library) {
       merged.push({
@@ -752,19 +757,6 @@ export function mergeCoachingAndCreatorCatalogs(
       continue;
     }
     merged.push({ ...base, featured: false, sortOrder: 999 });
-  }
-
-  for (const row of creatorRows) {
-    const handle = normalizeCreatorHandle(row.handle);
-    if (!handle || coachingHandles.has(handle)) continue;
-    const library = libraryByHandle.get(handle);
-    if (library) {
-      merged.push({
-        ...library,
-        featured: row.featured ?? false,
-        sortOrder: row.sort_order ?? 999,
-      });
-    }
   }
 
   return merged;
@@ -811,6 +803,7 @@ export function buildCatalogFromCoachingCoaches(
       notBestFor: coach.not_best_for ?? [],
       coachingPriceCents: coach.coaching_price_cents ?? null,
       pricingModel: coach.pricing_model ?? null,
+      offerIncludes: coach.offer_includes ?? [],
       memberCount: coach.member_count ?? null,
       communityName:
         coach.community_name?.trim() ||

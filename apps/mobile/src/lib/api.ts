@@ -1480,6 +1480,7 @@ export interface CoachingCoachApi {
   not_best_for?: string[];
   coaching_price_cents?: number | null;
   pricing_model?: string | null;
+  offer_includes?: string[];
   member_count?: number | null;
   community_name?: string | null;
 }

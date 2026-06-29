@@ -98,18 +98,43 @@ export const IDEAL_CLIENT_TRAITS = [
 ] as const;
 
 export const BEST_FOR = [
-  "Beginners", "Intermediate lifters", "Advanced lifters", "Any", "Full gym access",
-  "Home workouts", "Dumbbells only", "Muscle growth", "Fat loss", "Strength",
-  "Consistency", "3 days/week", "4–5 days/week", "6 days/week",
+  "Beginners", "Intermediate lifters", "Advanced lifters", "All lifting levels",
+  "Full gym access", "Home workouts", "Dumbbells only", "Any training setup",
+  "Bodybuilding", "Hybrid athlete", "Powerlifting",
+  "3 days/week", "4–5 days/week", "6 days/week", "Any time commitment",
   "People who want accountability", "People who want structure",
 ] as const;
 
 export const BEST_FOR_GROUPS = [
-  { label: "Experience level", items: ["Beginners", "Intermediate lifters", "Advanced lifters", "Any"] },
-  { label: "Main goal", items: ["Muscle growth", "Fat loss", "Strength", "Consistency"] },
-  { label: "Training setup", items: ["Full gym access", "Home workouts", "Dumbbells only", "Any"] },
-  { label: "Weekly commitment", items: ["3 days/week", "4–5 days/week", "6 days/week", "Any"] },
+  {
+    label: "Experience level",
+    items: ["Beginners", "Intermediate lifters", "Advanced lifters", "All lifting levels"],
+  },
+  { label: "Main goal", items: ["Bodybuilding", "Hybrid athlete", "Powerlifting"] },
+  {
+    label: "Training setup",
+    items: ["Full gym access", "Home workouts", "Dumbbells only", "Any training setup"],
+  },
+  {
+    label: "Weekly commitment",
+    items: ["3 days/week", "4–5 days/week", "6 days/week", "Any time commitment"],
+  },
 ] as const satisfies readonly { label: string; items: readonly string[] }[];
+
+/** Flat list of every predefined chip across BEST_FOR_GROUPS (excludes custom entries). */
+export const BEST_FOR_GROUP_ITEMS: readonly string[] = BEST_FOR_GROUPS.flatMap((g) => [
+  ...g.items,
+]);
+
+export function customBestForItems(selected: readonly string[]): string[] {
+  const predefined = new Set(BEST_FOR_GROUP_ITEMS);
+  return selected.filter((item) => !predefined.has(item));
+}
+
+export function predefinedBestForItems(selected: readonly string[]): string[] {
+  const predefined = new Set(BEST_FOR_GROUP_ITEMS);
+  return selected.filter((item) => predefined.has(item));
+}
 
 export const NOT_BEST_FOR = [
   "Complete beginners", "Powerlifting-only goals", "No equipment", "Injury rehab",

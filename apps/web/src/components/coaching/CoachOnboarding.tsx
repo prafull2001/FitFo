@@ -19,6 +19,8 @@ import { SITE_URL } from "@/lib/siteUrls";
 import {
   AUDIENCE_SIZES,
   BEST_FOR_GROUPS,
+  customBestForItems,
+  predefinedBestForItems,
   COACHING_LEVELS,
   CTA_OPTIONS,
   INCLUDES_GROUPS,
@@ -53,8 +55,10 @@ import {
   ToggleField,
   inputCls,
 } from "./coachOnboardingUi";
+import { AvatarCropper } from "./AvatarCropper";
 import { CoachDiscoverPreview } from "./CoachDiscoverPreview";
 import { CoachOnboardingPreview } from "./CoachOnboardingPreview";
+import { normalizeImageFile } from "@/lib/normalizeImageFile";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -130,6 +134,7 @@ export function CoachOnboarding({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
   // Top-bar toggle: flip between the setup wizard and a full-screen preview of
@@ -274,11 +279,21 @@ export function CoachOnboarding({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    setError(null);
+    try {
+      setCropFile(await normalizeImageFile(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open photo.");
+    }
+  };
+
+  const onCropConfirm = async (cropped: File) => {
     setAvatarBusy(true);
     setError(null);
     try {
-      const updated = await uploadCoachAvatar(file);
+      const updated = await uploadCoachAvatar(cropped);
       setPublic({ profile_photo_url: updated.photo_url ?? null });
+      setCropFile(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload photo.");
     } finally {
@@ -524,7 +539,7 @@ export function CoachOnboarding({
                     </div>
                     <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg">
                       {avatarBusy ? "..." : <Camera size={15} />}
-                      <input type="file" accept="image/*" onChange={onPickAvatar} className="hidden" />
+                      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif" onChange={(e) => void onPickAvatar(e)} className="hidden" />
                     </label>
                   </div>
                   <p className="text-sm text-text-muted">Profile photo (public)</p>
@@ -795,10 +810,28 @@ export function CoachOnboarding({
                   <GroupedMultiChip
                     groups={BEST_FOR_GROUPS}
                     selected={pub.best_for || []}
-                    onToggle={(v) =>
-                      toggleMulti(v, pub.best_for || [], (best_for) => setPublic({ best_for }))
-                    }
+                    onToggle={(v) => {
+                      const custom = customBestForItems(pub.best_for || []);
+                      toggleMulti(
+                        v,
+                        predefinedBestForItems(pub.best_for || []),
+                        (predefined) => setPublic({ best_for: [...predefined, ...custom] }),
+                      );
+                    }}
                   />
+                  <div className="mt-4">
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
+                      Other goals
+                    </p>
+                    <TagInput
+                      items={customBestForItems(pub.best_for || [])}
+                      onChange={(custom) => {
+                        const predefined = predefinedBestForItems(pub.best_for || []);
+                        setPublic({ best_for: [...predefined, ...custom] });
+                      }}
+                      placeholder="Type a goal and press comma or enter"
+                    />
+                  </div>
                 </Field>
               </StepShell>
             ) : null}
@@ -972,6 +1005,14 @@ export function CoachOnboarding({
         </div>
       </div>
 
+      {cropFile ? (
+        <AvatarCropper
+          file={cropFile}
+          busy={avatarBusy}
+          onCancel={() => setCropFile(null)}
+          onConfirm={(cropped) => void onCropConfirm(cropped)}
+        />
+      ) : null}
     </div>
   );
 }
