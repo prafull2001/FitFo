@@ -116,14 +116,11 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
     [partners],
   );
 
-  // coachId → invite status, so the roster can show "Pending"/"Joined" badges.
-  const statusByCoachId = useMemo(() => {
-    const map = new Map<string, DuoCoachConfig["status"]>();
-    for (const p of partners) {
-      if (p.coachId) map.set(p.coachId, p.status);
-    }
+  const rosterById = useMemo(() => {
+    const map = new Map<string, PublicCoachListItem>();
+    for (const c of roster) map.set(c.id, c);
     return map;
-  }, [partners]);
+  }, [roster]);
 
   const togglePartner = (c: PublicCoachListItem) => {
     setSaved(false);
@@ -134,15 +131,20 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
     );
   };
 
-  const filtered = roster.filter((c) => {
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (c.brand_name || "").toLowerCase().includes(q) ||
-      (c.name || "").toLowerCase().includes(q) ||
-      (c.handle || "").toLowerCase().includes(q)
-    );
-  });
+    // Coaches already in the community are pinned to the top in their own
+    // section, so the picker below only lists ones you can still add.
+    return roster.filter((c) => {
+      if (selectedIds.has(c.id)) return false;
+      if (!q) return true;
+      return (
+        (c.brand_name || "").toLowerCase().includes(q) ||
+        (c.name || "").toLowerCase().includes(q) ||
+        (c.handle || "").toLowerCase().includes(q)
+      );
+    });
+  }, [roster, query, selectedIds]);
 
   const ownerSnapshot: DuoCoachConfig = {
     name: coach.brand_name || coach.name || coach.handle || "Coach",
@@ -343,10 +345,70 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
             />
           </label>
 
+          {partners.length > 0 ? (
+            <div>
+              <p className="text-xs font-medium text-text-secondary">
+                In this community · {partners.length}
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {partners.map((p) => {
+                  const r = p.coachId ? rosterById.get(p.coachId) : undefined;
+                  const avatar = r?.avatar_url || p.photoUrl;
+                  const handle = r?.handle || p.handle;
+                  return (
+                    <div
+                      key={p.coachId || p.name}
+                      className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5"
+                    >
+                      <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
+                        {avatar ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={avatar}
+                            alt={p.name}
+                            className="h-full w-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
+                            {p.name.charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-text-primary">
+                          {p.name}
+                        </span>
+                        {handle ? (
+                          <span className="block truncate text-xs text-text-muted">
+                            @{handle.replace(/^@/, "")}
+                          </span>
+                        ) : null}
+                      </span>
+                      <PartnerStatusBadge status={p.status} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSaved(false);
+                          setPartners((prev) =>
+                            prev.filter((x) => x.coachId !== p.coachId),
+                          );
+                        }}
+                        aria-label={`Remove ${p.name}`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-white/5 hover:text-text-primary"
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           <div>
             <p className="text-xs font-medium text-text-secondary">
-              Coaches in this community
-              {partners.length ? ` · ${partners.length} selected` : ""}
+              {partners.length ? "Add more coaches" : "Coaches in this community"}
             </p>
             <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3">
               <Search size={14} className="text-text-muted" />
@@ -361,21 +423,18 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
             {loading ? (
               <p className="mt-3 text-sm text-text-muted">Loading coaches…</p>
             ) : filtered.length === 0 ? (
-              <p className="mt-3 text-sm text-text-muted">No other coaches found.</p>
+              <p className="mt-3 text-sm text-text-muted">
+                {partners.length ? "No more coaches to add." : "No other coaches found."}
+              </p>
             ) : (
               <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
                 {filtered.map((c) => {
-                  const active = selectedIds.has(c.id);
                   return (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => togglePartner(c)}
-                      className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
-                        active
-                          ? "border-primary bg-primary/10"
-                          : "border-border-soft bg-surface-muted hover:border-border"
-                      }`}
+                      className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5 text-left transition hover:border-border"
                     >
                       <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
                         {c.avatar_url ? (
@@ -400,19 +459,8 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
                           {c.handle ? `@${c.handle}` : c.specialty || ""}
                         </span>
                       </span>
-                      {active ? <PartnerStatusBadge status={statusByCoachId.get(c.id)} /> : null}
-                      <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                          active
-                            ? "bg-primary text-black"
-                            : "border border-border-soft text-text-muted"
-                        }`}
-                      >
-                        {active ? (
-                          <Check size={13} strokeWidth={3} />
-                        ) : (
-                          <UserPlus size={13} />
-                        )}
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border-soft text-text-muted">
+                        <UserPlus size={13} />
                       </span>
                     </button>
                   );
