@@ -48,14 +48,21 @@ class ClientTrainingProfileTests(unittest.TestCase):
         self.assertEqual(p.pain_flags, tuple())
 
     def test_consistency_buckets(self):
-        p = ctp.build_client_training_profile(_legacy_snapshot(intake={}))
-        self.assertEqual(p.recent_consistency, "five_plus_per_week")
-        low = _legacy_snapshot()
-        low["activity"]["completed_workouts_last_28_days"] = 2
-        self.assertEqual(
-            ctp.build_client_training_profile(low).recent_consistency,
-            "inconsistent_restart",
-        )
+        # Semantically honest mapping over a 28-day (~4-week) window.
+        cases = {
+            2: "inconsistent_restart",     # ~0.5/wk
+            8: "one_to_two_per_week",      # ~2/wk
+            14: "three_to_four_per_week",  # ~3.5/wk
+            24: "five_plus_per_week",      # ~6/wk
+        }
+        for completed, expected in cases.items():
+            snap = _legacy_snapshot()
+            snap["activity"]["completed_workouts_last_28_days"] = completed
+            self.assertEqual(
+                ctp.build_client_training_profile(snap).recent_consistency,
+                expected,
+                f"{completed} workouts/28d should bucket as {expected}",
+            )
 
     def test_new_fields_from_extra(self):
         snap = _legacy_snapshot()
@@ -74,6 +81,14 @@ class ClientTrainingProfileTests(unittest.TestCase):
     def test_validate_returns_list(self):
         p = ctp.build_client_training_profile(_legacy_snapshot())
         self.assertIsInstance(ctp.validate_client_training_profile(p), list)
+
+    def test_validate_flags_invalid_profile(self):
+        # A directly-constructed invalid profile must surface issues.
+        bad = ctp.ClientTrainingProfile(goal="not_a_real_goal", days_per_week=0)
+        issues = ctp.validate_client_training_profile(bad)
+        self.assertTrue(issues)
+        self.assertTrue(any("goal" in i for i in issues))
+        self.assertTrue(any("days_per_week" in i for i in issues))
 
 
 if __name__ == "__main__":

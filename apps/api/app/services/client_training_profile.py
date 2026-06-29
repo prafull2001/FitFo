@@ -117,11 +117,14 @@ def _consistency_bucket(completed_28d: object) -> str:
         n = int(completed_28d)
     except (TypeError, ValueError):
         n = 0
-    if n <= 2:
+    # Thresholds over a 28-day (~4-week) window, kept semantically honest:
+    # ~1-2/wk ≈ 4-11, ~3-4/wk ≈ 12-19, ~5+/wk ≈ 20+. A near-empty window reads
+    # as a restart. No "unknown" bucket exists, so missing data → restart.
+    if n <= 3:
         return "inconsistent_restart"
-    if n <= 5:
+    if n <= 11:
         return "one_to_two_per_week"
-    if n <= 7:
+    if n <= 19:
         return "three_to_four_per_week"
     return "five_plus_per_week"
 
