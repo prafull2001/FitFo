@@ -129,6 +129,11 @@ export function CoachSignup() {
       });
       setPhase("wizard");
     } catch (e) {
+      // Lost admin session → bounce to the gate (page re-checks the cookie).
+      if (e instanceof CoachingApiError && e.code === "unauthorized") {
+        router.refresh();
+        return;
+      }
       setError(
         e instanceof CoachingApiError
           ? REASON_COPY[e.message] ?? "Couldn't claim that username."
@@ -139,7 +144,7 @@ export function CoachSignup() {
     } finally {
       setClaiming(false);
     }
-  }, [availability, claiming, handle]);
+  }, [availability, claiming, handle, router]);
 
   if (phase === "wizard" && coach) {
     return (

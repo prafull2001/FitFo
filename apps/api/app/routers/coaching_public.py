@@ -30,6 +30,12 @@ class CoachLoginRequest(BaseModel):
 
 class CoachSignupRequest(BaseModel):
     handle: str = Field(..., min_length=1, max_length=60)
+    access_code: Optional[str] = Field(
+        default=None,
+        max_length=200,
+        description="Shared admin access code that gates coach account creation. "
+        "Injected by the web app's admin-gated proxy, not the browser.",
+    )
 
 
 @router.get("/handle-available")
@@ -54,12 +60,22 @@ def account_check(username: str = Query(..., max_length=40)) -> Dict[str, Any]:
 @router.post("/coach-signup")
 def coach_signup(body: CoachSignupRequest) -> Dict[str, Any]:
     """Claim a username + create a coach shell; return a session token to start
-    onboarding. Email + password are set at the end of the wizard."""
+    onboarding. Email + password are set at the end of the wizard.
+
+    Gated by the shared admin access code so only we can create coaches for now.
+    """
     try:
-        result = coaching_public.create_coach_signup(body.handle)
+        result = coaching_public.create_coach_signup(
+            body.handle, access_code=body.access_code
+        )
     except ValueError as exc:
         reason = str(exc)
-        status = 409 if reason in {"taken", "reserved"} else 400
+        if reason == "unauthorized":
+            status = 403
+        elif reason in {"taken", "reserved"}:
+            status = 409
+        else:
+            status = 400
         raise HTTPException(status_code=status, detail=reason)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

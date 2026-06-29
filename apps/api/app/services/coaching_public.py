@@ -8,7 +8,9 @@ Sources:
 
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
@@ -1454,13 +1456,37 @@ def handle_availability(raw: str) -> Dict[str, Any]:
     return {"handle": handle, "available": not existing, "reason": None if not existing else "taken"}
 
 
-def create_coach_signup(raw_handle: str) -> Dict[str, Any]:
+# Launch gate: only people with the shared admin access code can create a coach
+# account. Set COACH_SIGNUP_ACCESS_CODE in the API env; this fallback keeps the
+# gate on even if the env is missing (so randoms can never slip through).
+_DEFAULT_COACH_SIGNUP_CODE = "fitfo-coach-launch"
+
+
+def coach_signup_code() -> str:
+    """The admin access code required to create a coach account."""
+    return (os.environ.get("COACH_SIGNUP_ACCESS_CODE") or _DEFAULT_COACH_SIGNUP_CODE).strip()
+
+
+def verify_coach_signup_code(code: Optional[str]) -> bool:
+    """Constant-time check of a provided code against the configured one."""
+    provided = (code or "").strip()
+    if not provided:
+        return False
+    return hmac.compare_digest(provided, coach_signup_code())
+
+
+def create_coach_signup(raw_handle: str, *, access_code: Optional[str] = None) -> Dict[str, Any]:
     """Claim a username and create a brand-new coach shell (no email/password yet).
 
-    Returns ``{"coach": {...}, "handle": ...}``. Email + password are collected at
-    the end of onboarding (PATCH /coaching/me + POST /coaching/me/password). A
-    placeholder email keeps the NOT NULL/unique constraint happy until then.
+    Gated by the shared admin access code (``access_code``) so only we can create
+    coaches for now. Returns ``{"coach": {...}, "handle": ...}``. Email + password
+    are collected at the end of onboarding (PATCH /coaching/me +
+    POST /coaching/me/password). A placeholder email keeps the NOT NULL/unique
+    constraint happy until then.
     """
+    if not verify_coach_signup_code(access_code):
+        raise ValueError("unauthorized")
+
     avail = handle_availability(raw_handle)
     if not avail["available"]:
         raise ValueError(avail["reason"] or "unavailable")

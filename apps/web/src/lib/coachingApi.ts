@@ -41,6 +41,7 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   billing_unavailable: "Payments are temporarily unavailable. Please try again soon.",
   coaching_price_unavailable: "Coaching isn't available for purchase right now.",
   presale_full: "This coaching group is full.",
+  unauthorized: "That access code isn't right.",
 };
 
 /** Turn FastAPI `detail` codes into copy buyers can act on. */
@@ -940,16 +941,30 @@ export function checkHandleAvailability(handle: string): Promise<HandleAvailabil
 }
 
 /** Claim a username, create the coach shell, and store the session token so the
- * onboarding wizard's authed saves work immediately. */
+ * onboarding wizard's authed saves work immediately.
+ *
+ * Goes through the same-origin admin-gated proxy (/api/coaching/coach-signup),
+ * which requires the admin session cookie and injects the secret access code
+ * server-side — so only signed-in admins can create coaches and the secret is
+ * never shipped to the browser. */
 export async function coachSignup(
   handle: string,
 ): Promise<{ coach: CoachProfile; handle: string }> {
-  const res = await request<{ token: string; coach: CoachProfile }>("/coach-signup", {
+  const res = await fetch("/api/coaching/coach-signup", {
     method: "POST",
-    body: { handle },
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle }),
   });
-  setCoachToken(res.token);
-  return { coach: res.coach, handle: res.coach.handle ?? handle };
+  const json = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    coach?: CoachProfile;
+    detail?: string;
+  };
+  if (!res.ok || !json.token || !json.coach) {
+    throw new CoachingApiError(res.status, json.detail || "signup_failed");
+  }
+  setCoachToken(json.token);
+  return { coach: json.coach, handle: json.coach.handle ?? handle };
 }
 
 // ─── Coach dashboard (me-cohort, token-gated) ───────────────────────────
