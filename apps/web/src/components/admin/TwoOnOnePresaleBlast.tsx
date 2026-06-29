@@ -59,6 +59,12 @@ interface PresaleLead {
   texted_in_at?: string | null;
   last_inbound_at?: string | null;
   last_inbound_text?: string | null;
+  launch_opened_at?: string | null;
+  ios_clicked_at?: string | null;
+  android_clicked_at?: string | null;
+  launch_paid_at?: string | null;
+  community_access_code?: string | null;
+  code_redeemed_at?: string | null;
 }
 
 interface Audience {
@@ -478,6 +484,7 @@ function PresaleLeadsTable({
                 <th className="px-4 py-2.5 font-semibold">Source</th>
                 <th className="px-4 py-2.5 font-semibold">Status</th>
                 <th className="px-4 py-2.5 font-semibold">Pipeline</th>
+                <th className="px-4 py-2.5 font-semibold">Launch funnel</th>
                 <th className="px-4 py-2.5 font-semibold">Opt-in text</th>
               </tr>
             </thead>
@@ -516,6 +523,9 @@ function PresaleLeadsTable({
                     <PipelineCell lead={lead} />
                   </td>
                   <td className="px-4 py-2.5">
+                    <LaunchFunnelCell lead={lead} />
+                  </td>
+                  <td className="px-4 py-2.5">
                     <TextLeadButton phone={lead.phone} name={lead.name} />
                   </td>
                 </tr>
@@ -524,6 +534,49 @@ function PresaleLeadsTable({
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function LaunchFunnelCell({ lead }: { lead: PresaleLead }) {
+  // Tracked-link funnel: opened -> iOS/Android -> paid, then the community code.
+  const steps: { label: string; done: boolean }[] = [
+    { label: "Opened", done: Boolean(lead.launch_opened_at) },
+    { label: "iOS", done: Boolean(lead.ios_clicked_at) },
+    { label: "Android", done: Boolean(lead.android_clicked_at) },
+    { label: "Paid", done: Boolean(lead.launch_paid_at) },
+  ];
+  const anyActivity = steps.some((s) => s.done) || Boolean(lead.community_access_code);
+  if (!anyActivity) {
+    return <span className="text-xs text-text-muted">—</span>;
+  }
+  const code = (lead.community_access_code || "").trim();
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap gap-1">
+        {steps.map((s) => (
+          <span
+            key={s.label}
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+              s.done
+                ? "bg-primary/15 text-primary"
+                : "bg-surface-muted text-text-muted"
+            }`}
+          >
+            {s.done ? "✓ " : ""}
+            {s.label}
+          </span>
+        ))}
+      </div>
+      {code ? (
+        <span
+          className="font-mono text-[11px] text-text-secondary"
+          title={lead.code_redeemed_at ? "Redeemed" : "Issued, not redeemed"}
+        >
+          {code}
+          {lead.code_redeemed_at ? " ·redeemed" : ""}
+        </span>
+      ) : null}
     </div>
   );
 }

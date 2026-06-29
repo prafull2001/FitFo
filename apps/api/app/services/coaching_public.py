@@ -1065,6 +1065,93 @@ def start_2on1_presale_checkout(
     }
 
 
+def start_2on1_launch_checkout(*, token: str) -> Dict[str, Any]:
+    """Launch-day checkout: start the $100/mo subscription, charged immediately.
+
+    Identified by the lead's launch token (from fitfo.app/launch?u=TOKEN). Reuses
+    the customer's saved card when one is on file (presale card-on-file), so a
+    returning lead confirms in one tap; otherwise they enter a card and are
+    charged now. Payment is finalized in the Stripe webhook (``2on1_launch``),
+    which stamps the lead paid and mints the community access code.
+    """
+    from app.services import coaching_2on1_launch as launch
+    from app.services import stripe_billing
+
+    lead = launch.get_lead_by_token(token)
+    if not lead:
+        raise ValueError("invalid_token")
+
+    if lead.get("launch_paid_at"):
+        return {
+            "already_paid": True,
+            "access_code": lead.get("community_access_code"),
+        }
+
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+    pk = stripe_billing.publishable_key()
+    if not pk:
+        raise ValueError("billing_unavailable")
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise ValueError(mismatch)
+
+    phone = (lead.get("phone") or "").strip()
+    email = (lead.get("email") or "").strip().lower() or None
+    customer_id = (lead.get("stripe_customer_id") or "").strip() or None
+
+    metadata = {
+        "2on1_launch": "true",
+        "phone": phone,
+        "launch_token": token,
+        "name": (lead.get("name") or "").strip(),
+        "buyer_email": email or "",
+        "source": (lead.get("source") or "").strip() or "jacob-and-nuno",
+    }
+    base = stripe_billing.public_web_url()
+    return_url = f"{base}/launch?u={token}&paid=1&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{base}/launch?u={token}&checkout=cancelled"
+
+    session = stripe_billing.create_checkout_session(
+        offer={
+            "offer_type": "subscription",
+            "billing_interval": launch.LAUNCH_INTERVAL,
+            "amount_cents": launch.LAUNCH_PRICE_CENTS,
+            "currency": "usd",
+            "name": launch.LAUNCH_OFFER_NAME,
+        },
+        customer_email=None if customer_id else email,
+        customer=customer_id,
+        success_url=return_url,
+        cancel_url=cancel_url,
+        return_url=return_url,
+        metadata=metadata,
+        embedded=True,
+    )
+    return {
+        "already_paid": False,
+        "has_card": bool(customer_id),
+        "session_id": session["id"],
+        "client_secret": session["client_secret"],
+        "publishable_key": pk,
+    }
+
+
+def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
+    """Webhook path: launch subscription paid — stamp lead + mint access code."""
+    from app.services import coaching_2on1_launch as launch
+
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("2on1_launch")) != "true":
+        return
+    phone = (metadata.get("phone") or "").strip()
+    if len(phone) < 7:
+        _LOG.warning("2on1-launch: missing phone in session %s", session.get("id"))
+        return
+    subscription_id = session.get("subscription")
+    launch.record_launch_paid(phone=phone, subscription_id=subscription_id)
+
+
 def _maybe_send_2on1_presale_confirmation_email(
     *,
     phone: str,

@@ -415,6 +415,38 @@ export async function start2on1PresaleCheckout(input: {
   });
 }
 
+export interface LaunchState {
+  name: string | null;
+  has_card: boolean;
+  paid: boolean;
+  access_code: string | null;
+}
+
+/** Stamp that the lead opened their personal launch link; returns funnel state. */
+export async function launchOpen(token: string): Promise<LaunchState> {
+  return request("/2on1-launch/open", { method: "POST", body: { token } });
+}
+
+/** Track an iOS / Android store-button click on the launch page. */
+export async function launchClick(
+  token: string,
+  store: "ios" | "android",
+): Promise<{ ok: boolean }> {
+  return request("/2on1-launch/click", { method: "POST", body: { token, store } });
+}
+
+/** Start the $100/mo launch subscription (charged now; saved card reused). */
+export async function startLaunchCheckout(token: string): Promise<{
+  already_paid: boolean;
+  has_card?: boolean;
+  access_code?: string | null;
+  session_id?: string;
+  client_secret?: string;
+  publishable_key?: string;
+}> {
+  return request("/2on1-launch/checkout", { method: "POST", body: { token } });
+}
+
 /** Server-side fetch for the public sales page. Returns null on 404. */
 export async function fetchStorefront(handle: string): Promise<CoachStorefront | null> {
   const res = await fetch(`${COACHING_API_BASE}/storefront/${encodeURIComponent(handle)}`, {

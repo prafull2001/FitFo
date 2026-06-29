@@ -567,7 +567,11 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
 
     if event_type == "checkout.session.completed":
         metadata = obj.get("metadata") or {}
-        if str(metadata.get("2on1_presale")) == "true":
+        if str(metadata.get("2on1_launch")) == "true":
+            from app.services import coaching_public
+
+            coaching_public.fulfill_2on1_launch_paid(obj)
+        elif str(metadata.get("2on1_presale")) == "true":
             from app.services import coaching_public
 
             coaching_public.fulfill_2on1_presale_card_saved(obj)

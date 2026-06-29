@@ -129,7 +129,8 @@ async def sendblue_webhook(request: Request) -> dict[str, bool]:
             to=from_number,
             content=_autoreply_text(result.name),
         )
-        if sent and result.lead_id:
-            mark_link_sent(result.lead_id)
+        if sent:
+            for lead_id in result.lead_ids:
+                mark_link_sent(lead_id)
 
     return {"ok": True}

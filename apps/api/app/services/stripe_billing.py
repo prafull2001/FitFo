@@ -251,6 +251,7 @@ def create_checkout_session(
     metadata: Mapping[str, str],
     embedded: bool = True,
     trial_end: Optional[int] = None,
+    customer: Optional[str] = None,
 ) -> Dict[str, str]:
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
@@ -323,7 +324,11 @@ def create_checkout_session(
     else:
         common["success_url"] = success_url
         common["cancel_url"] = cancel_url
-    if customer_email:
+    # A returning customer (saved card on file) is reused so they don't re-enter
+    # a card; Stripe rejects customer + customer_email together, so customer wins.
+    if customer:
+        common["customer"] = customer
+    elif customer_email:
         common["customer_email"] = customer_email
 
     params = {k: v for k, v in common.items() if v is not None}

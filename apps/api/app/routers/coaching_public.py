@@ -12,10 +12,14 @@ from typing import Any, Dict, Optional
 
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query
+import hmac
+import os
+
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.routers.deps import require_profile_id
 from app.services import coaching_auth, coaching_public
 from app.services.coaching_db import SupabaseNotConfiguredError
 
@@ -263,6 +267,128 @@ def join_2on1_presale(
         )
 
     return JSONResponse({"ok": True}, status_code=200)
+
+
+# ---------------------------------------------------------------------------
+# 2:1 launch funnel — per-lead tracked link (/launch?u=TOKEN) + community code.
+# ---------------------------------------------------------------------------
+class LaunchTokenRequest(BaseModel):
+    token: str = Field(..., min_length=4, max_length=64)
+
+
+class LaunchClickRequest(BaseModel):
+    token: str = Field(..., min_length=4, max_length=64)
+    store: str = Field(..., pattern="^(ios|android)$")
+
+
+class LaunchRedeemRequest(BaseModel):
+    code: str = Field(..., min_length=3, max_length=40)
+
+
+def _launch_state(lead: Any) -> Dict[str, Any]:
+    lead = lead or {}
+    return {
+        "name": lead.get("name"),
+        "has_card": bool(lead.get("card_saved_at") or lead.get("stripe_customer_id")),
+        "paid": bool(lead.get("launch_paid_at")),
+        "access_code": lead.get("community_access_code"),
+    }
+
+
+@router.post("/2on1-launch/open")
+def launch_open(body: LaunchTokenRequest) -> JSONResponse:
+    """Stamp that the lead opened their personal launch link; return funnel state."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        lead = launch.mark_opened(body.token)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        _LOG.exception("2on1-launch open failed")
+        return JSONResponse({"error": "open_failed"}, status_code=500)
+    if not lead:
+        return JSONResponse({"error": "invalid_token"}, status_code=404)
+    return JSONResponse(_launch_state(lead), status_code=200)
+
+
+@router.post("/2on1-launch/click")
+def launch_click(body: LaunchClickRequest) -> JSONResponse:
+    """Stamp an iOS / Android store-button click on the launch page."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        launch.mark_store_click(body.token, body.store)
+    except Exception:
+        _LOG.exception("2on1-launch click failed")
+        return JSONResponse({"error": "click_failed"}, status_code=500)
+    return JSONResponse({"ok": True}, status_code=200)
+
+
+@router.post("/2on1-launch/checkout")
+def launch_checkout(body: LaunchTokenRequest) -> JSONResponse:
+    """Start the $100/mo launch subscription (charged now; saved card reused)."""
+    try:
+        result = coaching_public.start_2on1_launch_checkout(token=body.token)
+    except ValueError as exc:
+        code = str(exc)
+        status = 404 if code == "invalid_token" else 400
+        return JSONResponse({"error": code}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception as exc:
+        _LOG.exception("2on1-launch checkout failed: %s", exc)
+        return JSONResponse({"error": "checkout_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
+@router.post("/2on1-launch/redeem")
+def launch_redeem(
+    body: LaunchRedeemRequest, profile_id: str = Depends(require_profile_id)
+) -> JSONResponse:
+    """Redeem a community access code for the authenticated app user."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.redeem_code(code=body.code, profile_id=profile_id)
+    except ValueError as exc:
+        code = str(exc)
+        status = 409 if code == "already_redeemed" else 400
+        return JSONResponse({"error": code}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        _LOG.exception("2on1-launch redeem failed")
+        return JSONResponse({"error": "redeem_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
+@router.get("/2on1-launch/agent-link")
+def launch_agent_link(
+    phone: str = Query(..., min_length=7, max_length=32),
+    x_agent_key: Optional[str] = Header(default=None),
+) -> JSONResponse:
+    """Sendblue agent helper: resolve a phone to its launch link + funnel state.
+
+    Gated by a shared API key (``SENDBLUE_AGENT_API_KEY``) set in the agent's tool
+    config so only the agent can mint/read launch links.
+    """
+    expected = (os.environ.get("SENDBLUE_AGENT_API_KEY") or "").strip()
+    if not expected or not x_agent_key or not hmac.compare_digest(x_agent_key, expected):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.get_or_create_link_by_phone(phone)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        _LOG.exception("2on1-launch agent-link failed")
+        return JSONResponse({"error": "lookup_failed"}, status_code=500)
+    if not result:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return JSONResponse(result, status_code=200)
 
 
 @router.api_route("/legal-docs", methods=["GET", "POST"])

@@ -76,8 +76,19 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
             query = query.limit(limit)
         return query.execute().data or []
 
-    # Include the Sendblue inbound columns when present; fall back to the base
-    # set if the 071 migration hasn't run yet so the admin sheet still loads.
+    # Include the Sendblue inbound + launch-funnel columns when present; fall back
+    # to narrower sets if the 071/072 migrations haven't run yet so the admin sheet
+    # still loads.
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "launch_opened_at, ios_clicked_at, android_clicked_at, launch_paid_at, "
+            "community_access_code, code_redeemed_at"
+        )
+    except Exception:
+        _LOG.warning("2on1 list_leads: launch columns missing (072 pending?)")
+
     try:
         return _run(
             "id, name, phone, email, source, notified_at, card_saved_at, created_at, "

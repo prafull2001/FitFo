@@ -40,6 +40,7 @@ OPT_IN_KEYWORD = "FITFO"
 class InboundResult:
     matched: bool
     lead_id: Optional[str]
+    lead_ids: tuple[str, ...]
     name: Optional[str]
     phone: str
     is_opt_in: bool
@@ -83,26 +84,52 @@ def phone_candidates(raw: str) -> list[str]:
     return out
 
 
-def find_lead_by_phone(phone: str) -> Optional[Mapping[str, Any]]:
-    """Look up a presale lead by inbound phone number (best-effort)."""
+def find_leads_by_phone(phone: str) -> list[Mapping[str, Any]]:
+    """All presale leads matching an inbound phone number (best-effort).
+
+    Phone is NOT unique in this table — the same number can appear on multiple
+    rows (duplicate signups, different stored formats like ``9145225446`` vs
+    ``+19145225446``). We return every match, newest first, so the caller can
+    decide deterministically instead of grabbing an arbitrary row.
+    """
     supa = get_coaching_supabase()
     candidates = phone_candidates(phone)
     if not candidates:
-        return None
+        return []
     try:
-        rows = (
+        return (
             supa.table(_TABLE)
-            .select("id, name, phone, pipeline_status, texted_in_at")
+            .select("id, name, phone, pipeline_status, texted_in_at, created_at")
             .in_("phone", candidates)
-            .limit(1)
+            .order("created_at", desc=True)
             .execute()
             .data
             or []
         )
     except Exception:
         _LOG.warning("2on1-inbound: lead lookup failed", exc_info=True)
-        return None
-    return rows[0] if rows else None
+        return []
+
+
+def _first_name(name: Optional[str]) -> str:
+    return ((name or "").strip().split(" ") or [""])[0].strip()
+
+
+def _unambiguous_first_name(leads: list[Mapping[str, Any]]) -> Optional[str]:
+    """First name to greet with, only if every matching row agrees.
+
+    If a number maps to multiple rows with different names (e.g. "Rohan" and
+    "Josh Giddy" on the same line) we can't know who's actually texting, so we
+    return ``None`` and the auto-reply stays generic rather than guessing wrong.
+    """
+    firsts: dict[str, str] = {}
+    for lead in leads:
+        first = _first_name(lead.get("name"))
+        if first:
+            firsts.setdefault(first.lower(), first)
+    if len(firsts) == 1:
+        return next(iter(firsts.values()))
+    return None
 
 
 def is_opt_in(content: str) -> bool:
@@ -119,15 +146,16 @@ def record_inbound(*, from_number: str, content: str) -> InboundResult:
     """
     phone = (from_number or "").strip()
     opt_in = is_opt_in(content)
-    lead = find_lead_by_phone(phone)
+    leads = find_leads_by_phone(phone)
 
-    if not lead:
+    if not leads:
         _LOG.info(
             "2on1-inbound: no matching lead phone=%s opt_in=%s", phone, opt_in
         )
         return InboundResult(
             matched=False,
             lead_id=None,
+            lead_ids=(),
             name=None,
             phone=phone,
             is_opt_in=opt_in,
@@ -135,34 +163,46 @@ def record_inbound(*, from_number: str, content: str) -> InboundResult:
             status=None,
         )
 
-    first_contact = not lead.get("texted_in_at")
-    now = _now()
-    patch: dict[str, Any] = {
-        "last_inbound_at": now,
-        "last_inbound_text": (content or "")[:1000],
-    }
-    if first_contact:
-        patch["texted_in_at"] = now
-    # Only advance into texted_in from an empty stage — never downgrade someone
-    # already at sent_link/ready/paid back to texted_in on a later message.
-    current = (lead.get("pipeline_status") or "").strip()
-    if not current:
-        patch["pipeline_status"] = STATUS_TEXTED_IN
-
-    try:
-        get_coaching_supabase().table(_TABLE).update(patch).eq(
-            "id", lead["id"]
-        ).execute()
-    except Exception:
+    if len(leads) > 1:
         _LOG.warning(
-            "2on1-inbound: status update failed lead=%s", lead.get("id"), exc_info=True
+            "2on1-inbound: %d leads share phone=%s names=%s — greeting generically",
+            len(leads),
+            phone,
+            [lead.get("name") for lead in leads],
         )
 
-    status = patch.get("pipeline_status", current) or STATUS_TEXTED_IN
+    now = _now()
+    supa = get_coaching_supabase()
+    first_contact = any(not lead.get("texted_in_at") for lead in leads)
+    # Stamp every row this number maps to so the admin inbox/pipeline stays
+    # consistent regardless of which duplicate the human "is".
+    for lead in leads:
+        patch: dict[str, Any] = {
+            "last_inbound_at": now,
+            "last_inbound_text": (content or "")[:1000],
+        }
+        if not lead.get("texted_in_at"):
+            patch["texted_in_at"] = now
+        # Only advance into texted_in from an empty stage — never downgrade
+        # someone already at sent_link/ready/paid on a later message.
+        if not (lead.get("pipeline_status") or "").strip():
+            patch["pipeline_status"] = STATUS_TEXTED_IN
+        try:
+            supa.table(_TABLE).update(patch).eq("id", lead["id"]).execute()
+        except Exception:
+            _LOG.warning(
+                "2on1-inbound: status update failed lead=%s",
+                lead.get("id"),
+                exc_info=True,
+            )
+
+    primary = leads[0]  # most recent signup
+    status = (primary.get("pipeline_status") or "").strip() or STATUS_TEXTED_IN
     return InboundResult(
         matched=True,
-        lead_id=str(lead["id"]),
-        name=lead.get("name"),
+        lead_id=str(primary["id"]),
+        lead_ids=tuple(str(lead["id"]) for lead in leads),
+        name=_unambiguous_first_name(leads),
         phone=phone,
         is_opt_in=opt_in,
         first_contact=first_contact,
