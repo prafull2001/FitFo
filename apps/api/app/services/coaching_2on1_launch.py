@@ -93,6 +93,69 @@ def _gen_access_code() -> str:
     return f"{_CODE_PREFIX}-{body}"
 
 
+def _canonical_code(raw: str) -> str:
+    """Rebuild the stored ``JN-XXXXXX`` form from any user-typed variant.
+
+    Codes are issued as ``JN-`` + 6 chars but typed/entered every which way: the
+    mobile input strips dashes + spaces and uppercases, and people paste with or
+    without the dash. We compact to alphanumerics, then re-insert the dash for
+    the canonical prefixed form so the DB lookup always matches.
+    """
+    compact = "".join(ch for ch in (raw or "").upper() if ch.isalnum())
+    if not compact:
+        return ""
+    body_len = 6
+    if compact.startswith(_CODE_PREFIX) and len(compact) == len(_CODE_PREFIX) + body_len:
+        return f"{_CODE_PREFIX}-{compact[len(_CODE_PREFIX):]}"
+    return compact
+
+
+def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Public coach card (matches coaching_client._coach_public shape)."""
+    if not coach_id:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, name, handle, brand_name, photo_url, bio")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else None
+    except Exception:
+        _LOG.warning("launch: coach lookup failed coach=%s", coach_id, exc_info=True)
+        return None
+
+
+def get_launch_owner_coach() -> Optional[Dict[str, Any]]:
+    """Read-only lookup of the launch community's owner coach (Jacob).
+
+    Used by the preview path so we don't create coaches/community as a side
+    effect of a read. The coaches are seeded (sql/073) and lazily ensured on
+    redemption, so this resolves once either has run.
+    """
+    handle = LAUNCH_COACHES[0]["handle"]
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, name, handle, brand_name, photo_url, bio")
+            .eq("handle", handle)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else None
+    except Exception:
+        _LOG.warning("launch: owner coach lookup failed", exc_info=True)
+        return None
+
+
 def ensure_launch_token(lead: Mapping[str, Any]) -> Optional[str]:
     """Return the lead's launch token, generating + persisting one if missing."""
     existing = (lead.get("launch_token") or "").strip()
@@ -224,6 +287,12 @@ def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
             supa.table(_TABLE).update(
                 {"community_access_code": code, "code_issued_at": _now()}
             ).eq("id", lead_id).execute()
+            _LOG.info(
+                "launch: access code issued lead=%s name=%s code=%s",
+                lead_id,
+                lead.get("name"),
+                code,
+            )
             return code
         except Exception:  # noqa: BLE001 — unique collision, retry
             _LOG.warning("launch: code collision, retrying", exc_info=True)
@@ -231,7 +300,10 @@ def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
 
 
 def record_launch_paid(
-    *, phone: str, subscription_id: Optional[str] = None
+    *,
+    phone: str,
+    subscription_id: Optional[str] = None,
+    email: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Stamp the launch payment on the lead and mint the community access code.
 
@@ -246,7 +318,9 @@ def record_launch_paid(
     try:
         rows = (
             supa.table(_TABLE)
-            .select("id, name, phone, launch_paid_at, community_access_code")
+            .select(
+                "id, name, phone, email, launch_paid_at, community_access_code"
+            )
             .in_("phone", candidates)
             .order("created_at", desc=True)
             .limit(1)
@@ -262,18 +336,58 @@ def record_launch_paid(
         return None
     lead = rows[0]
 
+    # First webhook for this lead → send the welcome email once. A replayed
+    # webhook (already paid) won't re-email since launch_paid_at is set.
+    first_paid = not lead.get("launch_paid_at")
+
+    # Backfill the email Stripe collected at checkout if we don't have one — both
+    # to persist it on the lead and so the welcome email has somewhere to go.
+    clean_email = (email or "").strip().lower()
+    needs_email = not (lead.get("email") or "").strip()
+
     patch: Dict[str, Any] = {"pipeline_status": "paid"}
-    if not lead.get("launch_paid_at"):
+    if first_paid:
         patch["launch_paid_at"] = _now()
     if subscription_id:
         patch["launch_subscription_id"] = str(subscription_id)
+    if needs_email and clean_email and "@" in clean_email:
+        patch["email"] = clean_email
+        lead = {**lead, "email": clean_email}
     try:
         supa.table(_TABLE).update(patch).eq("id", lead["id"]).execute()
     except Exception:
         _LOG.warning("launch: paid stamp failed lead=%s", lead.get("id"), exc_info=True)
 
     code = issue_access_code(lead)
+
+    if first_paid:
+        _send_launch_welcome_email(lead, code)
+
     return {"lead_id": str(lead["id"]), "name": lead.get("name"), "access_code": code}
+
+
+def _send_launch_welcome_email(
+    lead: Mapping[str, Any], access_code: Optional[str]
+) -> None:
+    """Best-effort payment-confirmation email with the access code. Never raises."""
+    email = (lead.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        _LOG.warning(
+            "launch: welcome email skipped, no email for lead=%s", lead.get("id")
+        )
+        return
+    try:
+        from app.services import coaching_emails
+
+        coaching_emails.send_2on1_launch_welcome(
+            buyer_email=email,
+            access_code=access_code,
+            name=lead.get("name"),
+        )
+    except Exception:
+        _LOG.warning(
+            "launch: welcome email failed lead=%s", lead.get("id"), exc_info=True
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -318,11 +432,13 @@ def _get_or_create_coach(handle: str, name: str, email: str) -> Optional[str]:
             return None
 
 
-def ensure_launch_community() -> Optional[str]:
+def ensure_launch_community() -> Optional[Dict[str, Any]]:
     """Idempotently create the Jacob & Nuno coaches + shared community.
 
-    Returns the community id. Owned by the first coach (Jacob); the second (Nuno)
-    is added as a co-coach member. Never raises.
+    Returns ``{"community_id", "owner_coach_id"}`` (owner is the first coach,
+    Jacob; the second, Nuno, is added as a co-coach member) or ``None`` on
+    failure. Never raises. The owner coach id is the one we hang the Pro-bearing
+    coaching entitlement on at redemption.
     """
     from app.services import coaching_community
 
@@ -378,10 +494,155 @@ def ensure_launch_community() -> Optional[str]:
             coaching_community.add_member(
                 community_id, coach_id=cid, role="coach", status="active"
             )
-        return community_id
+        return {"community_id": community_id, "owner_coach_id": owner_id}
     except Exception:
         _LOG.exception("launch: ensure_launch_community failed")
         return None
+
+
+def _ensure_launch_entitlement(
+    *,
+    profile_id: str,
+    coach_id: Optional[str],
+    lead: Mapping[str, Any],
+    email: Optional[str] = None,
+) -> None:
+    """Grant the launch member a Pro-bearing coaching entitlement.
+
+    Fitfo Pro is unlocked by an active row in ``coaching_entitlements`` (see
+    :mod:`app.services.fitfo_pro_access`), NOT by bare community membership. A
+    launch buyer who only got a ``coaching_community_members`` row would stay on
+    the free tier despite paying, so we create/refresh an active entitlement for
+    them here.
+
+    The entitlement is linked to the launch Stripe subscription so the existing
+    coaching webhook (``customer.subscription.deleted`` / ``invoice.payment_failed``)
+    flips ``access_active`` off — and Pro with it — when the $100/mo sub ends.
+
+    Best-effort: never raises, so a transient entitlement error can't fail the
+    community redemption (membership has already been granted by the caller).
+    """
+    if not coach_id:
+        _LOG.warning("launch: no owner coach to grant entitlement profile=%s", profile_id)
+        return
+
+    supa = get_coaching_supabase()
+    subscription_id = (lead.get("launch_subscription_id") or "").strip() or None
+
+    # coaching_entitlements.email is NOT NULL. Prefer a real email, else a stable
+    # per-profile placeholder so the row is valid and unique-ish.
+    resolved_email = (email or "").strip().lower()
+    if not resolved_email:
+        resolved_email = (lead.get("email") or "").strip().lower()
+    if not resolved_email:
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            prof = get_profile_by_id(profile_id)
+            resolved_email = str((prof or {}).get("email") or "").strip().lower()
+        except Exception:
+            resolved_email = ""
+    if not resolved_email:
+        resolved_email = f"{profile_id}@app.fitfo"
+
+    try:
+        # Dedup: the launch subscription is unique per entitlement, so prefer it;
+        # otherwise fall back to this profile+coach pair (idempotent re-redeem).
+        existing: list = []
+        if subscription_id:
+            existing = (
+                supa.table("coaching_entitlements")
+                .select("id")
+                .eq("stripe_subscription_id", subscription_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        if not existing:
+            existing = (
+                supa.table("coaching_entitlements")
+                .select("id")
+                .eq("coach_id", coach_id)
+                .eq("profile_id", profile_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+
+        now = _now()
+        patch: Dict[str, Any] = {
+            "coach_id": coach_id,
+            "profile_id": profile_id,
+            "email": resolved_email,
+            "access_active": True,
+            "status": "active",
+            "granted_at": now,
+            "revoked_at": None,
+            "updated_at": now,
+        }
+        if subscription_id:
+            patch["stripe_subscription_id"] = subscription_id
+
+        if existing:
+            supa.table("coaching_entitlements").update(patch).eq(
+                "id", existing[0]["id"]
+            ).execute()
+        else:
+            patch["created_at"] = now
+            supa.table("coaching_entitlements").insert(patch).execute()
+        _LOG.info(
+            "launch: entitlement granted profile=%s coach=%s sub=%s",
+            profile_id,
+            coach_id,
+            subscription_id,
+        )
+    except Exception:
+        _LOG.warning(
+            "launch: entitlement grant failed profile=%s coach=%s",
+            profile_id,
+            coach_id,
+            exc_info=True,
+        )
+
+
+def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
+    """Resolve a launch access code to the community/coach it unlocks, WITHOUT
+    redeeming. Mirrors :func:`coaching_client.preview_claim_code` so onboarding
+    can confirm who the user is joining before they redeem.
+
+    Raises ValueError("invalid_code") / ("already_redeemed") for caller mapping.
+    """
+    code = _canonical_code(code)
+    if not code:
+        raise ValueError("invalid_code")
+    profile_id = (profile_id or "").strip()
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table(_TABLE)
+        .select("id, community_access_code, code_redeemed_at, redeemed_profile_id")
+        .eq("community_access_code", code)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise ValueError("invalid_code")
+    lead = rows[0]
+
+    already = lead.get("code_redeemed_at")
+    already_mine = bool(already) and str(lead.get("redeemed_profile_id") or "") == profile_id
+    if already and not already_mine:
+        raise ValueError("already_redeemed")
+
+    return {
+        "coach": _coach_public((get_launch_owner_coach() or {}).get("id")),
+        "community_name": LAUNCH_COMMUNITY_NAME,
+        "already_claimed_by_me": already_mine,
+    }
 
 
 def redeem_code(
@@ -389,13 +650,12 @@ def redeem_code(
 ) -> Dict[str, Any]:
     """Redeem a community access code for an app user (profile_id).
 
-    Validates the code against a paid lead, grants in-app Jacob & Nuno community
-    membership, and stamps redemption on the lead. Returns a small result dict.
-    Raises ValueError("invalid_code") / ("already_redeemed") for caller mapping.
+    Validates the code against a paid lead, grants the Pro-bearing coaching
+    entitlement AND in-app Jacob & Nuno community membership, then stamps
+    redemption on the lead. Returns a small result dict. Raises
+    ValueError("invalid_code") / ("already_redeemed") for caller mapping.
     """
-    from app.services import coaching_community
-
-    code = (code or "").strip().upper()
+    code = _canonical_code(code)
     if not code:
         raise ValueError("invalid_code")
     profile_id = (profile_id or "").strip()
@@ -405,7 +665,10 @@ def redeem_code(
     supa = get_coaching_supabase()
     rows = (
         supa.table(_TABLE)
-        .select("id, name, community_access_code, code_redeemed_at, redeemed_profile_id")
+        .select(
+            "id, name, email, community_access_code, code_redeemed_at, "
+            "redeemed_profile_id, launch_subscription_id"
+        )
         .eq("community_access_code", code)
         .limit(1)
         .execute()
@@ -421,9 +684,20 @@ def redeem_code(
         # Code already bound to a different account.
         raise ValueError("already_redeemed")
 
-    community_id = ensure_launch_community()
-    if not community_id:
+    community = ensure_launch_community()
+    if not community:
         raise ValueError("community_unavailable")
+    community_id = community["community_id"]
+    owner_coach_id = community.get("owner_coach_id")
+
+    # Pro lives on the coaching entitlement, so grant that first — it's the whole
+    # point of redeeming. Community membership is the social layer on top.
+    _ensure_launch_entitlement(
+        profile_id=profile_id,
+        coach_id=owner_coach_id,
+        lead=lead,
+        email=email,
+    )
 
     # Dedup membership by profile_id (members table has no unique on profile_id).
     existing_member = (
@@ -461,4 +735,5 @@ def redeem_code(
         "ok": True,
         "community_id": community_id,
         "community_name": LAUNCH_COMMUNITY_NAME,
+        "coach": _coach_public(owner_coach_id),
     }

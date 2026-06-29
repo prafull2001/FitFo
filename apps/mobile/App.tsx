@@ -131,6 +131,7 @@ import {
   createScheduledWorkout,
   createWorkoutPost,
   fetchCoachingClientMe,
+  redeemLaunchCommunityCode,
   scheduleCoachingProgramWeek,
   deleteAccount,
   deleteCompletedWorkout,
@@ -2420,7 +2421,25 @@ export default function App() {
       setIsClaimingCommunity(true);
       setCommunityJoinError(null);
       try {
-        const result = await claimCoaching(accessToken, code);
+        // A coach claim code links to a specific coach; a 2:1 launch access
+        // code (JN-XXXXXX from the launch receipt) is redeemed separately. Try
+        // the coach claim first, then fall back to the launch redeem so both
+        // kinds of code work in this one field.
+        let coachName: string | null = null;
+        try {
+          const result = await claimCoaching(accessToken, code);
+          coachName = result?.coach?.brand_name || result?.coach?.name || null;
+        } catch (claimError) {
+          if (!(claimError instanceof ApiError && claimError.status === 404)) {
+            throw claimError;
+          }
+          const launch = await redeemLaunchCommunityCode(accessToken, code);
+          coachName =
+            launch?.coach?.brand_name ||
+            launch?.coach?.name ||
+            launch?.community_name ||
+            null;
+        }
         posthog.capture("coaching_community_claimed", {
           user_id: currentUser?.id ?? null,
           source: "onboarding",
@@ -2433,10 +2452,7 @@ export default function App() {
         setPendingCommunityJoin(false);
         setCoachingSection("hub");
         setActiveTab("coaching");
-        setCoachProUnlock({
-          coachName:
-            result?.coach?.brand_name || result?.coach?.name || null,
-        });
+        setCoachProUnlock({ coachName });
       } catch (error) {
         setCommunityJoinError(
           error instanceof Error

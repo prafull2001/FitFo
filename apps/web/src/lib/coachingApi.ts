@@ -436,7 +436,10 @@ export async function launchClick(
 }
 
 /** Start the $100/mo launch subscription (charged now; saved card reused). */
-export async function startLaunchCheckout(token: string): Promise<{
+export async function startLaunchCheckout(
+  token: string,
+  name?: string,
+): Promise<{
   already_paid: boolean;
   has_card?: boolean;
   access_code?: string | null;
@@ -444,7 +447,10 @@ export async function startLaunchCheckout(token: string): Promise<{
   client_secret?: string;
   publishable_key?: string;
 }> {
-  return request("/2on1-launch/checkout", { method: "POST", body: { token } });
+  return request("/2on1-launch/checkout", {
+    method: "POST",
+    body: { token, name: name?.trim() || undefined },
+  });
 }
 
 /** Server-side fetch for the public sales page. Returns null on 404. */

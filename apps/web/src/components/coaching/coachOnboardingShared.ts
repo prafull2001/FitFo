@@ -194,7 +194,7 @@ export const CLIENT_RED_FLAGS = [
   "Under 18", "Contest prep", "Extreme weight loss request",
 ] as const;
 
-export const AUDIENCE_SIZES = ["Under 1k", "1k–10k", "10k–50k", "50k–250k", "250k+"] as const;
+export const AUDIENCE_SIZES = ["1k–10k", "10k–50k", "50k–250k", "250k+", "1M+"] as const;
 
 export const PRICING_MODELS = [
   { value: "free", label: "Free" },

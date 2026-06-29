@@ -276,6 +276,11 @@ class LaunchTokenRequest(BaseModel):
     token: str = Field(..., min_length=4, max_length=64)
 
 
+class LaunchCheckoutRequest(BaseModel):
+    token: str = Field(..., min_length=4, max_length=64)
+    name: Optional[str] = Field(default=None, max_length=200)
+
+
 class LaunchClickRequest(BaseModel):
     token: str = Field(..., min_length=4, max_length=64)
     store: str = Field(..., pattern="^(ios|android)$")
@@ -326,10 +331,12 @@ def launch_click(body: LaunchClickRequest) -> JSONResponse:
 
 
 @router.post("/2on1-launch/checkout")
-def launch_checkout(body: LaunchTokenRequest) -> JSONResponse:
+def launch_checkout(body: LaunchCheckoutRequest) -> JSONResponse:
     """Start the $100/mo launch subscription (charged now; saved card reused)."""
     try:
-        result = coaching_public.start_2on1_launch_checkout(token=body.token)
+        result = coaching_public.start_2on1_launch_checkout(
+            token=body.token, name=body.name
+        )
     except ValueError as exc:
         code = str(exc)
         status = 404 if code == "invalid_token" else 400
@@ -360,6 +367,29 @@ def launch_redeem(
     except Exception:
         _LOG.exception("2on1-launch redeem failed")
         return JSONResponse({"error": "redeem_failed"}, status_code=500)
+    return JSONResponse(result, status_code=200)
+
+
+@router.get("/2on1-launch/preview")
+def launch_preview(
+    code: str = Query(..., min_length=3, max_length=40),
+    profile_id: str = Depends(require_profile_id),
+) -> JSONResponse:
+    """Resolve a launch community access code to the coach/community it unlocks,
+    WITHOUT redeeming it — so onboarding can confirm who the user is joining."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.preview_code(code=code, profile_id=profile_id)
+    except ValueError as exc:
+        code_err = str(exc)
+        status = 409 if code_err == "already_redeemed" else 404
+        return JSONResponse({"error": code_err}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        _LOG.exception("2on1-launch preview failed")
+        return JSONResponse({"error": "preview_failed"}, status_code=500)
     return JSONResponse(result, status_code=200)
 
 

@@ -11,7 +11,12 @@ import {
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { getCoachClaimPreview, type CoachClaimPreview } from "../lib/api";
+import {
+  ApiError,
+  getCoachClaimPreview,
+  previewLaunchCommunityCode,
+  type CoachClaimPreview,
+} from "../lib/api";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface JoinCommunityScreenProps {
@@ -37,6 +42,59 @@ function normalizeCode(value: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
     .slice(0, 16);
+}
+
+const isNotFound = (e: unknown): boolean =>
+  (e instanceof ApiError && e.status === 404) ||
+  (e instanceof Error && e.message.includes("invalid_code"));
+
+const isAlreadyClaimed = (e: unknown): boolean =>
+  e instanceof ApiError && e.status === 409;
+
+/**
+ * Resolve a code to a preview state. Tries a coach claim code first, then falls
+ * back to a 2:1 launch community access code (e.g. "JN-XXXXXX") so launch
+ * buyers can redeem the code from their receipt in this same field.
+ */
+async function resolvePreview(
+  accessToken: string,
+  code: string,
+): Promise<PreviewState> {
+  try {
+    const res = await getCoachClaimPreview(accessToken, code);
+    if (res.already_claimed_by_me) {
+      return { status: "claimed" };
+    }
+    if (res.coach) {
+      return { status: "found", coach: res.coach };
+    }
+    // Not a coach claim code — fall through to the launch community lookup.
+  } catch (e) {
+    if (!isNotFound(e)) {
+      return { status: "error" };
+    }
+  }
+
+  try {
+    const launch = await previewLaunchCommunityCode(accessToken, code);
+    if (launch.already_claimed_by_me) {
+      return { status: "claimed" };
+    }
+    const coach = launch.coach ?? {
+      id: "launch-community",
+      name: launch.community_name,
+      handle: null,
+      brand_name: launch.community_name,
+      photo_url: null,
+      bio: null,
+    };
+    return { status: "found", coach };
+  } catch (e) {
+    if (isAlreadyClaimed(e)) {
+      return { status: "claimed" };
+    }
+    return isNotFound(e) ? { status: "notfound" } : { status: "error" };
+  }
 }
 
 export function JoinCommunityScreen({
@@ -68,31 +126,11 @@ export function JoinCommunityScreen({
     setPreview({ status: "checking" });
     let cancelled = false;
     debounceRef.current = setTimeout(() => {
-      getCoachClaimPreview(accessToken, cleanCode)
-        .then((res) => {
-          if (cancelled) {
-            return;
-          }
-          if (res.already_claimed_by_me) {
-            setPreview({ status: "claimed" });
-          } else if (res.coach) {
-            setPreview({ status: "found", coach: res.coach });
-          } else {
-            setPreview({ status: "notfound" });
-          }
-        })
-        .catch((e: unknown) => {
-          if (cancelled) {
-            return;
-          }
-          // 404 = invalid code; anything else = transient lookup error.
-          const message = e instanceof Error ? e.message : "";
-          setPreview(
-            message.includes("invalid_code") || message.includes("404")
-              ? { status: "notfound" }
-              : { status: "error" },
-          );
-        });
+      void resolvePreview(accessToken, cleanCode).then((next) => {
+        if (!cancelled) {
+          setPreview(next);
+        }
+      });
     }, 350);
     return () => {
       cancelled = true;

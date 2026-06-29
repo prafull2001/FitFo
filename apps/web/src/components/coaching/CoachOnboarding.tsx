@@ -14,7 +14,9 @@ import {
   uploadCoachAvatar,
   type CoachProfile,
 } from "@/lib/coachingApi";
-import { SITE_URL } from "@/lib/siteUrls";
+import Image from "next/image";
+
+import { SITE_LOGO_SRC, SITE_URL } from "@/lib/siteUrls";
 
 import {
   AUDIENCE_SIZES,
@@ -424,10 +426,14 @@ export function CoachOnboarding({
       {/* -- Top bar ---------------------------------------------------------- */}
       <div className="flex h-[58px] shrink-0 items-center justify-between border-b border-white/[0.07] bg-[rgba(8,8,10,.6)] px-[22px] backdrop-blur-md">
         <div className="flex items-center gap-[11px]">
-          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden>
-            <path d="M5 21 L13 13 L18 18 L27 8" stroke="#FF6A2C" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M21 8 L27 8 L27 14" stroke="#FF6A2C" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <Image
+            src={SITE_LOGO_SRC}
+            alt=""
+            width={26}
+            height={26}
+            className="h-[26px] w-[26px] object-contain"
+            priority
+          />
           <span className="text-[15px] font-extrabold tracking-[-0.2px]">FitFo</span>
           <span className="text-[#3f3f46]">/</span>
           <span className="text-[13.5px] font-medium text-text-muted">Coach setup</span>

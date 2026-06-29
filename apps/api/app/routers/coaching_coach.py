@@ -769,6 +769,41 @@ def upsert_my_duo(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save duo: {exc}") from exc
+
+    # An *equal* duo runs as a single shared in-app community: ensure one
+    # community exists with both coaches in it. Best-effort — never block the
+    # save if community setup hiccups.
+    if config["enabled"] and layout == "equal":
+        try:
+            partner_ids = [
+                c.coachId
+                for c in body.coaches
+                if c.coachId and c.coachId != coach["id"]
+            ]
+            if partner_ids:
+                firsts = [
+                    (c.name or "").strip().split()[0]
+                    for c in body.coaches
+                    if (c.name or "").strip()
+                ]
+                if config.get("name"):
+                    shared_name = config["name"]
+                elif len(firsts) <= 2:
+                    shared_name = " & ".join(firsts)
+                else:
+                    shared_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+                owner_name = coach.get("brand_name") or coach.get("name")
+                from app.services import coaching_community
+
+                coaching_community.ensure_shared_duo_community(
+                    coach["id"],
+                    partner_ids,
+                    name=shared_name,
+                    owner_name=owner_name,
+                )
+        except Exception:  # noqa: BLE001 — community setup must not break the save
+            _LOG.exception("shared duo community setup failed for coach=%s", coach["id"])
+
     return {"duo": config}
 
 

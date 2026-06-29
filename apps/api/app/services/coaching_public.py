@@ -1065,7 +1065,9 @@ def start_2on1_presale_checkout(
     }
 
 
-def start_2on1_launch_checkout(*, token: str) -> Dict[str, Any]:
+def start_2on1_launch_checkout(
+    *, token: str, name: Optional[str] = None
+) -> Dict[str, Any]:
     """Launch-day checkout: start the $100/mo subscription, charged immediately.
 
     Identified by the lead's launch token (from fitfo.app/launch?u=TOKEN). Reuses
@@ -1073,6 +1075,10 @@ def start_2on1_launch_checkout(*, token: str) -> Dict[str, Any]:
     returning lead confirms in one tap; otherwise they enter a card and are
     charged now. Payment is finalized in the Stripe webhook (``2on1_launch``),
     which stamps the lead paid and mints the community access code.
+
+    ``name`` is the name confirmed/entered on the launch page; it's persisted on
+    the lead (backfilling a blank) so we know who paid and can personalize the
+    receipt email + access-code records.
     """
     from app.services import coaching_2on1_launch as launch
     from app.services import stripe_billing
@@ -1080,6 +1086,21 @@ def start_2on1_launch_checkout(*, token: str) -> Dict[str, Any]:
     lead = launch.get_lead_by_token(token)
     if not lead:
         raise ValueError("invalid_token")
+
+    # Confirm/backfill the buyer's name before charging so the lead row, receipt
+    # email, and admin funnel all reflect who actually paid.
+    clean_name = (name or "").strip()
+    if clean_name and clean_name != (lead.get("name") or "").strip():
+        try:
+            get_coaching_supabase().table("coaching_2on1_presale_leads").update(
+                {"name": clean_name}
+            ).eq("id", lead["id"]).execute()
+            lead = {**lead, "name": clean_name}
+        except Exception:
+            _LOG.warning(
+                "2on1-launch: name backfill failed lead=%s", lead.get("id"),
+                exc_info=True,
+            )
 
     if lead.get("launch_paid_at"):
         return {
@@ -1149,7 +1170,17 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
         _LOG.warning("2on1-launch: missing phone in session %s", session.get("id"))
         return
     subscription_id = session.get("subscription")
-    launch.record_launch_paid(phone=phone, subscription_id=subscription_id)
+    # Prefer the email Stripe collected at checkout (text-in leads often have no
+    # email on file yet) so we can email them the access code.
+    raw_email = (
+        (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+        or metadata.get("buyer_email")
+    )
+    email = str(raw_email).strip().lower() if raw_email else None
+    launch.record_launch_paid(
+        phone=phone, subscription_id=subscription_id, email=email
+    )
 
 
 def _maybe_send_2on1_presale_confirmation_email(

@@ -1522,6 +1522,52 @@ export async function getCoachClaimPreview(
   );
 }
 
+export interface LaunchCommunityPreview {
+  coach: CoachClaimPreview["coach"];
+  community_name: string;
+  already_claimed_by_me: boolean;
+}
+
+/**
+ * Preview a 2:1 launch community access code (e.g. "JN-XXXXXX"). This is the
+ * code a launch buyer receives by email/text after starting the $100/mo
+ * subscription — distinct from a coach's own claim code. Lets onboarding show
+ * the community before redeeming. Throws ApiError(404) for an unknown code and
+ * ApiError(409) when it was already redeemed by another account.
+ */
+export async function previewLaunchCommunityCode(
+  accessToken: string,
+  code: string,
+): Promise<LaunchCommunityPreview> {
+  return request<LaunchCommunityPreview>(
+    `/coaching/2on1-launch/preview?code=${encodeURIComponent(code)}`,
+    { accessToken },
+  );
+}
+
+export interface LaunchCommunityRedeemResult {
+  ok: boolean;
+  community_id?: string;
+  community_name?: string;
+  coach?: { name?: string; brand_name?: string } | null;
+}
+
+/**
+ * Redeem a 2:1 launch community access code: grants the Pro-bearing coaching
+ * entitlement and joins the Jacob & Nuno community. Used as the fallback when a
+ * code isn't a coach claim code.
+ */
+export async function redeemLaunchCommunityCode(
+  accessToken: string,
+  code: string,
+): Promise<LaunchCommunityRedeemResult> {
+  return request<LaunchCommunityRedeemResult>("/coaching/2on1-launch/redeem", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ code }),
+  });
+}
+
 // ─── Coach Hub (member-only, entitlement-gated) ─────────────────────────────
 
 export type CoachingLiveStatus = "none" | "scheduled" | "live" | "replay" | "ended";

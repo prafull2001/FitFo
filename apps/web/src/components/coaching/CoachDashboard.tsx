@@ -29,6 +29,7 @@ import {
 
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
+import { CoachCommunityDuoPanel } from "./CoachCommunityDuoPanel";
 
 import {
   CoachingApiError,
@@ -600,6 +601,15 @@ export function CoachDashboard() {
                         : prev,
                     )
                   }
+                />
+                <CoachCommunityDuoPanel
+                  coach={{
+                    id: overview.coach.id as string,
+                    name: (overview.coach.name as string) ?? null,
+                    brand_name: (overview.coach.brand_name as string) ?? null,
+                    handle: (overview.coach.handle as string) ?? null,
+                    photo_url: (overview.coach.photo_url as string) ?? null,
+                  }}
                 />
               </div>
             )}
@@ -2568,12 +2578,6 @@ function CoachSettingsPanel({
               <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
               <p className="mt-1 text-sm text-text-muted">
                 This is how you show up to clients in the app.
-                {creator ? (
-                  <span className="mt-1 block text-text-secondary">
-                    Name and handle may start from your FitFo creator profile (@
-                    {creator.handle ?? "creator"}). Write your own bio for coaching clients.
-                  </span>
-                ) : null}
               </p>
 
               <div className="relative mt-5 w-fit">

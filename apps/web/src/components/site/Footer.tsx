@@ -49,6 +49,9 @@ export function Footer() {
               links={[
                 { label: "Privacy", href: "/privacy" },
                 { label: "Terms", href: "/terms" },
+                { label: "Community Rules", href: "/community-rules" },
+                { label: "Refunds", href: "/refund-policy" },
+                { label: "Coaching Disclaimer", href: "/coaching-disclaimer" },
               ]}
             />
           </div>

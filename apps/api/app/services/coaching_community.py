@@ -205,3 +205,55 @@ def ensure_default_community(
     except Exception as exc:  # noqa: BLE001 — never block the caller
         _LOG.exception("ensure_default_community failed coach=%s: %s", coach_id, exc)
         return None
+
+
+def ensure_shared_duo_community(
+    owner_id: str,
+    partner_ids: List[str],
+    *,
+    name: Optional[str] = None,
+    owner_name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """For an *equal* storefront duo, ensure a SINGLE community shared by everyone.
+
+    The owner's default community is reused as the shared one; every partner coach
+    is added as a co-coach member, so both sides land in the same community with
+    the same members. Idempotent and never raises — duo setup must not block
+    saving the storefront config.
+
+    Returns the shared community row (with ``channels``), or None when the DB
+    isn't configured.
+    """
+    try:
+        community = ensure_default_community(
+            owner_id, coach_name=owner_name, access_source="duo"
+        )
+        if not community:
+            return None
+
+        community_id = str(community["id"])
+        supa = get_coaching_supabase()
+
+        # Keep the shared community's name in sync with the combined duo name.
+        clean_name = (name or "").strip()
+        if clean_name and (community.get("name") or "") != clean_name[:120]:
+            try:
+                supa.table("coaching_communities").update(
+                    {"name": clean_name[:120], "updated_at": _now()}
+                ).eq("id", community_id).execute()
+                community["name"] = clean_name[:120]
+            except Exception as exc:  # noqa: BLE001 — rename race is non-fatal
+                _LOG.warning(
+                    "duo community rename race community=%s: %s", community_id, exc
+                )
+
+        for pid in partner_ids:
+            if pid and pid != owner_id:
+                add_member(community_id, coach_id=pid, role="coach", status="active")
+
+        return community
+    except Exception as exc:  # noqa: BLE001 — never block the caller
+        _LOG.exception(
+            "ensure_shared_duo_community failed owner=%s: %s", owner_id, exc
+        )
+        return None

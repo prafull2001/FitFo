@@ -57,18 +57,35 @@ def _setup_link() -> str:
     return _env("SENDBLUE_SETUP_LINK", "https://www.fitfo.app/coaching/jacob-and-nuno")
 
 
-def _autoreply_text(name: Optional[str]) -> str:
+def _launch_link_for(from_number: str) -> str:
+    """Per-lead tracked launch link (fitfo.app/launch?u=HASH).
+
+    Mints/fetches the lead's launch token so the text drops them on their own
+    pay-first launch page (and stamps the open/click/paid funnel). Falls back to
+    the static setup link if we can't resolve a personal link.
+    """
+    try:
+        from app.services import coaching_2on1_launch as launch
+
+        info = launch.get_or_create_link_by_phone(from_number)
+        link = (info or {}).get("link")
+        if link:
+            return str(link)
+    except Exception:
+        _LOG.warning("sendblue_webhook: launch link resolve failed", exc_info=True)
+    return _setup_link()
+
+
+def _autoreply_text(name: Optional[str], link: str) -> str:
     first = ((name or "").strip().split(" ") or [""])[0].strip()
     hi = f"You're in{', ' + first if first else ''}! "
     template = _env("SENDBLUE_AUTOREPLY", "")
     if template:
         # Allow {name} / {link} placeholders in a custom env-configured reply.
-        return template.replace("{name}", first or "there").replace(
-            "{link}", _setup_link()
-        )
+        return template.replace("{name}", first or "there").replace("{link}", link)
     return (
-        f"{hi}Here's your setup link to lock your spot for the launch: "
-        f"{_setup_link()} "
+        f"{hi}Here's your link to lock your spot for the launch: "
+        f"{link} "
         "Reply here if you have any questions and we'll get you sorted."
     )
 
@@ -127,7 +144,7 @@ async def sendblue_webhook(request: Request) -> dict[str, bool]:
     if should_reply and sendblue.configured():
         sent = sendblue.send_message(
             to=from_number,
-            content=_autoreply_text(result.name),
+            content=_autoreply_text(result.name, _launch_link_for(from_number)),
         )
         if sent:
             for lead_id in result.lead_ids:

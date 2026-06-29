@@ -25,12 +25,22 @@ export function LaunchFlow() {
 
   const [state, setState] = useState<LaunchState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [androidNoted, setAndroidNoted] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [nameInput, setNameInput] = useState("");
+  const nameInitedRef = useRef(false);
   const pollRef = useRef<number | null>(null);
+
+  // Seed the name field from the lead we already have on file (so they confirm
+  // it's them); leave it editable and require it before they can pay.
+  useEffect(() => {
+    if (state && !nameInitedRef.current) {
+      nameInitedRef.current = true;
+      setNameInput((state.name || "").trim());
+    }
+  }, [state]);
 
   // Stamp "opened" + load funnel state. When the buyer returns from Stripe
   // (?paid=1) the webhook may lag, so poll until the access code lands.
@@ -76,24 +86,17 @@ export function LaunchFlow() {
     };
   }, [token, returnedFromPay]);
 
-  const onStoreClick = useCallback(
-    (store: "ios" | "android") => {
-      if (token) void launchClick(token, store).catch(() => {});
-      if (store === "ios") {
-        window.location.href = OPEN_APP_WEB_PATH;
-      } else {
-        setAndroidNoted(true);
-      }
-    },
-    [token],
-  );
-
   const onStartPay = useCallback(async () => {
     if (!token || payBusy) return;
+    const cleanName = nameInput.trim();
+    if (!cleanName) {
+      setPayError("Add your name so we know who's joining.");
+      return;
+    }
     setPayBusy(true);
     setPayError(null);
     try {
-      const res = await startLaunchCheckout(token);
+      const res = await startLaunchCheckout(token, cleanName);
       if (res.already_paid) {
         setState((s) =>
           s ? { ...s, paid: true, access_code: res.access_code ?? s.access_code } : s,
@@ -114,9 +117,10 @@ export function LaunchFlow() {
     } finally {
       setPayBusy(false);
     }
-  }, [token, payBusy]);
+  }, [token, payBusy, nameInput]);
 
-  const firstName = (state?.name || "").trim().split(" ")[0] || "";
+  const firstName =
+    (nameInput || state?.name || "").trim().split(" ")[0] || "";
   const paid = Boolean(state?.paid || state?.access_code);
 
   return (
@@ -167,7 +171,11 @@ export function LaunchFlow() {
             <Loader2 className="animate-spin" size={22} />
           </div>
         ) : paid ? (
-          <AccessCodeView code={state.access_code} firstName={firstName} />
+          <AccessCodeView
+            code={state.access_code}
+            firstName={firstName}
+            token={token}
+          />
         ) : (
           <>
             <header className="mt-10 text-center">
@@ -185,47 +193,18 @@ export function LaunchFlow() {
                 {firstName ? `You're in, ${firstName}.` : "You're in."}
               </h1>
               <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-                Two steps to start training with{" "}
-                <strong className="text-[#e7e5e4]">Jacob &amp; Nuno</strong>: get the
-                app, then lock your spot.
+                Lock your founding spot with{" "}
+                <strong className="text-[#e7e5e4]">Jacob &amp; Nuno</strong>. Pay
+                now and we&apos;ll send your access code to get into the app.
               </p>
             </header>
 
             <StepCard
               n={1}
-              title="Get the FitFo app"
-              body="You'll do your coaching, programming, and community here."
-            >
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => onStoreClick("ios")}
-                  className="flex h-12 items-center justify-center rounded-xl bg-white px-4 text-[14px] font-semibold text-black transition hover:opacity-90"
-                >
-                  Download on iOS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onStoreClick("android")}
-                  className="flex h-12 items-center justify-center rounded-xl border border-white/12 bg-white/4 px-4 text-[14px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.07]"
-                >
-                  Android
-                </button>
-              </div>
-              {androidNoted ? (
-                <p className="mt-2.5 text-[13px] text-[#ff8a4c]">
-                  Android is coming soon — we&apos;ve noted your interest and
-                  we&apos;ll text you the moment it&apos;s ready.
-                </p>
-              ) : null}
-            </StepCard>
-
-            <StepCard
-              n={2}
               title="Start coaching — $100/mo"
               body={
                 state.has_card
-                  ? "Your card is already on file — confirm to start."
+                  ? "Your card is already on file — confirm to start. Cancel anytime."
                   : "Add your card to start. Cancel anytime."
               }
             >
@@ -239,11 +218,44 @@ export function LaunchFlow() {
                 </div>
               ) : (
                 <>
+                  <label
+                    htmlFor="launch-name"
+                    className="block text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a1a1aa]"
+                  >
+                    Your name
+                  </label>
+                  <input
+                    id="launch-name"
+                    type="text"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    placeholder="First and last name"
+                    autoComplete="name"
+                    className="mt-2 h-12 w-full rounded-xl border border-white/12 bg-white/4 px-4 text-[15px] text-[#f5f5f4] outline-none transition focus:border-primary/50"
+                  />
+
+                  <div className="mt-3 flex items-center gap-2 text-[13px]">
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                        state.has_card
+                          ? "bg-primary/20 text-[#ff8a4c]"
+                          : "bg-white/8 text-[#a1a1aa]"
+                      }`}
+                    >
+                      {state.has_card ? "✓" : "+"}
+                    </span>
+                    <span className="text-[#a1a1aa]">
+                      {state.has_card
+                        ? "Card on file from your reservation — you haven't been charged yet."
+                        : "No card on file yet — you'll add one to pay."}
+                    </span>
+                  </div>
+
                   <button
                     type="button"
                     onClick={onStartPay}
-                    disabled={payBusy}
-                    className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-[16px] font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-60"
+                    disabled={payBusy || !nameInput.trim()}
+                    className="mt-4 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-[16px] font-bold text-white transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
                     style={{
                       background: "#ff5a14",
                       boxShadow: "0 14px 40px -14px rgba(255,90,20,.85)",
@@ -252,9 +264,9 @@ export function LaunchFlow() {
                     {payBusy ? (
                       <Loader2 className="animate-spin" size={18} />
                     ) : state.has_card ? (
-                      "Confirm & start — $100/mo"
+                      "Confirm & pay — $100/mo"
                     ) : (
-                      "Start — $100/mo"
+                      "Pay — $100/mo"
                     )}
                   </button>
                   {payError ? (
@@ -263,10 +275,34 @@ export function LaunchFlow() {
                 </>
               )}
             </StepCard>
+
+            <p className="mt-5 text-center text-[13px] leading-relaxed text-[#71717a]">
+              After payment we&apos;ll email your access code, then it&apos;s two
+              steps: get the FitFo app, make an account, and enter your code to
+              join the community.
+            </p>
+
+            <SupportNote />
           </>
         )}
       </div>
     </div>
+  );
+}
+
+function SupportNote() {
+  return (
+    <p className="mx-auto mt-6 max-w-[420px] text-center text-[12.5px] leading-relaxed text-[#71717a]">
+      Something off with your payment — like you put a card down and got charged
+      by mistake? Email{" "}
+      <a
+        href="mailto:support@fitfo.app"
+        className="font-semibold text-[#ff8a4c] underline-offset-2 hover:underline"
+      >
+        support@fitfo.app
+      </a>{" "}
+      and we&apos;ll fix it. We respond within the hour.
+    </p>
   );
 }
 
@@ -303,10 +339,26 @@ function StepCard({
 function AccessCodeView({
   code,
   firstName,
+  token,
 }: {
   code: string | null;
   firstName: string;
+  token: string;
 }) {
+  const [androidNoted, setAndroidNoted] = useState(false);
+
+  const onStoreClick = useCallback(
+    (store: "ios" | "android") => {
+      if (token) void launchClick(token, store).catch(() => {});
+      if (store === "ios") {
+        window.location.href = OPEN_APP_WEB_PATH;
+      } else {
+        setAndroidNoted(true);
+      }
+    },
+    [token],
+  );
+
   return (
     <div className="mt-12 text-center">
       <div className="relative mb-5 inline-flex">
@@ -331,8 +383,9 @@ function AccessCodeView({
         {firstName ? `You're in, ${firstName}!` : "You're in!"}
       </h1>
       <p className="mx-auto mt-3 max-w-[400px] text-[15px] leading-relaxed text-[#a1a1aa]">
-        Here&apos;s your access code for the Jacob &amp; Nuno community. Open the
-        FitFo app, then enter it to join.
+        Payment confirmed — we also emailed you this access code. Get the FitFo
+        app, make an account, then enter the code to join the{" "}
+        <strong className="text-[#e7e5e4]">Jacob &amp; Nuno</strong> community.
       </p>
 
       {code ? (
@@ -356,16 +409,35 @@ function AccessCodeView({
         </div>
       )}
 
-      <a
-        href={OPEN_APP_WEB_PATH}
-        className="mx-auto mt-7 flex h-[52px] w-full max-w-[320px] items-center justify-center rounded-2xl text-[16px] font-bold text-white transition hover:-translate-y-0.5"
-        style={{
-          background: "#ff5a14",
-          boxShadow: "0 14px 40px -14px rgba(255,90,20,.85)",
-        }}
-      >
-        Open the FitFo app
-      </a>
+      <div className="mx-auto mt-7 w-full max-w-[360px] text-left">
+        <p className="text-center text-[12px] font-bold uppercase tracking-[0.16em] text-[#71717a]">
+          Get the app
+        </p>
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => onStoreClick("ios")}
+            className="flex h-12 items-center justify-center rounded-xl bg-white px-4 text-[14px] font-semibold text-black transition hover:opacity-90"
+          >
+            Download on iOS
+          </button>
+          <button
+            type="button"
+            onClick={() => onStoreClick("android")}
+            className="flex h-12 items-center justify-center rounded-xl border border-white/12 bg-white/4 px-4 text-[14px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.07]"
+          >
+            Android
+          </button>
+        </div>
+        {androidNoted ? (
+          <p className="mt-2.5 text-center text-[13px] text-[#ff8a4c]">
+            Android is coming soon — we&apos;ve noted your interest and we&apos;ll
+            text you the moment it&apos;s ready.
+          </p>
+        ) : null}
+      </div>
+
+      <SupportNote />
     </div>
   );
 }
