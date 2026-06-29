@@ -9,6 +9,32 @@ const DEFAULT_MESSAGE =
 
 const MESSAGE_MAX = 1200;
 
+// Sendblue inbound line. Manual texts drive opt-in; once people text FITFO here,
+// Sendblue (inbound-first) handles setup/support without burning outbound limits.
+const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
+const SENDBLUE_NUMBER_E164 = "+18458665930";
+
+/** Personalized opt-in text we drop into Messages for a single lead. */
+function optInMessage(name: string | null): string {
+  const first = ((name || "").trim().split(/\s+/)[0] || "").trim();
+  const hi = first ? `Hey ${first}` : "Hey";
+  return (
+    `${hi} — Arjun from FitFo. You reserved a spot for the Jacob/Nuno launch. ` +
+    `We're setting up the first group now. Text FITFO to ${SENDBLUE_NUMBER_DISPLAY} ` +
+    `and we'll get you in.`
+  );
+}
+
+/**
+ * Build an `sms:` link that opens Messages addressed to the lead with the
+ * opt-in body prefilled. The `?&body=` form works on both macOS and iOS.
+ */
+function smsHref(phone: string | null, name: string | null): string | null {
+  const to = (phone || "").replace(/[^\d+]/g, "");
+  if (to.replace(/\D/g, "").length < 7) return null;
+  return `sms:${to}?&body=${encodeURIComponent(optInMessage(name))}`;
+}
+
 interface PresaleLead {
   id: string;
   name: string | null;
@@ -389,6 +415,7 @@ function PresaleLeadsTable({
                 <th className="px-4 py-2.5 font-semibold">Joined</th>
                 <th className="px-4 py-2.5 font-semibold">Source</th>
                 <th className="px-4 py-2.5 font-semibold">Status</th>
+                <th className="px-4 py-2.5 font-semibold">Opt-in text</th>
               </tr>
             </thead>
             <tbody>
@@ -422,6 +449,9 @@ function PresaleLeadsTable({
                       </span>
                     )}
                   </td>
+                  <td className="px-4 py-2.5">
+                    <TextLeadButton phone={lead.phone} name={lead.name} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -429,6 +459,28 @@ function PresaleLeadsTable({
         </div>
       )}
     </div>
+  );
+}
+
+function TextLeadButton({
+  phone,
+  name,
+}: {
+  phone: string | null;
+  name: string | null;
+}) {
+  const href = smsHref(phone, name);
+  if (!href) {
+    return <span className="text-xs text-text-muted">No phone</span>;
+  }
+  return (
+    <a
+      href={href}
+      className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+      title={`Open Messages to ${name?.trim() || phone} with the opt-in text prefilled`}
+    >
+      Text {name?.trim()?.split(/\s+/)[0] || "lead"}
+    </a>
   );
 }
 
