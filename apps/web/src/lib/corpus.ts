@@ -220,17 +220,26 @@ export async function listCoachCreators(): Promise<{ items: CoachCreator[] }> {
 export async function ingestCreatorById(
   creatorId: string,
   args: {
+    platform?: "tiktok" | "instagram";
     tiktok_handle?: string;
+    instagram_handle?: string;
     results_per_page?: number;
     run_full_pipeline?: boolean;
   } = {},
 ): Promise<IngestCreatorResponse> {
+  const platform = args.platform ?? "tiktok";
   return request<IngestCreatorResponse>(
     `/admin/corpus/creators/${creatorId}/ingest`,
     {
       method: "POST",
       body: JSON.stringify({
-        tiktok_handle: args.tiktok_handle?.trim() || undefined,
+        platform,
+        tiktok_handle:
+          platform === "tiktok" ? args.tiktok_handle?.trim() || undefined : undefined,
+        instagram_handle:
+          platform === "instagram"
+            ? args.instagram_handle?.trim() || undefined
+            : undefined,
         results_per_page: args.results_per_page ?? 100,
         run_full_pipeline: args.run_full_pipeline ?? true,
       }),

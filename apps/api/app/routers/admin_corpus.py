@@ -45,6 +45,10 @@ class IngestCreatorRequest(BaseModel):
 
 
 class IngestByCreatorRequest(BaseModel):
+    platform: str = Field(
+        "tiktok",
+        description="Social platform to scrape for the corpus: tiktok or instagram.",
+    )
     tiktok_handle: Optional[str] = Field(
         None,
         max_length=256,
@@ -52,6 +56,14 @@ class IngestByCreatorRequest(BaseModel):
             "TikTok handle or profile URL to scrape. If set, it's persisted to "
             "the creator before ingest; if omitted, the creator's stored handle "
             "is used."
+        ),
+    )
+    instagram_handle: Optional[str] = Field(
+        None,
+        max_length=256,
+        description=(
+            "Instagram handle or profile URL to scrape. If set, it's persisted "
+            "before ingest; if omitted, the creator's stored handle is used."
         ),
     )
     results_per_page: int = Field(100, ge=1, le=1000)
@@ -222,10 +234,24 @@ async def ingest_creator_by_id(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    if body.instagram_handle and body.instagram_handle.strip():
+        try:
+            corpus_db.set_creator_instagram_handle(
+                creator_id, body.instagram_handle.strip()
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    platform = (body.platform or "tiktok").strip().lower()
+    if platform not in {"tiktok", "instagram"}:
+        raise HTTPException(status_code=400, detail="platform must be tiktok or instagram")
+
     try:
         if body.run_full_pipeline:
             result = await corpus_pipeline.run_full_pipeline_by_id(
-                creator_id, results_per_page=body.results_per_page
+                creator_id,
+                platform=platform,
+                results_per_page=body.results_per_page,
             )
             return IngestCreatorResponse(
                 creator_id=result.discover.creator_id,
@@ -239,7 +265,7 @@ async def ingest_creator_by_id(
             )
 
         discover = await corpus_pipeline.discover_creator_by_id(
-            creator_id, results_per_page=body.results_per_page
+            creator_id, platform=platform, results_per_page=body.results_per_page
         )
         return IngestCreatorResponse(
             creator_id=discover.creator_id,

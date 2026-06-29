@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from app.services import (
+    apify_instagram_profile,
     apify_tiktok_profile,
     chunking,
     corpus_db,
@@ -41,6 +42,7 @@ _log = logging.getLogger(__name__)
 
 
 PLATFORM = "tiktok"
+PLATFORM_INSTAGRAM = "instagram"
 
 
 @dataclass
@@ -104,6 +106,30 @@ def resolve_scrape_handle(creator: dict) -> str:
     return str(creator.get("handle") or "").lstrip("@").strip().lower()
 
 
+def resolve_instagram_scrape_handle(creator: dict) -> str:
+    """The Instagram username to crawl for this creator."""
+    links = creator.get("social_links")
+    if isinstance(links, dict):
+        instagram = str(links.get("instagram") or "").strip()
+        if instagram:
+            at_match = re.search(r"@([A-Za-z0-9._]+)", instagram)
+            if at_match:
+                return at_match.group(1).lower()
+            if "instagram.com" in instagram:
+                tail = instagram.rstrip("/").split("/")[-1].lstrip("@").strip()
+                if tail:
+                    return tail.lower()
+            else:
+                return instagram.lstrip("@").strip().lower()
+    return ""
+
+
+def resolve_scrape_handle_for_platform(creator: dict, platform: str) -> str:
+    if platform == PLATFORM_INSTAGRAM:
+        return resolve_instagram_scrape_handle(creator)
+    return resolve_scrape_handle(creator)
+
+
 async def discover_creator(
     handle: str,
     *,
@@ -135,22 +161,28 @@ async def discover_creator(
 async def discover_creator_by_id(
     creator_id: str,
     *,
+    platform: str = PLATFORM,
     results_per_page: int = 100,
 ) -> DiscoverResult:
     """
     Crawl a creator's profile and attach every source to an EXISTING
     ``creators`` row (resolved by id), so the corpus is always scoped to the
-    coach that creator is linked to. The TikTok username to crawl is read from
-    the row (`social_links.tiktok`, else `handle`) — never invented.
+    coach that creator is linked to. The scrape handle is read from the row
+    (`social_links`, else `handle`) — never invented.
     """
     creator = corpus_db.get_creator_by_id(str(creator_id))
     if not creator:
         raise ValueError(f"creator {creator_id} not found")
-    scrape_handle = resolve_scrape_handle(creator)
+    scrape_handle = resolve_scrape_handle_for_platform(creator, platform)
     if not scrape_handle:
+        label = "Instagram" if platform == PLATFORM_INSTAGRAM else "TikTok"
         raise ValueError(
-            f"creator {creator_id} has no TikTok handle to scrape "
-            "(set social_links.tiktok or the creator handle first)"
+            f"creator {creator_id} has no {label} handle to scrape "
+            f"(set social_links.{platform} or pass a handle first)"
+        )
+    if platform == PLATFORM_INSTAGRAM:
+        return await _discover_instagram_into_creator(
+            str(creator["id"]), scrape_handle, results_per_page=results_per_page
         )
     return await _discover_into_creator(
         str(creator["id"]), scrape_handle, results_per_page=results_per_page
@@ -225,6 +257,62 @@ async def _discover_into_creator(
     )
 
 
+async def _discover_instagram_into_creator(
+    creator_id: str,
+    scrape_handle: str,
+    *,
+    results_per_page: int = 100,
+) -> DiscoverResult:
+    """Crawl an Instagram profile and upsert reel/video sources under `creator_id`."""
+    items = await apify_instagram_profile.fetch_profile_posts(
+        scrape_handle, results_limit=results_per_page
+    )
+
+    discovered = len(items)
+    skipped_no_url = 0
+    new_sources = 0
+
+    for item in items:
+        if not apify_instagram_profile.is_video_post(item):
+            skipped_no_url += 1
+            continue
+        post_url = apify_instagram_profile.pick_post_url(item)
+        post_id = apify_instagram_profile.pick_post_id(item)
+        if not post_url or not post_id:
+            skipped_no_url += 1
+            continue
+        before = corpus_db.upsert_content_source(
+            creator_id=creator_id,
+            platform=PLATFORM_INSTAGRAM,
+            platform_video_id=post_id,
+            original_url=post_url,
+            caption=apify_instagram_profile.pick_caption(item),
+            apify_meta={
+                "owner": scrape_handle,
+                "postedAt": apify_instagram_profile.pick_posted_at(item),
+                "type": item.get("type") or item.get("productType"),
+            },
+        )
+        if before.get("processed_status") == "pending" and not before.get("transcript"):
+            if before.get("created_at") == before.get("updated_at"):
+                new_sources += 1
+
+    _log.info(
+        "[corpus] discover instagram creator=%s handle=%s discovered=%d new=%d skipped_no_url=%d",
+        creator_id,
+        scrape_handle,
+        discovered,
+        new_sources,
+        skipped_no_url,
+    )
+    return DiscoverResult(
+        creator_id=creator_id,
+        discovered=discovered,
+        new_sources=new_sources,
+        skipped_no_url=skipped_no_url,
+    )
+
+
 # ─── transcribe ─────────────────────────────────────────────────────────
 
 
@@ -249,10 +337,14 @@ async def transcribe_pending(
     async def _one(source: dict) -> None:
         source_id = source["id"]
         url = source["original_url"]
+        source_platform = str(source.get("platform") or PLATFORM)
         async with sem:
             corpus_db.update_content_source(source_id, processed_status="transcribing")
             try:
-                result = await transcribe_only.transcribe_tiktok_url(url)
+                if source_platform == PLATFORM_INSTAGRAM:
+                    result = await transcribe_only.transcribe_instagram_url(url)
+                else:
+                    result = await transcribe_only.transcribe_tiktok_url(url)
             except Exception as exc:  # noqa: BLE001
                 _log.warning("[corpus] transcribe failed source=%s: %s", source_id, exc)
                 corpus_db.update_content_source(
@@ -491,6 +583,7 @@ async def run_full_pipeline(
 async def run_full_pipeline_by_id(
     creator_id: str,
     *,
+    platform: str = PLATFORM,
     results_per_page: int = 100,
     transcribe_concurrency: int = 3,
 ) -> FullRunResult:
@@ -499,7 +592,9 @@ async def run_full_pipeline_by_id(
     chunk, and embedding inherits this `creator_id`, so retrieval and program
     generation can scope to exactly this coach.
     """
-    discover = await discover_creator_by_id(creator_id, results_per_page=results_per_page)
+    discover = await discover_creator_by_id(
+        creator_id, platform=platform, results_per_page=results_per_page
+    )
     return await _finish_pipeline(
         discover,
         results_per_page=results_per_page,

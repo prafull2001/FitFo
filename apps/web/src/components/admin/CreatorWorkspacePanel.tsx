@@ -13,28 +13,16 @@ import {
   Creator,
   LibraryApiError,
   deleteCreator,
-  enrichCreatorFitfo,
   fetchCreatorSocialProfile,
   updateCreator,
-  type FitfoEnrichCreatorType,
 } from "@/lib/library";
 import { ingestCreatorById, CorpusApiError } from "@/lib/corpus";
-import {
-  addPipelineSource,
-  PipelineApiError,
-  syncCreatorSource,
-  type PipelinePlatform,
-} from "@/lib/pipeline";
 
-const SCRAPE_PLATFORMS: { id: PipelinePlatform; label: string; hint: string }[] = [
-  { id: "tiktok", label: "TikTok", hint: "TikTok posts for the video pipeline" },
-  { id: "instagram", label: "Instagram", hint: "Instagram posts for the video pipeline" },
-];
+type CorpusPlatform = "tiktok" | "instagram";
 
-const FITFO_MODES: { id: FitfoEnrichCreatorType; label: string }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "type_a", label: "Type 1" },
-  { id: "type_b", label: "Type 2" },
+const CORPUS_PLATFORMS: { id: CorpusPlatform; label: string }[] = [
+  { id: "tiktok", label: "TikTok" },
+  { id: "instagram", label: "Instagram" },
 ];
 
 const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
@@ -63,73 +51,43 @@ function cleanHandle(value: string): string {
   return trimmed.replace(/^@+/, "").toLowerCase();
 }
 
-function readEnrichMode(creator: Creator): FitfoEnrichCreatorType {
-  const fitfo = creator.metadata?.fitfo;
-  if (fitfo && typeof fitfo === "object") {
-    const type = (fitfo as { creator_type?: string }).creator_type;
-    if (type === "type_a" || type === "type_b" || type === "hybrid") return type;
-  }
-  return "auto";
-}
-
 interface CreatorWorkspacePanelProps {
   creator: Creator;
-  scrapeTiktokHandle?: string;
-  scrapeInstagramHandle?: string;
   tiktokHandle?: string;
   instagramHandle?: string;
-  syncing?: boolean;
-  syncHint?: string | null;
   onUpdated?: () => void;
 }
 
 export function CreatorWorkspacePanel({
   creator,
-  scrapeTiktokHandle: scrapeTiktokHandleProp = "",
-  scrapeInstagramHandle: scrapeInstagramHandleProp = "",
   tiktokHandle: tiktokHandleProp = "",
   instagramHandle: instagramHandleProp = "",
-  syncing = false,
-  syncHint = null,
   onUpdated,
 }: CreatorWorkspacePanelProps) {
   const router = useRouter();
-  const [scrapePlatform, setScrapePlatform] = useState<PipelinePlatform>("tiktok");
-  const [scrapeHandles, setScrapeHandles] = useState<Record<PipelinePlatform, string>>({
-    tiktok: scrapeTiktokHandleProp,
-    instagram: scrapeInstagramHandleProp,
+  const [corpusPlatform, setCorpusPlatform] = useState<CorpusPlatform>("tiktok");
+  const [corpusHandles, setCorpusHandles] = useState<Record<CorpusPlatform, string>>({
+    tiktok: tiktokHandleProp,
+    instagram: instagramHandleProp,
   });
   const [tiktokHandle, setTiktokHandle] = useState(tiktokHandleProp);
   const [instagramHandle, setInstagramHandle] = useState(instagramHandleProp);
-  const [enrichMode, setEnrichMode] = useState<FitfoEnrichCreatorType>(() =>
-    readEnrichMode(creator),
-  );
 
-  const [busy, setBusy] = useState<
-    null | "scrape" | "tiktok" | "instagram" | "corpus" | "enrich" | "delete"
-  >(null);
+  const [busy, setBusy] = useState<null | "corpus" | "tiktok" | "instagram" | "delete">(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    setScrapeHandles({
-      tiktok: scrapeTiktokHandleProp || tiktokHandleProp,
-      instagram: scrapeInstagramHandleProp || instagramHandleProp,
+    setCorpusHandles({
+      tiktok: tiktokHandleProp,
+      instagram: instagramHandleProp,
     });
     setTiktokHandle(tiktokHandleProp);
     setInstagramHandle(instagramHandleProp);
-    setEnrichMode(readEnrichMode(creator));
-  }, [
-    scrapeTiktokHandleProp,
-    scrapeInstagramHandleProp,
-    tiktokHandleProp,
-    instagramHandleProp,
-    creator.id,
-    creator.metadata,
-  ]);
+  }, [tiktokHandleProp, instagramHandleProp, creator.id]);
 
-  const scrapeHandle = scrapeHandles[scrapePlatform];
-  const scrapeMeta = SCRAPE_PLATFORMS.find((p) => p.id === scrapePlatform)!;
+  const corpusHandle = corpusHandles[corpusPlatform];
+  const corpusMeta = CORPUS_PLATFORMS.find((p) => p.id === corpusPlatform)!;
 
   const corpus = creator.corpus_counts ?? {
     sources: 0,
@@ -139,7 +97,7 @@ export function CreatorWorkspacePanel({
   const corpusPending = Math.max(0, corpus.chunks - corpus.approved_chunks);
 
   const showError = (exc: unknown) => {
-    if (exc instanceof LibraryApiError || exc instanceof PipelineApiError || exc instanceof CorpusApiError) {
+    if (exc instanceof LibraryApiError || exc instanceof CorpusApiError) {
       setError(exc.message);
       return;
     }
@@ -158,6 +116,7 @@ export function CreatorWorkspacePanel({
     try {
       const links = { ...(creator.social_links ?? {}), tiktok: `https://www.tiktok.com/@${handle}` };
       await updateCreator(creator.id, { social_links: links });
+      setCorpusHandles((prev) => ({ ...prev, tiktok: handle }));
       setSuccess(`Saved TikTok @${handle}.`);
       onUpdated?.();
     } catch (exc) {
@@ -182,6 +141,7 @@ export function CreatorWorkspacePanel({
         instagram: `https://www.instagram.com/${handle}/`,
       };
       await updateCreator(creator.id, { social_links: links, platform: "instagram", handle });
+      setCorpusHandles((prev) => ({ ...prev, instagram: handle }));
       setSuccess(`Saved Instagram @${handle}.`);
       onUpdated?.();
     } catch (exc) {
@@ -220,33 +180,10 @@ export function CreatorWorkspacePanel({
     }
   };
 
-  const runScrape = async () => {
-    const handle = cleanHandle(scrapeHandle);
+  const runCorpusScrape = async () => {
+    const handle = cleanHandle(corpusHandle);
     if (!handle) {
-      setError("Enter a handle to scrape.");
-      return;
-    }
-    setBusy("scrape");
-    setError(null);
-    setSuccess(null);
-    try {
-      await addPipelineSource(creator.id, scrapePlatform, handle);
-      await syncCreatorSource(creator.id, scrapePlatform, "recent", 30);
-      setSuccess(
-        `Scraping ${scrapeMeta.label} @${handle} — refresh in a moment for new posts.`,
-      );
-      onUpdated?.();
-    } catch (exc) {
-      showError(exc);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const buildCorpus = async () => {
-    const handle = cleanHandle(scrapeHandles.tiktok || tiktokHandle);
-    if (!handle) {
-      setError("Set a TikTok scrape handle or profile handle first.");
+      setError(`Enter a ${corpusMeta.label} handle to scrape.`);
       return;
     }
     setBusy("corpus");
@@ -254,26 +191,15 @@ export function CreatorWorkspacePanel({
     setSuccess(null);
     try {
       await ingestCreatorById(creator.id, {
-        tiktok_handle: handle,
+        platform: corpusPlatform,
+        tiktok_handle: corpusPlatform === "tiktok" ? handle : undefined,
+        instagram_handle: corpusPlatform === "instagram" ? handle : undefined,
         results_per_page: 100,
         run_full_pipeline: true,
       });
-      setSuccess(`Corpus build started for @${handle}. Refresh in ~1 minute.`);
-      onUpdated?.();
-    } catch (exc) {
-      showError(exc);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const enrichFitfo = async () => {
-    setBusy("enrich");
-    setError(null);
-    setSuccess(null);
-    try {
-      await enrichCreatorFitfo(creator.id, { creatorType: enrichMode });
-      setSuccess("FitFo profile enrichment started.");
+      setSuccess(
+        `Corpus scrape started for ${corpusMeta.label} @${handle}. Refresh in ~1 minute.`,
+      );
       onUpdated?.();
     } catch (exc) {
       showError(exc);
@@ -301,7 +227,6 @@ export function CreatorWorkspacePanel({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <section className="rounded-2xl border border-border bg-surface p-5">
         <div className="flex flex-wrap items-start gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -338,69 +263,10 @@ export function CreatorWorkspacePanel({
           {success}
         </p>
       ) : null}
-      {syncing || syncHint ? (
-        <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary">
-          {syncHint ?? "Scraping posts…"}
-        </p>
-      ) : null}
 
-      {/* Handles + Corpus — side by side on wide screens */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
       <section className="rounded-2xl border border-border bg-surface p-5">
-        <h2 className="mb-4 text-sm font-semibold text-text-primary">Handles</h2>
+        <h2 className="mb-4 text-sm font-semibold text-text-primary">Profiles</h2>
         <div className="space-y-4">
-          <div className="grid gap-3 lg:grid-cols-[8rem_minmax(0,1fr)_auto] lg:items-center">
-            <div className="lg:pt-0.5">
-              <p className="text-sm font-medium text-text-primary">Scrape</p>
-              <p className="text-[11px] text-text-muted">{scrapeMeta.hint}</p>
-            </div>
-            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex shrink-0 rounded-lg border border-border bg-surface-muted p-0.5">
-                {SCRAPE_PLATFORMS.map((platform) => {
-                  const selected = scrapePlatform === platform.id;
-                  return (
-                    <button
-                      key={platform.id}
-                      type="button"
-                      onClick={() => setScrapePlatform(platform.id)}
-                      disabled={busy !== null}
-                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                        selected
-                          ? "bg-primary text-white shadow-sm"
-                          : "text-text-secondary hover:text-text-primary"
-                      }`}
-                    >
-                      {platform.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                className={`${inputClass} min-w-0 flex-1`}
-                value={scrapeHandle}
-                onChange={(e) =>
-                  setScrapeHandles((prev) => ({
-                    ...prev,
-                    [scrapePlatform]: e.target.value,
-                  }))
-                }
-                placeholder={
-                  scrapePlatform === "tiktok" ? "@jessefitness" : "@cristianlagerfit"
-                }
-                disabled={busy !== null}
-              />
-            </div>
-            <div className="flex lg:justify-end">
-              <button
-                type="button"
-                onClick={() => void runScrape()}
-                disabled={busy !== null || !scrapeHandle.trim()}
-                className="cta-lift w-full shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50 sm:w-auto"
-              >
-                {busy === "scrape" || syncing ? "Scraping…" : "Scrape"}
-              </button>
-            </div>
-          </div>
           <HandleRow
             label="TikTok"
             hint="Profile link shown on FitFo"
@@ -452,13 +318,12 @@ export function CreatorWorkspacePanel({
         </div>
       </section>
 
-      {/* Corpus — one block */}
-      <section className="rounded-2xl border border-border bg-surface p-5 xl:h-full">
+      <section className="rounded-2xl border border-border bg-surface p-5">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-text-primary">Corpus</h2>
             <p className="mt-1 text-sm text-text-secondary">
-              Knowledge base for programs and chat — transcribed TikTok content.
+              Knowledge base for programs and chat — transcribed TikTok and Instagram content.
             </p>
           </div>
           <Link
@@ -484,50 +349,53 @@ export function CreatorWorkspacePanel({
           ) : null}
         </div>
 
-        <div className="mb-4 flex flex-wrap gap-2">
-          {FITFO_MODES.map((mode) => (
+        <div className="grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
+          <div className="flex shrink-0 rounded-lg border border-border bg-surface-muted p-0.5">
+            {CORPUS_PLATFORMS.map((platform) => {
+              const selected = corpusPlatform === platform.id;
+              return (
+                <button
+                  key={platform.id}
+                  type="button"
+                  onClick={() => setCorpusPlatform(platform.id)}
+                  disabled={busy !== null}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                    selected
+                      ? "bg-primary text-white shadow-sm"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  {platform.label}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            className={`${inputClass} min-w-0 w-full`}
+            value={corpusHandle}
+            onChange={(e) =>
+              setCorpusHandles((prev) => ({
+                ...prev,
+                [corpusPlatform]: e.target.value,
+              }))
+            }
+            placeholder={
+              corpusPlatform === "tiktok" ? "@jessefitness" : "@cristianlagerfit"
+            }
+            disabled={busy !== null}
+          />
+          <div className="flex lg:justify-end">
             <button
-              key={mode.id}
               type="button"
-              onClick={() => setEnrichMode(mode.id)}
-              disabled={busy !== null}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                enrichMode === mode.id
-                  ? "border-sky-600/60 bg-sky-950/40 text-sky-200"
-                  : "border-border bg-surface-muted text-text-secondary"
-              }`}
+              onClick={() => void runCorpusScrape()}
+              disabled={busy !== null || !corpusHandle.trim()}
+              className="cta-lift w-full shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50 sm:w-auto"
             >
-              {mode.label}
+              {busy === "corpus" ? "Scraping…" : "Scrape"}
             </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void buildCorpus()}
-            disabled={busy !== null}
-            className="cta-lift rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50"
-          >
-            {busy === "corpus" ? "Building…" : "Build corpus"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void enrichFitfo()}
-            disabled={busy !== null}
-            className="rounded-lg border border-sky-700/50 bg-sky-950/30 px-4 py-2.5 text-sm font-medium text-sky-300 disabled:opacity-50"
-          >
-            {busy === "enrich" ? "Enriching…" : "Enrich profile"}
-          </button>
-          <Link
-            href={`/admin/library?creator_id=${creator.id}`}
-            className="rounded-lg px-4 py-2.5 text-sm text-text-secondary underline-offset-2 hover:text-text-primary hover:underline"
-          >
-            Workout library →
-          </Link>
+          </div>
         </div>
       </section>
-      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm">
         <Link href="/admin/creators" className="text-text-muted hover:text-text-primary">

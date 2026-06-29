@@ -20,7 +20,7 @@ from typing import Optional
 
 import httpx
 
-from app.services import apify_tiktok, whisper
+from app.services import apify_reel, apify_tiktok, whisper
 from app.services.ingestion_pipeline import (
     IngestionPipelineError,
     has_audio_stream,
@@ -82,6 +82,66 @@ async def transcribe_tiktok_url(source_url: str) -> TranscriptResult:
         raise TranscribeOnlyError(f"Apify resolve failed: {exc}") from exc
 
     with tempfile.TemporaryDirectory(prefix="corpus_tx_") as d:
+        tmp = Path(d)
+        video_path = tmp / "video.mp4"
+        audio_path = tmp / "audio.mp3"
+
+        try:
+            await _download_to_file(download_url, video_path)
+        except Exception as exc:
+            raise TranscribeOnlyError(f"Video download failed: {exc}") from exc
+
+        if not has_audio_stream(video_path):
+            return TranscriptResult(
+                text="",
+                language=None,
+                model=os.environ.get("OPENAI_TRANSCRIBE_MODEL")
+                or whisper.DEFAULT_MODEL,
+                audio_state="audio_missing",
+            )
+
+        try:
+            _extract_audio_ffmpeg(video_path, audio_path)
+        except IngestionPipelineError as exc:
+            _log.warning("ffmpeg audio extract failed for %s: %s", cleaned, exc)
+            return TranscriptResult(
+                text="",
+                language=None,
+                model=os.environ.get("OPENAI_TRANSCRIBE_MODEL")
+                or whisper.DEFAULT_MODEL,
+                audio_state="audio_extract_failed",
+            )
+
+        try:
+            result = await whisper.transcribe_file(audio_path)
+        except Exception as exc:
+            raise TranscribeOnlyError(f"Whisper transcription failed: {exc}") from exc
+
+        text = (result.get("text") or "").strip()
+        language = result.get("language")
+        model = result.get("model") or whisper.DEFAULT_MODEL
+
+        return TranscriptResult(
+            text=text,
+            language=language if isinstance(language, str) else None,
+            model=model,
+            audio_state="audio_present",
+        )
+
+
+async def transcribe_instagram_url(source_url: str) -> TranscriptResult:
+    """Resolve an Instagram reel URL via Apify and transcribe with Whisper."""
+    cleaned = (source_url or "").strip()
+    if not cleaned:
+        raise TranscribeOnlyError("Empty source URL")
+
+    try:
+        item = await apify_reel.fetch_reel(cleaned)
+        download_url = apify_reel.pick_video_url(item)
+    except Exception as exc:
+        raise TranscribeOnlyError(f"Apify resolve failed: {exc}") from exc
+
+    with tempfile.TemporaryDirectory(prefix="corpus_ig_tx_") as d:
         tmp = Path(d)
         video_path = tmp / "video.mp4"
         audio_path = tmp / "audio.mp3"

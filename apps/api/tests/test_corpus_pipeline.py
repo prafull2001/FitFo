@@ -129,6 +129,62 @@ class DiscoverCreatorByIdTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await corpus_pipeline.discover_creator_by_id("nope")
 
+    async def test_scrapes_instagram_reels_from_row(self) -> None:
+        creator = {
+            "id": "creator-uuid",
+            "handle": "coach",
+            "social_links": {"instagram": "https://www.instagram.com/cristianlagerfit/"},
+        }
+        items = [
+            {
+                "type": "Video",
+                "shortCode": "ABC123",
+                "url": "https://www.instagram.com/reel/ABC123/",
+                "caption": "Leg day tips",
+            },
+            {
+                "type": "Image",
+                "shortCode": "DEF456",
+                "url": "https://www.instagram.com/p/DEF456/",
+            },
+        ]
+        fetch = AsyncMock(return_value=items)
+        upsert_calls: list[dict] = []
+
+        def _fake_upsert_source(**kwargs):
+            upsert_calls.append(kwargs)
+            return {
+                "id": f"source-{len(upsert_calls)}",
+                "processed_status": "pending",
+                "transcript": None,
+                "created_at": "2026-04-28T00:00:00Z",
+                "updated_at": "2026-04-28T00:00:00Z",
+            }
+
+        with (
+            patch(
+                "app.services.corpus_pipeline.corpus_db.get_creator_by_id",
+                return_value=creator,
+            ),
+            patch(
+                "app.services.corpus_pipeline.apify_instagram_profile.fetch_profile_posts",
+                new=fetch,
+            ),
+            patch(
+                "app.services.corpus_pipeline.corpus_db.upsert_content_source",
+                side_effect=_fake_upsert_source,
+            ),
+        ):
+            result = await corpus_pipeline.discover_creator_by_id(
+                "creator-uuid", platform="instagram", results_per_page=10
+            )
+
+        fetch.assert_awaited_once()
+        self.assertEqual(fetch.await_args.args[0], "cristianlagerfit")
+        self.assertEqual(result.creator_id, "creator-uuid")
+        self.assertEqual(len(upsert_calls), 1)
+        self.assertEqual(upsert_calls[0]["platform"], "instagram")
+
 
 class TranscribePendingTests(unittest.IsolatedAsyncioTestCase):
     async def test_marks_source_failed_when_transcribe_only_raises(self) -> None:

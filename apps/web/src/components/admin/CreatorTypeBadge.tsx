@@ -45,11 +45,7 @@ export function CreatorTypeBadge({ creator }: { creator: Creator }) {
   const fitfo = fitfoMeta(creator);
   const type = fitfo?.creator_type;
   if (!type || !TYPE_BADGE[type]) {
-    return (
-      <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">
-        Unclassified
-      </span>
-    );
+    return null;
   }
   const badge = TYPE_BADGE[type];
   const completeness = fitfo?.training_profile_completeness;

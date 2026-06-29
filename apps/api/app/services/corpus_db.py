@@ -81,6 +81,17 @@ def get_creator_by_id(creator_id: str) -> Optional[dict[str, Any]]:
     return result.data[0] if result.data else None
 
 
+def _parse_social_username(handle: str, *, platform: str) -> str:
+    cleaned = (handle or "").strip()
+    at_match = re.search(r"@([A-Za-z0-9._]+)", cleaned)
+    if at_match:
+        return at_match.group(1).lower()
+    domain = "tiktok.com" if platform == "tiktok" else "instagram.com"
+    if domain in cleaned:
+        return cleaned.rstrip("/").split("/")[-1].lstrip("@").strip().lower()
+    return cleaned.lstrip("@").strip().lower()
+
+
 def set_creator_tiktok_handle(creator_id: str, handle: str) -> dict[str, Any]:
     """
     Persist the TikTok scrape handle on a creator's ``social_links.tiktok``.
@@ -89,14 +100,7 @@ def set_creator_tiktok_handle(creator_id: str, handle: str) -> dict[str, Any]:
     anything rendering the link still works, and `resolve_scrape_handle` can
     parse the username back out at ingest time.
     """
-    cleaned = (handle or "").strip()
-    at_match = re.search(r"@([A-Za-z0-9._]+)", cleaned)
-    if at_match:
-        username = at_match.group(1).lower()
-    elif "tiktok.com" in cleaned:
-        username = cleaned.rstrip("/").split("/")[-1].lstrip("@").strip().lower()
-    else:
-        username = cleaned.lstrip("@").strip().lower()
+    username = _parse_social_username(handle, platform="tiktok")
     if not username:
         raise ValueError("Empty TikTok handle")
 
@@ -106,6 +110,29 @@ def set_creator_tiktok_handle(creator_id: str, handle: str) -> dict[str, Any]:
         raise RuntimeError(f"creator {creator_id} not found")
     links = dict(creator.get("social_links") or {})
     links["tiktok"] = f"https://www.tiktok.com/@{username}"
+    result = (
+        supa.table("creators")
+        .update({"social_links": links})
+        .eq("id", creator_id)
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"creator {creator_id} not found")
+    return result.data[0]
+
+
+def set_creator_instagram_handle(creator_id: str, handle: str) -> dict[str, Any]:
+    """Persist the Instagram scrape handle on a creator's ``social_links.instagram``."""
+    username = _parse_social_username(handle, platform="instagram")
+    if not username:
+        raise ValueError("Empty Instagram handle")
+
+    supa = get_supabase()
+    creator = get_creator_by_id(creator_id)
+    if not creator:
+        raise RuntimeError(f"creator {creator_id} not found")
+    links = dict(creator.get("social_links") or {})
+    links["instagram"] = f"https://www.instagram.com/{username}/"
     result = (
         supa.table("creators")
         .update({"social_links": links})
