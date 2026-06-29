@@ -1069,7 +1069,7 @@ function ProgramTab({
   const weeks = useMemo(() => {
     const raw = program?.weeks;
     if (!Array.isArray(raw)) return [] as ProgramWeek[];
-    return raw as ProgramWeek[];
+    return raw as unknown as ProgramWeek[];
   }, [program]);
 
   const toggleDay = (key: string) =>
