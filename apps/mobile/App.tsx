@@ -6939,7 +6939,7 @@ export default function App() {
           !v2MigrationTimedOut) ? (
           <View style={styles.loadingScreen}>
             <FitfoLoadingAnimation
-              caption="loading"
+              caption="LOADING"
               label="FitFo is loading"
               showBrandPrefix
               size={splashLogoSize}
