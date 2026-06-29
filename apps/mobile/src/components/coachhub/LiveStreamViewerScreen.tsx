@@ -83,11 +83,19 @@ export function LiveStreamViewerScreen({
         setAgora(agoraModule);
 
         const engine = agoraModule.createAgoraRtcEngine();
+        const requestHighStream = (uid: number) => {
+          try {
+            engine.setRemoteVideoStreamType(uid, agoraModule.VideoStreamType.VideoStreamHigh);
+          } catch {
+            // Quality hint should not block playback.
+          }
+        };
         const handler: IRtcEngineEventHandler = {
           onJoinChannelSuccess: () => {
             if (!cancelled) setJoined(true);
           },
           onUserJoined: (_connection, uid) => {
+            requestHighStream(uid);
             if (!cancelled) setRemoteUid(uid);
           },
           onUserOffline: (_connection, uid) => {
@@ -104,6 +112,13 @@ export function LiveStreamViewerScreen({
         engine.registerEventHandler(handler);
         engine.enableAudio();
         engine.enableVideo();
+        try {
+          engine.setRemoteDefaultVideoStreamType(
+            agoraModule.VideoStreamType.VideoStreamHigh,
+          );
+        } catch {
+          // Quality hint should not block joining.
+        }
         engine.joinChannel(payload.token, payload.channel, payload.uid, {
           channelProfile: agoraModule.ChannelProfileType.ChannelProfileLiveBroadcasting,
           clientRoleType: agoraModule.ClientRoleType.ClientRoleAudience,
