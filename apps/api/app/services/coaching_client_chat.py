@@ -264,7 +264,6 @@ def ensure_standard_shared_rooms(coach_id: str) -> List[Dict[str, Any]]:
 
 
 def _shared_room_placeholder(coach_id: str, room_type: str) -> str:
-    safe_coach_id = re.sub(r"[^a-z0-9]", "", coach_id.lower())[:48]
     coach = (
         get_coaching_supabase()
         .table("coaching_coaches")
@@ -281,7 +280,7 @@ def _shared_room_placeholder(coach_id: str, room_type: str) -> str:
         raise whop_chat.WhopChatError("coach_email_missing_for_community")
     spec = SHARED_ROOM_SPECS[room_type]
     return whop_chat.ensure_whop_user(
-        email=f"{local}+{room_type}-{safe_coach_id}@{domain}",
+        email=coach_email,
         name=f"{spec['name']} Hub",
         fitfo_id=f"shared:{coach_id}:{room_type}",
     )
@@ -289,12 +288,18 @@ def _shared_room_placeholder(coach_id: str, room_type: str) -> str:
 
 def _apply_shared_room_policy(channel_id: str, room_type: str) -> None:
     spec = SHARED_ROOM_SPECS[room_type]
-    whop_chat.configure_chat_channel(
-        channel_id,
-        who_can_post=spec["who_can_post"],
-        ban_media=spec["ban_media"],
-        ban_urls=False,
-    )
+    try:
+        whop_chat.configure_chat_channel(
+            channel_id,
+            who_can_post=spec["who_can_post"],
+            ban_media=spec["ban_media"],
+            ban_urls=False,
+        )
+    except whop_chat.WhopChatError as exc:
+        # DM feeds (feed_…) are not always patchable via /chat_channels; native
+        # API still enforces announcements read-only and upload flags.
+        if exc.status_code != 404:
+            raise
 
 
 def _create_shared_room(
@@ -348,7 +353,63 @@ def _upgrade_shared_room(
     if channel_id:
         whop_chat.add_dm_member(channel_id=channel_id, user_id=client_user_id)
         _apply_shared_room_policy(channel_id, room_type)
-    return room
+        try:
+            whop_chat.list_messages_as_user(
+                user_id=client_user_id, channel_id=channel_id, limit=1
+            )
+            return room
+        except whop_chat.WhopChatError:
+            pass
+
+    coach_id = str(room.get("coach_id") or "")
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    placeholder_id = _shared_room_placeholder(coach_id, room_type)
+    spec = SHARED_ROOM_SPECS[room_type]
+    new_channel = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, placeholder_id, client_user_id],
+        name=spec["name"],
+    )
+    _apply_shared_room_policy(new_channel, room_type)
+
+    room_id = room.get("id")
+    if not room_id:
+        return {**room, "whop_channel_id": new_channel, "whop_community_user_id": placeholder_id}
+
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_chat_rooms")
+            .update(
+                {
+                    "whop_channel_id": new_channel,
+                    "whop_community_user_id": placeholder_id,
+                    "updated_at": _now(),
+                }
+            )
+            .eq("id", room_id)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001 — duplicate channel from Whop dedupe
+        from postgrest.exceptions import APIError
+
+        if not isinstance(exc, APIError) or exc.code != "23505":
+            raise
+        existing = (
+            get_coaching_supabase()
+            .table("coaching_chat_rooms")
+            .select(_ROOM_SELECT)
+            .eq("whop_channel_id", new_channel)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if existing:
+            return existing[0]
+        raise
+
+    rows = res.data or []
+    return rows[0] if rows else {**room, "whop_channel_id": new_channel}
 
 
 def _create_community_room(coach_id: str, client_id: str, *, name: str) -> Dict[str, Any]:
@@ -399,7 +460,6 @@ def _community_user_id(
     """Return the persistent silent third member that makes a community a group."""
     if existing_id and existing_id.startswith("user_"):
         return existing_id
-    safe_coach_id = re.sub(r"[^a-z0-9]", "", coach_id.lower())[:48]
     coach = (
         get_coaching_supabase()
         .table("coaching_coaches")
@@ -415,7 +475,7 @@ def _community_user_id(
     if not local or not separator or not domain:
         raise whop_chat.WhopChatError("coach_email_missing_for_community")
     return whop_chat.ensure_whop_user(
-        email=f"{local}+community-{safe_coach_id}@{domain}",
+        email=coach_email,
         name=f"{name.strip() or 'Member'} Community",
         fitfo_id=f"community:{coach_id}",
     )

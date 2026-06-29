@@ -45,6 +45,8 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
   announcements_read_only: "Only your coach can post in Announcements.",
+  chat_not_found:
+    "This chat isn't set up on the server yet. Ask your coach to update, or try again after the app is updated.",
 };
 
 function formatCoachingChatError(error: unknown): string {
