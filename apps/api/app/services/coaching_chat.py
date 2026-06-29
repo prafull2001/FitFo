@@ -124,7 +124,7 @@ def _coach_room_member(coach_id: str, *, slug: str) -> str:
     if not local or not separator or not domain:
         raise whop_chat.WhopChatError("coach_email_missing_for_room")
     return whop_chat.ensure_whop_user(
-        email=f"{local}+room-{slug}@{domain}",
+        email=coach_email,
         name="FitFo Room",
         fitfo_id=f"room:{coach_id}:{slug}",
     )

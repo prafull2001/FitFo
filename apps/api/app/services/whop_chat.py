@@ -24,6 +24,7 @@ REST endpoints used (https://docs.whop.com):
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -143,8 +144,13 @@ _MAX_COMPANY_TITLE_LEN = 40
 
 def _fitfo_id_slug(fitfo_id: str) -> str:
     """Compact stable suffix for Whop titles (max 40 chars including display name)."""
-    slug = re.sub(r"[^a-zA-Z0-9]", "", str(fitfo_id).strip().lower())
-    return slug[:12] or "member"
+    clean = str(fitfo_id).strip().lower()
+    slug = re.sub(r"[^a-zA-Z0-9]", "", clean)
+    if not slug:
+        return "member"
+    if len(slug) <= 16:
+        return slug
+    return hashlib.sha256(clean.encode()).hexdigest()[:10]
 
 
 def _company_title(*, display_name: str, fitfo_id: str) -> str:
