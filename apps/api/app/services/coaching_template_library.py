@@ -12,7 +12,7 @@ warnings from :func:`validate_template_against_exercise_catalog`.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
 from app.data import exercise_catalog as cat
@@ -96,7 +96,10 @@ _CARDIO_FAT_LOSS = {
 }
 _NUTRITION_BUILD = {"phase": "lean_surplus", "surplus_cal": "100-200", "protein_g_per_lb": "0.8-1.0", "fat_g_per_lb": "0.3-0.5"}
 _NUTRITION_RECOMP = {"phase": "maintenance_to_small_deficit", "deficit_cal": "0-300", "protein_g_per_lb": "0.8-1.0", "fat_g_per_lb": "0.3-0.5"}
-_NUTRITION_STRENGTH = {"phase": "lean_surplus", "surplus_cal": "100-200", "protein_g_per_lb": "0.8-1.0", "fat_g_per_lb": "0.3-0.5"}
+# Strength blocks use the same lean-surplus targets as a build; aliased (not a
+# second literal) so the two cannot drift apart. Kept as a named constant so
+# the powerbuilding call site still reads as intentional.
+_NUTRITION_STRENGTH = _NUTRITION_BUILD
 
 
 def _ex(slot, name, eid, pattern, muscles, sets, reps, intensity, rmin, rmax, cue, subgroup, required=True, priority=False) -> TemplateExercise:

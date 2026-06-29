@@ -57,13 +57,44 @@ class TemplateLibraryTests(unittest.TestCase):
                             f"{t.template_id}/{ex.exercise_name}: bad id {ex.exercise_id}",
                         )
 
-    def test_days_per_week_matches_day_count_for_distinct_split(self):
-        # Each template's distinct session count should equal its days_per_week
-        # (Jacob runs identical days more than once per week, but the seed encodes
-        # the distinct sessions; days_per_week reflects weekly frequency).
+    def test_days_per_week_matches_distinct_session_count(self):
+        # The seed encodes one distinct session per training day; days_per_week
+        # must equal the number of distinct days, and every block is >= 4 weeks.
         for t in lib.get_templates():
-            self.assertTrue(len(t.days) >= 1)
-            self.assertTrue(t.length_weeks >= 4)
+            self.assertEqual(
+                len(t.days), t.days_per_week,
+                f"{t.template_id}: {len(t.days)} days != days_per_week {t.days_per_week}",
+            )
+            self.assertGreaterEqual(t.length_weeks, 4)
+
+    def test_normalize_template_roundtrips_dict(self):
+        raw = {
+            "template_id": "demo_block",
+            "days_per_week": 2,
+            "days": [
+                {
+                    "day_name": "Day 1",
+                    "exercises": [
+                        {"exercise_name": "Barbell Back Squat", "exercise_id": "back_squat",
+                         "muscle_groups": ["legs"], "sets": 3, "rep_range": "5-9"},
+                    ],
+                },
+                {"day_name": "Day 2", "exercises": [
+                    {"exercise_name": "Lat Pulldown", "exercise_id": "lat_pulldown"},
+                ]},
+            ],
+        }
+        t = lib.normalize_template(raw)
+        self.assertEqual(t.template_id, "demo_block")
+        self.assertEqual(t.creator_id, lib.JACOB_CREATOR_ID)  # default filled
+        self.assertEqual(len(t.days), 2)
+        self.assertEqual(t.days[1].day_index, 1)  # defaults to enumeration index
+        first = t.days[0].exercises[0]
+        self.assertEqual(first.exercise_id, "back_squat")
+        self.assertEqual(first.muscle_groups, ("legs",))
+        self.assertTrue(first.is_required)  # default
+        # A normalized template still validates against the catalog.
+        self.assertEqual(lib.validate_template_against_exercise_catalog(t), [])
 
 
 if __name__ == "__main__":
