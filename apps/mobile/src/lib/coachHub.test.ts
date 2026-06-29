@@ -22,9 +22,9 @@ describe("checkInBadgeLabel", () => {
     expect(checkInBadgeLabel({ submittedThisWeek: true, daysLeft: 3 })).toBe("Submitted");
   });
 
-  it("shows Due today on the final day", () => {
-    expect(checkInBadgeLabel({ submittedThisWeek: false, daysLeft: 1 })).toBe("Due today");
+  it("shows Due today or tomorrow near the deadline", () => {
     expect(checkInBadgeLabel({ submittedThisWeek: false, daysLeft: 0 })).toBe("Due today");
+    expect(checkInBadgeLabel({ submittedThisWeek: false, daysLeft: 1 })).toBe("Due tomorrow");
   });
 
   it("counts down the remaining days", () => {
@@ -34,6 +34,9 @@ describe("checkInBadgeLabel", () => {
 
   it("falls back gracefully without a count", () => {
     expect(checkInBadgeLabel({ submittedThisWeek: false, daysLeft: null })).toBe("Due this week");
+    expect(
+      checkInBadgeLabel({ submittedThisWeek: false, daysLeft: null, intervalDays: 2 }),
+    ).toBe("Due soon");
   });
 });
 

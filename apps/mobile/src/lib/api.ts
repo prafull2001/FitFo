@@ -1535,6 +1535,8 @@ export interface CoachingHubCoach {
 
 export interface CoachingHubCheckIn {
   submittedThisWeek: boolean;
+  intervalDays?: number;
+  frequencyLabel?: string | null;
   dueAt: string | null;
   nextOpensAt: string | null;
   lastSubmittedAt: string | null;
@@ -1643,6 +1645,11 @@ export interface WeeklyCheckInRecord {
 export interface WeeklyCheckInStatus {
   week_start_date: string;
   submitted_this_week: boolean;
+  submitted_this_period?: boolean;
+  submitted_today?: boolean;
+  can_submit_new?: boolean;
+  interval_days?: number;
+  frequency_label?: string;
   due_at: string;
   next_opens_at: string;
   days_left: number;
@@ -1704,6 +1711,53 @@ export async function submitWeeklyCheckIn(
     headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
   });
+  if (!response.ok) {
+    throw await errorFromResponse(response);
+  }
+  return response.json() as Promise<WeeklyCheckInRecord>;
+}
+
+/** Update an existing check-in (multipart). Pass photos only when replacing images. */
+export async function updateWeeklyCheckIn(
+  accessToken: string,
+  input: {
+    checkinId: string;
+    weight?: number | null;
+    notes?: string | null;
+    retainedPhotoUrls?: string[];
+    photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
+  },
+): Promise<WeeklyCheckInRecord> {
+  const form = new FormData();
+  if (input.weight != null && Number.isFinite(input.weight)) {
+    form.append("weight", String(input.weight));
+  }
+  if (input.notes != null) {
+    form.append("notes", input.notes.trim());
+  }
+  if (input.retainedPhotoUrls != null) {
+    form.append("retained_photo_urls", JSON.stringify(input.retainedPhotoUrls));
+  }
+  for (const [index, photo] of (input.photos ?? []).entries()) {
+    const name = (photo.name?.trim() || `checkin-${index}.jpg`).replace(/[^A-Za-z0-9._-]+/g, "_");
+    form.append(
+      "photos",
+      {
+        uri: photo.uri,
+        name,
+        type: photo.mimeType?.trim() || "image/jpeg",
+      } as unknown as Blob,
+    );
+  }
+
+  const response = await fetch(
+    `${API_BASE}/coaching/client/checkins/${encodeURIComponent(input.checkinId)}`,
+    {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
   if (!response.ok) {
     throw await errorFromResponse(response);
   }

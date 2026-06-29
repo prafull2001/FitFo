@@ -6,21 +6,38 @@
 import type { CoachingHubLive } from "./api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 
+export function checkInFrequencyLabel(intervalDays = 7): string {
+  if (intervalDays === 7) return "Weekly";
+  if (intervalDays === 1) return "Daily";
+  return `Every ${intervalDays} days`;
+}
+
 export function checkInBadgeLabel(checkIn: {
   submittedThisWeek: boolean;
   daysLeft: number | null;
+  intervalDays?: number;
 }): string {
   if (checkIn.submittedThisWeek) {
     return "Submitted";
   }
   const days = checkIn.daysLeft;
+  const interval = checkIn.intervalDays ?? 7;
   if (days == null) {
-    return "Due this week";
+    return interval === 7 ? "Due this week" : "Due soon";
   }
-  if (days <= 1) {
+  if (days <= 0) {
     return "Due today";
   }
+  if (days === 1) {
+    return "Due tomorrow";
+  }
   return `Due in ${days} days`;
+}
+
+export function checkInSubmittedSubtitle(intervalDays = 7): string {
+  if (intervalDays === 7) return "Submitted this week";
+  if (intervalDays === 1) return "Submitted today";
+  return "Submitted for this period";
 }
 
 /** "Thu 8:00 PM" style short label for a scheduled live. */

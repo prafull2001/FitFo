@@ -113,6 +113,10 @@ class CreateClientRequest(BaseModel):
     profile_id: Optional[str] = None
 
 
+class ClientSettingsPatch(BaseModel):
+    check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
+
+
 class CoachSelfUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     email: Optional[str] = Field(default=None, min_length=3, max_length=320)
@@ -1121,6 +1125,28 @@ def search_profiles(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Search failed: {exc}") from exc
+
+
+@router.patch("/clients/{client_id}")
+def patch_client_settings(
+    client_id: str,
+    body: ClientSettingsPatch,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Update coach-scoped client settings (e.g. check-in cadence)."""
+    try:
+        client = coaching_cohort.update_client_settings(
+            coach,
+            client_id,
+            check_in_interval_days=body.check_in_interval_days,
+        )
+        return {"client": client}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update client: {exc}") from exc
 
 
 @router.post("/clients/{client_id}/link")

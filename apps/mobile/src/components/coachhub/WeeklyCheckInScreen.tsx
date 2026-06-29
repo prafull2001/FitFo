@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -19,9 +19,11 @@ import { pickPostPhotoFromLibrary } from "../../lib/pickPostPhoto";
 import {
   getWeeklyCheckInStatus,
   submitWeeklyCheckIn,
+  updateWeeklyCheckIn,
   type WeeklyCheckInRecord,
   type WeeklyCheckInStatus,
 } from "../../lib/api";
+import { checkInFrequencyLabel } from "../../lib/coachHub";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface WeeklyCheckInScreenProps {
@@ -36,7 +38,11 @@ interface WeeklyCheckInScreenProps {
 interface PickedPhoto {
   uri: string;
   mimeType?: string | null;
+  remote?: boolean;
 }
+
+type ScreenMode = "summary" | "form";
+type FormKind = "create" | "edit";
 
 const MAX_PHOTOS = 6;
 
@@ -55,18 +61,30 @@ export function WeeklyCheckInScreen({
 
   const [status, setStatus] = useState<WeeklyCheckInStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [screenMode, setScreenMode] = useState<ScreenMode>("form");
+  const [formKind, setFormKind] = useState<FormKind>("create");
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [weight, setWeight] = useState("");
   const [notes, setNotes] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refreshStatus = useCallback(async () => {
+    const data = await getWeeklyCheckInStatus(accessToken, coachId);
+    setStatus(data);
+    if (data.submitted_this_week) {
+      setScreenMode("summary");
+    } else {
+      setScreenMode("form");
+      setFormKind("create");
+    }
+    return data;
+  }, [accessToken, coachId]);
+
   useEffect(() => {
     let cancelled = false;
-    getWeeklyCheckInStatus(accessToken, coachId)
-      .then((data) => {
-        if (!cancelled) setStatus(data);
-      })
+    refreshStatus()
       .catch(() => {
         if (!cancelled) setStatus(null);
       })
@@ -76,10 +94,46 @@ export function WeeklyCheckInScreen({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, coachId]);
+  }, [refreshStatus]);
 
-  const submitted = status?.submitted_this_week ?? false;
+  const intervalDays = status?.interval_days ?? 7;
+  const screenTitle =
+    intervalDays === 7 ? "Weekly Check-In" : `${checkInFrequencyLabel(intervalDays)} Check-In`;
   const last = status?.last_checkin ?? null;
+  const canSubmitNew = status?.can_submit_new ?? true;
+
+  const resetForm = () => {
+    setWeight("");
+    setNotes("");
+    setPhotos([]);
+    setEditingId(null);
+    setError(null);
+  };
+
+  const prefillFromCheckin = (checkin: WeeklyCheckInRecord) => {
+    setEditingId(checkin.id);
+    setWeight(checkin.weight != null ? String(checkin.weight) : "");
+    setNotes(checkin.notes ?? "");
+    setPhotos(
+      (checkin.photo_urls ?? []).map((uri) => ({
+        uri,
+        remote: true,
+      })),
+    );
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setFormKind("create");
+    setScreenMode("form");
+  };
+
+  const openEdit = () => {
+    if (!last) return;
+    prefillFromCheckin(last);
+    setFormKind("edit");
+    setScreenMode("form");
+  };
 
   const addPhoto = async () => {
     if (photos.length >= MAX_PHOTOS) return;
@@ -101,32 +155,64 @@ export function WeeklyCheckInScreen({
     setError(null);
     try {
       const parsedWeight = weight.trim() ? Number(weight.trim()) : null;
-      await submitWeeklyCheckIn(accessToken, {
-        coachId,
-        weight: parsedWeight,
-        notes,
-        photos,
-      });
+      if (formKind === "edit" && editingId) {
+        const newPhotos = photos.filter((photo) => !photo.remote);
+        await updateWeeklyCheckIn(accessToken, {
+          checkinId: editingId,
+          weight: parsedWeight,
+          notes,
+          retainedPhotoUrls: photos.filter((photo) => photo.remote).map((photo) => photo.uri),
+          photos: newPhotos.length ? newPhotos : undefined,
+        });
+      } else {
+        await submitWeeklyCheckIn(accessToken, {
+          coachId,
+          weight: parsedWeight,
+          notes,
+          photos: photos.filter((photo) => !photo.remote),
+        });
+      }
       onSubmitted();
-      onBack();
+      await refreshStatus();
+      resetForm();
     } catch (e) {
-      setError(
-        e instanceof Error && e.message ? e.message : "Couldn't submit your check-in. Try again.",
-      );
+      const message =
+        e instanceof Error && e.message ? e.message : "Couldn't save your check-in. Try again.";
+      if (message.includes("already_submitted_today")) {
+        setError("You already submitted a check-in today. Edit today's check-in instead.");
+      } else {
+        setError(message);
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const formTitle =
+    formKind === "edit"
+      ? "Edit check-in"
+      : last
+        ? "New check-in"
+        : screenTitle;
+
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title="Weekly Check-In" onBack={onBack} />
+      <HubScreenHeader
+        themeMode={themeMode}
+        title={screenMode === "form" ? formTitle : screenTitle}
+        onBack={
+          screenMode === "form" && status?.submitted_this_week
+            ? () => {
+                resetForm();
+                setScreenMode("summary");
+              }
+            : onBack
+        }
+      />
       <ScrollView
         contentContainerStyle={[
           s.content,
-          androidBottomInset > 0
-            ? { paddingBottom: 60 + androidBottomInset }
-            : null,
+          androidBottomInset > 0 ? { paddingBottom: 60 + androidBottomInset } : null,
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -134,13 +220,26 @@ export function WeeklyCheckInScreen({
           <View style={s.center}>
             <ActivityIndicator color={theme.colors.primary} />
           </View>
-        ) : submitted ? (
-          <SubmittedView themeMode={themeMode} status={status} last={last} />
+        ) : screenMode === "summary" && status?.submitted_this_week ? (
+          <SubmittedView
+            themeMode={themeMode}
+            status={status}
+            last={last}
+            intervalDays={intervalDays}
+            canSubmitNew={canSubmitNew}
+            onEdit={openEdit}
+            onNew={openCreate}
+          />
         ) : (
           <>
             <Text style={s.lead}>
-              Send {coachName} your weight, progress photos, and any notes so they can shape your
-              week.
+              {formKind === "edit"
+                ? "Update your weight, photos, or notes for this check-in."
+                : `Send ${coachName} your weight, progress photos, and any notes on your ${
+                    intervalDays === 7
+                      ? "weekly"
+                      : checkInFrequencyLabel(intervalDays).toLowerCase()
+                  } check-in.`}
             </Text>
 
             <Text style={s.label}>Current weight</Text>
@@ -196,7 +295,9 @@ export function WeeklyCheckInScreen({
               {submitting ? (
                 <ActivityIndicator color={theme.colors.surface} />
               ) : (
-                <Text style={s.submitText}>Submit check-in</Text>
+                <Text style={s.submitText}>
+                  {formKind === "edit" ? "Save changes" : "Submit check-in"}
+                </Text>
               )}
             </Pressable>
           </>
@@ -210,14 +311,26 @@ function SubmittedView({
   themeMode,
   status,
   last,
+  intervalDays,
+  canSubmitNew,
+  onEdit,
+  onNew,
 }: {
   themeMode: ThemeMode;
   status: WeeklyCheckInStatus | null;
   last: WeeklyCheckInRecord | null;
+  intervalDays: number;
+  canSubmitNew: boolean;
+  onEdit: () => void;
+  onNew: () => void;
 }) {
-  const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const opens = status?.next_opens_at ? new Date(status.next_opens_at) : null;
+  const nextLabel =
+    intervalDays === 7
+      ? "week's update"
+      : `${checkInFrequencyLabel(intervalDays).toLowerCase()} update`;
+
   return (
     <View style={s.submittedCard}>
       <View style={s.submittedIcon}>
@@ -225,8 +338,14 @@ function SubmittedView({
       </View>
       <Text style={s.submittedTitle}>Check-in complete</Text>
       <Text style={s.submittedBody}>
-        Your coach has this week&apos;s update.
-        {opens ? ` Your next check-in opens ${opens.toLocaleDateString(undefined, { weekday: "long" })}.` : ""}
+        Your coach has this {nextLabel}.
+        {opens
+          ? ` Your next scheduled check-in opens ${opens.toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+            })}.`
+          : ""}
       </Text>
       {last ? (
         <View style={s.lastBlock}>
@@ -243,6 +362,22 @@ function SubmittedView({
           {last.notes ? <Text style={s.lastNotes}>{last.notes}</Text> : null}
         </View>
       ) : null}
+
+      <View style={s.actionRow}>
+        <Pressable onPress={onEdit} style={s.secondaryBtn}>
+          <Text style={s.secondaryBtnText}>Edit</Text>
+        </Pressable>
+        <Pressable
+          onPress={onNew}
+          disabled={!canSubmitNew}
+          style={[s.primaryOutlineBtn, !canSubmitNew ? s.submitBtnDisabled : null]}
+        >
+          <Text style={s.primaryOutlineBtnText}>New check-in</Text>
+        </Pressable>
+      </View>
+      {!canSubmitNew ? (
+        <Text style={s.limitNote}>You can submit one check-in per day. Edit today&apos;s instead.</Text>
+      ) : null}
     </View>
   );
 }
@@ -254,7 +389,13 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     content: { padding: 20, paddingBottom: 60, gap: 12 },
     center: { paddingVertical: 60, alignItems: "center" },
-    lead: { fontFamily: F.regular, fontSize: 15, lineHeight: 22, color: c.textSecondary, marginBottom: 8 },
+    lead: {
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 22,
+      color: c.textSecondary,
+      marginBottom: 8,
+    },
     label: {
       fontFamily: F.bold,
       fontSize: 12,
@@ -346,5 +487,38 @@ function createStyles(mode: ThemeMode) {
     lastPhotos: { flexDirection: "row" },
     lastPhoto: { width: 92, height: 116, borderRadius: 12, marginRight: 8 },
     lastNotes: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
+    actionRow: {
+      flexDirection: "row",
+      gap: 10,
+      marginTop: 18,
+      width: "100%",
+    },
+    secondaryBtn: {
+      flex: 1,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 14,
+      alignItems: "center",
+      backgroundColor: c.surfaceMuted,
+    },
+    secondaryBtnText: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
+    primaryOutlineBtn: {
+      flex: 1,
+      borderRadius: 999,
+      borderWidth: 1.5,
+      borderColor: c.primary,
+      paddingVertical: 14,
+      alignItems: "center",
+    },
+    primaryOutlineBtnText: { fontFamily: F.bold, fontSize: 15, color: c.primary },
+    limitNote: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+      textAlign: "center",
+      marginTop: 4,
+    },
   });
 }

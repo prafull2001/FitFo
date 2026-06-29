@@ -14,7 +14,7 @@ TODAY = date(2026, 6, 24)  # a mid-week day
 WEEK_START = TODAY - timedelta(days=TODAY.weekday())  # Monday of that week
 
 
-def _db(checkins=None):
+def _db(checkins=None, *, interval_days: int = 7):
     return FakeSupabase(
         {
             "coaching_entitlements": [
@@ -26,6 +26,9 @@ def _db(checkins=None):
                     "client_id": "client-1",
                     "access_active": True,
                 }
+            ],
+            "coaching_clients": [
+                {"id": "client-1", "check_in_interval_days": interval_days},
             ],
             "coaching_checkins": checkins or [],
         }
@@ -78,7 +81,41 @@ class CheckinServiceTests(unittest.TestCase):
             _db(existing), lambda: svc.get_status("prof-1", "coach-1", today=TODAY)
         )
         self.assertTrue(out["submitted_this_week"])
+        self.assertEqual(out["interval_days"], 7)
         self.assertIsNotNone(out["last_checkin"])
+
+    def test_status_every_two_days(self):
+        from app.services import coaching_checkins as svc
+
+        out = self._run(
+            _db(interval_days=2),
+            lambda: svc.get_status("prof-1", "coach-1", today=TODAY),
+        )
+        self.assertFalse(out["submitted_this_week"])
+        self.assertEqual(out["interval_days"], 2)
+        self.assertEqual(out["week_start_date"], TODAY.isoformat())
+        self.assertEqual(out["days_left"], 2)
+
+    def test_status_every_two_days_after_submit(self):
+        from app.services import coaching_checkins as svc
+
+        existing = [
+            {
+                "id": "ci-1",
+                "client_id": "client-1",
+                "coach_id": "coach-1",
+                "profile_id": "prof-1",
+                "week_start_date": TODAY.isoformat(),
+                "weight": 180,
+                "submitted_at": "2026-06-24T12:00:00Z",
+            }
+        ]
+        out = self._run(
+            _db(existing, interval_days=2),
+            lambda: svc.get_status("prof-1", "coach-1", today=TODAY),
+        )
+        self.assertTrue(out["submitted_this_week"])
+        self.assertEqual(out["days_left"], 2)
 
     def test_submit_inserts_row(self):
         from app.services import coaching_checkins as svc
@@ -100,7 +137,7 @@ class CheckinServiceTests(unittest.TestCase):
         self.assertEqual(out["client_id"], "client-1")
         self.assertEqual(len(db.tables["coaching_checkins"]), 1)
 
-    def test_submit_twice_same_week_raises(self):
+    def test_submit_twice_same_day_raises(self):
         from app.services import coaching_checkins as svc
 
         db = _db()
@@ -109,8 +146,52 @@ class CheckinServiceTests(unittest.TestCase):
             svc.submit("prof-1", "coach-1", weight=180, notes="", photo_urls=[], today=TODAY)
             svc.submit("prof-1", "coach-1", weight=181, notes="", photo_urls=[], today=TODAY)
 
-        with self.assertRaises(svc.AlreadySubmittedError):
+        with self.assertRaises(svc.AlreadySubmittedTodayError):
             self._run(db, go)
+
+    def test_submit_on_different_days_same_period(self):
+        from app.services import coaching_checkins as svc
+
+        db = _db()
+        self._run(
+            db,
+            lambda: svc.submit(
+                "prof-1", "coach-1", weight=180, notes="", photo_urls=[], today=TODAY
+            ),
+        )
+        next_day = TODAY + timedelta(days=1)
+        out = self._run(
+            db,
+            lambda: svc.submit(
+                "prof-1", "coach-1", weight=181, notes="", photo_urls=[], today=next_day
+            ),
+        )
+        self.assertEqual(out["weight"], 181)
+        self.assertEqual(len(db.tables["coaching_checkins"]), 2)
+
+    def test_update_checkin(self):
+        from app.services import coaching_checkins as svc
+
+        existing = [
+            {
+                "id": "ci-1",
+                "client_id": "client-1",
+                "coach_id": "coach-1",
+                "profile_id": "prof-1",
+                "week_start_date": WEEK_START.isoformat(),
+                "weight": 180,
+                "notes": "old",
+                "photo_urls": ["https://x/a.jpg"],
+                "submitted_at": "2026-06-24T00:00:00Z",
+            }
+        ]
+        db = _db(existing)
+        out = self._run(
+            db,
+            lambda: svc.update("prof-1", "ci-1", weight=182, notes="updated", photo_urls=None),
+        )
+        self.assertEqual(out["weight"], 182)
+        self.assertEqual(out["notes"], "updated")
 
     def test_submit_without_entitlement_raises(self):
         from app.services import coaching_checkins as svc

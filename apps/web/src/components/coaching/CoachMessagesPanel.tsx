@@ -64,9 +64,13 @@ function roomIcon(roomType: CoachChatRoom["room_type"]) {
 export function CoachMessagesPanel({
   clients,
   onAddClient,
+  initialClientId,
+  onInitialClientHandled,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
+  initialClientId?: string | null;
+  onInitialClientHandled?: () => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -77,6 +81,7 @@ export function CoachMessagesPanel({
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const initialized = useRef(false);
+  const openingClientRef = useRef<string | null>(null);
 
   // Whop elements must initialize on the client only (touches window).
   useEffect(() => {
@@ -106,6 +111,45 @@ export function CoachMessagesPanel({
     initialized.current = true;
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!initialClientId || loading || !config?.enabled) return;
+    if (openingClientRef.current === initialClientId) return;
+
+    const existing = rooms.find(
+      (room) => room.room_type === "private" && room.client_id === initialClientId,
+    );
+    if (existing) {
+      setActiveRoomId(existing.id);
+      onInitialClientHandled?.();
+      return;
+    }
+
+    openingClientRef.current = initialClientId;
+    const client = clients.find((item) => item.id === initialClientId);
+    const clientName = client?.preferred_name || client?.name || "Client";
+    void createChatRoom({
+      name: `Chat with ${clientName}`,
+      room_type: "private",
+      client_id: initialClientId,
+    })
+      .then(({ room }) => {
+        setRooms((prev) => sortRooms([room, ...prev]));
+        setActiveRoomId(room.id);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        openingClientRef.current = null;
+        onInitialClientHandled?.();
+      });
+  }, [
+    clients,
+    config?.enabled,
+    initialClientId,
+    loading,
+    onInitialClientHandled,
+    rooms,
+  ]);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
 

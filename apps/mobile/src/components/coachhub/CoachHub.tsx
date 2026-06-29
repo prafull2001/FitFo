@@ -8,6 +8,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import {
   checkInBadgeLabel,
+  checkInSubmittedSubtitle,
   formatLiveTime,
   planCardState,
   planProgressSummary,
@@ -134,6 +135,7 @@ export function CoachHub({
   const checkIn = active.checkIn;
   const live = active.live;
   const checkInSubmitted = checkIn.submittedThisWeek;
+  const checkInInterval = checkIn.intervalDays ?? 7;
 
   const planState =
     selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
@@ -141,15 +143,21 @@ export function CoachHub({
     selected === 0 ? planProgressSummary(program, currentWeek, recentSessions) : null;
 
   const checkInSubtitle = checkInSubmitted
-    ? "Submitted this week"
-    : checkInBadgeLabel(checkIn).replace(/^Due /, "Due ");
+    ? checkInSubmittedSubtitle(checkInInterval)
+    : checkInBadgeLabel({ ...checkIn, intervalDays: checkInInterval }).replace(/^Due /, "Due ");
   const liveSubtitle = liveSubtitleText(live);
   const livePrimary = computeLivePrimary(live, () => setView({ name: "live" }));
 
   const checkInRingProgress = checkInSubmitted
     ? 100
     : checkIn.daysLeft != null
-      ? Math.max(20, Math.min(90, 100 - checkIn.daysLeft * 14))
+      ? Math.max(
+          20,
+          Math.min(
+            90,
+            Math.round(100 - (checkIn.daysLeft / Math.max(checkInInterval, 1)) * 100),
+          ),
+        )
       : 72;
 
   return (

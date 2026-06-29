@@ -222,6 +222,9 @@ def get_cohort_overview(
     checked_in_today_by: Dict[str, bool] = {}
     weekly_by: Dict[str, List[Dict[str, Any]]] = {}
     flags_by: Dict[str, List[Dict[str, Any]]] = {}
+    unread_message_by: Dict[str, Dict[str, Any]] = {}
+    private_room_by: Dict[str, str] = {}
+    private_rooms: List[Dict[str, Any]] = []
 
     if ids:
         for a in _safe_rows(
@@ -299,6 +302,51 @@ def get_cohort_overview(
         ):
             flags_by.setdefault(f["client_id"], []).append(f)
 
+        for msg in _safe_rows(
+            lambda: supa.table("coaching_messages")
+            .select("from_client_id, body, created_at")
+            .eq("to_coach_id", coach["id"])
+            .in_("from_client_id", ids)
+            .is_("read_at", "null")
+            .order("created_at", desc=True)
+            .execute()
+        ):
+            cid = msg.get("from_client_id")
+            if not cid:
+                continue
+            bucket = unread_message_by.setdefault(
+                cid,
+                {"count": 0, "preview": None, "created_at": None},
+            )
+            bucket["count"] += 1
+            if bucket["preview"] is None:
+                bucket["preview"] = str(msg.get("body") or "")[:140] or None
+                bucket["created_at"] = msg.get("created_at")
+
+        for room in _safe_rows(
+            lambda: supa.table("coaching_chat_rooms")
+            .select("id, client_id, whop_channel_id")
+            .eq("coach_id", coach["id"])
+            .eq("room_type", "private")
+            .in_("client_id", ids)
+            .is_("archived_at", "null")
+            .execute()
+        ):
+            private_rooms.append(room)
+            cid = room.get("client_id")
+            if cid and cid not in private_room_by:
+                private_room_by[cid] = room["id"]
+
+        for cid, info in _whop_pending_direct_messages(coach["id"], private_rooms).items():
+            existing = unread_message_by.get(cid)
+            if not existing:
+                unread_message_by[cid] = info
+                continue
+            existing["count"] = max(existing.get("count") or 0, info.get("count") or 0)
+            if not existing.get("preview"):
+                existing["preview"] = info.get("preview")
+                existing["created_at"] = info.get("created_at")
+
     enriched = [
         {
             **c,
@@ -313,6 +361,10 @@ def get_cohort_overview(
                 key=lambda x: x.get("severity") or 0,
                 reverse=True,
             ),
+            "unread_message_count": unread_message_by.get(c["id"], {}).get("count", 0),
+            "pending_message_preview": unread_message_by.get(c["id"], {}).get("preview"),
+            "pending_message_at": unread_message_by.get(c["id"], {}).get("created_at"),
+            "private_chat_room_id": private_room_by.get(c["id"]),
         }
         for c in clients
     ]
@@ -513,6 +565,45 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     }
 
 
+def update_client_settings(
+    coach: Dict[str, Any],
+    client_id: str,
+    *,
+    check_in_interval_days: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Coach-scoped client settings patch. Returns the updated client row."""
+    supa = get_coaching_supabase()
+    rows = _safe_rows(
+        lambda: supa.table("coaching_clients")
+        .select("id, coach_id, check_in_interval_days")
+        .eq("id", client_id)
+        .eq("coach_id", coach["id"])
+        .limit(1)
+        .execute()
+    )
+    if not rows:
+        raise LookupError("client_not_found")
+
+    patch: Dict[str, Any] = {}
+    if check_in_interval_days is not None:
+        patch["check_in_interval_days"] = max(1, min(30, int(check_in_interval_days)))
+
+    if not patch:
+        return rows[0]
+
+    updated = (
+        supa.table("coaching_clients")
+        .update(patch)
+        .eq("id", client_id)
+        .eq("coach_id", coach["id"])
+        .execute()
+    )
+    out = (updated.data or [None])[0]
+    if not out:
+        raise RuntimeError("Failed to update client settings")
+    return out
+
+
 def _current_program(supa: Any, cycles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The program tied to the client's most recent cycle (with its weeks)."""
     program_id = next(
@@ -528,6 +619,52 @@ def _current_program(supa: Any, cycles: List[Dict[str, Any]]) -> Optional[Dict[s
         .execute()
     )
     return rows[0] if rows else None
+
+
+def _whop_pending_direct_messages(
+    coach_id: str, rooms: List[Dict[str, Any]]
+) -> Dict[str, Dict[str, Any]]:
+    """Clients whose latest private Whop DM is from the member, not the coach."""
+    if not rooms:
+        return {}
+    try:
+        from app.services import coaching_chat, whop_chat
+
+        if not whop_chat.is_configured():
+            return {}
+        coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    except Exception:
+        return {}
+
+    pending: Dict[str, Dict[str, Any]] = {}
+    for room in rooms:
+        client_id = room.get("client_id")
+        channel_id = room.get("whop_channel_id")
+        if not client_id or not channel_id:
+            continue
+        try:
+            messages = whop_chat.list_messages_as_user(
+                user_id=coach_user_id,
+                channel_id=str(channel_id),
+                limit=40,
+            )
+        except Exception:
+            continue
+        if not messages:
+            continue
+        last = messages[-1]
+        author_id = str((last.get("user") or {}).get("id") or "")
+        if author_id == coach_user_id:
+            continue
+        body = str(last.get("content") or "").strip()
+        if not body and last.get("attachments"):
+            body = "Sent an attachment"
+        pending[str(client_id)] = {
+            "count": 1,
+            "preview": (body[:140] if body else "New message"),
+            "created_at": last.get("created_at"),
+        }
+    return pending
 
 
 def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]]:

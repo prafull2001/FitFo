@@ -1,17 +1,21 @@
-"""Weekly member check-ins.
+"""Member check-ins for Coach Hub.
 
-One check-in per calendar week (Monday-anchored, UTC) per client: progress
-photos, current weight, and notes. The router handles file upload and passes the
-resulting ``photo_urls`` here so this module stays pure and testable.
+Progress photos, weight, and notes on a coach-configurable cadence. The
+default is once per calendar week (Monday-anchored, UTC). Shorter intervals
+roll from the member's last submission. Members may submit again on later
+days within the same window, but at most once per calendar day (UTC). The
+router handles file upload and passes the resulting ``photo_urls`` here.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_entitlements import require_entitlement
+
+DEFAULT_INTERVAL_DAYS = 7
 
 _DETAIL_COLS = (
     "id, entitlement_id, client_id, coach_id, profile_id, weight, notes, "
@@ -19,8 +23,12 @@ _DETAIL_COLS = (
 )
 
 
-class AlreadySubmittedError(Exception):
-    """A check-in already exists for this client + calendar week."""
+class AlreadySubmittedTodayError(Exception):
+    """The member already submitted a check-in today (UTC)."""
+
+
+class AlreadySubmittedError(AlreadySubmittedTodayError):
+    """Backward-compatible alias for daily cap errors."""
 
 
 def week_start(d: date) -> date:
@@ -28,64 +36,145 @@ def week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+def interval_label(interval_days: int) -> str:
+    if interval_days == 7:
+        return "Weekly"
+    if interval_days == 1:
+        return "Daily"
+    return f"Every {interval_days} days"
+
+
 def _today(today: Optional[date]) -> date:
     return today or datetime.now(timezone.utc).date()
 
 
-def _find_for_week(client_id: str, ws: date) -> Optional[Dict[str, Any]]:
+def _parse_date(value: Any) -> Optional[date]:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _submitted_at_date(value: Any) -> Optional[date]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
+    except ValueError:
+        return _parse_date(value)
+
+
+def get_interval_days(client_id: str) -> int:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("check_in_interval_days")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        return DEFAULT_INTERVAL_DAYS
+    try:
+        days = int(rows[0].get("check_in_interval_days") or DEFAULT_INTERVAL_DAYS)
+    except (TypeError, ValueError):
+        days = DEFAULT_INTERVAL_DAYS
+    return max(1, min(30, days))
+
+
+def _checkins_for_client(client_id: str) -> List[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_checkins")
         .select(_DETAIL_COLS)
         .eq("client_id", client_id)
-        .eq("week_start_date", ws.isoformat())
-        .limit(1)
+        .order("submitted_at", desc=True)
         .execute()
     )
-    rows = res.data or []
-    return rows[0] if rows else None
+    return list(res.data or [])
 
 
 def _last_checkin(client_id: str) -> Optional[Dict[str, Any]]:
-    res = (
-        get_coaching_supabase()
-        .table("coaching_checkins")
-        .select(_DETAIL_COLS)
-        .eq("client_id", client_id)
-        .order("week_start_date", desc=True)
-        .limit(1)
-        .execute()
-    )
-    rows = res.data or []
+    rows = _checkins_for_client(client_id)
     return rows[0] if rows else None
 
 
+def _submitted_on_day(client_id: str, day: date) -> bool:
+    for row in _checkins_for_client(client_id):
+        if _submitted_at_date(row.get("submitted_at")) == day:
+            return True
+    return False
+
+
+def _latest_in_period(client_id: str, period_start: date) -> Optional[Dict[str, Any]]:
+    target = period_start.isoformat()
+    for row in _checkins_for_client(client_id):
+        if str(row.get("week_start_date") or "")[:10] == target:
+            return row
+    return None
+
+
+def _period_bounds(
+    client_id: str, interval_days: int, today: date
+) -> Tuple[date, date]:
+    """Return (period_start, due_at) for the member's current check-in window."""
+    if interval_days == DEFAULT_INTERVAL_DAYS:
+        period_start = week_start(today)
+        due_at = period_start + timedelta(days=DEFAULT_INTERVAL_DAYS)
+        return period_start, due_at
+
+    last = _last_checkin(client_id)
+    if not last:
+        period_start = today
+        return period_start, period_start + timedelta(days=interval_days)
+
+    period_start = _parse_date(last.get("week_start_date")) or _parse_date(
+        last.get("submitted_at")
+    )
+    if not period_start:
+        period_start = today
+        return period_start, period_start + timedelta(days=interval_days)
+
+    due_at = period_start + timedelta(days=interval_days)
+    if today < due_at:
+        return period_start, due_at
+
+    period_start = due_at
+    while period_start + timedelta(days=interval_days) <= today:
+        period_start += timedelta(days=interval_days)
+    return period_start, period_start + timedelta(days=interval_days)
+
+
 def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[str, Any]:
-    """Current-week check-in status for a client (no entitlement gating).
-
-    Callers that already hold a verified entitlement (e.g. the hub aggregator)
-    use this directly; ``get_status`` wraps it with the gate.
-    """
+    """Current check-in status for a client (no entitlement gating)."""
     day = _today(today)
-    ws = week_start(day)
-    next_open = ws + timedelta(days=7)
+    interval_days = get_interval_days(client_id)
+    period_start, due_at = _period_bounds(client_id, interval_days, day)
 
-    existing = _find_for_week(client_id, ws)
-    last = existing or _last_checkin(client_id)
+    latest_in_period = _latest_in_period(client_id, period_start)
+    last = latest_in_period or _last_checkin(client_id)
+    submitted_today = _submitted_on_day(client_id, day)
+    submitted = latest_in_period is not None
 
     return {
-        "week_start_date": ws.isoformat(),
-        "submitted_this_week": existing is not None,
-        "due_at": next_open.isoformat(),
-        "next_opens_at": next_open.isoformat(),
-        "days_left": (next_open - day).days,
+        "week_start_date": period_start.isoformat(),
+        "submitted_this_week": submitted,
+        "submitted_this_period": submitted,
+        "submitted_today": submitted_today,
+        "can_submit_new": not submitted_today,
+        "interval_days": interval_days,
+        "frequency_label": interval_label(interval_days),
+        "due_at": due_at.isoformat(),
+        "next_opens_at": due_at.isoformat(),
+        "days_left": max(0, (due_at - day).days),
         "last_checkin": last,
     }
 
 
 def get_status(profile_id: str, coach_id: str, *, today: Optional[date] = None) -> Dict[str, Any]:
-    """Current-week check-in status for the member. Raises PermissionError when
-    the profile has no active entitlement for the coach."""
     ent = require_entitlement(profile_id, coach_id)
     return status_for_client(ent["client_id"], today=today)
 
@@ -99,23 +188,25 @@ def submit(
     photo_urls: List[str],
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
-    """Persist this week's check-in. Raises AlreadySubmittedError if one already
-    exists for the calendar week, PermissionError without an active entitlement."""
+    """Persist a new check-in. At most one submission per calendar day (UTC)."""
     ent = require_entitlement(profile_id, coach_id)
-    ws = week_start(_today(today))
+    day = _today(today)
+    client_id = ent["client_id"]
+    interval_days = get_interval_days(client_id)
+    period_start, _ = _period_bounds(client_id, interval_days, day)
 
-    if _find_for_week(ent["client_id"], ws):
-        raise AlreadySubmittedError()
+    if _submitted_on_day(client_id, day):
+        raise AlreadySubmittedTodayError()
 
     payload = {
         "entitlement_id": ent.get("id"),
-        "client_id": ent["client_id"],
+        "client_id": client_id,
         "coach_id": coach_id,
         "profile_id": profile_id,
         "weight": weight,
         "notes": (notes or None),
         "photo_urls": photo_urls or [],
-        "week_start_date": ws.isoformat(),
+        "week_start_date": period_start.isoformat(),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
     }
     res = get_coaching_supabase().table("coaching_checkins").insert(payload).execute()
@@ -125,8 +216,43 @@ def submit(
     return rows[0]
 
 
+def update(
+    profile_id: str,
+    checkin_id: str,
+    *,
+    weight: Optional[float],
+    notes: Optional[str],
+    photo_urls: Optional[List[str]] = None,
+    replace_photos: bool = False,
+) -> Dict[str, Any]:
+    """Update an existing check-in owned by the caller."""
+    existing = get_detail(profile_id, checkin_id)
+    patch: Dict[str, Any] = {
+        "weight": weight,
+        "notes": (notes or None),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if photo_urls is not None:
+        if replace_photos:
+            patch["photo_urls"] = photo_urls
+        else:
+            existing_urls = list(existing.get("photo_urls") or [])
+            patch["photo_urls"] = existing_urls + photo_urls
+    res = (
+        get_coaching_supabase()
+        .table("coaching_checkins")
+        .update(patch)
+        .eq("id", checkin_id)
+        .eq("profile_id", profile_id)
+        .execute()
+    )
+    rows = res.data or []
+    if rows:
+        return rows[0]
+    return {**existing, **patch}
+
+
 def get_detail(profile_id: str, checkin_id: str) -> Dict[str, Any]:
-    """A single check-in, scoped to the caller. Raises LookupError otherwise."""
     res = (
         get_coaching_supabase()
         .table("coaching_checkins")

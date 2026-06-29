@@ -356,8 +356,10 @@ async def submit_weekly_checkin(
         )
     except HTTPException:
         raise
+    except coaching_checkins.AlreadySubmittedTodayError:
+        raise HTTPException(status_code=409, detail="already_submitted_today")
     except coaching_checkins.AlreadySubmittedError:
-        raise HTTPException(status_code=409, detail="already_submitted")
+        raise HTTPException(status_code=409, detail="already_submitted_today")
     except PermissionError:
         raise HTTPException(status_code=403, detail="no_entitlement")
     except SupabaseNotConfiguredError as exc:
@@ -379,6 +381,59 @@ def weekly_checkin_detail(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load check-in: {exc}") from exc
+
+
+@router.patch("/checkins/{checkin_id}")
+async def update_weekly_checkin(
+    checkin_id: str,
+    weight: Optional[float] = Form(default=None),
+    notes: Optional[str] = Form(default=None),
+    photos: List[UploadFile] = File(default_factory=list),
+    retained_photo_urls: Optional[str] = Form(default=None),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Update an existing check-in (weight, notes, and/or photos)."""
+    import json
+
+    photo_urls: Optional[List[str]] = None
+    replace_photos = False
+    try:
+        if photos:
+            photo_urls = []
+            for index, upload in enumerate(photos[:_CHECKIN_MAX_PHOTOS]):
+                raw = await upload.read()
+                if not raw:
+                    continue
+                slug = f"{index}-{uuid.uuid4().hex[:8]}"
+                url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
+                photo_urls.append(url)
+
+        if retained_photo_urls is not None:
+            replace_photos = True
+            try:
+                retained = json.loads(retained_photo_urls)
+            except json.JSONDecodeError:
+                retained = []
+            if not isinstance(retained, list):
+                retained = []
+            photo_urls = [str(url) for url in retained if url] + (photo_urls or [])
+
+        return coaching_checkins.update(
+            profile_id,
+            checkin_id,
+            weight=weight,
+            notes=notes,
+            photo_urls=photo_urls,
+            replace_photos=replace_photos,
+        )
+    except HTTPException:
+        raise
+    except LookupError:
+        raise HTTPException(status_code=404, detail="checkin_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update check-in: {exc}") from exc
 
 
 # ── Subscription management (client-facing cancel / reactivate) ──────────

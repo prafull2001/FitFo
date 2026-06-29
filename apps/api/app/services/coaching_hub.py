@@ -35,6 +35,8 @@ def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
     last = status.get("last_checkin") or {}
     return {
         "submittedThisWeek": status["submitted_this_week"],
+        "intervalDays": status.get("interval_days", coaching_checkins.DEFAULT_INTERVAL_DAYS),
+        "frequencyLabel": status.get("frequency_label"),
         "dueAt": status["due_at"],
         "nextOpensAt": status["next_opens_at"],
         "lastSubmittedAt": last.get("submitted_at"),

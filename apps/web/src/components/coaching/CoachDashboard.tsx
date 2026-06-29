@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Pencil,
   Search,
   UserRound,
   Users,
@@ -43,13 +44,11 @@ import {
   deleteCoachLiveChat,
   endCoachLive,
   joinCoachLiveAsHost,
-  linkClientProfile,
   markCoachNotificationsRead,
   saveCoachOnboarding,
-  searchFitfoProfiles,
   sendCoachLiveChat,
   startCoachLive,
-  unlinkClientProfile,
+  updateClientSettings,
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
@@ -67,7 +66,6 @@ import {
   type CohortClient,
   type CohortLead,
   type LinkedCreatorProfile,
-  type ProfileSearchResult,
   type CohortOverview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
@@ -101,11 +99,6 @@ function relativeTime(iso: string | null | undefined): string {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
-function adherencePct(c: CohortClient): string {
-  const v = c.adherence?.workout_adherence_pct;
-  return v == null ? "—" : `${Math.round(v)}%`;
-}
-
 function coachField(v: unknown): string {
   if (v == null) return "";
   const s = String(v);
@@ -127,6 +120,7 @@ export function CoachDashboard() {
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
+  const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const load = useCallback(async () => {
@@ -569,6 +563,11 @@ export function CoachDashboard() {
                   clients={filteredClients}
                   leads={filteredLeads}
                   onPick={setSelected}
+                  onOpenMessage={(clientId) => {
+                    setMessageClientId(clientId);
+                    setSelected(null);
+                    setView("messages");
+                  }}
                 />
               </div>
             ) : view === "programs" ? (
@@ -577,6 +576,8 @@ export function CoachDashboard() {
               <CoachMessagesPanel
                 clients={overview.clients}
                 onAddClient={() => setShowAddClient(true)}
+                initialClientId={messageClientId}
+                onInitialClientHandled={() => setMessageClientId(null)}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel />
@@ -734,10 +735,12 @@ function ClientsTable({
   clients,
   leads,
   onPick,
+  onOpenMessage,
 }: {
   clients: CohortClient[];
   leads: CohortLead[];
   onPick: (c: CohortClient) => void;
+  onOpenMessage: (clientId: string) => void;
 }) {
   const hasRows = clients.length > 0 || leads.length > 0;
 
@@ -748,12 +751,9 @@ function ClientsTable({
           <thead className="text-text-muted">
             <tr className="border-b border-border-soft">
               <th className="px-5 py-3 font-medium">Client</th>
-              <th className="px-5 py-3 font-medium">Tier</th>
-              <th className="px-5 py-3 font-medium">Status</th>
               <th className="px-5 py-3 font-medium">Last active</th>
               <th className="px-5 py-3 font-medium">Workouts/wk</th>
-              <th className="px-5 py-3 font-medium">Adherence</th>
-              <th className="px-5 py-3 font-medium">Flags</th>
+              <th className="px-5 py-3 font-medium">Messages</th>
             </tr>
           </thead>
           <tbody>
@@ -770,54 +770,66 @@ function ClientsTable({
                       <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
                     ) : null}
                   </td>
-                  <td className="px-5 py-3 text-text-secondary">Presale</td>
-                  <td className="px-5 py-3">
-                    <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-300">
-                      Lead
-                    </span>
-                  </td>
                   <td className="px-5 py-3 text-text-secondary">
                     {relativeTime(l.created_at)}
                   </td>
                   <td className="px-5 py-3 text-text-muted">—</td>
                   <td className="px-5 py-3 text-text-muted">—</td>
-                  <td className="px-5 py-3 text-text-muted">—</td>
                 </tr>
               );
             })}
-            {clients.map((c) => (
-              <tr
-                key={c.id}
-                onClick={() => onPick(c)}
-                className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
-              >
-                <td className="px-5 py-3">
-                  <span className="font-medium text-text-primary">{clientLabel(c)}</span>
-                  {c.hit_yesterday ? (
-                    <span className="ml-2 text-xs text-primary">● active</span>
-                  ) : null}
-                </td>
-                <td className="px-5 py-3 text-text-secondary">{c.tier ?? "—"}</td>
-                <td className="px-5 py-3 text-text-secondary">{c.status ?? "—"}</td>
-                <td className="px-5 py-3 text-text-secondary">
-                  {relativeTime(c.last_activity_at)}
-                </td>
-                <td className="px-5 py-3 text-text-secondary">{c.workouts_this_week}</td>
-                <td className="px-5 py-3 text-text-secondary">{adherencePct(c)}</td>
-                <td className="px-5 py-3">
-                  {c.review_flags.length ? (
-                    <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary-soft-text">
-                      {c.review_flags.length}
-                    </span>
-                  ) : (
-                    <span className="text-text-muted">—</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {clients.map((c) => {
+              const unread = c.unread_message_count ?? 0;
+              return (
+                <tr
+                  key={c.id}
+                  onClick={() => onPick(c)}
+                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
+                >
+                  <td className="px-5 py-3">
+                    <span className="font-medium text-text-primary">{clientLabel(c)}</span>
+                    {c.hit_yesterday ? (
+                      <span className="ml-2 text-xs text-primary">● active</span>
+                    ) : null}
+                  </td>
+                  <td className="px-5 py-3 text-text-secondary">
+                    {relativeTime(c.last_activity_at)}
+                  </td>
+                  <td className="px-5 py-3 text-text-secondary">{c.workouts_this_week}</td>
+                  <td className="px-5 py-3">
+                    {unread > 0 ? (
+                      <div className="flex max-w-xs items-center gap-2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-primary">
+                            {unread === 1 ? "New message" : `${unread} new messages`}
+                          </span>
+                          {c.pending_message_preview ? (
+                            <span className="mt-0.5 block truncate text-xs text-text-muted">
+                              {c.pending_message_preview}
+                            </span>
+                          ) : null}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenMessage(c.id);
+                          }}
+                          className="shrink-0 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-black transition hover:bg-primary-bright"
+                        >
+                          Reply
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-text-muted">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
             {!hasRows ? (
               <tr>
-                <td colSpan={7} className="px-5 py-12 text-center text-text-muted">
+                <td colSpan={4} className="px-5 py-12 text-center text-text-muted">
                   No clients or leads found.
                 </td>
               </tr>
@@ -905,16 +917,6 @@ function ClientProfileScreen({
     };
   }, [client.id]);
 
-  const latestWeight =
-    data?.weight?.[0]?.weight_lbs ??
-    gnum(data?.weekly_check_ins?.[0], "weight_lbs") ??
-    gnum(data?.weekly_check_ins?.[0], "weight") ??
-    null;
-  const adherencePctVal =
-    gnum(data?.adherence?.[0], "workout_adherence_pct") ??
-    client.adherence?.workout_adherence_pct ??
-    null;
-
   return (
     <div>
       <button
@@ -944,26 +946,15 @@ function ClientProfileScreen({
             </p>
           </div>
         </div>
-        <div className="flex flex-col items-end gap-3">
-          {onBuildProgram ? (
-            <button
-              type="button"
-              onClick={onBuildProgram}
-              className="rounded-[13px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
-            >
-              Build program
-            </button>
-          ) : null}
-          <div className="grid grid-cols-4 gap-2.5">
-            <MiniStat label="Workouts/wk" value={String(client.workouts_this_week)} />
-            <MiniStat label="Adherence" value={pctLabel(adherencePctVal)} />
-            <MiniStat
-              label="Weight (lb)"
-              value={latestWeight != null ? String(Math.round(latestWeight)) : "—"}
-            />
-            <MiniStat label="Flags" value={String(client.review_flags.length)} />
-          </div>
-        </div>
+        {onBuildProgram ? (
+          <button
+            type="button"
+            onClick={onBuildProgram}
+            className="rounded-[13px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+          >
+            Build program
+          </button>
+        ) : null}
       </div>
 
       <nav className="mt-6 flex gap-1 overflow-x-auto border-b border-border-soft">
@@ -995,7 +986,14 @@ function ClientProfileScreen({
           ) : tab === "logs" ? (
             <LogsTab data={data} />
           ) : (
-            <CheckinsTab data={data} />
+            <CheckinsTab
+              data={data}
+              onUpdated={() => {
+                fetchClientDeepDive(client.id)
+                  .then(setData)
+                  .catch(() => undefined);
+              }}
+            />
           )
         ) : null}
       </div>
@@ -1459,8 +1457,33 @@ function WeeklyCheckInDetailModal({
   );
 }
 
-function CheckinsTab({ data }: { data: ClientDeepDive }) {
+function CheckinsTab({
+  data,
+  onUpdated,
+}: {
+  data: ClientDeepDive;
+  onUpdated?: () => void;
+}) {
   const [selectedCheckin, setSelectedCheckin] = useState<Record<string, unknown> | null>(null);
+  const [savingCadence, setSavingCadence] = useState(false);
+  const [cadenceError, setCadenceError] = useState<string | null>(null);
+
+  const clientId = data.client.id;
+  const currentDays = gnum(data.client, "check_in_interval_days") ?? 7;
+
+  const saveCadence = async (days: number) => {
+    if (days === currentDays) return;
+    setSavingCadence(true);
+    setCadenceError(null);
+    try {
+      await updateClientSettings(clientId, { check_in_interval_days: days });
+      onUpdated?.();
+    } catch (e) {
+      setCadenceError(e instanceof Error ? e.message : "Could not save check-in frequency.");
+    } finally {
+      setSavingCadence(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -1468,7 +1491,40 @@ function CheckinsTab({ data }: { data: ClientDeepDive }) {
         <WeeklyCheckInDetailModal checkin={selectedCheckin} onClose={() => setSelectedCheckin(null)} />
       ) : null}
 
-      <ProfileCard title={`Weekly check-ins (${data.weekly_check_ins.length})`}>
+      <ProfileCard title="Check-in frequency">
+        <p className="mb-3 text-sm text-text-secondary">
+          How often this client should submit progress photos and weight in the app. Defaults to
+          weekly until you change it.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {[
+            { days: 7, label: "Weekly" },
+            { days: 3, label: "Every 3 days" },
+            { days: 2, label: "Every 2 days" },
+            { days: 1, label: "Daily" },
+          ].map((opt) => {
+            const active = currentDays === opt.days;
+            return (
+              <button
+                key={opt.days}
+                type="button"
+                disabled={savingCadence}
+                onClick={() => void saveCadence(opt.days)}
+                className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
+                  active
+                    ? "border-primary bg-primary-soft text-primary-soft-text"
+                    : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {cadenceError ? <p className="mt-2 text-sm text-red-400">{cadenceError}</p> : null}
+      </ProfileCard>
+
+      <ProfileCard title={`Check-ins (${data.weekly_check_ins.length})`}>
         {data.weekly_check_ins.length ? (
           <div className="space-y-2">
             {data.weekly_check_ins.map((w, i) => {
@@ -1525,7 +1581,7 @@ function CheckinsTab({ data }: { data: ClientDeepDive }) {
             })}
           </div>
         ) : (
-          <EmptyNote>No weekly check-ins yet.</EmptyNote>
+          <EmptyNote>No check-ins yet.</EmptyNote>
         )}
       </ProfileCard>
     </div>
@@ -1766,129 +1822,6 @@ function MiniStat({ label, value }: { label: string; value: string }) {
       <div className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-text-muted">
         {label}
       </div>
-    </div>
-  );
-}
-
-function LinkFitfoAccount({
-  clientId,
-  initialLinked,
-}: {
-  clientId: string;
-  initialLinked: boolean;
-}) {
-  const [linked, setLinked] = useState(initialLinked);
-  const [linkedUsername, setLinkedUsername] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<ProfileSearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const t = window.setTimeout(() => {
-      searchFitfoProfiles(q)
-        .then((r) => {
-          if (!cancelled) setResults(r.results);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(t);
-    };
-  }, [query]);
-
-  const link = async (p: ProfileSearchResult) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await linkClientProfile(clientId, { profile_id: p.id });
-      setLinked(true);
-      setLinkedUsername(res.linked_username ?? p.username ?? null);
-      setQuery("");
-      setResults([]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not link.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const unlink = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await unlinkClientProfile(clientId);
-      setLinked(false);
-      setLinkedUsername(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not unlink.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (linked) {
-    return (
-      <div className="flex items-center justify-between rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5">
-        <span className="text-sm text-text-secondary">
-          Linked{linkedUsername ? ` to @${linkedUsername}` : " to a FitFo account"} — they see this
-          plan in the app.
-        </span>
-        <button
-          onClick={() => void unlink()}
-          disabled={busy}
-          className="ml-3 shrink-0 rounded-md border border-border-soft px-2.5 py-1 text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          Unlink
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search FitFo by name or @username"
-        className="w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary"
-      />
-      {error ? <p className="mt-1.5 text-xs text-red-400">{error}</p> : null}
-      {searching ? <p className="mt-1.5 text-xs text-text-muted">Searching…</p> : null}
-      {results.length > 0 ? (
-        <div className="mt-2 space-y-1">
-          {results.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => void link(p)}
-              disabled={busy}
-              className="flex w-full items-center justify-between rounded-lg border border-border-soft px-3 py-2 text-left text-sm transition hover:border-primary/40 disabled:opacity-50"
-            >
-              <span>
-                <span className="font-medium text-text-primary">
-                  {p.full_name || p.username || "Unnamed"}
-                </span>
-                {p.username ? (
-                  <span className="ml-2 text-xs text-text-muted">@{p.username}</span>
-                ) : null}
-              </span>
-              <span className="text-xs text-primary">Link</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -2411,6 +2344,27 @@ function CoachSettingsPanel({
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  const resetForm = useCallback(() => {
+    const next = applyCreatorFallbacks(coach, creator);
+    setName(next.name);
+    setBrandName(next.brandName);
+    setHandle(next.handle);
+    setEmail(coachField(coach.email));
+    setBio(next.bio);
+    setPitch(next.pitch);
+    setPhotoUrl(next.photoUrl);
+    setPassword("");
+    setConfirmPassword("");
+    setSalesPreviewDraft(null);
+    setError(null);
+    setSaved(false);
+  }, [coach, creator]);
+
+  useEffect(() => {
+    resetForm();
+  }, [coach.id, resetForm]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2494,6 +2448,7 @@ function CoachSettingsPanel({
       }
 
       setSaved(true);
+      setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save changes.");
     } finally {
@@ -2503,171 +2458,250 @@ function CoachSettingsPanel({
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
-      {/* Editor */}
-      <form onSubmit={submit} className="space-y-4">
-        {/* Shareable link-in-bio storefront URL */}
+      <div className="space-y-4">
         <CoachShareLink handle={coachField(coach.handle)} />
 
-        {/* Avatar + stats */}
-        <section className="rounded-xl border border-border-soft bg-surface p-5">
-          <div className="flex items-center gap-5">
-            <div className="relative">
-              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
-                {photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photoUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-                ) : (
-                  initialsFrom(name || brandName || "Coach")
-                )}
+        {!editing ? (
+          <>
+            <section className="rounded-xl border border-border-soft bg-surface p-5">
+              <div className="flex flex-wrap items-start gap-5">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
+                  {photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    initialsFrom(name || brandName || "Coach")
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-lg font-semibold text-text-primary">
+                    {name || brandName || "Coach"}
+                  </h2>
+                  {handle ? (
+                    <p className="mt-0.5 text-sm text-text-muted">@{handle.replace(/^@/, "")}</p>
+                  ) : null}
+                  {pitch ? (
+                    <p className="mt-2 text-sm leading-relaxed text-text-secondary">{pitch}</p>
+                  ) : (
+                    <p className="mt-2 text-sm text-text-muted">No pitch yet.</p>
+                  )}
+                  {email ? (
+                    <p className="mt-2 text-xs text-text-muted">{email}</p>
+                  ) : null}
+                </div>
+                <div className="grid w-full grid-cols-2 gap-3 sm:w-auto sm:min-w-[200px]">
+                  <ProfileStat label="Total clients" value={clientCount} />
+                  <ProfileStat label="Active" value={activeCount} />
+                </div>
               </div>
-              <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg transition hover:bg-primary-bright">
-                {avatarBusy ? (
-                  <span className="text-[10px] font-bold">…</span>
-                ) : (
-                  <Camera size={15} />
-                )}
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setSaved(false);
+                  setEditing(true);
+                }}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+              >
+                <Pencil size={15} />
+                Edit profile
+              </button>
+            </section>
+            {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+          </>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-text-primary">Edit profile</h2>
+                <p className="mt-0.5 text-sm text-text-muted">
+                  Update how you show up to clients and on your sales page.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setEditing(false);
+                }}
+                className="rounded-lg border border-border-soft px-3 py-1.5 text-sm text-text-secondary transition hover:text-text-primary"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <section className="rounded-xl border border-border-soft bg-surface p-5">
+              <div className="flex items-center gap-5">
+                <div className="relative">
+                  <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
+                    {photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={photoUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      initialsFrom(name || brandName || "Coach")
+                    )}
+                  </div>
+                  <label className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-primary text-black shadow-lg transition hover:bg-primary-bright">
+                    {avatarBusy ? (
+                      <span className="text-[10px] font-bold">…</span>
+                    ) : (
+                      <Camera size={15} />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
+                      onChange={(e) => void onPickAvatar(e)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <div className="grid flex-1 grid-cols-2 gap-3">
+                  <ProfileStat label="Total clients" value={clientCount} />
+                  <ProfileStat label="Active" value={activeCount} />
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border-soft bg-surface p-5">
+              <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
+              <p className="mt-1 text-sm text-text-muted">
+                This is how you show up to clients in the app.
+                {creator ? (
+                  <span className="mt-1 block text-text-secondary">
+                    Name and handle may start from your FitFo creator profile (@
+                    {creator.handle ?? "creator"}). Write your own bio for coaching clients.
+                  </span>
+                ) : null}
+              </p>
+
+              <label className="mt-5 block text-xs font-medium text-text-secondary">
+                Display name
                 <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
-                  onChange={(e) => void onPickAvatar(e)}
-                  className="hidden"
+                  value={name}
+                  onChange={(ev) => setName(ev.target.value)}
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
                 />
               </label>
-            </div>
-            <div className="grid flex-1 grid-cols-2 gap-3">
-              <ProfileStat label="Total clients" value={clientCount} />
-              <ProfileStat label="Active" value={activeCount} />
-            </div>
-          </div>
-        </section>
 
-        <section className="rounded-xl border border-border-soft bg-surface p-5">
-          <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            This is how you show up to clients in the app.
-            {creator ? (
-              <span className="mt-1 block text-text-secondary">
-                Name and handle may start from your FitFo creator profile (@
-                {creator.handle ?? "creator"}). Write your own bio for coaching clients.
-              </span>
-            ) : null}
-          </p>
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                Brand name
+                <input
+                  value={brandName}
+                  onChange={(ev) => setBrandName(ev.target.value)}
+                  placeholder="AK Coaching"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
 
-          <label className="mt-5 block text-xs font-medium text-text-secondary">
-            Display name
-            <input
-              value={name}
-              onChange={(ev) => setName(ev.target.value)}
-              required
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                Handle
+                <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
+                  <span className="px-3 py-3 text-text-muted">@</span>
+                  <input
+                    value={handle}
+                    onChange={(ev) => setHandle(ev.target.value.replace(/^@/, ""))}
+                    placeholder="ak-coaching"
+                    className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none"
+                  />
+                </div>
+              </label>
 
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Brand name
-            <input
-              value={brandName}
-              onChange={(ev) => setBrandName(ev.target.value)}
-              placeholder="AK Coaching"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(ev) => setEmail(ev.target.value)}
+                  required
+                  autoComplete="email"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
 
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Handle
-            <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
-              <span className="px-3 py-3 text-text-muted">@</span>
-              <input
-                value={handle}
-                onChange={(ev) => setHandle(ev.target.value.replace(/^@/, ""))}
-                placeholder="ak-coaching"
-                className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-text-primary outline-none"
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                Bio
+                <textarea
+                  value={bio}
+                  onChange={(ev) => setBio(ev.target.value)}
+                  rows={4}
+                  placeholder="Short intro for clients…"
+                  className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
+
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                One-line pitch
+                <input
+                  value={pitch}
+                  onChange={(ev) => setPitch(ev.target.value)}
+                  maxLength={140}
+                  placeholder="Get strong without living in the gym."
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
+            </section>
+
+            {onboarding ? (
+              <OnboardingSummary
+                handle={coachField(coach.handle)}
+                onboarding={onboarding}
+                onChange={setOnboarding}
+                onPreviewDraftChange={setSalesPreviewDraft}
+                onSaved={() => setSaved(true)}
               />
-            </div>
-          </label>
+            ) : null}
 
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(ev) => setEmail(ev.target.value)}
-              required
-              autoComplete="email"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
+            <section className="rounded-xl border border-border-soft bg-surface p-5">
+              <h2 className="text-sm font-semibold text-text-primary">Password</h2>
+              <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
 
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Bio
-            <textarea
-              value={bio}
-              onChange={(ev) => setBio(ev.target.value)}
-              rows={4}
-              placeholder="Short intro for clients…"
-              className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
+              <label className="mt-5 block text-xs font-medium text-text-secondary">
+                New password
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(ev) => setPassword(ev.target.value)}
+                  autoComplete="new-password"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
 
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            One-line pitch
-            <input
-              value={pitch}
-              onChange={(ev) => setPitch(ev.target.value)}
-              maxLength={140}
-              placeholder="Get strong without living in the gym."
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-        </section>
+              <label className="mt-3 block text-xs font-medium text-text-secondary">
+                Confirm new password
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(ev) => setConfirmPassword(ev.target.value)}
+                  autoComplete="new-password"
+                  className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
+                />
+              </label>
+            </section>
 
-        {onboarding ? (
-          <OnboardingSummary
-            handle={coachField(coach.handle)}
-            onboarding={onboarding}
-            onChange={setOnboarding}
-            onPreviewDraftChange={setSalesPreviewDraft}
-          />
-        ) : null}
+            {error ? <p className="text-sm text-red-400">{error}</p> : null}
+            {saved ? <p className="text-sm text-primary">Saved.</p> : null}
 
-        <section className="rounded-xl border border-border-soft bg-surface p-5">
-          <h2 className="text-sm font-semibold text-text-primary">Password</h2>
-          <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
-
-          <label className="mt-5 block text-xs font-medium text-text-secondary">
-            New password
-            <input
-              type="password"
-              value={password}
-              onChange={(ev) => setPassword(ev.target.value)}
-              autoComplete="new-password"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Confirm new password
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(ev) => setConfirmPassword(ev.target.value)}
-              autoComplete="new-password"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-        </section>
-
-        {error ? <p className="text-sm text-red-400">{error}</p> : null}
-        {saved ? <p className="text-sm text-primary">Saved.</p> : null}
-
-        <button
-          type="submit"
-          disabled={saving || !name.trim() || !email.trim()}
-          className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-        >
-          {saving ? "Saving..." : "Save changes"}
-        </button>
-      </form>
+            <button
+              type="submit"
+              disabled={saving || !name.trim() || !email.trim()}
+              className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+            >
+              {saving ? "Saving..." : "Save changes"}
+            </button>
+          </form>
+        )}
+      </div>
 
       {/* Live mobile preview */}
       <div className="xl:sticky xl:top-8">
@@ -2707,11 +2741,13 @@ function OnboardingSummary({
   onboarding,
   onChange,
   onPreviewDraftChange,
+  onSaved,
 }: {
   handle: string;
   onboarding: CoachOnboardingData;
   onChange: (next: CoachOnboardingData) => void;
   onPreviewDraftChange?: (draft: SalesPagePreviewDraft) => void;
+  onSaved?: () => void;
 }) {
   const pub = onboarding.coach_public_profile ?? undefined;
   const offers =
@@ -2870,6 +2906,7 @@ function OnboardingSummary({
       const res = await saveCoachOnboarding(patch);
       onChange(res.onboarding);
       setSaved(true);
+      onSaved?.();
       window.setTimeout(() => setSaved(false), 2500);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your sales page.");
