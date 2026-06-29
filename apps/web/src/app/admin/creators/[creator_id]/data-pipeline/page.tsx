@@ -136,8 +136,9 @@ export default function DataPipelinePage() {
     );
   }
 
-  const scrapeHandle =
+  const scrapeTiktokHandle =
     summary?.sources?.tiktok?.source_value ?? summary?.source?.source_value ?? "";
+  const scrapeInstagramHandle = summary?.sources?.instagram?.source_value ?? "";
   const tiktokHandle =
     handleFromSocialUrl(creator?.social_links?.tiktok) || creator?.handle || "";
   const instagramHandle =
@@ -146,7 +147,7 @@ export default function DataPipelinePage() {
     "";
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl px-6 py-10">
+    <main className="mx-auto min-h-screen w-full max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
       {loading && !creator ? (
         <p className="text-sm text-text-muted">Loading…</p>
       ) : null}
@@ -160,7 +161,8 @@ export default function DataPipelinePage() {
       {creator ? (
         <CreatorWorkspacePanel
           creator={creator}
-          scrapeHandle={scrapeHandle}
+          scrapeTiktokHandle={scrapeTiktokHandle}
+          scrapeInstagramHandle={scrapeInstagramHandle}
           tiktokHandle={tiktokHandle}
           instagramHandle={instagramHandle}
           syncing={syncing}

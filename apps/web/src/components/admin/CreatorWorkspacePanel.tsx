@@ -23,7 +23,13 @@ import {
   addPipelineSource,
   PipelineApiError,
   syncCreatorSource,
+  type PipelinePlatform,
 } from "@/lib/pipeline";
+
+const SCRAPE_PLATFORMS: { id: PipelinePlatform; label: string; hint: string }[] = [
+  { id: "tiktok", label: "TikTok", hint: "TikTok posts for the video pipeline" },
+  { id: "instagram", label: "Instagram", hint: "Instagram posts for the video pipeline" },
+];
 
 const FITFO_MODES: { id: FitfoEnrichCreatorType; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -68,7 +74,8 @@ function readEnrichMode(creator: Creator): FitfoEnrichCreatorType {
 
 interface CreatorWorkspacePanelProps {
   creator: Creator;
-  scrapeHandle?: string;
+  scrapeTiktokHandle?: string;
+  scrapeInstagramHandle?: string;
   tiktokHandle?: string;
   instagramHandle?: string;
   syncing?: boolean;
@@ -78,7 +85,8 @@ interface CreatorWorkspacePanelProps {
 
 export function CreatorWorkspacePanel({
   creator,
-  scrapeHandle: scrapeHandleProp = "",
+  scrapeTiktokHandle: scrapeTiktokHandleProp = "",
+  scrapeInstagramHandle: scrapeInstagramHandleProp = "",
   tiktokHandle: tiktokHandleProp = "",
   instagramHandle: instagramHandleProp = "",
   syncing = false,
@@ -86,7 +94,11 @@ export function CreatorWorkspacePanel({
   onUpdated,
 }: CreatorWorkspacePanelProps) {
   const router = useRouter();
-  const [scrapeHandle, setScrapeHandle] = useState(scrapeHandleProp);
+  const [scrapePlatform, setScrapePlatform] = useState<PipelinePlatform>("tiktok");
+  const [scrapeHandles, setScrapeHandles] = useState<Record<PipelinePlatform, string>>({
+    tiktok: scrapeTiktokHandleProp,
+    instagram: scrapeInstagramHandleProp,
+  });
   const [tiktokHandle, setTiktokHandle] = useState(tiktokHandleProp);
   const [instagramHandle, setInstagramHandle] = useState(instagramHandleProp);
   const [enrichMode, setEnrichMode] = useState<FitfoEnrichCreatorType>(() =>
@@ -100,17 +112,24 @@ export function CreatorWorkspacePanel({
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    setScrapeHandle(scrapeHandleProp);
+    setScrapeHandles({
+      tiktok: scrapeTiktokHandleProp || tiktokHandleProp,
+      instagram: scrapeInstagramHandleProp || instagramHandleProp,
+    });
     setTiktokHandle(tiktokHandleProp);
     setInstagramHandle(instagramHandleProp);
     setEnrichMode(readEnrichMode(creator));
   }, [
-    scrapeHandleProp,
+    scrapeTiktokHandleProp,
+    scrapeInstagramHandleProp,
     tiktokHandleProp,
     instagramHandleProp,
     creator.id,
     creator.metadata,
   ]);
+
+  const scrapeHandle = scrapeHandles[scrapePlatform];
+  const scrapeMeta = SCRAPE_PLATFORMS.find((p) => p.id === scrapePlatform)!;
 
   const corpus = creator.corpus_counts ?? {
     sources: 0,
@@ -211,9 +230,11 @@ export function CreatorWorkspacePanel({
     setError(null);
     setSuccess(null);
     try {
-      await addPipelineSource(creator.id, "tiktok", handle);
-      await syncCreatorSource(creator.id, "tiktok", "recent", 30);
-      setSuccess(`Scraping @${handle} — refresh in a moment for new posts.`);
+      await addPipelineSource(creator.id, scrapePlatform, handle);
+      await syncCreatorSource(creator.id, scrapePlatform, "recent", 30);
+      setSuccess(
+        `Scraping ${scrapeMeta.label} @${handle} — refresh in a moment for new posts.`,
+      );
       onUpdated?.();
     } catch (exc) {
       showError(exc);
@@ -223,9 +244,9 @@ export function CreatorWorkspacePanel({
   };
 
   const buildCorpus = async () => {
-    const handle = cleanHandle(scrapeHandle || tiktokHandle);
+    const handle = cleanHandle(scrapeHandles.tiktok || tiktokHandle);
     if (!handle) {
-      setError("Set a scrape or TikTok handle first.");
+      setError("Set a TikTok scrape handle or profile handle first.");
       return;
     }
     setBusy("corpus");
@@ -323,29 +344,63 @@ export function CreatorWorkspacePanel({
         </p>
       ) : null}
 
-      {/* Handles — three boxes */}
+      {/* Handles + Corpus — side by side on wide screens */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
       <section className="rounded-2xl border border-border bg-surface p-5">
         <h2 className="mb-4 text-sm font-semibold text-text-primary">Handles</h2>
         <div className="space-y-4">
-          <HandleRow
-            label="Scrape"
-            hint="TikTok posts for the video pipeline"
-            value={scrapeHandle}
-            onChange={setScrapeHandle}
-            placeholder="@jessefitness"
-            disabled={busy !== null}
-            inputClass={inputClass}
-            actions={
+          <div className="grid gap-3 lg:grid-cols-[8rem_minmax(0,1fr)_auto] lg:items-center">
+            <div className="lg:pt-0.5">
+              <p className="text-sm font-medium text-text-primary">Scrape</p>
+              <p className="text-[11px] text-text-muted">{scrapeMeta.hint}</p>
+            </div>
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex shrink-0 rounded-lg border border-border bg-surface-muted p-0.5">
+                {SCRAPE_PLATFORMS.map((platform) => {
+                  const selected = scrapePlatform === platform.id;
+                  return (
+                    <button
+                      key={platform.id}
+                      type="button"
+                      onClick={() => setScrapePlatform(platform.id)}
+                      disabled={busy !== null}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                        selected
+                          ? "bg-primary text-white shadow-sm"
+                          : "text-text-secondary hover:text-text-primary"
+                      }`}
+                    >
+                      {platform.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                className={`${inputClass} min-w-0 flex-1`}
+                value={scrapeHandle}
+                onChange={(e) =>
+                  setScrapeHandles((prev) => ({
+                    ...prev,
+                    [scrapePlatform]: e.target.value,
+                  }))
+                }
+                placeholder={
+                  scrapePlatform === "tiktok" ? "@jessefitness" : "@cristianlagerfit"
+                }
+                disabled={busy !== null}
+              />
+            </div>
+            <div className="flex lg:justify-end">
               <button
                 type="button"
                 onClick={() => void runScrape()}
                 disabled={busy !== null || !scrapeHandle.trim()}
-                className="cta-lift shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50"
+                className="cta-lift w-full shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white shadow disabled:opacity-50 sm:w-auto"
               >
                 {busy === "scrape" || syncing ? "Scraping…" : "Scrape"}
               </button>
-            }
-          />
+            </div>
+          </div>
           <HandleRow
             label="TikTok"
             hint="Profile link shown on FitFo"
@@ -398,7 +453,7 @@ export function CreatorWorkspacePanel({
       </section>
 
       {/* Corpus — one block */}
-      <section className="rounded-2xl border border-border bg-surface p-5">
+      <section className="rounded-2xl border border-border bg-surface p-5 xl:h-full">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-text-primary">Corpus</h2>
@@ -472,6 +527,7 @@ export function CreatorWorkspacePanel({
           </Link>
         </div>
       </section>
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm">
         <Link href="/admin/creators" className="text-text-muted hover:text-text-primary">
@@ -510,19 +566,19 @@ function HandleRow({
   actions: ReactNode;
 }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-[5.5rem_1fr_auto] sm:items-center">
-      <div className="sm:pt-0.5">
+    <div className="grid gap-2 lg:grid-cols-[8rem_minmax(0,1fr)_auto] lg:items-center">
+      <div className="lg:pt-0.5">
         <p className="text-sm font-medium text-text-primary">{label}</p>
         <p className="text-[11px] text-text-muted">{hint}</p>
       </div>
       <input
-        className={inputClass}
+        className={`${inputClass} w-full min-w-0`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
       />
-      <div className="flex flex-wrap gap-2 sm:justify-end">{actions}</div>
+      <div className="flex flex-wrap gap-2 lg:justify-end">{actions}</div>
     </div>
   );
 }
