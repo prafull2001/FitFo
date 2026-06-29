@@ -10,6 +10,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
@@ -36,6 +37,7 @@ import {
 } from "../lib/equipment";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SavedRoutinePreview } from "../types";
 import {
   COACH_DISCOVER_SORT_OPTIONS,
@@ -501,6 +503,8 @@ export function CreatorWorkoutsScreen({
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const { height: screenHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const styles = createStyles(theme, accent);
   const isCoachingTab = variant === "coaching";
   const [activeFilter, setActiveFilter] = useState<DiscoverFilter>(
@@ -600,6 +604,15 @@ export function CreatorWorkoutsScreen({
     : activeFilter === "coaches"
       ? "plain"
       : "card";
+
+  const coachingFooterSpacer = useMemo(() => {
+    if (!isCoachingTab) return 0;
+    const headerApprox = 330;
+    const rowApprox = 96;
+    const rowCount = Math.max(sortedDiscoverCreators.length, 1);
+    const contentApprox = headerApprox + rowCount * rowApprox;
+    return Math.max(0, screenHeight - insets.top - contentApprox);
+  }, [insets.top, isCoachingTab, screenHeight, sortedDiscoverCreators.length]);
 
   const discoverSearchBar = (
     <DiscoverSearchBar
@@ -767,7 +780,7 @@ export function CreatorWorkoutsScreen({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.coachingFlatListContent,
-          { paddingBottom: tabBarScrollPad },
+          { minHeight: screenHeight - insets.top },
         ]}
         ListHeaderComponent={coachingListHeader}
         ListEmptyComponent={
@@ -791,7 +804,17 @@ export function CreatorWorkoutsScreen({
             </View>
           )
         }
-        ListFooterComponent={<View style={styles.coachingBrowseFooter} />}
+        ListFooterComponent={
+          <View
+            style={[
+              styles.coachingBrowseFooter,
+              {
+                minHeight: coachingFooterSpacer + 20,
+                paddingBottom: tabBarScrollPad,
+              },
+            ]}
+          />
+        }
         ItemSeparatorComponent={() => <View style={styles.coachingBrowseSeparator} />}
         renderItem={({ item }) => (
           <View style={styles.coachingBrowseRow}>
@@ -888,6 +911,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       paddingVertical: 28,
     },
     coachingBrowseFooter: {
+      flexGrow: 1,
       backgroundColor: browseBg,
       borderBottomLeftRadius: 28,
       borderBottomRightRadius: 28,
@@ -895,7 +919,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       borderLeftWidth: 1,
       borderRightWidth: 1,
       borderBottomWidth: 1,
-      height: 16,
     },
     emptyDiscoverIcon: {
       width: 48,

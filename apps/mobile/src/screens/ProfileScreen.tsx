@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -400,17 +401,32 @@ export function ProfileScreen({
         </ProfileSection>
 
         {onOpenReferrals ? (
-          <Pressable onPress={onOpenReferrals} style={styles.inviteCard}>
-            <View style={styles.inviteIconWrap}>
-              <Ionicons color={theme.colors.primary} name="gift" size={20} />
-            </View>
-            <View style={styles.inviteTextWrap}>
-              <Text style={styles.inviteTitle}>Invite friends</Text>
-              <Text style={styles.inviteBody} numberOfLines={2}>
-                Give a month, get a month of Fitfo Pro.
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenReferrals}
+            style={({ pressed }) => [pressed ? styles.inviteCardPressed : null]}
+          >
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["#FF853D", "#FF6F22", "#E05612"]
+                  : ["#6B76F6", "#4758F0", "#3A48D6"]
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.inviteCard}
+            >
+              <View style={styles.inviteIconWrap}>
+                <Ionicons color="#FFFFFF" name="gift" size={20} />
+              </View>
+              <View style={styles.inviteTextWrap}>
+                <Text style={styles.inviteTitle}>Invite friends</Text>
+                <Text style={styles.inviteBody} numberOfLines={2}>
+                  Give a month, get a month of Fitfo Pro.
+                </Text>
+              </View>
+              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={20} />
+            </LinearGradient>
           </Pressable>
         ) : null}
       </ScrollView>
@@ -716,11 +732,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 14,
       borderRadius: 22,
-      backgroundColor: theme.colors.surface,
       padding: 16,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      ...theme.shadows.card,
+    },
+    inviteCardPressed: {
+      opacity: 0.92,
     },
     inviteIconWrap: {
       width: 44,
@@ -728,21 +744,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(255, 111, 34, 0.10)",
+      backgroundColor: "rgba(255, 255, 255, 0.18)",
     },
     inviteTextWrap: { flex: 1, gap: 3, minWidth: 0 },
     inviteTitle: {
-      color: theme.colors.textPrimary,
+      color: "#FFFFFF",
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
     },
     inviteBody: {
-      color: theme.colors.textSecondary,
+      color: "rgba(255, 255, 255, 0.88)",
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",

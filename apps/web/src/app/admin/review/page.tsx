@@ -445,7 +445,13 @@ export default function AdminReviewPage() {
       <div className="flex min-h-0 flex-1 flex-col">
         {chunks.length === 0 && !loading && (
           <div className="flex flex-1 items-center justify-center rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-            No chunks at status <code>{statusFilter}</code>.
+            <p>
+              No chunks with status{" "}
+              <code className="rounded bg-surface-muted px-1.5 py-0.5 text-text-primary">
+                {statusFilter}
+              </code>
+              .
+            </p>
           </div>
         )}
 
