@@ -17,7 +17,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.services import corpus_db, corpus_pipeline
+from app.services import corpus_db, corpus_pipeline, creator_library_db
 
 
 _log = logging.getLogger(__name__)
@@ -42,6 +42,37 @@ class IngestCreatorRequest(BaseModel):
     run_full_pipeline: bool = Field(
         True, description="If false, only run discovery; later phases run on demand."
     )
+
+
+class IngestByCreatorRequest(BaseModel):
+    tiktok_handle: Optional[str] = Field(
+        None,
+        max_length=256,
+        description=(
+            "TikTok handle or profile URL to scrape. If set, it's persisted to "
+            "the creator before ingest; if omitted, the creator's stored handle "
+            "is used."
+        ),
+    )
+    results_per_page: int = Field(100, ge=1, le=1000)
+    run_full_pipeline: bool = Field(
+        True, description="If false, only run discovery; later phases run on demand."
+    )
+
+
+class CoachCreator(BaseModel):
+    creator_id: str
+    display_name: Optional[str] = None
+    coach_name: Optional[str] = None
+    fitfo_handle: Optional[str] = None
+    tiktok_handle: Optional[str] = None
+    sources: int = 0
+    chunks: int = 0
+    approved_chunks: int = 0
+
+
+class CoachCreatorsResponse(BaseModel):
+    items: list[CoachCreator]
 
 
 class IngestCreatorResponse(BaseModel):
@@ -117,6 +148,107 @@ async def ingest_creator(body: IngestCreatorRequest) -> IngestCreatorResponse:
         new_sources=discover.new_sources,
         skipped_no_url=discover.skipped_no_url,
     )
+
+
+@router.get(
+    "/creators",
+    response_model=CoachCreatorsResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def list_coach_creators() -> CoachCreatorsResponse:
+    """
+    Coach-linked creators for the ingest picker, with each one's current TikTok
+    handle and corpus depth (sources / chunks / approved). Only coaches with a
+    creator row appear — that's the set you're allowed to build a corpus for.
+    """
+    creators = creator_library_db.list_creators_with_counts()
+    ids = [str(c["id"]) for c in creators if c.get("id")]
+    counts = corpus_db.corpus_counts_by_creator(ids)
+
+    items: list[CoachCreator] = []
+    for creator in creators:
+        cid = str(creator["id"])
+        coach = corpus_db.get_coach_for_creator(cid)
+        bucket = counts.get(cid, {})
+        items.append(
+            CoachCreator(
+                creator_id=cid,
+                display_name=creator.get("display_name"),
+                coach_name=(coach or {}).get("name"),
+                fitfo_handle=creator.get("handle"),
+                tiktok_handle=corpus_pipeline.resolve_scrape_handle(creator) or None,
+                sources=bucket.get("sources", 0),
+                chunks=bucket.get("chunks", 0),
+                approved_chunks=bucket.get("approved_chunks", 0),
+            )
+        )
+    return CoachCreatorsResponse(items=items)
+
+
+@router.post(
+    "/creators/{creator_id}/ingest",
+    response_model=IngestCreatorResponse,
+    dependencies=[Depends(_admin_enabled)],
+)
+async def ingest_creator_by_id(
+    creator_id: str, body: IngestByCreatorRequest
+) -> IngestCreatorResponse:
+    """
+    Build a coach's knowledge base from an existing creator row.
+
+    Coach-first: the corpus must hang off a real coach. We refuse to ingest
+    unless this creator is linked to a `coaching_coaches` row, so no floating
+    creator ever accumulates content. The TikTok username to crawl is read from
+    the creator row (`social_links.tiktok`, else `handle`); pass `tiktok_handle`
+    to set/override it first (the FitFo slug is often not the TikTok username).
+    """
+    creator = corpus_db.get_creator_by_id(creator_id)
+    if not creator:
+        raise HTTPException(status_code=404, detail=f"creator {creator_id} not found")
+
+    coach = corpus_db.get_coach_for_creator(creator_id)
+    if not coach:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This creator isn't linked to a coach yet. Connect the coach "
+                "first (Creators tab) before building their knowledge base."
+            ),
+        )
+
+    if body.tiktok_handle and body.tiktok_handle.strip():
+        try:
+            corpus_db.set_creator_tiktok_handle(creator_id, body.tiktok_handle.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        if body.run_full_pipeline:
+            result = await corpus_pipeline.run_full_pipeline_by_id(
+                creator_id, results_per_page=body.results_per_page
+            )
+            return IngestCreatorResponse(
+                creator_id=result.discover.creator_id,
+                discovered=result.discover.discovered,
+                new_sources=result.discover.new_sources,
+                skipped_no_url=result.discover.skipped_no_url,
+                transcribed=result.transcribe.processed,
+                chunks_inserted=result.chunk.chunks_inserted,
+                chunks_tagged=result.tag.chunks_tagged,
+                chunks_embedded=result.embed.chunks_embedded,
+            )
+
+        discover = await corpus_pipeline.discover_creator_by_id(
+            creator_id, results_per_page=body.results_per_page
+        )
+        return IngestCreatorResponse(
+            creator_id=discover.creator_id,
+            discovered=discover.discovered,
+            new_sources=discover.new_sources,
+            skipped_no_url=discover.skipped_no_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/chunks", dependencies=[Depends(_admin_enabled)])

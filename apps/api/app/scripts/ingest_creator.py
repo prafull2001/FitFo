@@ -5,6 +5,12 @@ CLI for ingesting a creator's TikTok corpus.
 
 Usage:
     cd apps/api
+    # Coach-first (preferred): ingest into an existing coach-linked creator row.
+    # The TikTok handle is read from the row (social_links.tiktok, else handle).
+    python -m app.scripts.ingest_creator --creator-id <uuid>
+    python -m app.scripts.ingest_creator --creator-id <uuid> --limit 200
+
+    # Handle-first (ad-hoc): mints/keys a creator by TikTok handle.
     python -m app.scripts.ingest_creator jacoboestreichercoaching
     python -m app.scripts.ingest_creator jacoboestreichercoaching --limit 200
     python -m app.scripts.ingest_creator jacoboestreichercoaching --phase discover
@@ -23,6 +29,7 @@ import asyncio
 import logging
 import sys
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -40,13 +47,33 @@ def _configure_logging() -> None:
     )
 
 
-async def _run(handle: str, phase: str, limit: int, concurrency: int) -> None:
+async def _run(
+    handle: Optional[str],
+    creator_id: Optional[str],
+    phase: str,
+    limit: int,
+    concurrency: int,
+) -> None:
+    # Coach-first: when a creator_id is given, resolve the scrape handle from
+    # that existing (coach-linked) row so every source stays scoped to it.
+    if creator_id:
+        creator = corpus_db.get_creator_by_id(creator_id)
+        if not creator:
+            raise SystemExit(f"creator {creator_id} not found")
+
     if phase == "all":
-        result = await corpus_pipeline.run_full_pipeline(
-            handle,
-            results_per_page=limit,
-            transcribe_concurrency=concurrency,
-        )
+        if creator_id:
+            result = await corpus_pipeline.run_full_pipeline_by_id(
+                creator_id,
+                results_per_page=limit,
+                transcribe_concurrency=concurrency,
+            )
+        else:
+            result = await corpus_pipeline.run_full_pipeline(
+                handle,
+                results_per_page=limit,
+                transcribe_concurrency=concurrency,
+            )
         print("== discover ==")
         print(f"  creator_id={result.discover.creator_id}")
         print(f"  discovered={result.discover.discovered}")
@@ -68,12 +95,18 @@ async def _run(handle: str, phase: str, limit: int, concurrency: int) -> None:
         return
 
     if phase == "discover":
-        d = await corpus_pipeline.discover_creator(handle, results_per_page=limit)
+        if creator_id:
+            d = await corpus_pipeline.discover_creator_by_id(creator_id, results_per_page=limit)
+        else:
+            d = await corpus_pipeline.discover_creator(handle, results_per_page=limit)
         print(f"creator_id={d.creator_id} discovered={d.discovered} new={d.new_sources} skipped_no_url={d.skipped_no_url}")
         return
 
-    creator = corpus_db.get_creator_by_handle("tiktok", handle)
-    creator_id = creator["id"] if creator else None
+    # Later phases scope by creator_id. Resolve it from --creator-id (preferred)
+    # or fall back to looking up the handle.
+    if not creator_id:
+        creator = corpus_db.get_creator_by_handle("tiktok", handle)
+        creator_id = creator["id"] if creator else None
 
     if phase == "transcribe":
         t = await corpus_pipeline.transcribe_pending(
@@ -101,7 +134,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Ingest a creator's TikTok corpus into Postgres + pgvector.",
     )
-    parser.add_argument("handle", help="TikTok handle (no @), e.g. jacoboestreichercoaching")
+    parser.add_argument(
+        "handle",
+        nargs="?",
+        help="TikTok handle (no @), e.g. jacoboestreichercoaching. Omit when using --creator-id.",
+    )
+    parser.add_argument(
+        "--creator-id",
+        dest="creator_id",
+        default=None,
+        help="Coach-linked creators.id to ingest into (preferred — keeps the corpus tied to the coach).",
+    )
     parser.add_argument(
         "--phase",
         default="all",
@@ -121,10 +164,14 @@ def main() -> None:
         help="Parallel transcription workers (default: 3)",
     )
     args = parser.parse_args()
+    if not args.handle and not args.creator_id:
+        parser.error("provide a TikTok handle or --creator-id")
 
     _configure_logging()
     try:
-        asyncio.run(_run(args.handle, args.phase, args.limit, args.concurrency))
+        asyncio.run(
+            _run(args.handle, args.creator_id, args.phase, args.limit, args.concurrency)
+        )
     except KeyboardInterrupt:
         sys.exit(130)
 

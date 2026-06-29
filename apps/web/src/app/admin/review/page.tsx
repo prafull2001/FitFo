@@ -5,13 +5,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CHUNK_TYPES,
   ChunkType,
+  CoachCreator,
   ContentChunk,
   CorpusApiError,
   GOALS,
   MUSCLE_GROUPS,
   bulkReviewChunks,
-  ingestCreator,
+  ingestCreatorById,
   listChunks,
+  listCoachCreators,
   reviewChunk,
 } from "@/lib/corpus";
 
@@ -66,12 +68,42 @@ export default function AdminReviewPage() {
   const [actionPendingId, setActionPendingId] = useState<string | null>(null);
   const [bulkRunning, setBulkRunning] = useState<"approve" | "reject" | null>(null);
 
-  // Ingest panel
-  const [ingestHandle, setIngestHandle] = useState("jacoboestreichercoaching");
+  // Ingest panel — coach-first
+  const [coaches, setCoaches] = useState<CoachCreator[]>([]);
+  const [coachesLoading, setCoachesLoading] = useState(false);
+  const [selectedCreatorId, setSelectedCreatorId] = useState("");
+  const [ingestHandle, setIngestHandle] = useState("");
   const [ingestLimit, setIngestLimit] = useState(50);
   const [ingestRunning, setIngestRunning] = useState(false);
   const [ingestSummary, setIngestSummary] = useState<string | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
+
+  const loadCoaches = useCallback(async () => {
+    setCoachesLoading(true);
+    try {
+      const result = await listCoachCreators();
+      setCoaches(result.items);
+    } catch (exc) {
+      setIngestError(exc instanceof CorpusApiError ? exc.message : String(exc));
+    } finally {
+      setCoachesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ADMIN_ENABLED) return;
+    void loadCoaches();
+  }, [loadCoaches]);
+
+  const selectedCoach = useMemo(
+    () => coaches.find((c) => c.creator_id === selectedCreatorId) ?? null,
+    [coaches, selectedCreatorId],
+  );
+
+  // When the picked coach changes, default the handle field to their stored one.
+  useEffect(() => {
+    setIngestHandle(selectedCoach?.tiktok_handle ?? "");
+  }, [selectedCoach]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -187,13 +219,20 @@ export default function AdminReviewPage() {
   };
 
   const triggerIngest = async () => {
-    if (!ingestHandle.trim()) return;
+    if (!selectedCreatorId) {
+      setIngestError("Pick a coach first.");
+      return;
+    }
+    if (!ingestHandle.trim()) {
+      setIngestError("Set the coach's TikTok handle.");
+      return;
+    }
     setIngestRunning(true);
     setIngestSummary(null);
     setIngestError(null);
     try {
-      const result = await ingestCreator({
-        handle: ingestHandle.trim(),
+      const result = await ingestCreatorById(selectedCreatorId, {
+        tiktok_handle: ingestHandle.trim(),
         results_per_page: ingestLimit,
         run_full_pipeline: true,
       });
@@ -204,7 +243,7 @@ export default function AdminReviewPage() {
           result.chunks_tagged ?? 0
         } · embedded ${result.chunks_embedded ?? 0}`,
       );
-      await refresh();
+      await Promise.all([refresh(), loadCoaches()]);
     } catch (exc) {
       setIngestError(exc instanceof CorpusApiError ? exc.message : String(exc));
     } finally {
@@ -219,8 +258,36 @@ export default function AdminReviewPage() {
       </header>
 
       <section className="shrink-0 mb-6 rounded-2xl border border-border bg-surface p-5">
-        <h2 className="mb-3 font-display text-lg font-semibold">Ingest creator</h2>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-semibold">Build knowledge base</h2>
+          <button
+            onClick={() => void loadCoaches()}
+            disabled={coachesLoading}
+            className="rounded-lg border border-border px-2.5 py-1 text-xs text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            {coachesLoading ? "Loading…" : "Reload coaches"}
+          </button>
+        </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
+            Coach
+            <select
+              className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-text-primary outline-none focus:border-primary-bright"
+              value={selectedCreatorId}
+              onChange={(e) => setSelectedCreatorId(e.target.value)}
+              disabled={ingestRunning || coachesLoading}
+            >
+              <option value="">
+                {coaches.length ? "Select a coach…" : "No coach-linked creators"}
+              </option>
+              {coaches.map((c) => (
+                <option key={c.creator_id} value={c.creator_id}>
+                  {(c.coach_name || c.display_name || c.fitfo_handle || c.creator_id) +
+                    ` · ${c.approved_chunks}/${c.chunks} chunks · ${c.sources} videos`}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="flex flex-1 flex-col gap-1 text-sm text-text-secondary">
             TikTok handle
             <input
@@ -228,7 +295,7 @@ export default function AdminReviewPage() {
               value={ingestHandle}
               onChange={(e) => setIngestHandle(e.target.value)}
               placeholder="jacoboestreichercoaching"
-              disabled={ingestRunning}
+              disabled={ingestRunning || !selectedCreatorId}
             />
           </label>
           <label className="flex flex-col gap-1 text-sm text-text-secondary sm:w-32">
@@ -245,12 +312,18 @@ export default function AdminReviewPage() {
           </label>
           <button
             onClick={triggerIngest}
-            disabled={ingestRunning}
+            disabled={ingestRunning || !selectedCreatorId}
             className="cta-lift rounded-lg bg-primary px-4 py-2 font-medium text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
           >
             {ingestRunning ? "Ingesting…" : "Ingest"}
           </button>
         </div>
+        {selectedCoach && (
+          <p className="mt-2 text-xs text-text-muted">
+            FitFo handle <code>{selectedCoach.fitfo_handle ?? "—"}</code> · the
+            TikTok handle above is saved to this coach before scraping.
+          </p>
+        )}
         {ingestSummary && (
           <p className="mt-3 text-sm text-text-secondary">{ingestSummary}</p>
         )}
@@ -258,8 +331,9 @@ export default function AdminReviewPage() {
           <p className="mt-3 text-sm text-red-400">Error: {ingestError}</p>
         )}
         <p className="mt-3 text-xs text-text-muted">
-          Ingestion runs the full pipeline (Apify → transcribe → chunk → tag → embed) inline. For
-          large crawls, prefer the CLI: <code>python -m app.scripts.ingest_creator …</code>
+          Scrape → transcribe → chunk → tag → embed runs inline and writes
+          content_embeddings scoped to the coach. For large crawls, prefer the
+          CLI: <code>python -m app.scripts.ingest_creator --creator-id …</code>
         </p>
       </section>
 

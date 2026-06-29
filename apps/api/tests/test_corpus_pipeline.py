@@ -64,6 +64,72 @@ class DiscoverCreatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call["creator_id"], "creator-uuid")
 
 
+class DiscoverCreatorByIdTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scrapes_tiktok_from_row_and_keeps_creator_id(self) -> None:
+        # Coach-linked creator row: FitFo handle differs from the TikTok handle.
+        creator = {
+            "id": "creator-uuid",
+            "handle": "jacob",
+            "social_links": {"tiktok": "https://www.tiktok.com/@jacoboestreichercoaching"},
+        }
+        items = [
+            {
+                "id": "7400000000000000001",
+                "webVideoUrl": "https://www.tiktok.com/@jacoboestreichercoaching/video/7400000000000000001",
+                "text": "Push day",
+                "authorMeta": {"name": "jacoboestreichercoaching"},
+            }
+        ]
+        fetch = AsyncMock(return_value=items)
+        upsert_calls: list[dict] = []
+
+        def _fake_upsert_source(**kwargs):
+            upsert_calls.append(kwargs)
+            return {
+                "id": "source-1",
+                "processed_status": "pending",
+                "transcript": None,
+                "created_at": "2026-04-28T00:00:00Z",
+                "updated_at": "2026-04-28T00:00:00Z",
+            }
+
+        with (
+            patch(
+                "app.services.corpus_pipeline.corpus_db.get_creator_by_id",
+                return_value=creator,
+            ),
+            patch(
+                "app.services.corpus_pipeline.corpus_db.upsert_creator",
+                side_effect=AssertionError("by-id ingest must not mint a creator"),
+            ),
+            patch(
+                "app.services.corpus_pipeline.apify_tiktok_profile.fetch_profile_videos",
+                new=fetch,
+            ),
+            patch(
+                "app.services.corpus_pipeline.corpus_db.upsert_content_source",
+                side_effect=_fake_upsert_source,
+            ),
+        ):
+            result = await corpus_pipeline.discover_creator_by_id(
+                "creator-uuid", results_per_page=10
+            )
+
+        # Crawled the real TikTok handle, not the FitFo slug.
+        fetch.assert_awaited_once()
+        self.assertEqual(fetch.await_args.args[0], "jacoboestreichercoaching")
+        self.assertEqual(result.creator_id, "creator-uuid")
+        self.assertEqual(upsert_calls[0]["creator_id"], "creator-uuid")
+
+    async def test_raises_when_creator_missing(self) -> None:
+        with patch(
+            "app.services.corpus_pipeline.corpus_db.get_creator_by_id",
+            return_value=None,
+        ):
+            with self.assertRaises(ValueError):
+                await corpus_pipeline.discover_creator_by_id("nope")
+
+
 class TranscribePendingTests(unittest.IsolatedAsyncioTestCase):
     async def test_marks_source_failed_when_transcribe_only_raises(self) -> None:
         sources = [

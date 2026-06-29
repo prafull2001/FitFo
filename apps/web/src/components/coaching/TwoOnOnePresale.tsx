@@ -481,12 +481,11 @@ export function TwoOnOnePresale({
   }, [source]);
 
   const openModal = useCallback(() => {
-    if (stats?.full) return;
     setModalOpen(true);
-  }, [stats?.full]);
+  }, []);
   const closeModal = useCallback(() => setModalOpen(false), []);
 
-  const presaleFull = Boolean(stats?.full);
+  const spotMax = stats?.max ?? 200;
 
   // Esc closes the modal; lock background scroll while it's open.
   useEffect(() => {
@@ -773,9 +772,7 @@ export function TwoOnOnePresale({
 
           <Reveal delay={0.05}>
             <p className="mt-12 text-center font-bold text-[12.5px] text-[#ffffff]">
-              {presaleFull
-                ? "All 200 spots are claimed. Join the waitlist by applying anyway."
-                : "Spots are limited to 200 founding members."}
+              Spots are limited to {spotMax} founding members.
             </p>
           </Reveal>
         </section>
@@ -798,7 +795,6 @@ export function TwoOnOnePresale({
           <button
             type="button"
             onClick={openModal}
-            disabled={presaleFull}
             className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px] disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               fontFamily: "var(--font-sans)",
@@ -987,7 +983,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
     } catch (err) {
       const msg =
         err instanceof CoachingApiError && err.code === "presale_full"
-          ? "All 200 spots are claimed."
+          ? "This tier is full — refresh and try again."
           : err instanceof CoachingApiError
             ? err.message
             : "Something went wrong. Try again.";

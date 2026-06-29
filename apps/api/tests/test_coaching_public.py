@@ -164,5 +164,31 @@ class CoachingPublicTests(unittest.TestCase):
         self.assertEqual(resp.json()["slug"], "missing")
 
 
+class TwoOnOnePresaleCapacityTests(unittest.TestCase):
+    def test_effective_max_starts_at_200(self):
+        from app.services.coaching_public import effective_2on1_presale_max
+
+        self.assertEqual(effective_2on1_presale_max(0), 200)
+        self.assertEqual(effective_2on1_presale_max(199), 200)
+
+    def test_effective_max_expands_by_20_when_tier_fills(self):
+        from app.services.coaching_public import effective_2on1_presale_max
+
+        self.assertEqual(effective_2on1_presale_max(200), 220)
+        self.assertEqual(effective_2on1_presale_max(219), 220)
+        self.assertEqual(effective_2on1_presale_max(220), 240)
+        self.assertEqual(effective_2on1_presale_max(239), 240)
+
+    def test_stats_never_block_at_200(self):
+        from app.services import coaching_public
+
+        leads = [{"id": f"lead-{i}"} for i in range(200)]
+        with _patch_db({"coaching_2on1_presale_leads": leads}):
+            stats = coaching_public.get_2on1_presale_stats()
+        self.assertEqual(stats["count"], 200)
+        self.assertEqual(stats["max"], 220)
+        self.assertFalse(stats["full"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ not yet at the final state.
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from typing import Optional
 
@@ -78,6 +79,31 @@ class EmbedResult:
 # ─── discovery ──────────────────────────────────────────────────────────
 
 
+def resolve_scrape_handle(creator: dict) -> str:
+    """
+    The TikTok username to crawl for this creator.
+
+    A coach's `creators.handle` is often their FitFo slug (e.g. ``jacob``),
+    which is NOT their TikTok username (``jacoboestreichercoaching``). When a
+    real TikTok link is recorded in ``social_links.tiktok`` we crawl that;
+    otherwise we fall back to the row handle.
+    """
+    links = creator.get("social_links")
+    if isinstance(links, dict):
+        tiktok = str(links.get("tiktok") or "").strip()
+        if tiktok:
+            at_match = re.search(r"@([A-Za-z0-9._]+)", tiktok)
+            if at_match:
+                return at_match.group(1).lower()
+            if "tiktok.com" in tiktok:
+                tail = tiktok.rstrip("/").split("/")[-1].lstrip("@").strip()
+                if tail:
+                    return tail.lower()
+            else:
+                return tiktok.lstrip("@").strip().lower()
+    return str(creator.get("handle") or "").lstrip("@").strip().lower()
+
+
 async def discover_creator(
     handle: str,
     *,
@@ -85,6 +111,10 @@ async def discover_creator(
 ) -> DiscoverResult:
     """
     Crawl one creator profile via Apify and upsert content_sources rows.
+
+    Handle-first entry point: upserts a ``creators`` row keyed by handle, then
+    crawls. Prefer `discover_creator_by_id` so the corpus stays tied to an
+    existing coach-linked creator row instead of minting a floating one.
     Idempotent: previously-seen videos are no-ops thanks to the
     (platform, platform_video_id) unique key in `corpus_db.upsert_content_source`.
     """
@@ -97,10 +127,45 @@ async def discover_creator(
         handle=cleaned,
         display_name=handle.lstrip("@").strip(),
     )
-    creator_id = str(creator["id"])
+    return await _discover_into_creator(
+        str(creator["id"]), cleaned, results_per_page=results_per_page
+    )
 
+
+async def discover_creator_by_id(
+    creator_id: str,
+    *,
+    results_per_page: int = 100,
+) -> DiscoverResult:
+    """
+    Crawl a creator's profile and attach every source to an EXISTING
+    ``creators`` row (resolved by id), so the corpus is always scoped to the
+    coach that creator is linked to. The TikTok username to crawl is read from
+    the row (`social_links.tiktok`, else `handle`) — never invented.
+    """
+    creator = corpus_db.get_creator_by_id(str(creator_id))
+    if not creator:
+        raise ValueError(f"creator {creator_id} not found")
+    scrape_handle = resolve_scrape_handle(creator)
+    if not scrape_handle:
+        raise ValueError(
+            f"creator {creator_id} has no TikTok handle to scrape "
+            "(set social_links.tiktok or the creator handle first)"
+        )
+    return await _discover_into_creator(
+        str(creator["id"]), scrape_handle, results_per_page=results_per_page
+    )
+
+
+async def _discover_into_creator(
+    creator_id: str,
+    scrape_handle: str,
+    *,
+    results_per_page: int = 100,
+) -> DiscoverResult:
+    """Crawl `scrape_handle` and upsert sources under `creator_id`."""
     items = await apify_tiktok_profile.fetch_profile_videos(
-        cleaned, results_per_page=results_per_page
+        scrape_handle, results_per_page=results_per_page
     )
 
     discovered = len(items)
@@ -145,8 +210,9 @@ async def discover_creator(
                 new_sources += 1
 
     _log.info(
-        "[corpus] discover handle=%s discovered=%d new=%d skipped_no_url=%d",
-        cleaned,
+        "[corpus] discover creator=%s handle=%s discovered=%d new=%d skipped_no_url=%d",
+        creator_id,
+        scrape_handle,
         discovered,
         new_sources,
         skipped_no_url,
@@ -383,14 +449,13 @@ class FullRunResult:
     embed: EmbedResult
 
 
-async def run_full_pipeline(
-    handle: str,
+async def _finish_pipeline(
+    discover: DiscoverResult,
     *,
-    results_per_page: int = 100,
-    transcribe_concurrency: int = 3,
+    results_per_page: int,
+    transcribe_concurrency: int,
 ) -> FullRunResult:
-    """End-to-end: discover -> transcribe -> chunk -> tag -> embed."""
-    discover = await discover_creator(handle, results_per_page=results_per_page)
+    """Run transcribe -> chunk -> tag -> embed for an already-discovered creator."""
     transcribe = await transcribe_pending(
         creator_id=discover.creator_id,
         limit=results_per_page,
@@ -405,4 +470,38 @@ async def run_full_pipeline(
         chunk=chunk,
         tag=tag,
         embed=embed,
+    )
+
+
+async def run_full_pipeline(
+    handle: str,
+    *,
+    results_per_page: int = 100,
+    transcribe_concurrency: int = 3,
+) -> FullRunResult:
+    """End-to-end (handle-first): discover -> transcribe -> chunk -> tag -> embed."""
+    discover = await discover_creator(handle, results_per_page=results_per_page)
+    return await _finish_pipeline(
+        discover,
+        results_per_page=results_per_page,
+        transcribe_concurrency=transcribe_concurrency,
+    )
+
+
+async def run_full_pipeline_by_id(
+    creator_id: str,
+    *,
+    results_per_page: int = 100,
+    transcribe_concurrency: int = 3,
+) -> FullRunResult:
+    """
+    End-to-end for an existing (coach-linked) creator row. Every source,
+    chunk, and embedding inherits this `creator_id`, so retrieval and program
+    generation can scope to exactly this coach.
+    """
+    discover = await discover_creator_by_id(creator_id, results_per_page=results_per_page)
+    return await _finish_pipeline(
+        discover,
+        results_per_page=results_per_page,
+        transcribe_concurrency=transcribe_concurrency,
     )

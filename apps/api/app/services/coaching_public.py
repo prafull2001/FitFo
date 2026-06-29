@@ -854,9 +854,20 @@ def capture_presale_lead(
     return {"ok": True, "coach_id": resolved_coach_id}
 
 
-TWOON1_PRESALE_MAX_SPOTS = 200
+TWOON1_PRESALE_INITIAL_SPOTS = 200
+TWOON1_PRESALE_SPOT_INCREMENT = 20
+# Back-compat alias — the live cap expands in steps of 20 once signups fill each tier.
+TWOON1_PRESALE_MAX_SPOTS = TWOON1_PRESALE_INITIAL_SPOTS
 # 2:1 presale launch — trial subscription ends here ($0 until then; sub canceled on card save).
 TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
+
+
+def effective_2on1_presale_max(count: int) -> int:
+    """Jacob & Nuno 2:1 presale cap — starts at 200, +20 each time signups fill the tier."""
+    max_spots = TWOON1_PRESALE_INITIAL_SPOTS
+    while count >= max_spots:
+        max_spots += TWOON1_PRESALE_SPOT_INCREMENT
+    return max_spots
 
 
 def _2on1_presale_trial_end() -> int:
@@ -893,13 +904,13 @@ def _normalize_presale_phone(phone: str) -> str:
 
 
 def get_2on1_presale_stats() -> Dict[str, Any]:
-    """How many 2:1 presale spots are claimed (capped at the offer limit)."""
+    """How many 2:1 presale spots are claimed vs the current tier cap (auto-expands +20)."""
     supa = get_coaching_supabase()
     rows = supa.table("coaching_2on1_presale_leads").select("id").execute().data or []
     count = len(rows)
-    max_spots = TWOON1_PRESALE_MAX_SPOTS
+    max_spots = effective_2on1_presale_max(count)
     return {
-        "count": min(count, max_spots),
+        "count": count,
         "max": max_spots,
         "full": count >= max_spots,
     }

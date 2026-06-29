@@ -100,6 +100,17 @@ export interface IngestCreatorResponse {
   chunks_embedded: number | null;
 }
 
+export interface CoachCreator {
+  creator_id: string;
+  display_name: string | null;
+  coach_name: string | null;
+  fitfo_handle: string | null;
+  tiktok_handle: string | null;
+  sources: number;
+  chunks: number;
+  approved_chunks: number;
+}
+
 export class CorpusApiError extends Error {
   constructor(
     public status: number,
@@ -194,6 +205,37 @@ export async function ingestCreator(args: {
       run_full_pipeline: args.run_full_pipeline ?? true,
     }),
   });
+}
+
+/** Coach-linked creators for the ingest picker, with corpus depth + handle. */
+export async function listCoachCreators(): Promise<{ items: CoachCreator[] }> {
+  return request<{ items: CoachCreator[] }>(`/admin/corpus/creators`);
+}
+
+/**
+ * Coach-first ingest: build a knowledge base for an existing creator row.
+ * The backend resolves/persists the TikTok handle and refuses (409) if the
+ * creator isn't linked to a coach, so the corpus always stays tied to a coach.
+ */
+export async function ingestCreatorById(
+  creatorId: string,
+  args: {
+    tiktok_handle?: string;
+    results_per_page?: number;
+    run_full_pipeline?: boolean;
+  } = {},
+): Promise<IngestCreatorResponse> {
+  return request<IngestCreatorResponse>(
+    `/admin/corpus/creators/${creatorId}/ingest`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tiktok_handle: args.tiktok_handle?.trim() || undefined,
+        results_per_page: args.results_per_page ?? 100,
+        run_full_pipeline: args.run_full_pipeline ?? true,
+      }),
+    },
+  );
 }
 
 export async function listSources(

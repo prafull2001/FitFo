@@ -8,6 +8,7 @@ explicit kwargs, surface RuntimeErrors) so the corpus is debuggable with the
 same patterns the rest of the API uses.
 """
 
+import re
 from typing import Any, Iterable, Optional
 
 from app.services.supabase_db import get_supabase
@@ -74,6 +75,113 @@ def get_creator_by_id(creator_id: str) -> Optional[dict[str, Any]]:
         supa.table("creators")
         .select("*")
         .eq("id", creator_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def set_creator_tiktok_handle(creator_id: str, handle: str) -> dict[str, Any]:
+    """
+    Persist the TikTok scrape handle on a creator's ``social_links.tiktok``.
+
+    Accepts a bare handle or a full URL; stores the canonical profile URL so
+    anything rendering the link still works, and `resolve_scrape_handle` can
+    parse the username back out at ingest time.
+    """
+    cleaned = (handle or "").strip()
+    at_match = re.search(r"@([A-Za-z0-9._]+)", cleaned)
+    if at_match:
+        username = at_match.group(1).lower()
+    elif "tiktok.com" in cleaned:
+        username = cleaned.rstrip("/").split("/")[-1].lstrip("@").strip().lower()
+    else:
+        username = cleaned.lstrip("@").strip().lower()
+    if not username:
+        raise ValueError("Empty TikTok handle")
+
+    supa = get_supabase()
+    creator = get_creator_by_id(creator_id)
+    if not creator:
+        raise RuntimeError(f"creator {creator_id} not found")
+    links = dict(creator.get("social_links") or {})
+    links["tiktok"] = f"https://www.tiktok.com/@{username}"
+    result = (
+        supa.table("creators")
+        .update({"social_links": links})
+        .eq("id", creator_id)
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError(f"creator {creator_id} not found")
+    return result.data[0]
+
+
+def corpus_counts_by_creator(
+    creator_ids: list[str],
+) -> dict[str, dict[str, int]]:
+    """
+    Per-creator corpus depth for the admin picker: how many sources and chunks
+    (total + approved) each creator has. content_chunks key off source_id, so we
+    map sources→creator once and aggregate in Python (admin volume is small).
+    """
+    base = {"sources": 0, "chunks": 0, "approved_chunks": 0}
+    counts: dict[str, dict[str, int]] = {cid: dict(base) for cid in creator_ids}
+    if not creator_ids:
+        return counts
+
+    supa = get_supabase()
+    sources = (
+        supa.table("content_sources")
+        .select("id, creator_id")
+        .in_("creator_id", creator_ids)
+        .execute()
+        .data
+        or []
+    )
+    source_to_creator: dict[str, str] = {}
+    for row in sources:
+        cid = row.get("creator_id")
+        sid = row.get("id")
+        if cid is None or sid is None:
+            continue
+        source_to_creator[str(sid)] = str(cid)
+        counts.setdefault(str(cid), dict(base))["sources"] += 1
+
+    source_ids = list(source_to_creator.keys())
+    for start in range(0, len(source_ids), 200):
+        batch = source_ids[start : start + 200]
+        chunks = (
+            supa.table("content_chunks")
+            .select("source_id, approval_status")
+            .in_("source_id", batch)
+            .execute()
+            .data
+            or []
+        )
+        for chunk in chunks:
+            cid = source_to_creator.get(str(chunk.get("source_id")))
+            if not cid:
+                continue
+            bucket = counts.setdefault(cid, dict(base))
+            bucket["chunks"] += 1
+            if chunk.get("approval_status") == "approved":
+                bucket["approved_chunks"] += 1
+    return counts
+
+
+def get_coach_for_creator(creator_id: str) -> Optional[dict[str, Any]]:
+    """
+    Return the `coaching_coaches` row linked to this creator, if any.
+
+    The corpus must always hang off a real coach: ingest is blocked when this
+    returns None so no creator row accumulates content without a coach behind it.
+    """
+    supa = get_supabase()
+    result = (
+        supa.table("coaching_coaches")
+        .select("id, handle, name, creator_id")
+        .eq("creator_id", creator_id)
         .limit(1)
         .execute()
     )
