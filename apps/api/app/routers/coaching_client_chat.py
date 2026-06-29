@@ -121,7 +121,7 @@ def list_messages(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     _require_chat()
-    if kind not in {"community", "direct"}:
+    if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
         coaching_entitlements.require_entitlement(profile_id, coach_id)
@@ -130,10 +130,14 @@ def list_messages(
         )
         return {
             "current_user_id": result["current_user_id"],
+            "can_post": result.get("can_post", True),
+            "allow_uploads": result.get("allow_uploads", False),
             "messages": [_message_payload(message) for message in result["messages"]],
         }
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="no_entitlement")
+    except PermissionError as exc:
+        if str(exc) == "announcements_read_only":
+            raise HTTPException(status_code=403, detail="announcements_read_only") from exc
+        raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -148,7 +152,7 @@ def send_message(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     _require_chat()
-    if kind not in {"community", "direct"}:
+    if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
         coaching_entitlements.require_entitlement(profile_id, coach_id)
@@ -156,8 +160,10 @@ def send_message(
             profile_id, coach_id, kind=kind, content=body.content
         )
         return {"message": _message_payload(message)}
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="no_entitlement")
+    except PermissionError as exc:
+        if str(exc) == "announcements_read_only":
+            raise HTTPException(status_code=403, detail="announcements_read_only") from exc
+        raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

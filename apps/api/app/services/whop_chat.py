@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -137,14 +138,38 @@ def _request(
 # ─── User sync (connected accounts) ──────────────────────────────────────
 
 
+_MAX_COMPANY_TITLE_LEN = 40
+
+
+def _fitfo_id_slug(fitfo_id: str) -> str:
+    """Compact stable suffix for Whop titles (max 40 chars including display name)."""
+    slug = re.sub(r"[^a-zA-Z0-9]", "", str(fitfo_id).strip().lower())
+    return slug[:12] or "member"
+
+
 def _company_title(*, display_name: str, fitfo_id: str) -> str:
-    """Whop requires unique connected-account titles under a platform company."""
+    """Whop requires unique connected-account titles (max 40 chars) under a platform."""
     label = (display_name or "Member").strip()
-    stable_id = str(fitfo_id).strip()
-    title = f"{label} · {stable_id}"
-    if len(title) > 200:
-        title = f"FitFo · {stable_id}"
+    suffix = _fitfo_id_slug(fitfo_id)
+    title = f"{label} · {suffix}"
+    if len(title) > _MAX_COMPANY_TITLE_LEN:
+        max_label = max(1, _MAX_COMPANY_TITLE_LEN - len(suffix) - 3)
+        label = label[:max_label].rstrip()
+        title = f"{label} · {suffix}"
+    if len(title) > _MAX_COMPANY_TITLE_LEN:
+        title = f"FitFo · {suffix}"[:_MAX_COMPANY_TITLE_LEN]
     return title
+
+
+def _enrollment_email(email: Optional[str], fitfo_id: str) -> Optional[str]:
+    """Give each FitFo row its own Whop login, even when coach/client share one inbox."""
+    if not email or "@" not in email:
+        return email
+    local, _, domain = email.strip().lower().partition("@")
+    if not local or not domain:
+        return email
+    slug = _fitfo_id_slug(fitfo_id)
+    return f"{local}+fitfo-{slug}@{domain}"
 
 
 def _owner_user_id_from_company(data: Dict[str, Any]) -> Optional[str]:
@@ -225,20 +250,24 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
 
     display_name = (name or email or f"FitFo {fitfo_id}").strip()
     stable_id = str(fitfo_id).strip()
+    enrollment_email = _enrollment_email(email, stable_id)
     payload: Dict[str, Any] = {
         "parent_company_id": biz,
         "title": _company_title(display_name=display_name, fitfo_id=stable_id),
         "metadata": {"fitfo_id": stable_id},
     }
-    if email:
-        payload["email"] = email.strip().lower()
+    if enrollment_email:
+        payload["email"] = enrollment_email
 
     try:
         data = _request("POST", "/companies", json=payload)
     except WhopChatError as exc:
         if not _is_duplicate_company_name_error(exc):
             raise
-        existing = _find_enrolled_user_id(fitfo_id=stable_id, email=payload.get("email"))
+        existing = _find_enrolled_user_id(
+            fitfo_id=stable_id,
+            email=enrollment_email or email,
+        )
         if not existing:
             _LOG.warning(
                 "whop duplicate company name for fitfo_id=%s but no existing row found",
@@ -327,24 +356,23 @@ def create_chat_channel(*, name: str) -> Dict[str, str]:
     return {"experience_id": str(experience_id), "channel_id": channel_id}
 
 
-def configure_chat_channel(channel_id: str) -> None:
-    """Make an embedded coaching chat usable by its non-admin members.
-
-    Whop chat experiences can default to admin-only posting and media disabled.
-    In that state the embedded composer still renders, but its input, send, and
-    attachment controls are intentionally disabled.  Coaching rooms are
-    member conversations, so configure them explicitly rather than depending on
-    the Whop dashboard defaults. This is safe to repeat when reopening an
-    existing room.
-    """
+def configure_chat_channel(
+    channel_id: str,
+    *,
+    who_can_post: str = "everyone",
+    who_can_react: str = "everyone",
+    ban_media: bool = False,
+    ban_urls: bool = False,
+) -> None:
+    """Apply moderation settings to a Whop chat channel (experience or DM feed)."""
     _request(
         "PATCH",
         f"/chat_channels/{channel_id}",
         json={
-            "who_can_post": "everyone",
-            "who_can_react": "everyone",
-            "ban_media": False,
-            "ban_urls": False,
+            "who_can_post": who_can_post,
+            "who_can_react": who_can_react,
+            "ban_media": ban_media,
+            "ban_urls": ban_urls,
         },
     )
 

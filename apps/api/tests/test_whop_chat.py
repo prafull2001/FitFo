@@ -93,9 +93,16 @@ class WhopChatTests(unittest.TestCase):
             )
         self.assertEqual(user_id, "user_1")
         payload = request.call_args.kwargs["json"]
-        self.assertEqual(payload["title"], "Rohan · coach-1")
+        self.assertEqual(payload["title"], "Rohan · coach1")
         self.assertEqual(payload["metadata"]["fitfo_id"], "coach-1")
+        self.assertEqual(payload["email"], "coach+fitfo-coach1@fitfo.app")
         sync_name.assert_called_once_with(user_id="user_1", name="Rohan")
+
+    def test_company_title_respects_whop_max_length(self):
+        long_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
+        title = whop_chat._company_title(display_name="Rohan", fitfo_id=long_id)
+        self.assertLessEqual(len(title), 40)
+        self.assertIn("92618534", title)
 
     def test_ensure_whop_user_recovers_duplicate_company_by_fitfo_id(self):
         duplicate = whop_chat.WhopChatError(

@@ -494,7 +494,7 @@ export interface CoachChatRoom {
   coach_id: string;
   client_id: string | null;
   name: string;
-  room_type: "group" | "community" | "announcement" | "private";
+  room_type: "group" | "community" | "announcement" | "general" | "ask" | "private";
   whop_channel_type: "channel" | "dm" | "support";
   whop_experience_id: string | null;
   whop_channel_id: string | null;

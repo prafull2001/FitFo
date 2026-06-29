@@ -216,16 +216,28 @@ export function CoachHub({
         <View style={s.linkList}>
           {[
             {
+              key: "announcements",
+              icon: "megaphone-outline" as const,
+              title: "Announcements",
+              onPress: () => openChat("announcement"),
+            },
+            {
+              key: "general",
+              icon: "chatbubbles-outline" as const,
+              title: "General",
+              onPress: () => openChat("general"),
+            },
+            {
+              key: "ask",
+              icon: "help-circle-outline" as const,
+              title: "Ask",
+              onPress: () => openChat("ask"),
+            },
+            {
               key: "message",
               icon: "chatbubble-outline" as const,
               title: "Message coach",
               onPress: () => openChat("direct"),
-            },
-            {
-              key: "community",
-              icon: "people-outline" as const,
-              title: "Community",
-              onPress: () => openChat("community"),
             },
           ].map((row, index, rows) => (
             <HubLinkRow

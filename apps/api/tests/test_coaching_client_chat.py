@@ -101,7 +101,7 @@ class ClientChatServiceTests(unittest.TestCase):
                 db, lambda: svc.get_or_create_community_room("coach-1", "client-1")
             )
         self.assertEqual(out["whop_channel_id"], "dms_feed_community")
-        self.assertEqual(out["room_type"], "community")
+        self.assertEqual(out["room_type"], "general")
         self.assertEqual(out["whop_channel_type"], "dm")
         self.assertEqual(out["whop_community_user_id"], "user_community")
         self.assertEqual(len(db.tables["coaching_chat_rooms"]), 1)

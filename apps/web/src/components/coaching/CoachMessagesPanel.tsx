@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageSquarePlus, Hash, Megaphone, Loader2, UserRound } from "lucide-react";
+import { MessageSquarePlus, Hash, Megaphone, Loader2, UserRound, HelpCircle } from "lucide-react";
 import {
   ChatElement,
   ChatSession,
@@ -30,12 +30,36 @@ async function getChatToken(): Promise<string> {
   return token;
 }
 
-const ROOM_TYPE_OPTIONS: { value: CoachChatRoom["room_type"]; label: string; hint: string }[] = [
-  { value: "group", label: "Group", hint: "Shared room for a cohort of clients" },
-  { value: "community", label: "Community", hint: "Open community / large group" },
-  { value: "announcement", label: "Announcement", hint: "You post, clients read" },
-  { value: "private", label: "Client", hint: "Private chat with one client" },
-];
+const STANDARD_SHARED_TYPES = new Set<CoachChatRoom["room_type"]>([
+  "announcement",
+  "general",
+  "ask",
+  "community",
+]);
+
+const ROOM_TYPE_ORDER: Record<CoachChatRoom["room_type"], number> = {
+  announcement: 0,
+  general: 1,
+  ask: 2,
+  community: 3,
+  private: 4,
+  group: 5,
+};
+
+function sortRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
+  return [...rooms].sort((a, b) => {
+    const orderDiff = (ROOM_TYPE_ORDER[a.room_type] ?? 99) - (ROOM_TYPE_ORDER[b.room_type] ?? 99);
+    if (orderDiff !== 0) return orderDiff;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function roomIcon(roomType: CoachChatRoom["room_type"]) {
+  if (roomType === "announcement") return Megaphone;
+  if (roomType === "ask") return HelpCircle;
+  if (roomType === "private") return UserRound;
+  return Hash;
+}
 
 export function CoachMessagesPanel({
   clients,
@@ -67,8 +91,8 @@ export function CoachMessagesPanel({
       setConfig(cfg);
       if (cfg.enabled) {
         const { rooms: list } = await listChatRooms();
-        setRooms(list);
-        setActiveRoomId((prev) => prev ?? list[0]?.id ?? null);
+        setRooms(sortRooms(list));
+        setActiveRoomId((prev) => prev ?? sortRooms(list)[0]?.id ?? null);
       }
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Could not load chat.");
@@ -95,7 +119,7 @@ export function CoachMessagesPanel({
           room_type: roomType,
           client_id: clientIds[0] ?? undefined,
         });
-        setRooms((prev) => [room, ...prev]);
+        setRooms((prev) => sortRooms([room, ...prev]));
         setActiveRoomId(room.id);
         setShowCreate(false);
       } catch (e) {
@@ -151,7 +175,7 @@ export function CoachMessagesPanel({
             type="button"
             onClick={() => setShowCreate(true)}
             disabled={!config?.can_create_rooms}
-            title={config?.can_create_rooms ? "New chat" : "Set WHOP_CHAT_APP_ID to create chats"}
+            title={config?.can_create_rooms ? "Message a client" : "Set WHOP_CHAT_APP_ID to create chats"}
             className="rounded-lg p-1.5 text-text-secondary transition hover:bg-surface-muted hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
           >
             <MessageSquarePlus size={18} />
@@ -161,16 +185,13 @@ export function CoachMessagesPanel({
         <div className="flex-1 overflow-y-auto p-2">
           {rooms.length === 0 ? (
             <p className="px-2 py-6 text-center text-[13px] text-text-muted">
-              No chats yet. Create your first one.
+              Setting up your coaching chats…
             </p>
           ) : (
             rooms.map((room) => {
               const active = room.id === activeRoomId;
-              const Icon = room.room_type === "announcement"
-                ? Megaphone
-                : room.room_type === "private"
-                  ? UserRound
-                  : Hash;
+              const Icon = roomIcon(room.room_type);
+              const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
               return (
                 <button
                   key={room.id}
@@ -184,17 +205,19 @@ export function CoachMessagesPanel({
                 >
                   <Icon size={15} className={active ? "text-primary" : "text-text-muted"} />
                   <span className="flex-1 truncate">{room.name}</span>
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleArchive(room.id);
-                    }}
-                    className="hidden text-[11px] text-text-muted hover:text-red-400 group-hover:inline"
-                  >
-                    Archive
-                  </span>
+                  {!isStandard ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleArchive(room.id);
+                      }}
+                      className="hidden text-[11px] text-text-muted hover:text-red-400 group-hover:inline"
+                    >
+                      Archive
+                    </span>
+                  ) : null}
                 </button>
               );
             })
@@ -230,7 +253,7 @@ export function CoachMessagesPanel({
               {rooms.length === 0 ? "Create your first chat" : "Select a chat"}
             </p>
             <p className="mt-1 max-w-sm text-[13px] text-text-secondary">
-              Clients you coach will message you here, in real time, on web and in the FitFo app.
+              Announcements, General, and Ask are shared with all clients. Start a private chat to message someone one-on-one.
             </p>
             {rooms.length === 0 && config?.can_create_rooms ? (
               <button
@@ -238,7 +261,7 @@ export function CoachMessagesPanel({
                 onClick={() => setShowCreate(true)}
                 className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-black transition hover:opacity-90"
               >
-                <MessageSquarePlus size={16} /> New chat
+                <MessageSquarePlus size={16} /> Message a client
               </button>
             ) : null}
           </div>
@@ -272,26 +295,13 @@ function CreateChatModal({
   onCreate: (name: string, roomType: CoachChatRoom["room_type"], clientIds: string[]) => void;
 }) {
   const [name, setName] = useState("");
-  const [roomType, setRoomType] = useState<CoachChatRoom["room_type"]>("group");
   const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
 
-  const isClientChat = roomType === "private";
-  const showClientPicker = roomType === "group" || isClientChat;
-
-  const selectRoomType = (nextType: CoachChatRoom["room_type"]) => {
-    setRoomType(nextType);
-    setSelectedClientIds((current) => {
-      if (nextType === "private") return current.slice(0, 1);
-      return nextType === "group" ? current : [];
-    });
-  };
-
   const selectClients = (ids: string[]) => {
-    const nextIds = isClientChat ? ids.slice(-1) : ids;
+    const nextIds = ids.slice(-1);
     setSelectedClientIds(nextIds);
 
-    // A one-to-one room does not need the coach to type a redundant name.
-    if (isClientChat && !name.trim()) {
+    if (!name.trim()) {
       const client = clients.find((item) => item.id === nextIds[0]);
       const clientName = client?.preferred_name || client?.name;
       if (clientName) setName(`Chat with ${clientName}`);
@@ -306,9 +316,9 @@ function CreateChatModal({
     >
       <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-soft bg-bg p-6 shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <h2 className="text-[18px] font-semibold text-text-primary">New chat</h2>
+          <h2 className="text-[18px] font-semibold text-text-primary">Message a client</h2>
           <p className="mt-1 text-[13px] text-text-secondary">
-            Create a room your clients can join and message you in.
+            Start a private chat. Announcements, General, and Ask are already set up for everyone.
           </p>
 
           <label className="mt-5 block text-[13px] font-medium text-text-primary">Name</label>
@@ -316,88 +326,53 @@ function CreateChatModal({
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Summer Cut Cohort"
+            placeholder="e.g. Chat with Alex"
             className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
           />
 
-          <div className="mt-4 space-y-2">
-            {ROOM_TYPE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => selectRoomType(opt.value)}
-                className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition ${
-                  roomType === opt.value
-                    ? "border-primary bg-primary-soft"
-                    : "border-border-soft bg-surface hover:border-primary/40"
-                }`}
-              >
-                <span
-                  className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
-                    roomType === opt.value ? "border-primary bg-primary" : "border-border-soft"
-                  }`}
-                />
-                <span>
-                  <span className="block text-[14px] font-medium text-text-primary">{opt.label}</span>
-                  <span className="block text-[12.5px] text-text-muted">{opt.hint}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {showClientPicker ? (
-            <div className="mt-5">
-              <div className="flex items-center justify-between gap-3">
-                <label className="text-[13px] font-medium text-text-primary">
-                  {isClientChat ? "Choose client" : "Add clients"}
-                </label>
-                {onAddClient ? (
-                  <button
-                    type="button"
-                    onClick={onAddClient}
-                    className="text-[12.5px] font-medium text-primary hover:underline"
-                  >
-                    Add new client
-                  </button>
-                ) : null}
-              </div>
-              <p className="mt-1 text-[12.5px] text-text-muted">
-                {isClientChat
-                  ? "Select the client you want to message privately."
-                  : "Search or scroll through your roster to include clients in this group."}
-              </p>
-              <div className="mt-3">
-                <ClientRosterPicker
-                  clients={clients}
-                  selectedIds={selectedClientIds}
-                  onChange={selectClients}
-                  emptyMessage={
-                    isClientChat
-                      ? "No clients yet. Add someone to your roster before starting a chat."
-                      : "No clients yet. Add someone to your roster first."
-                  }
-                />
-              </div>
+          <div className="mt-5">
+            <div className="flex items-center justify-between gap-3">
+              <label className="text-[13px] font-medium text-text-primary">Choose client</label>
+              {onAddClient ? (
+                <button
+                  type="button"
+                  onClick={onAddClient}
+                  className="text-[12.5px] font-medium text-primary hover:underline"
+                >
+                  Add new client
+                </button>
+              ) : null}
             </div>
-          ) : null}
+            <p className="mt-1 text-[12.5px] text-text-muted">
+              Select the client you want to message privately.
+            </p>
+            <div className="mt-3">
+              <ClientRosterPicker
+                clients={clients}
+                selectedIds={selectedClientIds}
+                onChange={selectClients}
+                emptyMessage="No clients yet. Add someone to your roster before starting a chat."
+              />
+            </div>
+          </div>
         </div>
 
         <div className="mt-4 flex shrink-0 justify-end gap-2.5 border-t border-border-soft pt-4">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-border-soft px-4 py-2 text-[14px] font-medium text-text-secondary hover:text-text-primary"
+            className="rounded-full border border-border-soft px-4 py-2 text-[14px] font-medium text-text-secondary"
           >
             Cancel
           </button>
           <button
             type="button"
-            disabled={creating || !name.trim() || (isClientChat && selectedClientIds.length !== 1)}
-            onClick={() => onCreate(name.trim(), roomType, selectedClientIds)}
+            disabled={creating || !name.trim() || selectedClientIds.length !== 1}
+            onClick={() => onCreate(name.trim(), "private", selectedClientIds)}
             className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {creating ? <Loader2 className="animate-spin" size={15} /> : null}
-            {creating ? "Creating…" : "Create chat"}
+            {creating ? "Creating…" : "Start chat"}
           </button>
         </div>
       </div>

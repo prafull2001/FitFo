@@ -1835,7 +1835,7 @@ export interface ChatRoomRef {
   whop_channel_id: string | null;
 }
 
-export type CoachingChatKind = "community" | "direct";
+export type CoachingChatKind = "announcement" | "general" | "ask" | "direct" | "community";
 
 export interface CoachingChatMessage {
   id: string;
@@ -1849,6 +1849,8 @@ export interface CoachingChatMessage {
 
 export interface CoachingChatMessagesResponse {
   current_user_id: string;
+  can_post?: boolean;
+  allow_uploads?: boolean;
   messages: CoachingChatMessage[];
 }
 

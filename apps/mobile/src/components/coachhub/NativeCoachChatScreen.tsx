@@ -44,7 +44,7 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
     "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
-  client_not_linked: "Your coaching account isn't fully linked yet. Try again in a moment.",
+  announcements_read_only: "Only your coach can post in Announcements.",
 };
 
 function formatCoachingChatError(error: unknown): string {
@@ -106,9 +106,30 @@ export function NativeCoachChatScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canPost, setCanPost] = useState(true);
+  const [allowUploads, setAllowUploads] = useState(false);
 
-  const title = kind === "community" ? `${coachName}'s Community` : `Message ${coachName}`;
-  const subtitle = kind === "community" ? "Coaching members" : "Private with your coach";
+  const normalizedKind = kind === "community" ? "general" : kind;
+  const title =
+    normalizedKind === "announcement"
+      ? "Announcements"
+      : normalizedKind === "general"
+        ? "General"
+        : normalizedKind === "ask"
+          ? "Ask"
+          : normalizedKind === "direct"
+            ? `Message ${coachName}`
+            : coachName;
+  const subtitle =
+    normalizedKind === "announcement"
+      ? "Coach updates · read only"
+      : normalizedKind === "general"
+        ? "Everyone can chat · text only"
+        : normalizedKind === "ask"
+          ? "Form videos & progress pics welcome"
+          : normalizedKind === "direct"
+            ? "Private with your coach"
+            : "Coaching members";
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -122,6 +143,8 @@ export function NativeCoachChatScreen({
         const result = await getCoachingChatMessages(accessToken, coachId, kind);
         setMessages(result.messages);
         setCurrentUserId(result.current_user_id);
+        setCanPost(result.can_post ?? normalizedKind !== "announcement");
+        setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
         setError(null);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
@@ -131,7 +154,7 @@ export function NativeCoachChatScreen({
         setRefreshing(false);
       }
     },
-    [accessToken, coachId, kind, scrollToBottom],
+    [accessToken, coachId, kind, normalizedKind, scrollToBottom],
   );
 
   useEffect(() => {
@@ -196,13 +219,29 @@ export function NativeCoachChatScreen({
         {messages.length === 0 ? (
           <View style={s.emptyState}>
             <View style={s.emptyIcon}>
-              <Ionicons name={kind === "community" ? "people-outline" : "chatbubble-outline"} size={24} color={theme.colors.primary} />
+              <Ionicons
+                name={
+                  normalizedKind === "announcement"
+                    ? "megaphone-outline"
+                    : normalizedKind === "ask"
+                      ? "help-circle-outline"
+                      : normalizedKind === "general"
+                        ? "chatbubbles-outline"
+                        : "chatbubble-outline"
+                }
+                size={24}
+                color={theme.colors.primary}
+              />
             </View>
             <Text style={s.emptyTitle}>Start the conversation</Text>
             <Text style={s.emptyCopy}>
-              {kind === "community"
-                ? "Ask a question, share a win, or introduce yourself to the group."
-                : `Send ${coachName} a message whenever you need support.`}
+              {normalizedKind === "announcement"
+                ? "Your coach will post updates here."
+                : normalizedKind === "ask"
+                  ? "Ask questions and share form videos or progress pics."
+                  : normalizedKind === "general"
+                    ? "Say hi, share wins, or ask the group a quick question."
+                    : `Send ${coachName} a message whenever you need support.`}
             </Text>
           </View>
         ) : (
@@ -216,7 +255,7 @@ export function NativeCoachChatScreen({
                   </View>
                 ) : null}
                 <View style={[s.messageColumn, mine ? s.messageColumnMine : null]}>
-                  {!mine && kind === "community" ? <Text style={s.author}>{message.author.name}</Text> : null}
+                  {!mine && normalizedKind !== "direct" ? <Text style={s.author}>{message.author.name}</Text> : null}
                   <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
                     <Text style={[s.messageText, mine ? s.messageTextMine : null]}>{message.content}</Text>
                   </View>
@@ -249,13 +288,17 @@ export function NativeCoachChatScreen({
       </View>
       {body}
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
-      {!loading && !(error && messages.length === 0) ? (
+      {!loading && !(error && messages.length === 0) && canPost ? (
       <View style={s.composerShell}>
         <View style={s.composer}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Write a message…"
+            placeholder={
+              allowUploads
+                ? "Write a message… (uploads coming soon)"
+                : "Write a message…"
+            }
             placeholderTextColor={theme.colors.textMuted}
             style={s.input}
             multiline
@@ -279,6 +322,11 @@ export function NativeCoachChatScreen({
           </Pressable>
         </View>
       </View>
+      ) : null}
+      {!loading && !(error && messages.length === 0) && !canPost ? (
+        <View style={s.readOnlyBanner}>
+          <Text style={s.readOnlyText}>Read only — your coach posts here.</Text>
+        </View>
       ) : null}
     </KeyboardAvoidingView>
   );
@@ -385,5 +433,19 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     input: { flex: 1, maxHeight: 110, minHeight: 38, paddingTop: 9, paddingBottom: 8, color: c.textPrimary, fontFamily: F.regular, fontSize: 15, lineHeight: 20 },
     sendButton: { width: 38, height: 38, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: c.primary },
     sendButtonDisabled: { backgroundColor: c.surfaceStrong },
+    readOnlyBanner: {
+      paddingHorizontal: 18,
+      paddingTop: 10,
+      paddingBottom: Math.max(bottomInset, 12),
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.borderSoft,
+      backgroundColor: c.surface,
+    },
+    readOnlyText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      textAlign: "center",
+    },
   });
 }

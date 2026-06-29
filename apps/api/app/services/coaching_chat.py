@@ -80,6 +80,12 @@ def mint_coach_chat_token(coach_id: str) -> str:
 
 def list_rooms(coach_id: str) -> List[Dict[str, Any]]:
     supa = get_coaching_supabase()
+    try:
+        from app.services import coaching_client_chat
+
+        coaching_client_chat.ensure_standard_shared_rooms(coach_id)
+    except Exception as exc:  # noqa: BLE001 — listing still works if provision fails
+        _LOG.warning("ensure_standard_shared_rooms coach=%s: %s", coach_id, exc)
     res = (
         supa.table("coaching_chat_rooms")
         .select(_ROOM_SELECT)
