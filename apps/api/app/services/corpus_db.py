@@ -197,6 +197,26 @@ def corpus_counts_by_creator(
     return counts
 
 
+def coaches_by_creator_ids(creator_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Batch lookup coaching_coaches rows keyed by creator_id."""
+    cleaned = [str(cid).strip() for cid in creator_ids if str(cid).strip()]
+    if not cleaned:
+        return {}
+    supa = get_supabase()
+    result = (
+        supa.table("coaching_coaches")
+        .select("id, handle, name, creator_id")
+        .in_("creator_id", cleaned)
+        .execute()
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for row in result.data or []:
+        cid = row.get("creator_id")
+        if cid is not None:
+            out[str(cid)] = row
+    return out
+
+
 def get_coach_for_creator(creator_id: str) -> Optional[dict[str, Any]]:
     """
     Return the `coaching_coaches` row linked to this creator, if any.
@@ -398,13 +418,50 @@ def list_chunks_by_status(
     supa = get_supabase()
     result = (
         supa.table("content_chunks")
-        .select("*, content_sources!inner(original_url, creator_id)")
+        .select("*, content_sources!inner(original_url, creator_id, platform)")
         .in_("approval_status", statuses)
         .order("created_at", desc=True)
         .range(offset, offset + limit - 1)
         .execute()
     )
-    return list(result.data or [])
+    rows = list(result.data or [])
+    if not rows:
+        return rows
+
+    creator_ids = list(
+        {
+            str(row.get("content_sources", {}).get("creator_id"))
+            for row in rows
+            if row.get("content_sources", {}).get("creator_id")
+        }
+    )
+    creators_result = (
+        supa.table("creators")
+        .select("id, handle, display_name, avatar_url")
+        .in_("id", creator_ids)
+        .execute()
+    )
+    creators_by_id = {
+        str(row["id"]): row for row in (creators_result.data or []) if row.get("id")
+    }
+    coaches_by_id = coaches_by_creator_ids(creator_ids)
+
+    for row in rows:
+        source = row.get("content_sources") or {}
+        creator_id = str(source.get("creator_id") or "")
+        creator = creators_by_id.get(creator_id) or {}
+        coach = coaches_by_id.get(creator_id) or {}
+        source["creator"] = {
+            "id": creator_id or None,
+            "handle": creator.get("handle"),
+            "display_name": creator.get("display_name"),
+            "avatar_url": creator.get("avatar_url"),
+            "coach_name": coach.get("name"),
+            "coach_handle": coach.get("handle"),
+        }
+        row["content_sources"] = source
+
+    return rows
 
 
 _CHUNK_REVIEW_FIELDS = {"chunk_text", "chunk_type", "exercise", "muscle_group", "equipment", "goal"}

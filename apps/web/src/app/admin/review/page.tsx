@@ -16,6 +16,7 @@ import {
   listCoachCreators,
   reviewChunk,
 } from "@/lib/corpus";
+import { ChunkCreatorHeader } from "@/components/admin/ChunkCreatorHeader";
 
 const ADMIN_ENABLED =
   process.env.NEXT_PUBLIC_CORPUS_ADMIN_ENABLED === "1" ||
@@ -460,12 +461,17 @@ export default function AdminReviewPage() {
           const edits = editsById[chunk.id];
           if (!edits) return null;
           const sourceUrl = chunk.content_sources?.original_url;
+          const creator = chunk.content_sources?.creator;
+          const platform = chunk.content_sources?.platform;
           const isPending = actionPendingId === chunk.id;
           return (
             <li
               key={chunk.id}
               className="rounded-2xl border border-border bg-surface p-5"
             >
+              {creator ? (
+                <ChunkCreatorHeader creator={creator} platform={platform} />
+              ) : null}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
                 <span>
                   chunk #{chunk.chunk_index} ·{" "}

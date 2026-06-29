@@ -51,6 +51,15 @@ export const CHUNK_TYPES: ChunkType[] = [
   "other",
 ];
 
+export interface ChunkCreatorInfo {
+  id: string | null;
+  handle: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  coach_name: string | null;
+  coach_handle: string | null;
+}
+
 export interface ContentChunk {
   id: string;
   source_id: string;
@@ -68,6 +77,8 @@ export interface ContentChunk {
   content_sources?: {
     original_url: string;
     creator_id: string;
+    platform?: string;
+    creator?: ChunkCreatorInfo;
   };
 }
 
