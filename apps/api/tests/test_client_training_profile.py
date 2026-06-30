@@ -104,6 +104,29 @@ class ClientTrainingProfileTests(unittest.TestCase):
         p = ctp.build_client_training_profile(snap)
         self.assertIn("shoulder", p.pain_flags)
 
+    def test_explicit_days_and_session_preferred_over_derived(self):
+        # When the questionnaire supplies explicit days_per_week / session_length,
+        # they win over values derived from training_days / time_per_session.
+        snap = _legacy_snapshot()
+        snap["intake"]["training_days"] = [0, 2, 4]   # would derive 3 days
+        snap["intake"]["time_per_session"] = 60       # would derive fortyfive_to_60
+        snap["intake"]["extra"] = {"days_per_week": "5", "session_length": "under_45"}
+        p = ctp.build_client_training_profile(snap)
+        self.assertEqual(p.days_per_week, 5)
+        self.assertEqual(p.session_length, "under_45")
+        # available_days still reflects the actual selected training days.
+        self.assertEqual(p.available_days, (0, 2, 4))
+
+    def test_invalid_explicit_values_fall_back_to_derived(self):
+        # Garbage / out-of-range explicit values must not break legacy derivation.
+        snap = _legacy_snapshot()
+        snap["intake"]["training_days"] = [0, 2, 4]
+        snap["intake"]["time_per_session"] = 50
+        snap["intake"]["extra"] = {"days_per_week": "nine", "session_length": "bogus"}
+        p = ctp.build_client_training_profile(snap)
+        self.assertEqual(p.days_per_week, 3)              # from training_days
+        self.assertEqual(p.session_length, "fortyfive_to_60")  # from minutes (50)
+
     def test_validate_returns_list(self):
         p = ctp.build_client_training_profile(_legacy_snapshot())
         self.assertIsInstance(ctp.validate_client_training_profile(p), list)

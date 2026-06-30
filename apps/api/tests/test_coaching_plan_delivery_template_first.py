@@ -108,19 +108,19 @@ class TemplateFirstWiringTests(unittest.TestCase):
         self.assertEqual(profile.recovery.get("sleep"), "under_5")
         self.assertEqual(profile.nutrition_phase, "fat_loss_deficit")
 
-    def test_flag_default_on(self):
+    def test_flag_default_off(self):
         import os
         original = os.environ.pop("USE_TEMPLATE_FIRST_PROGRAMS", None)
         try:
-            # unset → default ON
-            self.assertTrue(cpd._use_template_first(), "unset should default to True")
+            # unset → default OFF (template-first is opt-in)
+            self.assertFalse(cpd._use_template_first(), "unset should default to False")
 
-            # all canonical truthy values
+            # all canonical truthy values opt in
             for val in ("1", "true", "yes", "on", "TRUE"):
                 os.environ["USE_TEMPLATE_FIRST_PROGRAMS"] = val
                 self.assertTrue(cpd._use_template_first(), f"{val!r} should be truthy")
 
-            # all canonical falsy values
+            # all canonical falsy values (and empty) keep legacy behavior
             for val in ("0", "false", "no", "off", ""):
                 os.environ["USE_TEMPLATE_FIRST_PROGRAMS"] = val
                 self.assertFalse(cpd._use_template_first(), f"{val!r} should be falsy")

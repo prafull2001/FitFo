@@ -664,7 +664,7 @@ def _scheduled_workout_plan(item: Mapping[str, Any], goal: str) -> Dict[str, Any
     }
 
 
-_TEMPLATE_FIRST_DEFAULT = "1"
+_TEMPLATE_FIRST_DEFAULT = "0"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
