@@ -8,11 +8,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import {
   CoachApiError,
@@ -22,6 +22,7 @@ import {
   type CohortOverview,
   type CoachSession,
 } from "../lib/coachApi";
+import { AddClientModal } from "./coach/AddClientModal";
 
 interface CoachDashboardScreenProps {
   session: CoachSession;
@@ -56,12 +57,13 @@ export function CoachDashboardScreen({
 }: CoachDashboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const tabBarScrollPad = useTabBarScrollPadding();
 
   const [overview, setOverview] = useState<CohortOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
@@ -100,18 +102,28 @@ export function CoachDashboardScreen({
   );
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 8) }]}>
+    <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text translate={false} style={styles.eyebrow}>
-            FITFO // COACH
-          </Text>
           <Text style={styles.title}>{coachName}</Text>
         </View>
-        <Pressable onPress={onSignOut} hitSlop={8} style={styles.signOut}>
-          <Ionicons color={theme.colors.textMuted} name="log-out-outline" size={20} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable onPress={() => setShowAdd(true)} hitSlop={8} style={styles.signOut}>
+            <Ionicons color={theme.colors.primary} name="person-add-outline" size={20} />
+          </Pressable>
+          <Pressable onPress={onSignOut} hitSlop={8} style={styles.signOut}>
+            <Ionicons color={theme.colors.textMuted} name="log-out-outline" size={20} />
+          </Pressable>
+        </View>
       </View>
+
+      <AddClientModal
+        token={session.token}
+        visible={showAdd}
+        onClose={() => setShowAdd(false)}
+        onAdded={() => void load("refresh")}
+        themeMode={themeMode}
+      />
 
       {overview ? (
         <View style={styles.statsRow}>
@@ -126,7 +138,7 @@ export function CoachDashboardScreen({
       ) : null}
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 20 }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
         refreshControl={
           <RefreshControl
             onRefresh={() => void load("refresh")}
@@ -331,12 +343,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flex: 1,
       gap: 2,
     },
-    eyebrow: {
-      color: colors.textMuted,
-      fontFamily: MONO,
-      fontSize: 10,
-      letterSpacing: 0.8,
-    },
     title: {
       color: colors.textPrimary,
       fontFamily: F.display,
@@ -345,6 +351,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     signOut: {
       padding: 4,
+    },
+    headerActions: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
     },
     statsRow: {
       flexDirection: "row",

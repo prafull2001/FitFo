@@ -110,7 +110,7 @@ export function CoachClientScreen({
   const initial = name.trim().charAt(0).toUpperCase() || "?";
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 8) }]}>
+    <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.topBar}>
         <Pressable onPress={onBack} hitSlop={8} style={styles.backButton}>
           <Ionicons color={theme.colors.textMuted} name="chevron-back" size={20} />

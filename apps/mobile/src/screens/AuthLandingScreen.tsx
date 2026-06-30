@@ -698,17 +698,10 @@ export function AuthLandingScreen({
               styles.welcome,
               {
                 paddingTop: compactWelcome ? 6 : 10,
-                paddingBottom: Math.max(insets.bottom, 12) + 8,
+                paddingBottom: Math.max(insets.bottom, 16) + 24,
               },
             ]}
           >
-            <View style={styles.welcomeTopRow}>
-              <Text translate={false} style={styles.welcomeEyebrow}>
-                FITFO // CREATOR COMMUNITIES
-              </Text>
-              <View style={styles.welcomeStatusDot} />
-            </View>
-
             <View
               style={[
                 styles.welcomeBody,
@@ -1832,23 +1825,6 @@ function createAuthStyles(colors: AuthColors) {
     backgroundColor: colors.isDark ? "#000000" : colors.welcomeBackground,
     flex: 1,
     paddingHorizontal: 26,
-  },
-  welcomeTopRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  welcomeEyebrow: {
-    color: colors.textMuted,
-    fontFamily: MONO,
-    fontSize: 11,
-    letterSpacing: 1.5,
-  },
-  welcomeStatusDot: {
-    backgroundColor: colors.accent,
-    borderRadius: 2,
-    height: 6,
-    width: 6,
   },
   welcomeBody: {
     alignItems: "flex-start",

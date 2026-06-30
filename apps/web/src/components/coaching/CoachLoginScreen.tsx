@@ -134,7 +134,18 @@ export function CoachLoginScreen({
           className="coach-fade-up w-full max-w-[400px]"
           style={{ animationDelay: "0.12s" }}
         >
-          <Image src={SITE_LOGO_SRC} alt="FitFo" width={40} height={40} className="mb-10 h-10 w-10" />
+          <div className="mb-10 flex items-center justify-center gap-2.5">
+            <Image
+              src={SITE_LOGO_SRC}
+              alt=""
+              width={40}
+              height={40}
+              className="h-10 w-10"
+            />
+            <span className="font-sans text-[22px] font-bold tracking-[-0.04em] text-text-primary">
+              Fit<span className="text-primary">Fo</span>
+            </span>
+          </div>
           <form onSubmit={onSubmit} className="w-full">
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-text-muted">
             Welcome back

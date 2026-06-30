@@ -14,6 +14,16 @@ class _FakeResult:
         self.count = count
 
 
+class _FakeNotFilter:
+    def __init__(self, query: "_FakeQuery"):
+        self._query = query
+
+    def is_(self, col: str, val: str):
+        if val == "null":
+            self._query._not_null_cols.add(col)
+        return self._query
+
+
 class _FakeQuery:
     """Minimal fluent stand-in for a supabase-py table query."""
 
@@ -21,10 +31,15 @@ class _FakeQuery:
         self.table = table
         self.store = store
         self.filters: dict = {}
+        self._not_null_cols: set[str] = set()
         self._limit = None
         self._cols = None
         self._count = None
         self._range: tuple[int, int] | None = None
+
+    @property
+    def not_(self):
+        return _FakeNotFilter(self)
 
     def select(self, cols="*", count=None, **_k):
         if cols and cols != "*":
@@ -58,6 +73,8 @@ class _FakeQuery:
         result = rows
         if "slug" in self.filters:
             result = [r for r in result if r.get("slug") == self.filters["slug"]]
+        for col in self._not_null_cols:
+            result = [r for r in result if r.get(col) is not None]
         total = len(result)
         if self._range is not None:
             start, end = self._range
@@ -196,12 +213,26 @@ class TwoOnOnePresaleCapacityTests(unittest.TestCase):
     def test_stats_never_block_at_200(self):
         from app.services import coaching_public
 
-        leads = [{"id": f"lead-{i}"} for i in range(200)]
+        leads = [
+            {"id": f"lead-{i}", "card_saved_at": "2026-06-01T00:00:00+00:00"}
+            for i in range(200)
+        ]
         with _patch_db({"coaching_2on1_presale_leads": leads}):
             stats = coaching_public.get_2on1_presale_stats()
         self.assertEqual(stats["count"], 200)
         self.assertEqual(stats["max"], 220)
         self.assertFalse(stats["full"])
+
+    def test_capture_requires_card_for_jacob_nuno(self):
+        from app.services import coaching_public
+
+        with self.assertRaises(ValueError) as ctx:
+            coaching_public.capture_2on1_presale_lead(
+                phone="+15551234567",
+                name="Test",
+                source="jacob-and-nuno",
+            )
+        self.assertEqual(str(ctx.exception), "card_required")
 
 
 if __name__ == "__main__":

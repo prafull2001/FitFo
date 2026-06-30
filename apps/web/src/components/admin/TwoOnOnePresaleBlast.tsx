@@ -151,6 +151,58 @@ const PIPELINE_META: Record<string, { label: string; className: string }> = {
   needs_help: { label: "Needs help", className: "bg-amber-500/10 text-amber-300" },
 };
 
+function LeadStatusBadge({
+  isPaid,
+  meta,
+  needsAction,
+}: {
+  isPaid: boolean;
+  meta: { label: string; className: string } | null;
+  needsAction: boolean;
+}) {
+  if (isPaid) {
+    return (
+      <span className="inline-flex shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+        Paid
+      </span>
+    );
+  }
+  if (meta) {
+    return (
+      <span
+        className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
+      >
+        {meta.label}
+      </span>
+    );
+  }
+  if (needsAction) {
+    return (
+      <span className="inline-flex shrink-0 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+        Need first text
+      </span>
+    );
+  }
+  return null;
+}
+
+function LeadContactLine({ lead }: { lead: PresaleLead }) {
+  const email = lead.email?.trim();
+  return (
+    <p className="mt-0.5 text-xs text-text-muted">
+      <span className="font-mono text-text-secondary">{formatPhone(lead.phone)}</span>
+      {email ? (
+        <>
+          <span className="mx-1.5 text-text-muted">·</span>
+          <span className="text-text-secondary">{email}</span>
+        </>
+      ) : (
+        <span className="ml-1.5 italic text-text-muted/70">No email</span>
+      )}
+    </p>
+  );
+}
+
 function formatDate(raw: string | null): string {
   if (!raw) return "—";
   const d = new Date(raw);
@@ -835,17 +887,18 @@ function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: bool
   const isPaid = Boolean(lead.launch_paid_at);
 
   if (minimal) {
-    const status = isPaid
-      ? "Paid"
-      : meta?.label ?? (needsAction ? "Need text" : "—");
     return (
-      <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-soft px-3 py-2 text-sm">
-        <div className="min-w-0">
-          <span className="font-medium text-text-primary">{name}</span>
-          <span className="ml-2 font-mono text-xs text-text-muted">
-            {formatPhone(lead.phone)}
-          </span>
-          <span className="ml-2 text-xs text-text-muted">{status}</span>
+      <li
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm ${
+          needsAction ? "border-amber-500/25 bg-amber-500/5" : "border-border-soft"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-text-primary">{name}</span>
+            <LeadStatusBadge isPaid={isPaid} meta={meta} needsAction={needsAction} />
+          </div>
+          <LeadContactLine lead={lead} />
         </div>
         <TextLeadButton phone={lead.phone} name={lead.name} prominent={needsAction} compact />
       </li>
@@ -879,8 +932,8 @@ function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: bool
                     {meta.label}
                   </span>
                 ) : needsAction ? (
-                  <span className="inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                    Needs first text
+                  <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                    Need first text
                   </span>
                 ) : null}
                 {isPaid ? (
@@ -889,12 +942,9 @@ function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: bool
                   </span>
                 ) : null}
               </div>
-              <p className="mt-0.5 font-mono text-xs text-text-secondary">
-                {formatPhone(lead.phone)}
-                <span className="mx-2 text-text-muted">·</span>
-                <span className="font-sans text-text-muted">
-                  joined {formatRelative(lead.created_at) || formatDate(lead.created_at)}
-                </span>
+              <LeadContactLine lead={lead} />
+              <p className="mt-0.5 font-sans text-xs text-text-muted">
+                joined {formatRelative(lead.created_at) || formatDate(lead.created_at)}
               </p>
             </div>
           </div>

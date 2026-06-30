@@ -78,6 +78,109 @@ def mint_coach_chat_token(coach_id: str) -> str:
     return whop_chat.create_access_token(user_id=whop_user_id)
 
 
+def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a raw Whop message into the native client's message shape.
+
+    Mirrors `coaching_client_chat`'s router payload so the mobile coach thread
+    and the client thread render from one contract.
+    """
+    author = message.get("user") or {}
+    attachments: List[Dict[str, Any]] = []
+    for raw in message.get("attachments") or []:
+        if not isinstance(raw, dict):
+            continue
+        url = raw.get("url")
+        if not url and isinstance(raw.get("file"), dict):
+            url = raw["file"].get("url")
+        if not url:
+            continue
+        attachments.append(
+            {
+                "id": str(raw.get("id") or raw.get("file_id") or ""),
+                "url": str(url),
+                "content_type": str(
+                    raw.get("content_type")
+                    or (raw.get("file") or {}).get("content_type")
+                    or ""
+                ),
+                "filename": str(
+                    raw.get("filename") or (raw.get("file") or {}).get("filename") or ""
+                ),
+            }
+        )
+
+    message_type = str(message.get("message_type") or "text")
+    if attachments and message_type == "text":
+        first_type = attachments[0].get("content_type") or ""
+        message_type = "video" if first_type.startswith("video/") else "image"
+
+    return {
+        "id": str(message.get("id") or ""),
+        "content": str(message.get("content") or ""),
+        "created_at": message.get("created_at"),
+        "message_type": message_type,
+        "attachments": attachments,
+        "author": {
+            "id": str(author.get("id") or ""),
+            "name": author.get("name") or author.get("username") or "Member",
+        },
+    }
+
+
+def _coach_owns_client(coach_id: str, client_id: str) -> bool:
+    """Guard: the direct thread is only reachable for the coach's own client."""
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, coach_id")
+        .eq("id", client_id)
+        .eq("coach_id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return bool(rows)
+
+
+def _direct_channel_for_coach(coach_id: str, client_id: str) -> tuple[str, str]:
+    """Resolve the coach's Whop identity + the client's direct channel id."""
+    if not _coach_owns_client(coach_id, client_id):
+        raise PermissionError("client_not_found")
+    from app.services import coaching_client_chat
+
+    room = coaching_client_chat.get_or_create_direct_room(coach_id, client_id)
+    channel_id = str(room.get("whop_channel_id") or "")
+    if not channel_id:
+        raise whop_chat.WhopChatError("chat_channel_missing")
+    coach_user_id = ensure_coach_whop_user(coach_id)
+    return coach_user_id, channel_id
+
+
+def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]:
+    """The coach's view of their 1:1 thread with a client."""
+    coach_user_id, channel_id = _direct_channel_for_coach(coach_id, client_id)
+    messages = whop_chat.list_messages_as_user(user_id=coach_user_id, channel_id=channel_id)
+    return {
+        "current_user_id": coach_user_id,
+        "messages": [format_chat_message(m) for m in messages],
+    }
+
+
+def send_direct_message_for_coach(
+    coach_id: str, client_id: str, *, content: str
+) -> Dict[str, Any]:
+    """Post a message to a client's direct thread as the coach."""
+    text = (content or "").strip()
+    if not text:
+        raise ValueError("empty_message")
+    coach_user_id, channel_id = _direct_channel_for_coach(coach_id, client_id)
+    message = whop_chat.create_message_as_user(
+        user_id=coach_user_id, channel_id=channel_id, content=text
+    )
+    return format_chat_message(message)
+
+
 def list_rooms(coach_id: str) -> List[Dict[str, Any]]:
     supa = get_coaching_supabase()
     try:

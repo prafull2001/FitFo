@@ -998,6 +998,25 @@ TWOON1_PRESALE_SPOT_INCREMENT = 20
 TWOON1_PRESALE_MAX_SPOTS = TWOON1_PRESALE_INITIAL_SPOTS
 # 2:1 presale launch — trial subscription bills automatically on this date.
 TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
+_JACOB_NUNO_PRESALE_SOURCE = "jacob-and-nuno"
+
+
+def _2on1_presale_requires_card(source: Optional[str]) -> bool:
+    """Jacob & Nuno presale — card on file is required to claim a spot."""
+    slug = (source or "").strip() or _JACOB_NUNO_PRESALE_SOURCE
+    return slug == _JACOB_NUNO_PRESALE_SOURCE
+
+
+def _count_2on1_presale_card_spots(supa: Any) -> int:
+    """Presale spots claimed — only leads with a saved card count toward the cap."""
+    res = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id", count="exact")
+        .not_.is_("card_saved_at", "null")
+        .limit(0)
+        .execute()
+    )
+    return res.count if res.count is not None else 0
 
 
 def effective_2on1_presale_max(count: int) -> int:
@@ -1048,15 +1067,9 @@ def _normalize_presale_phone(phone: str) -> str:
 
 
 def get_2on1_presale_stats() -> Dict[str, Any]:
-    """How many 2:1 presale spots are claimed vs the current tier cap (auto-expands +20)."""
+    """How many 2:1 presale spots are claimed (card on file) vs the tier cap."""
     supa = get_coaching_supabase()
-    res = (
-        supa.table("coaching_2on1_presale_leads")
-        .select("id", count="exact")
-        .limit(0)
-        .execute()
-    )
-    count = res.count if res.count is not None else 0
+    count = _count_2on1_presale_card_spots(supa)
     max_spots = effective_2on1_presale_max(count)
     return {
         "count": count,
@@ -1076,7 +1089,12 @@ def capture_2on1_presale_lead(
 
     Standalone (no coach), phone-first. Upserts on phone so a resubmit from the
     same number updates rather than duplicates.
+
+    Jacob & Nuno requires card on file — use checkout + webhook instead of this.
     """
+    if _2on1_presale_requires_card(source):
+        raise ValueError("card_required")
+
     stats = get_2on1_presale_stats()
     if stats["full"]:
         raise ValueError("presale_full")
@@ -1132,6 +1150,25 @@ def start_2on1_presale_checkout(
         raise ValueError("invalid_email")
 
     cleaned_phone = _normalize_presale_phone(phone)
+
+    supa = get_coaching_supabase()
+    had_card = False
+    try:
+        existing_card = (
+            supa.table("coaching_2on1_presale_leads")
+            .select("id, card_saved_at")
+            .eq("phone", cleaned_phone)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        had_card = bool(existing_card and existing_card[0].get("card_saved_at"))
+    except Exception:
+        _LOG.warning("2on1-setup: card check failed for phone=%s", cleaned_phone, exc_info=True)
+
+    if stats["full"] and not had_card:
+        raise ValueError("presale_full")
 
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
@@ -1399,6 +1436,7 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
     customer_id = session.get("customer")
     now = datetime.now(timezone.utc).isoformat()
 
+    supa = get_coaching_supabase()
     payload: Dict[str, Any] = {
         "phone": phone,
         "name": name,
@@ -1411,7 +1449,7 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
     if subscription_id:
         payload["launch_subscription_id"] = str(subscription_id)
     try:
-        get_coaching_supabase().table("coaching_2on1_presale_leads").upsert(
+        supa.table("coaching_2on1_presale_leads").upsert(
             payload, on_conflict="phone"
         ).execute()
     except Exception:
@@ -1811,11 +1849,11 @@ def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, 
     return {"candidates": len(rows), "sent": sent, "skipped": skipped}
 
 
-def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) -> bool:
-    """Best-effort instant confirmation text for a new 2:1 presale signup.
+def send_2on1_presale_confirmation_sms(*, phone: str, name: Optional[str] = None) -> bool:
+    """Best-effort instant confirmation SMS for a new 2:1 presale signup.
 
-    Never raises — a missing Twilio config or a send failure must not break the
-    signup. Returns True only when a message was actually handed to Twilio.
+    Prefer email (`coaching_emails.send_2on1_presale_confirmation`) — SMS is
+    optional when Twilio is configured. Never raises.
     """
     from app.services import twilio_sms
 
@@ -1829,9 +1867,8 @@ def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) ->
     first = (name or "").strip().split(" ")[0].lower() if name else ""
     greeting = f"yo {first} you're" if first else "yo you're"
     body = (
-        f"{greeting} on the list for 2:1 with jacob & nuno. "
-        "we'll text you the moment doors open so you get first access and the "
-        "founding rate. reply STOP to opt out."
+        f"{greeting} in for 2:1 with jacob & nuno — card's on file, $0 today. "
+        "we'll text you when doors open for founding access. reply STOP to opt out."
     )
     try:
         twilio_sms.send_sms(to=to, body=body)

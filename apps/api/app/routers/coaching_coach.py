@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Upload
 from pydantic import BaseModel, Field
 
 from app.services import (
+    coaching_chat,
     coaching_client,
     coaching_cohort,
     coaching_live,
@@ -115,6 +116,10 @@ class CreateClientRequest(BaseModel):
 
 class ClientSettingsPatch(BaseModel):
     check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
+
+
+class ClientMessageRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=4000)
 
 
 class CoachSelfUpdateRequest(BaseModel):
@@ -1413,6 +1418,44 @@ def patch_client_settings(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update client: {exc}") from exc
+
+
+@router.get("/clients/{client_id}/messages")
+def list_client_messages(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """The coach's 1:1 direct thread with a client (native chat)."""
+    try:
+        return coaching_chat.get_direct_thread_for_coach(str(coach["id"]), client_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail=str(exc) or "client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — normalize provider errors to HTTP
+        raise HTTPException(status_code=400, detail=f"Could not load messages: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/messages", status_code=201)
+def send_client_message(
+    client_id: str,
+    body: ClientMessageRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Send a message to a client's direct thread as the coach."""
+    try:
+        message = coaching_chat.send_direct_message_for_coach(
+            str(coach["id"]), client_id, content=body.content
+        )
+        return {"message": message}
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail=str(exc) or "client_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_message") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not send message: {exc}") from exc
 
 
 @router.post("/clients/{client_id}/link")

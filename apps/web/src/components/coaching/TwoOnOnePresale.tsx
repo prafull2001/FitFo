@@ -19,7 +19,6 @@ import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm
 import {
   fetch2on1PresaleStats,
   fetchCheckoutStatus,
-  join2on1Presale,
   start2on1PresaleCheckout,
   CoachingApiError,
   type TwoOnOnePresaleStats,
@@ -89,7 +88,7 @@ const STEPS = [
   },
   {
     title: "Get approved",
-    body: "We text and email you when a spot opens.",
+    body: "We'll email you when a spot opens.",
   },
   {
     title: "Start training",
@@ -773,10 +772,10 @@ export function TwoOnOnePresale({
                 🔒 Card on file
               </span>
               <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15px,2.2vw,17px)] font-semibold leading-snug text-[#f5f5f4]">
-                Save your card to apply.{" "}
-                <span className="text-[#ff8a4c]">$0 charged today</span>. Pay the{" "}
-                <span className="text-[#ff8a4c]">$100 deposit</span> only if you
-                commit after approval.
+                Card required to apply.{" "}
+                <span className="text-[#ff8a4c]">$0 charged today</span>. Pay{" "}
+                <span className="text-[#ff8a4c]">$100/mo</span> only if you commit
+                after approval.
               </p>
             </div>
           </Reveal>
@@ -1002,25 +1001,15 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         publishableKey: checkout.publishable_key,
       });
       trackCheckoutStarted({ handle: source, source, offer: "2on1" });
-      setStep("checkout");
-      // Best-effort lead + SMS; card save also stamps the row via webhook.
-      void join2on1Presale({
-        name: name.trim() || undefined,
-        phone: e164,
-        email: trimmedEmail,
+      trackEmailPhoneCaptured({
+        handle: source,
         source,
-      })
-        .then(() => {
-          trackEmailPhoneCaptured({
-            handle: source,
-            source,
-            offer: "2on1",
-            page: "2on1_presale",
-            has_email: true,
-            has_phone: true,
-          });
-        })
-        .catch(() => {});
+        offer: "2on1",
+        page: "2on1_presale",
+        has_email: true,
+        has_phone: true,
+      });
+      setStep("checkout");
     } catch (err) {
       const msg =
         err instanceof CoachingApiError && err.code === "presale_full"
@@ -1065,7 +1054,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Save your card
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                $0 today. You won&apos;t be charged until you commit after approval.
+                $0 today. Your spot isn&apos;t reserved until your card is saved.
               </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
@@ -1099,7 +1088,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Apply for 2:1 Coaching
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                $0 today. We&apos;ll text and email you when your spot opens.
+                Next: save your card to apply. $0 charged today — card required to
+                hold your spot.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1159,12 +1149,12 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                     Preparing…
                   </>
                 ) : (
-                  "Continue"
+                  "Continue — save card"
                 )}
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                $100 deposit only if you commit after approval.
+                Card required · $0 today · $100/mo only if you commit after approval
               </p>
             </form>
           )}
@@ -1327,9 +1317,9 @@ function Confirmation({ onDone }: { onDone: () => void }) {
         You&apos;re on the list.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
-        Your card is on file and you won&apos;t be charged today. We&apos;ll text
-        and email you when your 2:1 spot opens. $100 deposit only if you commit
-        after approval.
+        Your card is on file and you won&apos;t be charged today. We&apos;ll email
+        you when your 2:1 spot opens. $100 deposit only if you commit after
+        approval.
       </p>
       <button
         type="button"

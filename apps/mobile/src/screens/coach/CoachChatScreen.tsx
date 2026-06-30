@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+
+import { Text, TextInput } from "../../components/LocalizedText";
+import { F } from "../../lib/fonts";
+import { getTheme, type ThemeMode } from "../../theme";
+import {
+  CoachApiError,
+  getClientThread,
+  sendClientMessage,
+  type CoachChatMessage,
+  type CohortClient,
+  type CoachSession,
+} from "../../lib/coachApi";
+
+type Theme = ReturnType<typeof getTheme>;
+
+const POLL_MS = 8000;
+
+interface CoachChatScreenProps {
+  session: CoachSession;
+  client: CohortClient;
+  onBack: () => void;
+  themeMode?: ThemeMode;
+}
+
+function formatTime(value: string | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * Coach ↔ client 1:1 thread (native). Reads/sends the direct thread via the
+ * coach-authed `/clients/{id}/messages` endpoints. Mirrors the client-side
+ * NativeCoachChatScreen, but from the coach's identity.
+ */
+export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }: CoachChatScreenProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+
+  const [messages, setMessages] = useState<CoachChatMessage[]>([]);
+  const [meId, setMeId] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const name = client.preferred_name || client.name || "Client";
+
+  const load = useCallback(
+    async (initial: boolean) => {
+      if (initial) setLoading(true);
+      try {
+        const thread = await getClientThread(session.token, client.id);
+        setMeId(thread.current_user_id);
+        setMessages(thread.messages);
+        setError(null);
+      } catch (err) {
+        if (initial) {
+          setError(err instanceof CoachApiError ? err.message : "Couldn’t load this conversation.");
+        }
+      } finally {
+        if (initial) setLoading(false);
+      }
+    },
+    [session.token, client.id],
+  );
+
+  useEffect(() => {
+    void load(true);
+    const timer = setInterval(() => void load(false), POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    return () => clearTimeout(id);
+  }, [messages.length]);
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setDraft("");
+    try {
+      const message = await sendClientMessage(session.token, client.id, text);
+      setMessages((prev) => [...prev, message]);
+    } catch (err) {
+      setDraft(text); // restore so the coach doesn't lose the message
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t send. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+    >
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) }]}>
+        <Pressable onPress={onBack} hitSlop={8} style={styles.back}>
+          <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
+        </Pressable>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{name.trim().charAt(0).toUpperCase() || "?"}</Text>
+        </View>
+        <Text numberOfLines={1} style={styles.headerName}>
+          {name}
+        </Text>
+      </View>
+
+      {loading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      ) : error && messages.length === 0 ? (
+        <View style={styles.centered}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable onPress={() => void load(true)} style={styles.retry}>
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.thread}
+          showsVerticalScrollIndicator={false}
+        >
+          {messages.length === 0 ? (
+            <Text style={styles.emptyText}>No messages yet. Say hello 👋</Text>
+          ) : (
+            messages.map((m) => {
+              const mine = m.author.id === meId;
+              return (
+                <View key={m.id} style={[styles.bubbleRow, mine ? styles.bubbleRowMine : null]}>
+                  <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+                    {m.attachments.map((a) =>
+                      a.content_type.startsWith("image/") ? (
+                        <Image key={a.id} source={{ uri: a.url }} style={styles.attachment} />
+                      ) : (
+                        <Text key={a.id} style={[styles.msgText, mine ? styles.msgTextMine : null]}>
+                          📎 {a.filename || "Attachment"}
+                        </Text>
+                      ),
+                    )}
+                    {m.content ? (
+                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>{m.content}</Text>
+                    ) : null}
+                    <Text style={[styles.msgTime, mine ? styles.msgTimeMine : null]}>
+                      {formatTime(m.created_at)}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
+
+      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <TextInput
+          keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+          multiline
+          onChangeText={setDraft}
+          placeholder="Message…"
+          placeholderTextColor={theme.colors.textMuted}
+          style={styles.input}
+          value={draft}
+        />
+        <Pressable
+          disabled={!draft.trim() || sending}
+          onPress={send}
+          style={({ pressed }) => [
+            styles.sendBtn,
+            !draft.trim() || sending ? styles.sendBtnDisabled : null,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          {sending ? (
+            <ActivityIndicator color={theme.colors.background} size="small" />
+          ) : (
+            <Ionicons color={theme.colors.background} name="arrow-up" size={20} />
+          )}
+        </Pressable>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function createStyles(theme: Theme) {
+  const { colors } = theme;
+  return StyleSheet.create({
+    container: { backgroundColor: colors.background, flex: 1 },
+    header: {
+      alignItems: "center",
+      borderBottomColor: colors.borderSoft,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: 10,
+      paddingBottom: 10,
+      paddingHorizontal: 12,
+    },
+    back: { padding: 2 },
+    avatar: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 16,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    headerName: { color: colors.textPrimary, flex: 1, fontFamily: F.bold, fontSize: 17 },
+    centered: { alignItems: "center", flex: 1, gap: 14, justifyContent: "center" },
+    thread: { gap: 8, padding: 14, paddingBottom: 20 },
+    emptyText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, textAlign: "center", marginTop: 40 },
+    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
+    retry: {
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+    },
+    retryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    bubbleRow: { alignItems: "flex-start", flexDirection: "row" },
+    bubbleRowMine: { justifyContent: "flex-end" },
+    bubble: {
+      borderRadius: 16,
+      gap: 4,
+      maxWidth: "82%",
+      paddingHorizontal: 13,
+      paddingVertical: 9,
+    },
+    bubbleTheirs: { backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1 },
+    bubbleMine: { backgroundColor: colors.primary },
+    msgText: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 15, lineHeight: 20 },
+    msgTextMine: { color: colors.background },
+    msgTime: { color: colors.textMuted, fontFamily: F.medium, fontSize: 10 },
+    msgTimeMine: { color: colors.background, opacity: 0.8 },
+    attachment: { borderRadius: 10, height: 180, width: 220 },
+    composer: {
+      alignItems: "flex-end",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingTop: 10,
+    },
+    input: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 20,
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 15,
+      maxHeight: 120,
+      minHeight: 42,
+      paddingHorizontal: 14,
+      paddingTop: Platform.OS === "ios" ? 11 : 8,
+    },
+    sendBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 21,
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    sendBtnDisabled: { opacity: 0.4 },
+    pressed: { opacity: 0.85 },
+  });
+}

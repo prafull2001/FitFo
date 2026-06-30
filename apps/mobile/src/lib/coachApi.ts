@@ -423,3 +423,47 @@ export function endLive(token: string, sessionId: string): Promise<Row> {
     token,
   });
 }
+
+// ─── Direct messages (coach 1:1 thread) ──────────────────────────────────────
+
+export interface ChatAttachment {
+  id: string;
+  url: string;
+  content_type: string;
+  filename: string;
+}
+
+export interface CoachChatMessage {
+  id: string;
+  content: string;
+  created_at: string | null;
+  message_type: string;
+  attachments: ChatAttachment[];
+  author: { id: string; name: string };
+}
+
+export interface CoachChatThread {
+  current_user_id: string;
+  messages: CoachChatMessage[];
+}
+
+/** Load the coach's 1:1 thread with a client. */
+export function getClientThread(token: string, clientId: string): Promise<CoachChatThread> {
+  return coachRequest<CoachChatThread>(
+    `/clients/${encodeURIComponent(clientId)}/messages`,
+    { token },
+  );
+}
+
+/** Send a message to a client's thread as the coach. */
+export async function sendClientMessage(
+  token: string,
+  clientId: string,
+  content: string,
+): Promise<CoachChatMessage> {
+  const res = await coachRequest<{ message: CoachChatMessage }>(
+    `/clients/${encodeURIComponent(clientId)}/messages`,
+    { method: "POST", token, body: { content } },
+  );
+  return res.message;
+}

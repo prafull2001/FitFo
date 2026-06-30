@@ -77,9 +77,6 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
         </Pressable>
 
         <View style={styles.hero}>
-          <Text translate={false} style={styles.eyebrow}>
-            FITFO // COACH
-          </Text>
           <Text style={styles.title}>
             Coach{"\n"}sign in<Text style={styles.titleDot}>.</Text>
           </Text>
@@ -158,7 +155,6 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
   const { colors } = theme;
-  const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
   return StyleSheet.create({
     container: {
       backgroundColor: colors.background,
@@ -184,12 +180,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       gap: 10,
       marginTop: 24,
       marginBottom: 28,
-    },
-    eyebrow: {
-      color: colors.textMuted,
-      fontFamily: MONO,
-      fontSize: 11,
-      letterSpacing: 1,
     },
     title: {
       color: colors.textPrimary,

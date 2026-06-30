@@ -1,14 +1,20 @@
 import { useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 
-import { Text } from "../../components/LocalizedText";
-import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { clearCoachSession, type CoachSession, type CohortClient } from "../../lib/coachApi";
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
 import { CoachClientScreen } from "../CoachClientScreen";
+import { CoachChatScreen } from "./CoachChatScreen";
 import { CoachProgramsScreen } from "./CoachProgramsScreen";
 import { CoachCallsScreen } from "./CoachCallsScreen";
 import { CoachInboxScreen } from "./CoachInboxScreen";
@@ -16,12 +22,17 @@ import { CoachProfileScreen } from "./CoachProfileScreen";
 
 type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
 
-const TABS: { key: CoachTab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: "home", label: "Home", icon: "grid-outline" },
-  { key: "programs", label: "Programs", icon: "barbell-outline" },
-  { key: "calls", label: "Calls", icon: "videocam-outline" },
-  { key: "inbox", label: "Inbox", icon: "chatbubble-outline" },
-  { key: "profile", label: "Profile", icon: "person-outline" },
+const TABS: {
+  key: CoachTab;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  activeIcon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { key: "home", label: "Home", icon: "grid-outline", activeIcon: "grid" },
+  { key: "programs", label: "Programs", icon: "barbell-outline", activeIcon: "barbell" },
+  { key: "calls", label: "Calls", icon: "videocam-outline", activeIcon: "videocam" },
+  { key: "inbox", label: "Inbox", icon: "chatbubble-outline", activeIcon: "chatbubble" },
+  { key: "profile", label: "Profile", icon: "person-outline", activeIcon: "person" },
 ];
 
 interface CoachShellProps {
@@ -39,16 +50,37 @@ interface CoachShellProps {
 export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShellProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const isDark = theme.mode === "dark";
+  const sideInset = Math.max(12, Math.min(28, Math.round(width * 0.055)));
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8) + 8;
+
+  const inactiveColor = isDark
+    ? "rgba(255, 255, 255, 0.72)"
+    : "rgba(20, 25, 45, 0.62)";
+  const activeColor = isDark ? "#FFFFFF" : theme.colors.textPrimary;
 
   const [tab, setTab] = useState<CoachTab>("home");
-  // The client drill-down floats above the tabs; tapping back returns to Home.
   const [client, setClient] = useState<CohortClient | null>(null);
+  // The Inbox opens a full-screen 1:1 thread; the roster opens the deep dive.
+  const [chatClient, setChatClient] = useState<CohortClient | null>(null);
 
   const handleSignOut = () => {
     void clearCoachSession();
     onSignOut();
   };
+
+  if (chatClient) {
+    return (
+      <CoachChatScreen
+        session={session}
+        client={chatClient}
+        onBack={() => setChatClient(null)}
+        themeMode={themeMode}
+      />
+    );
+  }
 
   if (client) {
     return (
@@ -76,50 +108,112 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         ) : tab === "calls" ? (
           <CoachCallsScreen session={session} themeMode={themeMode} />
         ) : tab === "inbox" ? (
-          <CoachInboxScreen session={session} onOpenClient={setClient} themeMode={themeMode} />
+          <CoachInboxScreen session={session} onOpenClient={setChatClient} themeMode={themeMode} />
         ) : (
           <CoachProfileScreen session={session} onSignOut={handleSignOut} themeMode={themeMode} />
         )}
       </View>
 
-      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        {TABS.map((t) => {
-          const active = tab === t.key;
-          return (
-            <Pressable key={t.key} onPress={() => setTab(t.key)} style={styles.tabItem}>
-              <Ionicons
-                color={active ? theme.colors.primary : theme.colors.textMuted}
-                name={t.icon}
-                size={22}
-              />
-              <Text style={[styles.tabLabel, active ? styles.tabLabelActive : null]}>{t.label}</Text>
-            </Pressable>
-          );
-        })}
+      <View
+        style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
+        pointerEvents="box-none"
+      >
+        <BlurView
+          intensity={Platform.OS === "ios" ? 72 : 88}
+          tint={isDark ? "dark" : "light"}
+          style={styles.blurContainer}
+        >
+          <View style={styles.glassTint} pointerEvents="none" />
+          <View style={styles.row}>
+            {TABS.map((t) => {
+              const active = tab === t.key;
+              const iconColor = active ? activeColor : inactiveColor;
+              return (
+                <Pressable
+                  key={t.key}
+                  accessibilityLabel={t.label}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setTab(t.key)}
+                  style={({ pressed }) => [styles.item, pressed ? styles.itemPressed : null]}
+                  hitSlop={4}
+                >
+                  <View style={[styles.iconWrap, active ? styles.iconWrapActive : null]}>
+                    <Ionicons
+                      color={iconColor}
+                      name={active ? t.activeIcon : t.icon}
+                      size={24}
+                    />
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </BlurView>
       </View>
     </View>
   );
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
-  const { colors } = theme;
+  const isDark = theme.mode === "dark";
   return StyleSheet.create({
-    root: { backgroundColor: colors.background, flex: 1 },
+    root: { backgroundColor: theme.colors.background, flex: 1 },
     body: { flex: 1 },
-    tabBar: {
-      backgroundColor: colors.surface,
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: 1,
+    shell: {
+      position: "absolute",
+      zIndex: 40,
+      borderRadius: 999,
+      backgroundColor: "transparent",
+      shadowColor: "#000000",
+      shadowOpacity: isDark ? 0.38 : 0.14,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 10 },
+      elevation: 10,
+    },
+    blurContainer: {
+      borderRadius: 999,
+      overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: isDark
+        ? "rgba(255, 255, 255, 0.18)"
+        : "rgba(15, 23, 42, 0.1)",
+    },
+    glassTint: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: isDark
+        ? "rgba(42, 42, 44, 0.58)"
+        : "rgba(255, 255, 255, 0.72)",
+    },
+    row: {
       flexDirection: "row",
-      paddingTop: 8,
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 10,
+      paddingVertical: 13,
     },
-    tabItem: { alignItems: "center", flex: 1, gap: 3 },
-    tabLabel: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 10,
-      letterSpacing: 0.2,
+    item: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 0,
     },
-    tabLabelActive: { color: colors.primary, fontFamily: Platform.OS === "ios" ? F.bold : F.bold },
+    itemPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.97 }],
+    },
+    iconWrap: {
+      width: 48,
+      height: 44,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "transparent",
+    },
+    iconWrapActive: {
+      backgroundColor: isDark
+        ? "rgba(255, 255, 255, 0.16)"
+        : "rgba(15, 23, 42, 0.08)",
+    },
   });
 }

@@ -15,7 +15,7 @@ import logging
 import hmac
 import os
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -239,12 +239,14 @@ def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONRes
 
 
 @router.post("/2on1-presale")
-def join_2on1_presale(
-    body: TwoOnOnePresaleRequest, background_tasks: BackgroundTasks
-) -> JSONResponse:
-    """Capture a pre-launch signup for the platform 2:1 coaching offer."""
+def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
+    """Capture a pre-launch signup for the platform 2:1 coaching offer.
+
+    Jacob & Nuno requires card on file — use POST /2on1-presale/checkout instead.
+    Confirmation is sent by email after card save (see fulfill webhook path).
+    """
     try:
-        result = coaching_public.capture_2on1_presale_lead(
+        coaching_public.capture_2on1_presale_lead(
             name=body.name,
             phone=body.phone,
             email=body.email,
@@ -256,15 +258,6 @@ def join_2on1_presale(
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception:
         return JSONResponse({"error": "presale_failed"}, status_code=500)
-
-    # First-time signups get an instant "you're on the list" text. Fire it in the
-    # background (best-effort) so the form response isn't blocked on Twilio.
-    if result.get("is_new"):
-        background_tasks.add_task(
-            coaching_public.send_2on1_presale_confirmation,
-            phone=body.phone,
-            name=body.name,
-        )
 
     return JSONResponse({"ok": True}, status_code=200)
 
