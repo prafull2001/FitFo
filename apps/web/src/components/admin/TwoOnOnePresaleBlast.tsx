@@ -125,6 +125,49 @@ function formatDate(raw: string | null): string {
   });
 }
 
+function formatRelative(raw: string | null): string {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "";
+  const diffMs = Date.now() - d.getTime();
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return formatDate(raw);
+}
+
+function firstName(name: string | null): string {
+  return ((name || "").trim().split(/\s+/)[0] || "").trim();
+}
+
+type LeadFilter = "all" | "need_text" | "active" | "needs_help" | "paid";
+
+function leadPriority(lead: PresaleLead): number {
+  if (lead.launch_paid_at) return 50;
+  if (lead.pipeline_status === "needs_help") return 0;
+  if (!lead.texted_in_at && !lead.pipeline_status) return 1;
+  if (lead.pipeline_status === "sent_link" || lead.pipeline_status === "ready") return 2;
+  if (lead.texted_in_at) return 3;
+  return 4;
+}
+
+function matchesFilter(lead: PresaleLead, filter: LeadFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "paid") return Boolean(lead.launch_paid_at);
+  if (filter === "needs_help") return lead.pipeline_status === "needs_help";
+  if (filter === "need_text") {
+    return !lead.texted_in_at && !lead.launch_paid_at;
+  }
+  if (filter === "active") {
+    return Boolean(lead.texted_in_at) && !lead.launch_paid_at;
+  }
+  return true;
+}
+
 /** GSM-7 vs UCS-2 segment estimate so the operator sees rough Twilio cost. */
 function segmentEstimate(text: string): { encoding: string; segments: number } {
   const unicode = /[^\u0000-\u007F]/.test(text);
@@ -266,8 +309,22 @@ export function TwoOnOnePresaleBlast() {
 
         <div className="flex gap-3">
           <AudienceStat label="Signups" value={scoped.total} loading={loadingAudience} />
-          <AudienceStat label="Not texted" value={scoped.pending} loading={loadingAudience} highlight />
-          <AudienceStat label="Texted" value={scoped.notified} loading={loadingAudience} />
+          <AudienceStat
+            label="Need first text"
+            value={filteredLeads.filter((l) => !l.texted_in_at && !l.launch_paid_at).length}
+            loading={loadingAudience}
+            highlight
+          />
+          <AudienceStat
+            label="In conversation"
+            value={filteredLeads.filter((l) => l.texted_in_at && !l.launch_paid_at).length}
+            loading={loadingAudience}
+          />
+          <AudienceStat
+            label="Paid"
+            value={filteredLeads.filter((l) => l.launch_paid_at).length}
+            loading={loadingAudience}
+          />
         </div>
       </div>
 
@@ -450,165 +507,301 @@ function PresaleLeadsTable({
   loading: boolean;
   onRefresh: () => void;
 }) {
+  const [filter, setFilter] = useState<LeadFilter>("all");
+
+  const counts = useMemo(() => {
+    let needText = 0;
+    let active = 0;
+    let needsHelp = 0;
+    let paid = 0;
+    for (const lead of leads) {
+      if (lead.launch_paid_at) paid += 1;
+      if (lead.pipeline_status === "needs_help") needsHelp += 1;
+      if (!lead.texted_in_at && !lead.launch_paid_at) needText += 1;
+      if (lead.texted_in_at && !lead.launch_paid_at) active += 1;
+    }
+    return { needText, active, needsHelp, paid, all: leads.length };
+  }, [leads]);
+
+  const visibleLeads = useMemo(() => {
+    return leads
+      .filter((l) => matchesFilter(l, filter))
+      .sort((a, b) => {
+        const p = leadPriority(a) - leadPriority(b);
+        if (p !== 0) return p;
+        return (
+          new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
+      });
+  }, [leads, filter]);
+
+  const filters: { id: LeadFilter; label: string; count: number; accent?: boolean }[] = [
+    { id: "all", label: "All", count: counts.all },
+    { id: "need_text", label: "Need first text", count: counts.needText, accent: counts.needText > 0 },
+    { id: "active", label: "In conversation", count: counts.active },
+    { id: "needs_help", label: "Needs help", count: counts.needsHelp, accent: counts.needsHelp > 0 },
+    { id: "paid", label: "Paid", count: counts.paid },
+  ];
+
   return (
     <div className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-text-primary">
-          {scoped ? "Signups for this offer" : "Signups"}
-          {leads.length ? ` (${leads.length.toLocaleString()})` : ""}
-        </h3>
+        <div>
+          <h3
+            className="text-lg font-bold text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Launch command center
+          </h3>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {scoped ? "Signups for this offer" : "All signups"} · text each lead, then they reply FITFO
+          </p>
+        </div>
         <button
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
+          className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
         >
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </div>
 
+      <div className="mt-4 flex flex-wrap gap-2">
+        {filters.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              filter === f.id
+                ? "border-primary/50 bg-primary/15 text-primary"
+                : f.accent
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:border-amber-500/60"
+                  : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
+            }`}
+          >
+            {f.label}
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                filter === f.id ? "bg-primary/20" : "bg-surface/80 text-text-muted"
+              }`}
+            >
+              {f.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {loading && leads.length === 0 ? (
-        <p className="mt-4 text-sm text-text-muted">Loading signups…</p>
-      ) : leads.length === 0 ? (
-        <p className="mt-4 text-sm text-text-muted">
-          {scoped ? "No signups for this offer." : "No signups yet."}
+        <div className="mt-6 space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-24 animate-pulse rounded-2xl border border-border bg-surface-muted/40"
+            />
+          ))}
+        </div>
+      ) : visibleLeads.length === 0 ? (
+        <p className="mt-6 rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
+          {filter === "all"
+            ? scoped
+              ? "No signups for this offer yet."
+              : "No signups yet."
+            : "No leads in this bucket."}
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface-muted/60 text-[11px] uppercase tracking-wide text-text-muted">
-                <th className="px-4 py-2.5 font-semibold">Name</th>
-                <th className="px-4 py-2.5 font-semibold">Phone</th>
-                <th className="px-4 py-2.5 font-semibold">Joined</th>
-                <th className="px-4 py-2.5 font-semibold">Source</th>
-                <th className="px-4 py-2.5 font-semibold">Status</th>
-                <th className="px-4 py-2.5 font-semibold">Pipeline</th>
-                <th className="px-4 py-2.5 font-semibold">Launch funnel</th>
-                <th className="px-4 py-2.5 font-semibold">Opt-in text</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leads.map((lead) => (
-                <tr
-                  key={lead.id}
-                  className="border-b border-border/60 last:border-0 hover:bg-surface-muted/40"
-                >
-                  <td className="px-4 py-2.5 font-medium text-text-primary">
-                    {lead.name?.trim() || "—"}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-text-secondary">
-                    {formatPhone(lead.phone)}
-                  </td>
-                  <td className="px-4 py-2.5 text-text-secondary">
-                    {formatDate(lead.created_at)}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-text-secondary">
-                      {formatSource(lead.source)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {lead.notified_at ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-                        Texted
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 text-xs font-semibold text-text-muted">
-                        Not texted
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <PipelineCell lead={lead} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <LaunchFunnelCell lead={lead} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <TextLeadButton phone={lead.phone} name={lead.name} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="mt-4 space-y-2.5">
+          {visibleLeads.map((lead) => (
+            <LeadCard key={lead.id} lead={lead} />
+          ))}
+        </ul>
       )}
     </div>
   );
 }
 
-function LaunchFunnelCell({ lead }: { lead: PresaleLead }) {
-  // Tracked-link funnel: opened -> iOS/Android -> paid, then the community code.
-  const steps: { label: string; done: boolean }[] = [
-    { label: "Opened", done: Boolean(lead.launch_opened_at) },
-    { label: "iOS", done: Boolean(lead.ios_clicked_at) },
-    { label: "Android", done: Boolean(lead.android_clicked_at) },
-    { label: "Paid", done: Boolean(lead.launch_paid_at) },
-  ];
-  const anyActivity = steps.some((s) => s.done) || Boolean(lead.community_access_code);
-  if (!anyActivity) {
-    return <span className="text-xs text-text-muted">—</span>;
-  }
-  const code = (lead.community_access_code || "").trim();
+function LeadCard({ lead }: { lead: PresaleLead }) {
+  const name = lead.name?.trim() || "Unknown";
+  const first = firstName(lead.name) || "lead";
+  const coach = coachForLead(lead.phone, lead.name).toLowerCase();
+  const pipeline = (lead.pipeline_status || "").trim();
+  const meta = pipeline ? PIPELINE_META[pipeline] : null;
+  const intent = (lead.last_inbound_intent || "").trim();
+  const preview = (lead.last_inbound_text || "").trim();
+  const needsAction =
+    !lead.texted_in_at && !lead.launch_paid_at && pipeline !== "needs_help";
+  const isPaid = Boolean(lead.launch_paid_at);
+
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-1">
-        {steps.map((s) => (
-          <span
-            key={s.label}
-            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-              s.done
-                ? "bg-primary/15 text-primary"
-                : "bg-surface-muted text-text-muted"
-            }`}
-          >
-            {s.done ? "✓ " : ""}
-            {s.label}
-          </span>
-        ))}
+    <li
+      className={`rounded-2xl border px-4 py-3.5 transition-colors sm:px-5 ${
+        pipeline === "needs_help"
+          ? "border-amber-500/40 bg-amber-500/6"
+          : needsAction
+            ? "border-primary/25 bg-primary/4"
+            : "border-border bg-surface/40 hover:bg-surface-muted/30"
+      }`}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <LeadAvatar name={name} />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="truncate text-base font-semibold text-text-primary">{name}</p>
+                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-text-muted">
+                  {coach}
+                </span>
+                {meta ? (
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
+                  >
+                    {meta.label}
+                  </span>
+                ) : needsAction ? (
+                  <span className="inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    Needs first text
+                  </span>
+                ) : null}
+                {isPaid ? (
+                  <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Paid
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-text-secondary">
+                {formatPhone(lead.phone)}
+                <span className="mx-2 text-text-muted">·</span>
+                <span className="font-sans text-text-muted">
+                  joined {formatRelative(lead.created_at) || formatDate(lead.created_at)}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <LeadProgress lead={lead} />
+
+          {preview ? (
+            <p
+              className="mt-2.5 max-w-xl truncate rounded-xl bg-surface-muted/80 px-3 py-2 text-xs text-text-secondary"
+              title={preview}
+            >
+              <span className="font-semibold text-text-muted">them: </span>
+              {preview}
+              {intent ? (
+                <span className="ml-2 rounded bg-surface px-1.5 py-0.5 text-[10px] text-text-muted">
+                  {intent.replace(/_/g, " ")}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+
+          <LaunchFunnelStrip lead={lead} />
+        </div>
+
+        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+          <TextLeadButton phone={lead.phone} name={lead.name} prominent={needsAction} />
+          {lead.notified_at ? (
+            <span className="text-center text-[10px] text-text-muted sm:text-right">
+              blast sent {formatRelative(lead.notified_at)}
+            </span>
+          ) : null}
+        </div>
       </div>
-      {code ? (
-        <span
-          className="font-mono text-[11px] text-text-secondary"
-          title={lead.code_redeemed_at ? "Redeemed" : "Issued, not redeemed"}
-        >
-          {code}
-          {lead.code_redeemed_at ? " ·redeemed" : ""}
-        </span>
-      ) : null}
+    </li>
+  );
+}
+
+function LeadAvatar({ name }: { name: string }) {
+  const initial = (name.trim()[0] || "?").toUpperCase();
+  return (
+    <div
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary"
+      aria-hidden
+    >
+      {initial}
     </div>
   );
 }
 
-function PipelineCell({ lead }: { lead: PresaleLead }) {
-  const status = (lead.pipeline_status || "").trim();
-  const meta = status ? PIPELINE_META[status] : undefined;
-  const intent = (lead.last_inbound_intent || "").trim();
-  if (!meta && !intent) {
-    return <span className="text-xs text-text-muted">—</span>;
-  }
-  const preview = (lead.last_inbound_text || "").trim();
+function LeadProgress({ lead }: { lead: PresaleLead }) {
+  const steps = [
+    { key: "signed", label: "Signed up", done: true },
+    { key: "texted", label: "Texted FITFO", done: Boolean(lead.texted_in_at) },
+    {
+      key: "link",
+      label: "Link sent",
+      done: Boolean(
+        lead.pipeline_status === "sent_link" ||
+          lead.pipeline_status === "ready" ||
+          lead.pipeline_status === "paid",
+      ),
+    },
+    {
+      key: "paid",
+      label: "Paid",
+      done: Boolean(lead.launch_paid_at),
+    },
+  ] as const;
+
+  // sendblue_replied_at may not be on interface - check pipeline instead
+  const doneCount = steps.filter((s) => s.done).length;
+
   return (
-    <div className="flex flex-col gap-1">
-      {meta ? (
-        <span
-          className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${meta.className}`}
-        >
-          {meta.label}
+    <div className="mt-3">
+      <div className="flex items-center gap-1">
+        {steps.map((step, i) => (
+          <div key={step.key} className="flex flex-1 items-center gap-1">
+            <div
+              className={`h-1.5 flex-1 rounded-full ${
+                step.done ? "bg-primary" : "bg-surface-muted"
+              }`}
+              title={step.label}
+            />
+            {i < steps.length - 1 ? null : null}
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-text-muted">
+        <span>{steps.find((s) => !s.done)?.label ?? "Complete"}</span>
+        <span>
+          {doneCount}/{steps.length}
         </span>
-      ) : null}
-      {intent ? (
-        <span className="inline-flex w-fit items-center rounded-full bg-surface-muted px-2 py-0.5 text-[10.5px] font-medium text-text-secondary">
-          {intent.replace(/_/g, " ")}
-        </span>
-      ) : null}
-      {preview ? (
+      </div>
+    </div>
+  );
+}
+
+function LaunchFunnelStrip({ lead }: { lead: PresaleLead }) {
+  const steps = [
+    { label: "Opened", done: Boolean(lead.launch_opened_at) },
+    { label: "App", done: Boolean(lead.ios_clicked_at || lead.android_clicked_at) },
+    { label: "Paid", done: Boolean(lead.launch_paid_at) },
+    { label: "Redeemed", done: Boolean(lead.code_redeemed_at) },
+  ];
+  if (!steps.some((s) => s.done) && !lead.community_access_code) return null;
+
+  const code = (lead.community_access_code || "").trim();
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+        Launch
+      </span>
+      {steps.map((s) => (
         <span
-          className="max-w-[200px] truncate text-[11px] text-text-muted"
-          title={preview}
+          key={s.label}
+          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+            s.done ? "bg-primary/15 text-primary" : "bg-surface-muted text-text-muted/60"
+          }`}
         >
-          &ldquo;{preview}&rdquo;
+          {s.done ? "✓ " : ""}
+          {s.label}
+        </span>
+      ))}
+      {code ? (
+        <span className="font-mono text-[10px] text-text-muted" title="Access code">
+          {code}
         </span>
       ) : null}
     </div>
@@ -618,21 +811,28 @@ function PipelineCell({ lead }: { lead: PresaleLead }) {
 function TextLeadButton({
   phone,
   name,
+  prominent = false,
 }: {
   phone: string | null;
   name: string | null;
+  prominent?: boolean;
 }) {
   const href = smsHref(phone, name);
+  const first = firstName(name) || "lead";
   if (!href) {
     return <span className="text-xs text-text-muted">No phone</span>;
   }
   return (
     <a
       href={href}
-      className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90 ${
+        prominent
+          ? "bg-primary text-white shadow-sm shadow-primary/20"
+          : "border border-border-soft bg-surface-muted text-text-primary hover:border-primary/40"
+      }`}
       title={`Open Messages to ${name?.trim() || phone} with the opt-in text prefilled`}
     >
-      Text {name?.trim()?.split(/\s+/)[0] || "lead"}
+      Text {first}
     </a>
   );
 }
