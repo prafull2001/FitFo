@@ -302,6 +302,14 @@ def queue_plan(
         # It belongs in the model/template context as well as the durable job
         # field; otherwise a revision would be indistinguishable from a retry.
         snapshot["plan_change_request"] = change_request.strip()
+    # When coach review is required the draft must be generated immediately so
+    # the coach can approve it — the old 24–48h client-facing delay only applied
+    # to auto-send plans.
+    deliver_at = (
+        current.isoformat()
+        if _require_review()
+        else _delivery_at(current, random_hours).isoformat()
+    )
     payload: Dict[str, Any] = {
         "client_id": client["id"],
         "coach_id": client["coach_id"],
@@ -309,7 +317,7 @@ def queue_plan(
         "intake_id": intake.get("id"),
         "kind": kind,
         "status": "queued",
-        "deliver_at": _delivery_at(current, random_hours).isoformat(),
+        "deliver_at": deliver_at,
         "input_snapshot": snapshot,
     }
     if change_request:
