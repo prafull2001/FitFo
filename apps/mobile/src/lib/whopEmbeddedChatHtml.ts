@@ -101,11 +101,11 @@ export function buildWhopEmbeddedChatHtml(input: {
         display: flex;
         inset: 0;
         justify-content: center;
-        padding: 24px 28px 120px;
+        padding: 24px 28px 140px;
         pointer-events: none;
         position: absolute;
         text-align: center;
-        z-index: 1;
+        z-index: 10;
       }
       #fitfo-empty h2 {
         color: ${titleColor};
@@ -131,6 +131,17 @@ export function buildWhopEmbeddedChatHtml(input: {
         height: 100%;
         width: 100%;
         z-index: 2;
+      }
+      /* Never show Whop's default empty state — FitFo overlay owns empty copy. */
+      #chat [data-empty-state="true"],
+      #chat [class*="EmptyState"],
+      #chat [class*="empty-state"],
+      #chat [class*="emptyState"] {
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        max-height: 0 !important;
+        overflow: hidden !important;
       }
     </style>
     <script src="${WHOP_SCRIPT_URL}"></script>
@@ -200,51 +211,97 @@ export function buildWhopEmbeddedChatHtml(input: {
             },
           });
           el.mount("#chat");
+          var WHOP_EMPTY_SNIPPETS = ["what's pop", "whats pop", "be the first to start the conversation"];
+
+          function looksLikeWhopEmpty(node) {
+            if (!(node instanceof Element)) return false;
+            if (
+              node.getAttribute("data-empty-state") === "true" ||
+              Array.from(node.classList || []).some(function (c) {
+                return /empty/i.test(c);
+              })
+            ) {
+              return true;
+            }
+            try {
+              var text = (node.textContent || "").trim().toLowerCase();
+              if (!text || text.length > 180) return false;
+              return WHOP_EMPTY_SNIPPETS.some(function (snippet) {
+                return text.indexOf(snippet) >= 0;
+              });
+            } catch (e) {
+              return false;
+            }
+          }
+
           function hideWhopEmpty(root) {
             if (!root) return;
-            if (root instanceof Element) {
-              var el = root;
-              if (
-                el.getAttribute("data-empty-state") === "true" ||
-                Array.from(el.classList || []).some(function (c) { return c.indexOf("EmptyState") >= 0; })
-              ) {
-                el.style.visibility = "hidden";
-                el.style.pointerEvents = "none";
-              }
+            if (root instanceof Element && looksLikeWhopEmpty(root)) {
+              root.style.setProperty("visibility", "hidden", "important");
+              root.style.setProperty("opacity", "0", "important");
+              root.style.setProperty("pointer-events", "none", "important");
+              root.style.setProperty("max-height", "0", "important");
+              root.style.setProperty("overflow", "hidden", "important");
             }
             var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
             for (var i = 0; i < nodes.length; i++) {
               hideWhopEmpty(nodes[i]);
               if (nodes[i].shadowRoot) hideWhopEmpty(nodes[i].shadowRoot);
             }
-            root.querySelectorAll?.("[data-empty-state='true']").forEach(function (node) {
-              node.style.visibility = "hidden";
-              node.style.pointerEvents = "none";
-            });
           }
+
+          function chatHasMessages(scope) {
+            if (!scope || !scope.querySelectorAll) return false;
+            if (scope.querySelector("[data-message-id]")) return true;
+            if (scope.querySelector("[data-testid*='message' i]")) return true;
+            if (scope.querySelector("[class*='message-bubble' i]")) return true;
+            if (scope.querySelector("[class*='MessageBubble' i]")) return true;
+            return false;
+          }
+
+          function walkScopes(scope, visit) {
+            if (!scope) return;
+            visit(scope);
+            var nodes = scope.querySelectorAll ? scope.querySelectorAll("*") : [];
+            for (var i = 0; i < nodes.length; i++) {
+              if (nodes[i].shadowRoot) walkScopes(nodes[i].shadowRoot, visit);
+            }
+          }
+
           function syncEmptyOverlay() {
             var host = document.getElementById("chat");
             var overlay = document.getElementById("fitfo-empty");
             if (!host || !overlay) return;
-            hideWhopEmpty(host);
-            if (host.shadowRoot) hideWhopEmpty(host.shadowRoot);
+            walkScopes(host, hideWhopEmpty);
+            if (host.shadowRoot) walkScopes(host.shadowRoot, hideWhopEmpty);
             var hasMessages = false;
-            var walk = function (scope) {
-              if (!scope || !scope.querySelectorAll) return;
-              scope.querySelectorAll("[data-message-id], [class*='Message'], [class*='message-row']").forEach(function () {
-                hasMessages = true;
+            walkScopes(host, function (scope) {
+              if (!hasMessages && chatHasMessages(scope)) hasMessages = true;
+            });
+            if (host.shadowRoot) {
+              walkScopes(host.shadowRoot, function (scope) {
+                if (!hasMessages && chatHasMessages(scope)) hasMessages = true;
               });
-              scope.querySelectorAll("*").forEach(function (node) {
-                if (node.shadowRoot) walk(node.shadowRoot);
-              });
-            };
-            walk(host);
-            if (host.shadowRoot) walk(host.shadowRoot);
+            }
             overlay.style.display = hasMessages ? "none" : "flex";
           }
-          setTimeout(syncEmptyOverlay, 500);
-          setTimeout(syncEmptyOverlay, 1500);
-          setInterval(syncEmptyOverlay, 2000);
+
+          syncEmptyOverlay();
+          setTimeout(syncEmptyOverlay, 250);
+          setTimeout(syncEmptyOverlay, 800);
+          setTimeout(syncEmptyOverlay, 1800);
+          setInterval(syncEmptyOverlay, 1000);
+          try {
+            var chatHost = document.getElementById("chat");
+            if (chatHost && window.MutationObserver) {
+              var observer = new MutationObserver(function () {
+                syncEmptyOverlay();
+              });
+              observer.observe(chatHost, { childList: true, subtree: true, attributes: true });
+            }
+          } catch (observeErr) {
+            /* non-fatal */
+          }
         } catch (e) {
           post("error", String(e));
         }
