@@ -1341,6 +1341,7 @@ function TextLeadButton({
             leadId,
             existingAccessCode: accessCode,
             auth,
+            adminChannel: auth === "coach" ? "notifications" : "business",
             onError: (message) => setError(message),
           }).finally(() => setBusy(false));
         }}

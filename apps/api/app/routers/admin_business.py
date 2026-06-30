@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services.admin_business import get_business_overview
@@ -25,3 +26,44 @@ def business_overview() -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load business overview: {exc}") from exc
+
+
+class BusinessAccessCodeByPhoneRequest(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+
+
+def _issue_access_code_or_http(*, lead_id: str | None = None, phone: str | None = None) -> dict[str, Any]:
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        if lead_id:
+            result = launch.issue_access_code_for_lead_id(lead_id)
+        elif phone:
+            result = launch.issue_access_code_for_phone(phone)
+        else:
+            raise HTTPException(status_code=400, detail="Lead id or phone required")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if not result:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if not result.get("access_code"):
+        raise HTTPException(
+            status_code=500,
+            detail="Could not mint access code — run coaching 2:1 launch migrations",
+        )
+    return result
+
+
+@router.post("/leads/{lead_id}/access-code")
+def issue_business_lead_access_code(lead_id: str) -> dict[str, Any]:
+    """Mint (or return) a 2:1 presale lead's community access code for manual SMS."""
+    return _issue_access_code_or_http(lead_id=lead_id)
+
+
+@router.post("/access-code")
+def issue_business_lead_access_code_by_phone(
+    body: BusinessAccessCodeByPhoneRequest,
+) -> dict[str, Any]:
+    """Mint (or return) an access code matched by phone (manual SMS outreach)."""
+    return _issue_access_code_or_http(phone=body.phone)

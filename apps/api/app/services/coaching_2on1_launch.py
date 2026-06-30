@@ -283,9 +283,53 @@ def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
                 code,
             )
             return code
-        except Exception:  # noqa: BLE001 — unique collision, retry
-            _LOG.warning("launch: code collision, retrying", exc_info=True)
+        except Exception:
+            # Older DBs may lack code_issued_at — still persist the code.
+            try:
+                supa.table(_TABLE).update(
+                    {"community_access_code": code}
+                ).eq("id", lead_id).execute()
+                _LOG.info(
+                    "launch: access code issued (no code_issued_at) lead=%s code=%s",
+                    lead_id,
+                    code,
+                )
+                return code
+            except Exception:  # noqa: BLE001 — unique collision, retry
+                _LOG.warning("launch: code collision, retrying", exc_info=True)
     return None
+
+
+def _select_presale_lead_by_id(supa, lead_id: str) -> Optional[Dict[str, Any]]:
+    """Load a presale lead, tolerating older schemas missing access-code columns."""
+    for cols in ("id, name, phone, community_access_code", "id, name, phone"):
+        try:
+            rows = (
+                supa.table(_TABLE)
+                .select(cols)
+                .eq("id", lead_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                return rows[0]
+        except Exception:
+            _LOG.warning(
+                "launch: lead select failed lead=%s cols=%s",
+                lead_id,
+                cols,
+                exc_info=True,
+            )
+    return None
+
+
+def _access_code_result(lead: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    code = issue_access_code(lead)
+    if not code:
+        return None
+    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
 
 
 def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
@@ -294,26 +338,11 @@ def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
     if not lead_id:
         return None
     supa = get_coaching_supabase()
-    try:
-        rows = (
-            supa.table(_TABLE)
-            .select("id, name, phone, community_access_code")
-            .eq("id", lead_id)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-    except Exception:
-        _LOG.warning("launch: access code lookup failed lead=%s", lead_id, exc_info=True)
+    lead = _select_presale_lead_by_id(supa, lead_id)
+    if not lead:
+        _LOG.warning("launch: no presale lead for id=%s", lead_id)
         return None
-    if not rows:
-        return None
-    lead = rows[0]
-    code = issue_access_code(lead)
-    if not code:
-        return None
-    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
+    return _access_code_result(lead)
 
 
 def issue_access_code_for_phone(phone: str) -> Optional[Dict[str, Any]]:
@@ -321,22 +350,21 @@ def issue_access_code_for_phone(phone: str) -> Optional[Dict[str, Any]]:
     phone = (phone or "").strip()
     if not phone:
         return None
-    try:
-        rows = query_presale_leads_by_phone(
-            phone,
-            "id, name, phone, community_access_code",
-            limit=1,
-        )
-    except Exception:
-        _LOG.warning("launch: access code phone lookup failed phone=%s", phone, exc_info=True)
-        return None
-    if not rows:
-        return None
-    lead = rows[0]
-    code = issue_access_code(lead)
-    if not code:
-        return None
-    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
+    for cols in ("id, name, phone, community_access_code", "id, name, phone"):
+        try:
+            rows = query_presale_leads_by_phone(phone, cols, limit=1)
+        except Exception:
+            _LOG.warning(
+                "launch: access code phone lookup failed phone=%s cols=%s",
+                phone,
+                cols,
+                exc_info=True,
+            )
+            continue
+        if rows:
+            return _access_code_result(rows[0])
+    _LOG.warning("launch: no presale lead for phone=%s", phone)
+    return None
 
 
 def record_launch_paid(

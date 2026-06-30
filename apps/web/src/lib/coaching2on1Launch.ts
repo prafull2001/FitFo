@@ -123,6 +123,7 @@ export async function openLaunchLeadSms(options: {
   leadId?: string | null;
   existingAccessCode?: string | null;
   auth?: "admin" | "coach";
+  adminChannel?: "business" | "notifications";
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
 }): Promise<void> {
@@ -132,6 +133,7 @@ export async function openLaunchLeadSms(options: {
     leadId,
     existingAccessCode,
     auth = "admin",
+    adminChannel = "business",
     onNotice,
     onError,
   } = options;
@@ -143,6 +145,7 @@ export async function openLaunchLeadSms(options: {
       phone,
       existing: existingAccessCode,
       auth,
+      adminChannel,
     });
   } catch (err) {
     onError?.(err instanceof Error ? err.message : "Could not get access code");

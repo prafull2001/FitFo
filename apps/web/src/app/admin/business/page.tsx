@@ -224,6 +224,7 @@ function openLeadSms(
     leadId: lead.id,
     existingAccessCode: lead.community_access_code,
     auth: "admin",
+    adminChannel: "business",
     onNotice,
     onError,
   });

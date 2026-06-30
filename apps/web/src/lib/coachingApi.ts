@@ -813,9 +813,29 @@ export function fetch2on1LaunchLeads(): Promise<LaunchCommandCenterAudience> {
 }
 
 /** Mint or return a presale lead's community access code by lead id (for manual SMS). */
+async function postAdminAccessCode(
+  url: string,
+  body?: { phone: string },
+): Promise<string> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
+    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  }
+  const data = (await res.json()) as { access_code?: string };
+  const code = (data.access_code || "").trim();
+  if (!code) throw new Error("No access code returned");
+  return code;
+}
+
 async function issueLaunchAccessCodeById(
   leadId: string,
   auth: "admin" | "coach",
+  adminChannel: "business" | "notifications" = "business",
 ): Promise<string> {
   if (auth === "coach") {
     const data = await request<{ access_code: string }>(
@@ -827,24 +847,33 @@ async function issueLaunchAccessCodeById(
     return code;
   }
 
-  const res = await fetch(
-    `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/access-code`,
-    { method: "POST" },
-  );
-  if (!res.ok) {
-    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
-    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  const paths =
+    adminChannel === "business"
+      ? [
+          `/api/admin/business/leads/${encodeURIComponent(leadId)}/access-code`,
+          `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/access-code`,
+        ]
+      : [
+          `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/access-code`,
+          `/api/admin/business/leads/${encodeURIComponent(leadId)}/access-code`,
+        ];
+
+  let lastError = "Could not get access code";
+  for (const path of paths) {
+    try {
+      return await postAdminAccessCode(path);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+    }
   }
-  const data = (await res.json()) as { access_code?: string };
-  const code = (data.access_code || "").trim();
-  if (!code) throw new Error("No access code returned");
-  return code;
+  throw new Error(lastError);
 }
 
 /** Mint or return a presale lead's community access code by phone (for manual SMS). */
 async function issueLaunchAccessCodeByPhone(
   phone: string,
   auth: "admin" | "coach",
+  adminChannel: "business" | "notifications" = "business",
 ): Promise<string> {
   if (auth === "coach") {
     const data = await request<{ access_code: string }>("/me/2on1-launch/access-code", {
@@ -857,19 +886,20 @@ async function issueLaunchAccessCodeByPhone(
     return code;
   }
 
-  const res = await fetch("/api/admin/notifications/2on1-presale/access-code", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone }),
-  });
-  if (!res.ok) {
-    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
-    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  const paths =
+    adminChannel === "business"
+      ? ["/api/admin/business/access-code", "/api/admin/notifications/2on1-presale/access-code"]
+      : ["/api/admin/notifications/2on1-presale/access-code", "/api/admin/business/access-code"];
+
+  let lastError = "Could not get access code";
+  for (const path of paths) {
+    try {
+      return await postAdminAccessCode(path, { phone });
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+    }
   }
-  const data = (await res.json()) as { access_code?: string };
-  const code = (data.access_code || "").trim();
-  if (!code) throw new Error("No access code returned");
-  return code;
+  throw new Error(lastError);
 }
 
 /** Resolve an access code from cache, lead id, or phone — for manual Text outreach. */
@@ -878,16 +908,18 @@ export async function resolveLaunchAccessCode(options: {
   phone?: string | null;
   existing?: string | null;
   auth?: "admin" | "coach";
+  adminChannel?: "business" | "notifications";
 }): Promise<string> {
   const trimmed = (options.existing || "").trim();
   if (trimmed) return trimmed;
 
   const auth = options.auth ?? "admin";
+  const adminChannel = options.adminChannel ?? "business";
   const errors: string[] = [];
 
   if (options.leadId) {
     try {
-      return await issueLaunchAccessCodeById(options.leadId, auth);
+      return await issueLaunchAccessCodeById(options.leadId, auth, adminChannel);
     } catch (err) {
       errors.push(err instanceof Error ? err.message : "Lead lookup failed");
     }
@@ -895,7 +927,7 @@ export async function resolveLaunchAccessCode(options: {
 
   if (options.phone) {
     try {
-      return await issueLaunchAccessCodeByPhone(options.phone, auth);
+      return await issueLaunchAccessCodeByPhone(options.phone, auth, adminChannel);
     } catch (err) {
       errors.push(err instanceof Error ? err.message : "Phone lookup failed");
     }
