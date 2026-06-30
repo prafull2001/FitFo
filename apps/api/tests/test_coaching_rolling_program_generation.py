@@ -142,5 +142,17 @@ class NextWeekGenerationTests(unittest.TestCase):
         self.assertNotEqual(w1, w3)
 
 
+class CoachProgramLookupTests(unittest.TestCase):
+    def test_deep_dive_uses_active_coaching_program(self):
+        from unittest.mock import MagicMock, patch
+
+        from app.services.coaching_cohort import _current_program
+
+        active = {"id": "prog-active", "name": "Upper / Lower", "status": "active", "weeks": []}
+        with patch("app.services.coaching_programs._active_program", return_value=active):
+            result = _current_program(MagicMock(), [], "client-1")
+        self.assertEqual(result["id"], "prog-active")
+
+
 if __name__ == "__main__":
     unittest.main()

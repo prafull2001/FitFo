@@ -186,7 +186,6 @@ export function CoachingScreen({
         recentSessions={me?.recent_sessions}
         onCompleteWorkout={onCompleteWorkout}
         onRequestPlanChanges={onRequestPlanChanges}
-        onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={() => {
           refetchHub();
           onRefresh();

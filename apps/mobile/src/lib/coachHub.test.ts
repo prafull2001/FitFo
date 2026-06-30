@@ -115,8 +115,8 @@ describe("planCardState", () => {
   });
 
   it("is ready with program progress once delivered", () => {
-    const state = planCardState({ status: "ready", nutrition_markdown: "# Plan" }, program(10, 4), 3, []);
-    expect(state).toMatchObject({ kind: "ready", nutritionReady: true });
+    const state = planCardState({ status: "ready" }, program(10, 4), 3, []);
+    expect(state).toMatchObject({ kind: "ready", nutritionReady: false });
     expect(state.kind === "ready" && state.progress?.weekNumber).toBe(3);
   });
 

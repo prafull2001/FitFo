@@ -90,7 +90,7 @@ class IntakeSubmissionRequest(BaseModel):
     training_days: List[str] = Field(default_factory=list, max_length=7)
     time_per_session: int = Field(..., ge=15, le=240)
     equipment: List[str] = Field(default_factory=list, max_length=20)
-    nutrition_support: str = Field(..., min_length=1, max_length=120)
+    nutrition_support: Optional[str] = Field(default="no_nutrition_guidance", max_length=120)
     food_restrictions: Optional[str] = Field(default=None, max_length=1000)
     injuries: Optional[str] = Field(default=None, max_length=2000)
     extra_notes: Optional[str] = Field(default=None, max_length=2000)

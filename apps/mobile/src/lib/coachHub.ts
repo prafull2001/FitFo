@@ -163,7 +163,7 @@ export function planCardState(
         return {
           kind: "ready",
           progress,
-          nutritionReady: Boolean(plan.nutrition_markdown),
+          nutritionReady: false,
         };
       }
       return {
@@ -177,7 +177,7 @@ export function planCardState(
       return progress ? { kind: "ready", progress, nutritionReady: false } : { kind: "failed" };
     }
     // ready / delivered
-    return { kind: "ready", progress, nutritionReady: Boolean(plan.nutrition_markdown) };
+    return { kind: "ready", progress, nutritionReady: false };
   }
 
   if (progress) {

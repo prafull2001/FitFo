@@ -101,7 +101,7 @@ export function coachingWorkoutToRoutine(
     title: plan.title || workout.name,
     description: coachName
       ? coachingWorkoutSubtitle(coachName, metaRight)
-      : plan.notes || undefined,
+      : plan.notes || "",
     metaLeft: `${workout.exercises?.length ?? 0} exercises`,
     metaRight,
     badgeLabel: "Coaching",

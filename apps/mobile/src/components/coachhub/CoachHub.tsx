@@ -441,8 +441,8 @@ export function CoachHub({
           onStartWorkout={onStartCoachingWorkout}
           onScheduleWeek={onScheduleCoachingProgramWeek}
           onCompleteWorkout={onCompleteWorkout}
-          onRequestPlanChanges={onRequestPlanChanges}
           onDownloadNutrition={onDownloadNutrition}
+          onRequestPlanChanges={onRequestPlanChanges}
         />
       </HubQuickAccessModal>
     </>
