@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
-from app.services import coaching_plan_delivery, coaching_programs
+from app.services import client_training_profile, coaching_plan_delivery, coaching_programs
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
@@ -281,6 +281,15 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     ):
         raise ValueError("invalid_intake")
 
+    # Persist the new questionnaire fields (weak points, recovery, intensity,
+    # pain_flags, etc.) into intake.extra, whitelisted so only known keys land.
+    incoming_extra = body.get("extra") if isinstance(body.get("extra"), dict) else {}
+    profile_extra = {
+        key: incoming_extra[key]
+        for key in client_training_profile.PROFILE_EXTRA_KEYS
+        if key in incoming_extra and incoming_extra[key] not in (None, "", [], {})
+    }
+
     now = datetime.now(timezone.utc).isoformat()
     response = {
         "client_id": client["id"],
@@ -302,6 +311,7 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
             "training_days": training_days,
             "food_restrictions": food_restrictions,
             "extra_notes": extra_notes,
+            **profile_extra,
         },
     }
     intake_result = (

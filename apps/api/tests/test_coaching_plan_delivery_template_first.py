@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
+from app.services import client_training_profile as ctp
 from app.services import coaching_plan_delivery as cpd
 
 
@@ -62,6 +64,49 @@ class TemplateFirstWiringTests(unittest.TestCase):
         total_weeks = len(payload["weeks"]) or cpd.PROGRAM_WEEKS
         self.assertEqual(total_weeks, 8,
                          "total_weeks derived from payload should be 8, not the legacy PROGRAM_WEEKS constant")
+
+    def test_intake_extra_threads_through_snapshot_to_profile(self):
+        # Plumbing proof: questionnaire fields stored in intake.extra survive
+        # build_context_snapshot and reach the parsed ClientTrainingProfile.
+        intake_row = {
+            "primary_goal": "build_muscle",
+            "experience_level": "intermediate",
+            "time_per_session": 60,
+            "equipment": ["barbell", "dumbbells"],
+            "injuries": "",
+            "extra": {
+                "training_days": ["mon", "wed", "fri"],
+                "weak_points": ["glutes", "arms"],
+                "intensity_comfort": "trains_one_to_two_rir",
+                "avoid_exercises": ["overhead_press"],
+                "recovery": {"sleep": "under_5", "stress": "high"},
+                "pain_flags": ["shoulder"],
+                "nutrition_phase": "fat_loss_deficit",
+                # a non-whitelisted key must NOT leak through
+                "junk_field": "should_be_dropped",
+            },
+        }
+        with patch.object(cpd.supabase_db, "get_profile_by_id", return_value={}), \
+             patch.object(cpd.supabase_db, "get_profile_onboarding", return_value={"days_per_week": 4}), \
+             patch.object(cpd.supabase_db, "list_body_weight_entries", return_value=[]), \
+             patch.object(cpd.supabase_db, "list_completed_workouts", return_value=[]), \
+             patch.object(cpd.supabase_db, "fetch_lift_set_logs_latest_snapshot", return_value=[]):
+            snap = cpd.build_context_snapshot(profile_id="p1", client={}, intake=intake_row)
+
+        # Whitelisted extra keys are threaded into the snapshot; junk is not.
+        snap_extra = snap["intake"]["extra"]
+        self.assertEqual(snap_extra["weak_points"], ["glutes", "arms"])
+        self.assertEqual(snap_extra["intensity_comfort"], "trains_one_to_two_rir")
+        self.assertNotIn("junk_field", snap_extra)
+
+        # And they reach the parsed profile the matcher consumes.
+        profile = ctp.build_client_training_profile(snap)
+        self.assertEqual(profile.weak_points, ("glutes", "arms"))
+        self.assertEqual(profile.intensity_comfort, "trains_one_to_two_rir")
+        self.assertIn("overhead_press", profile.exercises_to_avoid)
+        self.assertIn("shoulder", profile.pain_flags)
+        self.assertEqual(profile.recovery.get("sleep"), "under_5")
+        self.assertEqual(profile.nutrition_phase, "fat_loss_deficit")
 
     def test_flag_default_on(self):
         import os

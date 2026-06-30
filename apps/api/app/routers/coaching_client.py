@@ -81,6 +81,10 @@ class IntakeSubmissionRequest(BaseModel):
     food_restrictions: Optional[str] = Field(default=None, max_length=1000)
     injuries: Optional[str] = Field(default=None, max_length=2000)
     extra_notes: Optional[str] = Field(default=None, max_length=2000)
+    # Extra questionnaire fields (weak points, recovery, intensity, pain_flags,
+    # etc.) the mobile intake collects; persisted into intake.extra JSONB. Keys
+    # are whitelisted server-side against client_training_profile.PROFILE_EXTRA_KEYS.
+    extra: Optional[Dict[str, Any]] = Field(default=None)
 
 
 class PlanChangeRequest(BaseModel):
