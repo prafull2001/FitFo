@@ -129,16 +129,13 @@ export function CoachLoginScreen({
       </section>
 
       {/* Right — sign in */}
-      <section className="flex min-h-[58vh] flex-col bg-[#070708] px-6 py-8 lg:min-h-screen lg:px-16 lg:py-10">
-        <div className="coach-fade-up flex justify-center pt-2 lg:pt-4">
-          <Image src={SITE_LOGO_SRC} alt="FitFo" width={40} height={40} className="h-10 w-10" />
-        </div>
-        <div className="flex flex-1 items-center justify-center py-8">
-        <form
-          onSubmit={onSubmit}
+      <section className="flex min-h-[58vh] items-center justify-center bg-[#070708] px-6 py-12 lg:min-h-screen lg:px-16">
+        <div
           className="coach-fade-up w-full max-w-[400px]"
           style={{ animationDelay: "0.12s" }}
         >
+          <Image src={SITE_LOGO_SRC} alt="FitFo" width={40} height={40} className="mb-10 h-10 w-10" />
+          <form onSubmit={onSubmit} className="w-full">
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-text-muted">
             Welcome back
           </p>
@@ -200,7 +197,7 @@ export function CoachLoginScreen({
               "Sign in"
             )}
           </button>
-        </form>
+          </form>
         </div>
       </section>
     </main>
