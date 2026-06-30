@@ -1,0 +1,66 @@
+# apps/api/tests/test_coaching_plan_delivery_template_first.py
+from __future__ import annotations
+
+import unittest
+
+from app.services import coaching_plan_delivery as cpd
+
+
+def _snapshot(**intake):
+    base = {
+        "intake": {
+            "primary_goal": "build_muscle", "experience_level": "beginner",
+            "training_days": [0, 2, 4], "time_per_session": 60,
+            "equipment": ["barbell", "dumbbells", "machines", "cables"],
+            "injuries": "", "extra": {},
+        },
+        "profile": {"age": 30, "height_inches": 70, "current_weight_lbs": 180, "days_per_week": 3},
+        "activity": {"completed_workouts_last_28_days": 8},
+        "lifts": [],
+    }
+    base["intake"].update(intake)
+    return base
+
+
+class TemplateFirstWiringTests(unittest.TestCase):
+    def test_build_template_first_program_payload_shape(self):
+        payload, info = cpd.build_template_first_program(_snapshot())
+        for key in ("name", "weeks", "scheduled_workouts", "sessions_per_week",
+                    "time_per_session", "metadata", "description", "equipment"):
+            self.assertIn(key, payload)
+        self.assertEqual(info["selected_template_id"], "foundation_hypertrophy")
+        self.assertTrue(info["match_reasons"])
+
+    def test_scheduled_plan_handles_structured_exercises(self):
+        item = {
+            "week": 1, "day": 1, "weekday": 0, "label": "Full Body A",
+            "muscles": ["legs"], "sets": 3, "reps": "5-9", "duration": 60, "note": "go",
+            "exercises": [
+                {"name": "Barbell Back Squat", "exercise_id": "back_squat",
+                 "sets": "3", "reps": "5-9", "rest_sec": 180, "notes": "drive up"},
+            ],
+        }
+        plan = cpd._scheduled_workout_plan(item, "build_muscle")
+        ex = plan["blocks"][0]["exercises"][0]
+        self.assertEqual(ex["name"], "Barbell Back Squat")
+        self.assertEqual(str(ex["sets"]), "3")
+
+    def test_scheduled_plan_still_handles_legacy_string_exercises(self):
+        item = {"label": "Full Body", "sets": 3, "reps": 10, "duration": 45,
+                "muscles": ["legs"], "exercises": ["Leg Press", "Lat Pulldown"], "note": "x"}
+        plan = cpd._scheduled_workout_plan(item, "build_muscle")
+        self.assertEqual(len(plan["blocks"][0]["exercises"]), 2)
+        self.assertEqual(plan["blocks"][0]["exercises"][0]["name"], "Leg Press")
+
+    def test_flag_default_on(self):
+        # default env unset -> template-first enabled
+        import os
+        os.environ.pop("USE_TEMPLATE_FIRST_PROGRAMS", None)
+        self.assertTrue(cpd._use_template_first())
+        os.environ["USE_TEMPLATE_FIRST_PROGRAMS"] = "0"
+        self.assertFalse(cpd._use_template_first())
+        os.environ.pop("USE_TEMPLATE_FIRST_PROGRAMS", None)
+
+
+if __name__ == "__main__":
+    unittest.main()
