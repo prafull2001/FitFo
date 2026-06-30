@@ -19,7 +19,7 @@ import {
   buildWhopEmbeddedChatHtml,
   emptyCopyForCoachRoom,
 } from "../../lib/whopEmbeddedChatHtml";
-import { WhopChatEmptyOverlay } from "../../components/coach/WhopChatEmptyOverlay";
+import { WhopChatEmptyOverlay, whopChatComposerBottomInset } from "../../components/coach/WhopChatEmptyOverlay";
 
 interface CoachRoomChatScreenProps {
   session: CoachSession;
@@ -36,7 +36,7 @@ export function CoachRoomChatScreen({
 }: CoachRoomChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const composerBottomInset = Math.max(insets.bottom + 16, 28);
+  const composerBottomInset = whopChatComposerBottomInset(insets.bottom);
   const styles = createStyles(theme, composerBottomInset);
   const webViewRef = useRef<WebView>(null);
 
@@ -151,6 +151,7 @@ export function CoachRoomChatScreen({
             key={`${channelId}-${nonce}`}
             ref={webViewRef}
             hideKeyboardAccessoryView
+            keyboardDisplayRequiresUserAction={false}
             originWhitelist={["*"]}
             source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
             javaScriptEnabled
@@ -176,12 +177,7 @@ export function CoachRoomChatScreen({
               return true;
             }}
           />
-          <WhopChatEmptyOverlay
-            bottomInset={composerBottomInset}
-            copy={emptyCopy}
-            themeMode={themeMode}
-            visible={webReady && !hasMessages}
-          />
+          <WhopChatEmptyOverlay copy={emptyCopy} themeMode={themeMode} visible={webReady && !hasMessages} />
         </View>
       )}
     </View>

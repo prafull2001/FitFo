@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { WebViewMessageEvent } from "react-native-webview";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -17,7 +17,7 @@ import {
   buildWhopEmbeddedChatHtml,
   emptyCopyForMemberChat,
 } from "../../lib/whopEmbeddedChatHtml";
-import { WhopChatEmptyOverlay } from "../coach/WhopChatEmptyOverlay";
+import { WhopChatEmptyOverlay, whopChatComposerBottomInset } from "../coach/WhopChatEmptyOverlay";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
@@ -56,7 +56,7 @@ export function CoachChatScreen({
 }: CoachChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const composerBottomInset = Math.max(insets.bottom + 16, 28);
+  const composerBottomInset = whopChatComposerBottomInset(insets.bottom);
   const s = createStyles(themeMode, composerBottomInset);
   const webViewRef = useRef<WebView>(null);
 
@@ -178,10 +178,16 @@ export function CoachChatScreen({
         </View>
       ) : (
         <View style={s.webWrap}>
+          {!webReady ? (
+            <View style={s.centeredOverlay}>
+              <ActivityIndicator color={theme.colors.primary} />
+            </View>
+          ) : null}
           <WebView
             key={`${channelId}-${nonce}`}
             ref={webViewRef}
             hideKeyboardAccessoryView
+            keyboardDisplayRequiresUserAction={false}
             originWhitelist={["*"]}
             source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
             javaScriptEnabled
@@ -193,7 +199,7 @@ export function CoachChatScreen({
             automaticallyAdjustContentInsets={false}
             contentInsetAdjustmentBehavior="never"
             nestedScrollEnabled
-            style={[s.web, { backgroundColor: theme.colors.background }]}
+            style={s.web}
             onMessage={handleWebViewMessage}
             onShouldStartLoadWithRequest={(req) => {
               if (
@@ -207,17 +213,7 @@ export function CoachChatScreen({
               return true;
             }}
           />
-          {!webReady ? (
-            <View style={s.overlay} pointerEvents="none">
-              <ActivityIndicator color={theme.colors.primary} />
-            </View>
-          ) : null}
-          <WhopChatEmptyOverlay
-            bottomInset={composerBottomInset}
-            copy={emptyCopy}
-            themeMode={themeMode}
-            visible={webReady && !hasMessages}
-          />
+          <WhopChatEmptyOverlay copy={emptyCopy} themeMode={themeMode} visible={webReady && !hasMessages} />
         </View>
       )}
     </View>
@@ -230,12 +226,13 @@ function createStyles(mode: ThemeMode, composerBottomInset: number) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     webWrap: { flex: 1, paddingBottom: composerBottomInset, position: "relative" },
-    web: { flex: 1 },
-    overlay: {
+    web: { backgroundColor: c.background, flex: 1 },
+    centeredOverlay: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
-      justifyContent: "center",
       backgroundColor: c.background,
+      justifyContent: "center",
+      zIndex: 2,
     },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 28 },
     errorText: { fontFamily: F.regular, fontSize: 15, lineHeight: 22, color: c.textSecondary, textAlign: "center" },

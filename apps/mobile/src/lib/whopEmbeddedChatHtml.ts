@@ -62,8 +62,6 @@ export function buildWhopEmbeddedChatHtml(input: {
   const safeChannel = JSON.stringify(channelId);
   const safeEmpty = JSON.stringify(empty);
   const safeAppearance = JSON.stringify(appearance);
-  const titleColor = appearance === "dark" ? "#FFF8F5" : "#162867";
-  const bodyColor = appearance === "dark" ? "#C4B8B2" : "#6E7EA8";
 
   return `<!DOCTYPE html>
 <html>
@@ -94,52 +92,32 @@ export function buildWhopEmbeddedChatHtml(input: {
         color-scheme: ${appearance};
         overflow: hidden;
         -webkit-font-smoothing: antialiased;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
       }
       #fitfo-empty {
-        align-items: center;
-        box-sizing: border-box;
-        display: flex;
-        inset: 0;
-        justify-content: center;
-        padding: 24px 28px 140px;
-        pointer-events: none;
-        position: absolute;
-        text-align: center;
-        z-index: 10;
-      }
-      #fitfo-empty h2 {
-        color: ${titleColor};
-        font-family: "Satoshi", ui-sans-serif, system-ui, sans-serif;
-        font-size: 22px;
-        font-weight: 700;
-        letter-spacing: -0.03em;
-        line-height: 1.2;
-        margin: 0;
-      }
-      #fitfo-empty p {
-        color: ${bodyColor};
-        font-family: "Satoshi", ui-sans-serif, system-ui, sans-serif;
-        font-size: 15px;
-        font-weight: 500;
-        letter-spacing: -0.01em;
-        line-height: 1.45;
-        margin: 10px 0 0;
+        display: none !important;
       }
       #chat {
         position: absolute;
-        inset: 0;
-        height: 100%;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: env(safe-area-inset-bottom, 0px);
+        height: auto;
         width: 100%;
         z-index: 2;
+        box-sizing: border-box;
       }
       /* Never show Whop's default empty state — FitFo overlay owns empty copy. */
       #chat [data-empty-state="true"],
       #chat [class*="EmptyState"],
       #chat [class*="empty-state"],
       #chat [class*="emptyState"] {
+        display: none !important;
         visibility: hidden !important;
         opacity: 0 !important;
         pointer-events: none !important;
+        height: 0 !important;
         max-height: 0 !important;
         overflow: hidden !important;
       }
@@ -220,11 +198,99 @@ export function buildWhopEmbeddedChatHtml(input: {
             var style = document.createElement("style");
             style.setAttribute("data-fitfo-empty-hide", "1");
             style.textContent =
-              '[data-empty-state="true"],[class*="EmptyState"],[class*="empty-state"],[class*="emptyState"],[class*="Empty"]{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;max-height:0!important;overflow:hidden!important;pointer-events:none!important;}';
+              '[data-empty-state="true"],[class*="EmptyState"],[class*="empty-state"],[class*="emptyState"]{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;height:0!important;max-height:0!important;overflow:hidden!important;}';
             try {
               shadowRoot.appendChild(style);
             } catch (e) {
               /* ignore closed roots */
+            }
+          }
+
+          function parentElementOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var root = node.getRootNode ? node.getRootNode() : null;
+            if (root && root.host) return root.host;
+            return null;
+          }
+
+          var WHOP_EMPTY_SNIPPETS = [
+            "what's pop",
+            "whats pop",
+            "pop'n",
+            "be the first to start",
+          ];
+
+          function matchesEmptySnippet(text) {
+            if (!text) return false;
+            var lower = text.trim().toLowerCase();
+            if (!lower) return false;
+            return WHOP_EMPTY_SNIPPETS.some(function (snippet) {
+              return lower.indexOf(snippet) >= 0;
+            });
+          }
+
+          function looksLikeWhopEmpty(node) {
+            if (!(node instanceof Element)) return false;
+            if (node.getAttribute("data-empty-state") === "true") return true;
+            if (
+              Array.from(node.classList || []).some(function (c) {
+                return c.indexOf("EmptyState") >= 0 || c.indexOf("empty-state") >= 0 || c.indexOf("emptyState") >= 0;
+              })
+            ) {
+              return true;
+            }
+            try {
+              var ownText = "";
+              for (var i = 0; i < node.childNodes.length; i++) {
+                if (node.childNodes[i].nodeType === 3) ownText += node.childNodes[i].textContent || "";
+              }
+              if (matchesEmptySnippet(ownText)) return true;
+              var compact = (node.textContent || "").replace(/\\s+/g, " ").trim();
+              if (compact.length <= 160 && matchesEmptySnippet(compact)) return true;
+            } catch (e) {
+              return false;
+            }
+            return false;
+          }
+
+          function findEmptyRoot(node) {
+            var cur = node;
+            for (var depth = 0; depth < 10 && cur; depth++) {
+              if (cur instanceof Element) {
+                if (cur.getAttribute("data-empty-state") === "true") return cur;
+                var cls = typeof cur.className === "string" ? cur.className : "";
+                if (cls.indexOf("EmptyState") >= 0 || cls.indexOf("empty-state") >= 0) return cur;
+              }
+              var parent = parentElementOrHost(cur);
+              if (!parent || (parent.id === "chat" && depth > 0)) break;
+              cur = parent;
+            }
+            return node instanceof Element ? node : null;
+          }
+
+          function hideElement(node) {
+            if (!(node instanceof Element)) return;
+            node.style.setProperty("display", "none", "important");
+            node.style.setProperty("visibility", "hidden", "important");
+            node.style.setProperty("opacity", "0", "important");
+            node.style.setProperty("pointer-events", "none", "important");
+            node.style.setProperty("height", "0", "important");
+            node.style.setProperty("max-height", "0", "important");
+            node.style.setProperty("overflow", "hidden", "important");
+          }
+
+          function hideWhopEmpty(root) {
+            if (!root) return;
+            if (root instanceof Element && looksLikeWhopEmpty(root)) {
+              hideElement(findEmptyRoot(root) || root);
+            }
+            var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+            for (var i = 0; i < nodes.length; i++) {
+              if (looksLikeWhopEmpty(nodes[i])) {
+                hideElement(findEmptyRoot(nodes[i]) || nodes[i]);
+              }
+              if (nodes[i].shadowRoot) hideWhopEmpty(nodes[i].shadowRoot);
             }
           }
 
@@ -240,45 +306,6 @@ export function buildWhopEmbeddedChatHtml(input: {
                 injectShadowHideStyles(nodes[i].shadowRoot);
                 walkAndStyleShadows(nodes[i].shadowRoot);
               }
-            }
-          }
-
-          var WHOP_EMPTY_SNIPPETS = ["what's pop", "whats pop", "be the first to start the conversation"];
-
-          function looksLikeWhopEmpty(node) {
-            if (!(node instanceof Element)) return false;
-            if (
-              node.getAttribute("data-empty-state") === "true" ||
-              Array.from(node.classList || []).some(function (c) {
-                return /empty/i.test(c);
-              })
-            ) {
-              return true;
-            }
-            try {
-              var text = (node.textContent || "").trim().toLowerCase();
-              if (!text || text.length > 180) return false;
-              return WHOP_EMPTY_SNIPPETS.some(function (snippet) {
-                return text.indexOf(snippet) >= 0;
-              });
-            } catch (e) {
-              return false;
-            }
-          }
-
-          function hideWhopEmpty(root) {
-            if (!root) return;
-            if (root instanceof Element && looksLikeWhopEmpty(root)) {
-              root.style.setProperty("visibility", "hidden", "important");
-              root.style.setProperty("opacity", "0", "important");
-              root.style.setProperty("pointer-events", "none", "important");
-              root.style.setProperty("max-height", "0", "important");
-              root.style.setProperty("overflow", "hidden", "important");
-            }
-            var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
-            for (var i = 0; i < nodes.length; i++) {
-              hideWhopEmpty(nodes[i]);
-              if (nodes[i].shadowRoot) hideWhopEmpty(nodes[i].shadowRoot);
             }
           }
 
@@ -317,7 +344,7 @@ export function buildWhopEmbeddedChatHtml(input: {
                 if (!hasMessages && chatHasMessages(scope)) hasMessages = true;
               });
             }
-            overlay.style.display = hasMessages ? "none" : "flex";
+            overlay.style.display = "none";
             postMessageState(hasMessages);
           }
 
