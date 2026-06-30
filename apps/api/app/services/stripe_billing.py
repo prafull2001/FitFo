@@ -357,22 +357,6 @@ def create_setup_checkout_session(
     raise ValueError("setup_checkout_unsupported_use_trial_subscription")
 
 
-def cancel_subscription(subscription_id: Optional[str]) -> None:
-    """Best-effort cancel — used after a card-hold checkout so nothing bills later."""
-    if not subscription_id:
-        return
-    try:
-        stripe = _stripe()
-    except StripeNotConfiguredError:
-        return
-    try:
-        stripe.Subscription.cancel(str(subscription_id))
-    except Exception as exc:  # noqa: BLE001
-        _LOG.warning(
-            "subscription cancel failed (%s): %s", subscription_id, exc, exc_info=True
-        )
-
-
 def checkout_session_value(session: Any, key: str, default: Any = None) -> Any:
     """Read a field from a Stripe Checkout Session or plain dict."""
     if session is None:
@@ -511,6 +495,75 @@ def fetch_processing_fee_cents(
 
 
 # ─── Subscription lifecycle ──────────────────────────────────────────────
+
+_STRIPE_MIN_TRIAL_SECONDS = 50 * 3600
+
+
+def retrieve_subscription(subscription_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch a subscription on the platform account. None if missing/unconfigured."""
+    if not subscription_id:
+        return None
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return None
+    try:
+        sub = stripe.Subscription.retrieve(str(subscription_id))
+        to_dict = getattr(sub, "to_dict", None)
+        if callable(to_dict):
+            return to_dict()
+        if isinstance(sub, dict):
+            return sub
+        return dict(sub)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("subscription retrieve failed (%s): %s", subscription_id, exc)
+        return None
+
+
+def create_2on1_presale_subscription(
+    *,
+    customer_id: str,
+    phone: str,
+    trial_end: int,
+    metadata: Mapping[str, str],
+) -> str:
+    """Create a $100/mo trialing subscription for a 2:1 presale lead."""
+    stripe = _stripe()
+    sub = stripe.Subscription.create(
+        customer=customer_id,
+        items=[
+            {
+                "price_data": {
+                    "currency": "usd",
+                    "unit_amount": 10_000,
+                    "recurring": {"interval": "month"},
+                    "product_data": {"name": "2:1 Coaching — Jacob & Nuno"},
+                }
+            }
+        ],
+        trial_end=int(trial_end),
+        metadata=dict(metadata),
+    )
+    return str(sub.id)
+
+
+def cancel_immediate_subscription(subscription_id: Optional[str]) -> None:
+    """Best-effort immediate cancel — e.g. replacing a stale presale hold sub."""
+    if not subscription_id:
+        return
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return
+    try:
+        stripe.Subscription.cancel(str(subscription_id))
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "subscription immediate cancel failed (%s): %s",
+            subscription_id,
+            exc,
+            exc_info=True,
+        )
 
 
 def cancel_subscription(

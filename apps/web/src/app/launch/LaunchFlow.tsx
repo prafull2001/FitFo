@@ -121,6 +121,19 @@ export function LaunchFlow() {
         );
         return;
       }
+      if (res.billing_scheduled) {
+        setState((s) =>
+          s
+            ? {
+                ...s,
+                billing_scheduled: true,
+                launch_at: res.launch_at ?? s.launch_at,
+                has_card: true,
+              }
+            : s,
+        );
+        return;
+      }
       if (res.client_secret && res.publishable_key) {
         trackCheckoutStarted({ source: "2on1_launch", handle: "launch" });
         setSession({
@@ -141,6 +154,7 @@ export function LaunchFlow() {
   const firstName =
     (nameInput || state?.name || "").trim().split(" ")[0] || "";
   const paid = Boolean(state?.paid || state?.access_code);
+  const billingScheduled = Boolean(state?.billing_scheduled && !paid);
 
   return (
     <div
@@ -195,6 +209,26 @@ export function LaunchFlow() {
             firstName={firstName}
             token={token}
           />
+        ) : billingScheduled ? (
+          <>
+            <header className="mt-10 text-center">
+              <span className="inline-flex items-center gap-2 rounded-full border border-primary/42 bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
+                Billing scheduled
+              </span>
+              <h1
+                className="mt-6 text-[clamp(1.9rem,6vw,2.8rem)] font-bold leading-[1.1] tracking-[-0.02em]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                {firstName ? `You're set, ${firstName}.` : "You're set."}
+              </h1>
+              <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
+                Your card is on file. We&apos;ll charge{" "}
+                <strong className="text-[#e7e5e4]">$100/mo on July 1</strong> and
+                email your access code once payment clears.
+              </p>
+            </header>
+            <SupportNote />
+          </>
         ) : (
           <>
             <header className="mt-10 text-center">

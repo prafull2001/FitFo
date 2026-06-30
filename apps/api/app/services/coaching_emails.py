@@ -456,8 +456,9 @@ def send_2on1_presale_confirmation(
             We saved your card on file — <strong>you won't be charged today</strong>.
           </p>
           <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            We'll text and email you when a spot opens. If you're approved, a
-            <strong>$100 deposit</strong> is only charged when you commit to start.
+            We'll text and email you when a spot opens. If you're approved,
+            your card will be charged <strong>$100/mo starting July 1</strong> —
+            nothing is charged before then.
           </p>
           <p style="margin:12px 0 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
             Questions or need to cancel? Email

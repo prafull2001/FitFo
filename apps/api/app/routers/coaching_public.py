@@ -292,11 +292,18 @@ class LaunchRedeemRequest(BaseModel):
 
 def _launch_state(lead: Any) -> Dict[str, Any]:
     lead = lead or {}
+    billing_scheduled = bool(
+        lead.get("launch_subscription_id")
+        and lead.get("card_saved_at")
+        and not lead.get("launch_paid_at")
+    )
     return {
         "name": lead.get("name"),
         "has_card": bool(lead.get("card_saved_at") or lead.get("stripe_customer_id")),
         "paid": bool(lead.get("launch_paid_at")),
         "access_code": lead.get("community_access_code"),
+        "billing_scheduled": billing_scheduled,
+        "launch_at": coaching_public.TWOON1_PRESALE_LAUNCH_AT if billing_scheduled else None,
     }
 
 

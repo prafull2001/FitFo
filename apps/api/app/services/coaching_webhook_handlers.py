@@ -595,11 +595,19 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
     elif event_type == "invoice.payment_succeeded":
         # The launch-day charge activates a reservation (and records its money).
         activated = _fulfill_subscription_payment(obj)
+        from app.services import coaching_public
+
+        presale_charged = coaching_public.fulfill_2on1_presale_launch_charge(obj)
         # Otherwise record recurring renewals only. The first normal invoice
         # ('subscription_create') is already counted via checkout.session.completed.
-        if not activated and obj.get("billing_reason") in (
-            "subscription_cycle",
-            "subscription_update",
+        if (
+            not activated
+            and not presale_charged
+            and obj.get("billing_reason")
+            in (
+                "subscription_cycle",
+                "subscription_update",
+            )
         ):
             _record_renewal(obj, event_id=event_id)
     elif event_type == "invoice.payment_failed":

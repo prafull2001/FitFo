@@ -320,3 +320,27 @@ def resend_2on1_presale_confirmation_emails(
             detail="RESEND_API_KEY is not configured — confirmation emails cannot send.",
         )
     return coaching_public.backfill_2on1_presale_confirmation_emails(limit=limit)
+
+
+@router.post(
+    "/2on1-presale/backfill-billing",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def backfill_2on1_presale_billing(
+    limit: int = Query(default=200, ge=1, le=500),
+    dry_run: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Schedule Jul-1 billing for card-down leads whose presale sub was cancelled."""
+    from app.services import coaching_public, stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe is not configured — billing backfill cannot run.",
+        )
+    try:
+        return coaching_public.backfill_2on1_presale_billing_subscriptions(
+            limit=limit, dry_run=dry_run
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

@@ -488,6 +488,8 @@ export interface LaunchState {
   has_card: boolean;
   paid: boolean;
   access_code: string | null;
+  billing_scheduled?: boolean;
+  launch_at?: string | null;
 }
 
 /** Stamp that the lead opened their personal launch link; returns funnel state. */
@@ -509,6 +511,8 @@ export async function startLaunchCheckout(
   name?: string,
 ): Promise<{
   already_paid: boolean;
+  billing_scheduled?: boolean;
+  launch_at?: string | null;
   has_card?: boolean;
   access_code?: string | null;
   session_id?: string;

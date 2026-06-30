@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import stripe_billing
 from app.services.coaching_db import get_coaching_supabase
@@ -996,7 +996,7 @@ TWOON1_PRESALE_INITIAL_SPOTS = 200
 TWOON1_PRESALE_SPOT_INCREMENT = 20
 # Back-compat alias — the live cap expands in steps of 20 once signups fill each tier.
 TWOON1_PRESALE_MAX_SPOTS = TWOON1_PRESALE_INITIAL_SPOTS
-# 2:1 presale launch — trial subscription ends here ($0 until then; sub canceled on card save).
+# 2:1 presale launch — trial subscription bills automatically on this date.
 TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
 
 
@@ -1011,22 +1011,18 @@ def effective_2on1_presale_max(count: int) -> int:
 def _2on1_presale_trial_end() -> int:
     """Unix timestamp for the 2:1 presale launch / trial end.
 
-    Stripe requires a subscription ``trial_end`` to be at least 48 hours in the
-    future. The presale subscription is cancelled in the webhook the moment the
-    card is saved, so this value never actually bills anyone — we only need a
-    valid future timestamp so $0 is due today. Once we're inside Stripe's 48h
-    window of launch (or past it), fall back to a safe buffer so checkout keeps
-    working instead of 500-ing.
+    Stripe requires a subscription ``trial_end`` to be at least ~48 hours in the
+    future. When launch is farther out, bill exactly on ``TWOON1_PRESALE_LAUNCH_AT``.
+    Inside Stripe's minimum window we clamp up so checkout still works.
     """
+    from app.services import stripe_billing
+
     launch = datetime.fromisoformat(TWOON1_PRESALE_LAUNCH_AT.replace("Z", "+00:00"))
     if launch.tzinfo is None:
         launch = launch.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
-    # 72h buffer over Stripe's 48h minimum to absorb any clock skew.
-    min_trial_end = now + timedelta(hours=72)
-    if launch < min_trial_end:
-        return int(min_trial_end.timestamp())
-    return int(launch.timestamp())
+    floor_ts = int(now.timestamp()) + stripe_billing._STRIPE_MIN_TRIAL_SECONDS
+    return max(int(launch.timestamp()), floor_ts)
 
 
 def _normalize_presale_phone(phone: str) -> str:
@@ -1123,9 +1119,7 @@ def start_2on1_presale_checkout(
 
     Stripe does not allow ``mode=setup`` with ``ui_mode=custom`` (our themed
     Payment Element). We create a $100/mo subscription trialing until launch
-    ($0 due now), then cancel that subscription in the webhook once the card is
-    saved — the customer keeps a default payment method on file with no scheduled
-    charge until they commit after approval.
+    ($0 due now). Stripe auto-charges $100/mo when the trial ends on launch day.
     """
     from app.services import stripe_billing
 
@@ -1234,6 +1228,18 @@ def start_2on1_launch_checkout(
             "already_paid": True,
             "access_code": lead.get("community_access_code"),
         }
+
+    presale_sub_id = (lead.get("launch_subscription_id") or "").strip()
+    if presale_sub_id:
+        sub = stripe_billing.retrieve_subscription(presale_sub_id)
+        status = (sub or {}).get("status")
+        if status in ("trialing", "active"):
+            return {
+                "already_paid": False,
+                "billing_scheduled": True,
+                "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+                "has_card": True,
+            }
 
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
@@ -1370,9 +1376,7 @@ def _maybe_send_2on1_presale_confirmation_email(
 
 
 def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
-    """Webhook / success-page path: card saved — stamp lead, cancel sub, send email."""
-    from app.services import stripe_billing
-
+    """Webhook / success-page path: card saved — stamp lead, keep sub, send email."""
     metadata = session.get("metadata") or {}
     if str(metadata.get("2on1_presale")) != "true":
         return
@@ -1382,12 +1386,7 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
         return
 
-    try:
-        stripe_billing.cancel_subscription(session.get("subscription"))
-    except Exception:
-        _LOG.exception("2on1-setup: cancel subscription failed for %s", session.get("id"))
-
-    # buyer_email metadata is set at checkout start — most reliable before confirm().
+    subscription_id = session.get("subscription")
     email = (
         metadata.get("buyer_email")
         or (session.get("customer_details") or {}).get("email")
@@ -1409,6 +1408,8 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         "stripe_checkout_session_id": session_id,
         "card_saved_at": now,
     }
+    if subscription_id:
+        payload["launch_subscription_id"] = str(subscription_id)
     try:
         get_coaching_supabase().table("coaching_2on1_presale_leads").upsert(
             payload, on_conflict="phone"
@@ -1421,6 +1422,172 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         email=cleaned_email,
         name=name,
     )
+
+
+def fulfill_2on1_presale_launch_charge(invoice: Mapping[str, Any]) -> bool:
+    """Stamp a 2:1 presale lead paid when their trialing sub's first invoice clears."""
+    from app.services import coaching_2on1_launch as launch
+    from app.services import stripe_billing
+
+    amount_paid = int(invoice.get("amount_paid") or 0)
+    sub_id = invoice.get("subscription")
+    if amount_paid <= 0 or not sub_id:
+        return False
+
+    sub_id = str(sub_id)
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id, phone, email, launch_paid_at, launch_subscription_id")
+        .eq("launch_subscription_id", sub_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    if rows:
+        if rows[0].get("launch_paid_at"):
+            return True
+        phone = (rows[0].get("phone") or "").strip()
+        email = (rows[0].get("email") or "").strip().lower() or None
+    else:
+        sub = stripe_billing.retrieve_subscription(sub_id)
+        meta = (sub or {}).get("metadata") or {}
+        if str(meta.get("2on1_presale")) != "true":
+            return False
+        phone = (meta.get("phone") or "").strip()
+        raw_email = meta.get("buyer_email")
+        email = str(raw_email).strip().lower() if raw_email else None
+
+    if len(phone or "") < 7:
+        _LOG.warning("2on1-presale charge: missing phone for sub=%s", sub_id)
+        return False
+
+    raw_invoice_email = invoice.get("customer_email")
+    if raw_invoice_email:
+        email = str(raw_invoice_email).strip().lower()
+
+    launch.record_launch_paid(phone=phone, subscription_id=sub_id, email=email)
+    return True
+
+
+def _2on1_presale_subscription_metadata(lead: Mapping[str, Any]) -> Dict[str, str]:
+    phone = (lead.get("phone") or "").strip()
+    email = (lead.get("email") or "").strip().lower()
+    return {
+        "2on1_presale": "true",
+        "phone": phone,
+        "source": (lead.get("source") or "").strip() or "jacob-and-nuno",
+        "name": (lead.get("name") or "").strip(),
+        "buyer_email": email if email and "@" in email else "",
+        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+    }
+
+
+def backfill_2on1_presale_billing_subscriptions(
+    *, limit: int = 200, dry_run: bool = False
+) -> Dict[str, Any]:
+    """Create (or reactivate) trialing subs for card-down leads missing billing.
+
+    Older presale checkouts cancelled the hold subscription at card save. This
+    backfill schedules $100/mo billing on launch for those leads.
+    """
+    from app.services import stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_2on1_presale_leads")
+        .select(
+            "id, phone, email, name, source, stripe_customer_id, "
+            "launch_subscription_id, launch_paid_at, card_saved_at"
+        )
+        .not_.is_("card_saved_at", "null")
+        .is_("launch_paid_at", "null")
+        .not_.is_("stripe_customer_id", "null")
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+
+    trial_end = _2on1_presale_trial_end()
+    created = 0
+    reactivated = 0
+    skipped = 0
+    failed = 0
+    errors: List[str] = []
+
+    for row in rows:
+        lead_id = str(row["id"])
+        customer_id = (row.get("stripe_customer_id") or "").strip()
+        if not customer_id:
+            skipped += 1
+            continue
+
+        sub_id = (row.get("launch_subscription_id") or "").strip()
+        if sub_id:
+            sub = stripe_billing.retrieve_subscription(sub_id)
+            status = (sub or {}).get("status")
+            if status == "trialing":
+                if sub.get("cancel_at_period_end"):
+                    if dry_run:
+                        reactivated += 1
+                    else:
+                        try:
+                            stripe_billing.reactivate_subscription(sub_id)
+                            reactivated += 1
+                        except Exception as exc:  # noqa: BLE001
+                            failed += 1
+                            errors.append(f"{lead_id}: reactivate {sub_id}: {exc}")
+                    continue
+                skipped += 1
+                continue
+            if status == "active":
+                skipped += 1
+                continue
+
+        if dry_run:
+            created += 1
+            continue
+
+        if sub_id:
+            stripe_billing.cancel_immediate_subscription(sub_id)
+
+        try:
+            metadata = _2on1_presale_subscription_metadata(row)
+            new_sub_id = stripe_billing.create_2on1_presale_subscription(
+                customer_id=customer_id,
+                phone=metadata["phone"],
+                trial_end=trial_end,
+                metadata=metadata,
+            )
+            supa.table("coaching_2on1_presale_leads").update(
+                {"launch_subscription_id": new_sub_id}
+            ).eq("id", lead_id).execute()
+            created += 1
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            errors.append(f"{lead_id}: create sub: {exc}")
+            _LOG.warning(
+                "2on1 presale billing backfill failed lead=%s", lead_id, exc_info=True
+            )
+
+    return {
+        "dry_run": dry_run,
+        "trial_end": trial_end,
+        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+        "scanned": len(rows),
+        "created": created,
+        "reactivated": reactivated,
+        "skipped": skipped,
+        "failed": failed,
+        "errors": errors[:20],
+    }
 
 
 def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, int]:

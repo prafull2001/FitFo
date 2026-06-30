@@ -38,6 +38,10 @@ def _close_stage_2on1(row: Mapping[str, Any]) -> str:
 
 
 def _close_stage_presale(row: Mapping[str, Any]) -> str:
+    if row.get("_is_paid") or row.get("launch_paid_at"):
+        return "paid"
+    if row.get("card_saved_at"):
+        return "card_saved"
     if row.get("notified_at"):
         return "notified"
     return "new"
@@ -68,7 +72,7 @@ def _lead_row(
     kind: str,
     coach: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    paid = bool(row.get("launch_paid_at")) if kind == "2on1" else False
+    paid = bool(row.get("launch_paid_at")) if kind == "2on1" else bool(row.get("_is_paid"))
     stage = _close_stage_2on1(row) if kind == "2on1" else _close_stage_presale(row)
     source = (row.get("source") or "").strip() or None
     return {
@@ -184,6 +188,32 @@ def get_business_overview() -> Dict[str, Any]:
         ).order("created_at", desc=True)
     )
 
+    entitlement_rows = fetch_all_rows(
+        lambda: supa.table("coaching_entitlements").select(
+            "id, coach_id, email, status, granted_at, created_at, stripe_subscription_id"
+        ).in_("status", ["reserved", "active"])
+    )
+
+    reserved_by_coach_email: Dict[tuple[str, str], Mapping[str, Any]] = {}
+    active_by_coach_email: Dict[tuple[str, str], Mapping[str, Any]] = {}
+    card_down_by_coach: Dict[str, int] = defaultdict(int)
+    paid_by_coach: Dict[str, int] = defaultdict(int)
+    for ent in entitlement_rows:
+        cid = ent.get("coach_id")
+        if not cid:
+            continue
+        cid_str = str(cid)
+        status = (ent.get("status") or "").strip()
+        email = str(ent.get("email") or "").strip().lower()
+        if status == "reserved":
+            card_down_by_coach[cid_str] += 1
+            if email:
+                reserved_by_coach_email[(cid_str, email)] = ent
+        elif status == "active" and ent.get("granted_at"):
+            paid_by_coach[cid_str] += 1
+            if email:
+                active_by_coach_email[(cid_str, email)] = ent
+
     two_on_one_rows = list_2on1_leads()
 
     client_rows = fetch_all_rows(
@@ -210,9 +240,63 @@ def get_business_overview() -> Dict[str, Any]:
             txn_count_by_coach[str(cid)] += 1
 
     leads: List[Dict[str, Any]] = []
+    matched_reserved_ent_ids: set[str] = set()
+    matched_active_ent_ids: set[str] = set()
     for row in presale_rows:
         coach = coach_by_id.get(row.get("coach_id"))
-        leads.append(_lead_row(row, kind="presale", coach=coach))
+        enriched = dict(row)
+        email = str(row.get("email") or "").strip().lower()
+        coach_id = str(row.get("coach_id") or "")
+        if email and coach_id:
+            ent = reserved_by_coach_email.get((coach_id, email))
+            if ent:
+                enriched["card_saved_at"] = ent.get("created_at")
+                enriched["_entitlement_id"] = ent.get("id")
+                matched_reserved_ent_ids.add(str(ent["id"]))
+            active_ent = active_by_coach_email.get((coach_id, email))
+            if active_ent:
+                enriched["_is_paid"] = True
+                enriched["launch_paid_at"] = active_ent.get("granted_at")
+                matched_active_ent_ids.add(str(active_ent["id"]))
+        leads.append(_lead_row(enriched, kind="presale", coach=coach))
+    for ent in entitlement_rows:
+        status = (ent.get("status") or "").strip()
+        ent_id = str(ent["id"])
+        if status == "reserved":
+            if ent_id in matched_reserved_ent_ids:
+                continue
+            coach = coach_by_id.get(ent.get("coach_id"))
+            leads.append(
+                _lead_row(
+                    {
+                        "id": ent_id,
+                        "email": ent.get("email"),
+                        "created_at": ent.get("created_at"),
+                        "card_saved_at": ent.get("created_at"),
+                        "source": "presale_checkout",
+                    },
+                    kind="presale",
+                    coach=coach,
+                )
+            )
+        elif status == "active" and ent.get("granted_at"):
+            if ent_id in matched_active_ent_ids:
+                continue
+            coach = coach_by_id.get(ent.get("coach_id"))
+            leads.append(
+                _lead_row(
+                    {
+                        "id": ent_id,
+                        "email": ent.get("email"),
+                        "created_at": ent.get("created_at"),
+                        "launch_paid_at": ent.get("granted_at"),
+                        "_is_paid": True,
+                        "source": "presale_checkout",
+                    },
+                    kind="presale",
+                    coach=coach,
+                )
+            )
     for row in two_on_one_rows:
         leads.append(_lead_row(row, kind="2on1"))
 
@@ -224,6 +308,7 @@ def get_business_overview() -> Dict[str, Any]:
     )
     for lead in leads:
         lead.pop("_priority", None)
+        lead.pop("_entitlement_id", None)
 
     paid_leads = sum(1 for l in leads if l.get("is_paid"))
     open_leads = len(leads) - paid_leads
@@ -271,6 +356,8 @@ def get_business_overview() -> Dict[str, Any]:
         pl = presale_by_coach.get(cid, 0)
         active_clients = active_clients_by_coach.get(cid, 0)
         gross = gross_by_coach.get(cid, 0)
+        coach_paid = paid_by_coach.get(cid, 0)
+        coach_card_down = card_down_by_coach.get(cid, 0)
 
         if handle in _JACOB_NUNO_HANDLES:
             jn_members.append(
@@ -296,14 +383,14 @@ def get_business_overview() -> Dict[str, Any]:
                 "email": coach.get("email"),
                 "active": bool(coach.get("active")),
                 "signups": pl,
-                "paid": 0,
-                "card_down": 0,
-                "open": pl,
+                "paid": coach_paid,
+                "card_down": coach_card_down,
+                "open": max(0, pl - coach_paid),
                 "active_clients": active_clients,
                 "gross_cents": gross,
                 "transaction_count": txn_count_by_coach.get(cid, 0),
-                "collected_mrr_cents": 0,
-                "pipeline_mrr_cents": pl * LEAD_MRR_CENTS,
+                "collected_mrr_cents": coach_paid * LEAD_MRR_CENTS,
+                "pipeline_mrr_cents": max(0, pl - coach_paid) * LEAD_MRR_CENTS,
             }
         )
 
@@ -342,9 +429,7 @@ def get_business_overview() -> Dict[str, Any]:
     need_outreach = sum(1 for l in leads if l["close_stage"] == "new")
     needs_help = sum(1 for l in leads if l["close_stage"] == "needs_help")
     card_down = sum(
-        1
-        for l in leads
-        if l.get("kind") == "2on1" and l.get("card_saved_at") and not l.get("is_paid")
+        1 for l in leads if l.get("card_saved_at") and not l.get("is_paid")
     )
     in_conversation = sum(
         1
