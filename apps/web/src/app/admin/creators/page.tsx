@@ -132,7 +132,7 @@ export default function AdminCreatorsPage() {
   };
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
+    <main className="mx-auto min-h-screen w-full max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-bold">Creators</h1>
@@ -217,7 +217,7 @@ export default function AdminCreatorsPage() {
           No coaches yet. Add coaches from the Coaching admin first.
         </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {creators.map((creator) => (
             <li key={creator.id}>
               <Link
