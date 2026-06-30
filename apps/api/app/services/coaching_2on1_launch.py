@@ -138,22 +138,11 @@ def get_launch_owner_coach() -> Optional[Dict[str, Any]]:
     effect of a read. The coaches are seeded (sql/073) and lazily ensured on
     redemption, so this resolves once either has run.
     """
-    handle = LAUNCH_COACHES[0]["handle"]
-    try:
-        rows = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .select("id, name, handle, brand_name, photo_url, bio")
-            .eq("handle", handle)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        return rows[0] if rows else None
-    except Exception:
-        _LOG.warning("launch: owner coach lookup failed", exc_info=True)
+    spec = LAUNCH_COACHES[0]
+    coach_id = _find_coach_id(handle=spec["handle"], email=spec["email"])
+    if not coach_id:
         return None
+    return _coach_public(coach_id)
 
 
 def ensure_launch_token(lead: Mapping[str, Any]) -> Optional[str]:
@@ -459,20 +448,35 @@ def _send_launch_welcome_email(
 # ---------------------------------------------------------------------------
 # Community bootstrap + redemption
 # ---------------------------------------------------------------------------
+def _find_coach_id(*, handle: str, email: str) -> Optional[str]:
+    """Resolve a launch coach row by dashboard handle or login email."""
+    supa = get_coaching_supabase()
+    for field, value in (("handle", handle), ("email", email)):
+        if not (value or "").strip():
+            continue
+        try:
+            rows = (
+                supa.table("coaching_coaches")
+                .select("id")
+                .eq(field, value.strip().lower() if field == "email" else value.strip())
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                return str(rows[0]["id"])
+        except Exception:
+            _LOG.warning("launch: coach lookup failed %s=%s", field, value, exc_info=True)
+    return None
+
+
 def _get_or_create_coach(handle: str, name: str, email: str) -> Optional[str]:
+    existing = _find_coach_id(handle=handle, email=email)
+    if existing:
+        return existing
     supa = get_coaching_supabase()
     try:
-        rows = (
-            supa.table("coaching_coaches")
-            .select("id")
-            .eq("handle", handle)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if rows:
-            return str(rows[0]["id"])
         res = (
             supa.table("coaching_coaches")
             .insert({"handle": handle, "name": name, "email": email, "active": True})
@@ -481,21 +485,13 @@ def _get_or_create_coach(handle: str, name: str, email: str) -> Optional[str]:
         created = res.data or []
         return str(created[0]["id"]) if created else None
     except Exception:
-        # Likely an email/handle race — re-read.
-        try:
-            rows = (
-                supa.table("coaching_coaches")
-                .select("id")
-                .eq("handle", handle)
-                .limit(1)
-                .execute()
-                .data
-                or []
-            )
-            return str(rows[0]["id"]) if rows else None
-        except Exception:
-            _LOG.exception("launch: get_or_create_coach failed handle=%s", handle)
-            return None
+        # Likely an email/handle race — re-read by handle or email (073 may have
+        # seeded Jacob/Nuno under storefront handles like jacoboestreichercoaching).
+        found = _find_coach_id(handle=handle, email=email)
+        if found:
+            return found
+        _LOG.exception("launch: get_or_create_coach failed handle=%s email=%s", handle, email)
+        return None
 
 
 def ensure_launch_community() -> Optional[Dict[str, Any]]:
@@ -521,7 +517,7 @@ def ensure_launch_community() -> Optional[Dict[str, Any]]:
 
         existing = (
             supa.table("coaching_communities")
-            .select("id")
+            .select("id, coach_id")
             .eq("coach_id", owner_id)
             .eq("name", LAUNCH_COMMUNITY_NAME)
             .limit(1)
@@ -529,8 +525,20 @@ def ensure_launch_community() -> Optional[Dict[str, Any]]:
             .data
             or []
         )
+        if not existing:
+            existing = (
+                supa.table("coaching_communities")
+                .select("id, coach_id")
+                .eq("name", LAUNCH_COMMUNITY_NAME)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
         if existing:
             community_id = str(existing[0]["id"])
+            if existing[0].get("coach_id"):
+                owner_id = str(existing[0]["coach_id"])
         else:
             res = (
                 supa.table("coaching_communities")
@@ -705,7 +713,7 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
         raise ValueError("already_redeemed")
 
     return {
-        "coach": _coach_public((get_launch_owner_coach() or {}).get("id")),
+        "coach": get_launch_owner_coach(),
         "community_name": LAUNCH_COMMUNITY_NAME,
         "already_claimed_by_me": already_mine,
     }

@@ -58,7 +58,7 @@ function accessCodeMessage(
   const coach = coachForLead(phone, name).toLowerCase();
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
-    `${opener} — stoked to have you in.\n\n` +
+    `${opener}, stoked to have you in.\n\n` +
     `your access code:\n${accessCode}\n\n` +
     `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
     `questions?\n` +

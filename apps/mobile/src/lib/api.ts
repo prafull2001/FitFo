@@ -204,6 +204,12 @@ function normalizeApiErrorMessage(message: string): string {
   if (message === "code_already_claimed") {
     return "This code was already used on another account. Email support@fitfo.app if that's not right.";
   }
+  if (message === "community_unavailable") {
+    return "We couldn't set up the Jacob & Nuno community right now. Try again in a moment or email support@fitfo.app.";
+  }
+  if (message === "redeem_failed" || message === "preview_failed") {
+    return "Something went wrong joining your community. Try again or email support@fitfo.app.";
+  }
   return message;
 }
 
@@ -330,8 +336,8 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   let message = defaultMessageForStatus(response.status);
 
   try {
-    const parsed = JSON.parse(body) as { detail?: unknown };
-    const detail = parsed.detail;
+    const parsed = JSON.parse(body) as { detail?: unknown; error?: unknown };
+    const detail = parsed.detail ?? parsed.error;
     const validationMessage = messageFromValidationDetail(detail);
     if (validationMessage) {
       message = validationMessage;
