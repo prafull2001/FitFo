@@ -123,11 +123,22 @@ def match_template(
             score += 20
             reasons.append("Built for your experience level.")
 
-        # Session length
-        if client_profile.session_length == "under_45" and t.template_id == "minimalist_hypertrophy":
-            score += 30
+        # Session length. Under-45 clients route to the minimalist plan. For a
+        # full-gym client we make that routing decisive: a short-session, full-gym
+        # user belongs on minimalist, never on a longer split or the bodyweight
+        # fallback that merely happens to match their day count. Clients without
+        # full-gym access keep the gentler routing so equipment rules (home /
+        # bodyweight) still decide their plan.
+        under_45 = client_profile.session_length == "under_45"
+        if under_45 and t.template_id == "minimalist_hypertrophy":
+            score += 45 if eq_class == "full_gym" else 30
             reasons.append("Under-45-minute sessions route to the minimalist plan.")
-        elif client_profile.session_length == "under_45" and t.session_length_minutes > 45:
+        elif under_45 and eq_class == "full_gym" and (
+            t.session_length_minutes > 45 or t.template_id == "bodyweight_anywhere"
+        ):
+            score -= 30
+            warnings.append("Deprioritized for your short, full-gym sessions; the minimalist plan fits better.")
+        elif under_45 and t.session_length_minutes > 45:
             score -= 25
             warnings.append("This template's sessions run longer than your time budget.")
         elif t.session_length_minutes <= 60 and client_profile.session_length in {"under_45", "fortyfive_to_60"}:

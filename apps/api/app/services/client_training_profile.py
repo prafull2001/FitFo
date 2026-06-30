@@ -108,6 +108,9 @@ def _clean_day_indices(value: object) -> tuple[int, ...]:
     return tuple(d for d in out if not (d in seen or seen.add(d)))
 
 
+_SESSION_BUCKETS = {"under_45", "fortyfive_to_60", "sixty_to_75", "seventyfive_to_90"}
+
+
 def _session_bucket(minutes: object) -> str:
     try:
         m = int(minutes)
@@ -120,6 +123,16 @@ def _session_bucket(minutes: object) -> str:
     if m <= 75:
         return "sixty_to_75"
     return "seventyfive_to_90"
+
+
+def _coerce_days_per_week(value: object) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= 6 else None
 
 
 def _consistency_bucket(completed_28d: object) -> str:
@@ -156,7 +169,18 @@ def normalize_legacy_intake_to_training_profile(
         dpw = int(profile.get("days_per_week") or 0)
     except (TypeError, ValueError):
         dpw = 0
-    days_per_week = len(days) or (dpw if dpw else 3)
+    # Prefer the explicit questionnaire answer when present and valid; otherwise
+    # derive from the selected training days (legacy intakes have no extra).
+    explicit_dpw = _coerce_days_per_week(extra.get("days_per_week"))
+    days_per_week = explicit_dpw or len(days) or (dpw if dpw else 3)
+
+    # Same precedence for session length: trust the explicit questionnaire bucket
+    # when it is one of the known values, else bucket the raw minutes.
+    explicit_session = _norm(extra.get("session_length"))
+    session_length = (
+        explicit_session if explicit_session in _SESSION_BUCKETS
+        else _session_bucket(intake.get("time_per_session"))
+    )
 
     # Prefer the explicit pain_flags the questionnaire collects; fall back to
     # keyword-scanning the free-text injuries field for legacy/older intakes.
@@ -177,7 +201,7 @@ def normalize_legacy_intake_to_training_profile(
         experience_level=_normalize_experience(intake.get("experience_level") or profile.get("experience_level")),
         days_per_week=max(1, min(6, days_per_week)),
         available_days=days,
-        session_length=_session_bucket(intake.get("time_per_session")),
+        session_length=session_length,
         equipment=tuple(_norm(e) for e in (intake.get("equipment") or profile.get("available_equipment") or []) if _norm(e)),
         recent_consistency="three_to_four_per_week",
         weak_points=tuple(_norm(w) for w in extra.get("weak_points", []) if _norm(w)),

@@ -37,6 +37,31 @@ class MatcherTests(unittest.TestCase):
         m = matcher.match_template(_p(session_length="under_45"))
         self.assertEqual(m.template_id, "minimalist_hypertrophy")
 
+    def test_full_gym_under_45_routes_to_minimalist_over_bodyweight(self):
+        # A full-gym client wanting short sessions belongs on minimalist even
+        # when a 4-day bodyweight/upper-lower plan matches their day count.
+        m = matcher.match_template(_p(
+            equipment=("full_commercial_gym", "barbell", "dumbbells", "machines", "cables"),
+            experience_level="one_to_three_years", days_per_week=4,
+            session_length="under_45"))
+        self.assertEqual(m.template_id, "minimalist_hypertrophy")
+
+    def test_bodyweight_only_under_45_stays_bodyweight(self):
+        # No gym: bodyweight_anywhere must still win over minimalist (full gym).
+        m = matcher.match_template(_p(
+            equipment=("bodyweight_only", "bands"), days_per_week=4,
+            session_length="under_45"))
+        self.assertEqual(m.template_id, "bodyweight_anywhere")
+
+    def test_home_under_45_respects_equipment_not_full_gym(self):
+        # Adjustable dumbbells + bench: short sessions must respect home/bodyweight
+        # logic and never route to the full-gym minimalist plan.
+        m = matcher.match_template(_p(
+            equipment=("adjustable_dumbbells", "bench"), days_per_week=4,
+            session_length="under_45"))
+        self.assertNotEqual(m.template_id, "minimalist_hypertrophy")
+        self.assertIn(m.template_id, {"home_dumbbell_hypertrophy", "bodyweight_anywhere"})
+
     def test_weak_point_advanced_specialization(self):
         m = matcher.match_template(_p(goal="weak_point", experience_level="three_plus_years",
                                       days_per_week=5, weak_points=("back",)))
