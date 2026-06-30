@@ -253,14 +253,11 @@ def mark_store_click(token: str, store: str) -> Optional[Mapping[str, Any]]:
 def issue_access_code(lead: Mapping[str, Any], *, force_new: bool = False) -> Optional[str]:
     """Return the lead's community access code, minting one if needed.
 
-    When ``force_new`` is true (manual SMS outreach), rotate to a fresh code
-    unless the lead already redeemed their current one.
+    When ``force_new`` is true (manual SMS outreach), always rotate to a fresh
+    code and reset redemption so the new code can be used again.
     """
     existing = (lead.get("community_access_code") or "").strip()
-    redeemed = bool(lead.get("code_redeemed_at"))
     if existing and not force_new:
-        return existing
-    if existing and force_new and redeemed:
         return existing
     lead_id = lead.get("id")
     if not lead_id:
@@ -268,27 +265,33 @@ def issue_access_code(lead: Mapping[str, Any], *, force_new: bool = False) -> Op
     supa = get_coaching_supabase()
     for _ in range(5):
         code = _gen_access_code()
+        patch: Dict[str, Any] = {"community_access_code": code, "code_issued_at": _now()}
+        if force_new:
+            patch["code_redeemed_at"] = None
+            patch["redeemed_profile_id"] = None
         try:
-            supa.table(_TABLE).update(
-                {"community_access_code": code, "code_issued_at": _now()}
-            ).eq("id", lead_id).execute()
+            supa.table(_TABLE).update(patch).eq("id", lead_id).execute()
             _LOG.info(
-                "launch: access code issued lead=%s name=%s code=%s",
+                "launch: access code issued lead=%s name=%s code=%s force_new=%s",
                 lead_id,
                 lead.get("name"),
                 code,
+                force_new,
             )
             return code
         except Exception:
             # Older DBs may lack code_issued_at — still persist the code.
             try:
-                supa.table(_TABLE).update(
-                    {"community_access_code": code}
-                ).eq("id", lead_id).execute()
+                fallback = {"community_access_code": code}
+                if force_new:
+                    fallback["code_redeemed_at"] = None
+                    fallback["redeemed_profile_id"] = None
+                supa.table(_TABLE).update(fallback).eq("id", lead_id).execute()
                 _LOG.info(
-                    "launch: access code issued (no code_issued_at) lead=%s code=%s",
+                    "launch: access code issued (no code_issued_at) lead=%s code=%s force_new=%s",
                     lead_id,
                     code,
+                    force_new,
                 )
                 return code
             except Exception:  # noqa: BLE001 — unique collision, retry
