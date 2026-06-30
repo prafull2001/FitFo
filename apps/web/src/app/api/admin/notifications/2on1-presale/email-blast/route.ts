@@ -14,7 +14,6 @@ export async function POST(request: Request) {
   const body = await request.text();
   return proxyAdminApi("/admin/notifications/2on1-presale/email-blast", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body,
   });
 }
