@@ -734,6 +734,11 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
     partner_of = None
     try:
         partner_of = coaching_public.community_membership_for(coach["id"])
+        # Pending invite always wins over a stale co-coach card.
+        pending = coaching_public.pending_invites_for(coach["id"])
+        pending_owners = {str(i.get("owner_id")) for i in pending if i.get("owner_id")}
+        if partner_of and str(partner_of.get("owner_id")) in pending_owners:
+            partner_of = None
     except Exception:
         partner_of = None
     return {"duo": row.get("storefront_duo"), "partner_of": partner_of}
@@ -819,34 +824,45 @@ def upsert_my_duo(
     # they accept. Best-effort — never block the save if community setup hiccups.
     if config["enabled"] and layout == "equal":
         try:
-            partner_ids = [
-                c.coachId
-                for c in body.coaches
-                if c.coachId
-                and c.coachId != owner_id
-                and prev_status.get(c.coachId) == "accepted"
-            ]
-            if partner_ids:
-                firsts = [
-                    (c.name or "").strip().split()[0]
-                    for c in body.coaches
-                    if (c.name or "").strip()
-                ]
-                if config.get("name"):
-                    shared_name = config["name"]
-                elif len(firsts) <= 2:
-                    shared_name = " & ".join(firsts)
-                else:
-                    shared_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
-                owner_name = coach.get("brand_name") or coach.get("name")
-                from app.services import coaching_community
+            from app.services import coaching_community
 
-                coaching_community.ensure_shared_duo_community(
-                    coach["id"],
-                    partner_ids,
-                    name=shared_name,
-                    owner_name=owner_name,
-                )
+            owner_name = coach.get("brand_name") or coach.get("name")
+            firsts = [
+                (c.get("name") or "").strip().split()[0]
+                for c in coaches_out
+                if isinstance(c, dict) and (c.get("name") or "").strip()
+            ]
+            if config.get("name"):
+                shared_name = config["name"]
+            elif len(firsts) <= 2:
+                shared_name = " & ".join(firsts)
+            else:
+                shared_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+
+            community = coaching_community.ensure_default_community(
+                owner_id, coach_name=owner_name, access_source="duo"
+            )
+            if community:
+                community_id = str(community["id"])
+                accepted_ids: List[str] = []
+                for entry in coaches_out:
+                    cid = entry.get("coachId")
+                    if not cid or cid == owner_id:
+                        continue
+                    st = (entry.get("status") or "pending").lower()
+                    if st == "accepted":
+                        accepted_ids.append(cid)
+                    elif st in ("pending", "declined"):
+                        coaching_community.deactivate_coach_member(
+                            community_id, cid
+                        )
+                if accepted_ids:
+                    coaching_community.ensure_shared_duo_community(
+                        owner_id,
+                        accepted_ids,
+                        name=shared_name,
+                        owner_name=owner_name,
+                    )
         except Exception:  # noqa: BLE001 — community setup must not break the save
             _LOG.exception("shared duo community setup failed for coach=%s", coach["id"])
 

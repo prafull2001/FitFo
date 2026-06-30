@@ -244,13 +244,22 @@ def _read_storefront_duo(supa, coach_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _coach_status(entry: Optional[Mapping[str, Any]]) -> str:
-    """Invite status for a duo coach entry. Entries without a status (the owner,
-    manually-typed partners, and legacy snapshots created before invites) are
-    treated as ``accepted`` so existing communities keep working."""
+    """Invite status for a duo coach entry.
+
+    • Explicit ``pending`` / ``accepted`` / ``declined`` wins.
+    • Manually-typed partners (no ``coachId``) count as accepted.
+    • Linked partners (have ``coachId``) with no status are ``pending`` — they
+      must accept before appearing on the page. (Legacy rows without status behave
+      as pending until the owner re-saves or the partner accepts.)
+    """
     if not isinstance(entry, dict):
         return "accepted"
     s = (entry.get("status") or "").strip().lower()
-    return s or "accepted"
+    if s:
+        return s
+    if not entry.get("coachId"):
+        return "accepted"
+    return "pending"
 
 
 def _visible_duo(
@@ -283,13 +292,16 @@ def _is_enabled_duo(raw: Optional[Mapping[str, Any]]) -> bool:
     return isinstance(coaches, list) and len(coaches) >= min_needed
 
 
-def _community_name_from_duo(duo: Optional[Mapping[str, Any]]) -> Optional[str]:
+def _community_name_from_duo(
+    duo: Optional[Mapping[str, Any]], owner_id: Optional[str] = None
+) -> Optional[str]:
     """Human-readable community label from a storefront duo snapshot."""
-    if not _is_enabled_duo(duo):
+    visible = _visible_duo(duo, owner_id) if owner_id else duo
+    if not isinstance(visible, dict):
         return None
-    if duo.get("name"):
-        return str(duo["name"]).strip()
-    coaches = duo.get("coaches") or []
+    if visible.get("name"):
+        return str(visible["name"]).strip()
+    coaches = visible.get("coaches") or []
     firsts = [
         (c.get("name") or "").strip().split()[0]
         for c in coaches
@@ -394,7 +406,11 @@ def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
         return None
     for row in rows:
         duo = row.get("storefront_duo")
-        if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
+        owner_id = row.get("id")
+        # Community is live for partners only once an accepted co-host exists.
+        if not _is_enabled_duo(_visible_duo(duo, owner_id)) or (
+            (duo.get("layout") or "equal") != "equal"
+        ):
             continue
         coaches = duo.get("coaches") or []
         # Only an *accepted* partner is a co-coach; pending/declined invites are
@@ -406,18 +422,21 @@ def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
             for c in coaches
         ):
             continue
-        firsts = [
-            (c.get("name") or "").strip().split()[0]
-            for c in coaches
-            if isinstance(c, dict) and (c.get("name") or "").strip()
-        ]
-        if duo.get("name"):
-            community_name = duo["name"]
-        elif len(firsts) <= 2:
-            community_name = " & ".join(firsts)
-        else:
-            community_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
+        community_name = _community_name_from_duo(duo, owner_id)
+        if not community_name:
+            firsts = [
+                (c.get("name") or "").strip().split()[0]
+                for c in coaches
+                if isinstance(c, dict) and (c.get("name") or "").strip()
+            ]
+            if duo.get("name"):
+                community_name = duo["name"]
+            elif len(firsts) <= 2:
+                community_name = " & ".join(firsts)
+            else:
+                community_name = f"{', '.join(firsts[:-1])} & {firsts[-1]}"
         return {
+            "owner_id": owner_id,
             "owner_handle": row.get("handle"),
             "owner_name": row.get("brand_name") or row.get("name"),
             "community_name": community_name,
@@ -458,12 +477,15 @@ def pending_invites_for(coach_id: str) -> List[Dict[str, Any]]:
         )
         if entry is None or _coach_status(entry) != "pending":
             continue
+        owner_id = row.get("id")
         out.append(
             {
-                "owner_id": row.get("id"),
+                "owner_id": owner_id,
                 "owner_handle": row.get("handle"),
                 "owner_name": row.get("brand_name") or row.get("name"),
-                "community_name": _community_name_from_duo(duo),
+                "community_name": _community_name_from_duo(duo, owner_id)
+                or row.get("brand_name")
+                or row.get("name"),
                 "layout": duo.get("layout") or "equal",
             }
         )

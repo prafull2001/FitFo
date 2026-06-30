@@ -168,7 +168,10 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
         tagline: tagline.trim() || null,
         coaches,
       };
-      await saveMyStorefrontDuo(config);
+      const savedDuo = await saveMyStorefrontDuo(config);
+      setPartners(
+        (savedDuo.coaches ?? []).filter((c) => c.coachId && c.coachId !== coach.id),
+      );
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save.");
@@ -178,11 +181,21 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
   };
 
   const ownerFirst = (coach.brand_name || coach.name || "Coach").split(/\s+/)[0];
-  const names = [ownerFirst, ...partners.map((p) => p.name.split(/\s+/)[0])];
+  const acceptedPartners = partners.filter(
+    (p) => p.status === "accepted" || (!p.coachId && !p.status),
+  );
+  const pendingPartners = partners.filter((p) => p.status === "pending" || (!p.status && p.coachId));
+  const previewNames = [
+    ownerFirst,
+    ...acceptedPartners.map((p) => p.name.split(/\s+/)[0]),
+  ];
   const previewName =
-    names.length <= 2
-      ? names.join(" & ")
-      : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+    previewNames.length <= 2
+      ? previewNames.join(" & ")
+      : `${previewNames.slice(0, -1).join(", ")} & ${previewNames[previewNames.length - 1]}`;
+
+  const hasPendingInvites = invites.length > 0;
+  const showPartnerOf = Boolean(partnerOfName) && !hasPendingInvites;
 
   const invitesBlock =
     invites.length > 0 ? (
@@ -234,8 +247,8 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       </section>
     ) : null;
 
-  // Read-only state when this coach is a partner in someone else's community.
-  if (partnerOfName) {
+  // Pending invite → Accept/Decline. Accepted co-coach → read-only card.
+  if (showPartnerOf) {
     return (
       <div className="space-y-4">
         {invitesBlock}
@@ -253,6 +266,10 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
     );
   }
 
+  if (hasPendingInvites) {
+    return <div className="space-y-4">{invitesBlock}</div>;
+  }
+
   return (
     <div className="space-y-4">
       {invitesBlock}
@@ -265,7 +282,11 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
           </h2>
           <p className="mt-0.5 text-sm text-text-muted">
             {enabled
-              ? `Your page runs as a community: ${previewName}. Coaches you add are invited and appear once they accept.`
+              ? pendingPartners.length > 0
+                ? `Community page saved. Waiting for ${pendingPartners.length} coach${pendingPartners.length === 1 ? "" : "es"} to accept before "${previewName}" goes live.`
+                : acceptedPartners.length > 0
+                  ? `Your page runs as a community: ${previewName}.`
+                  : "Pick a coach and save — they'll get an invite to join your community page."
               : "Run a joint community with another coach — shown together on one plan, with a shared community and pooled leads."}
           </p>
         </div>

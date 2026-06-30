@@ -324,6 +324,7 @@ export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
  * dashboard can show it read-only — the owner manages the page.
  */
 export interface CommunityMembership {
+  owner_id?: string | null;
   owner_handle?: string | null;
   owner_name?: string | null;
   community_name?: string | null;

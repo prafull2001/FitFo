@@ -204,6 +204,7 @@ export default async function CoachStorefrontPage({
           socialLinks={profile.social_links || {}}
           bestFor={bestFor}
           primaryResult={profile.primary_result}
+          coachingDuo={coachingDuo}
         />
       </>
     );

@@ -116,12 +116,14 @@ export function normalizeStoredDuo(
   raw: CoachingDuo | null | undefined,
 ): CoachingDuo | null {
   if (!raw || raw.enabled === false) return null;
-  // Only show the owner + partners who accepted their invite. Entries with no
-  // status (owner, manually-typed partners, legacy snapshots) are treated as
-  // accepted; "pending"/"declined" invitees stay hidden until they accept.
+  // Only show the owner + partners who accepted. Linked partners without a
+  // status (legacy) or with pending/declined stay hidden on the public page.
   const coaches = Array.isArray(raw.coaches)
     ? raw.coaches.filter(
-        (c) => c && c.name && (!c.status || c.status === "accepted"),
+        (c) =>
+          c &&
+          c.name &&
+          (!c.coachId || c.status === "accepted"),
       )
     : [];
   // "lead" shows this coach as the main photo + partner accents (1 partner is a

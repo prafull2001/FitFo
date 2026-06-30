@@ -154,6 +154,28 @@ def add_member(
         return None
 
 
+def deactivate_coach_member(community_id: str, coach_id: str) -> None:
+    """Remove a coach from a shared community (e.g. pending/declined invite)."""
+    if not coach_id:
+        return
+    try:
+        supa = get_coaching_supabase()
+        (
+            supa.table("coaching_community_members")
+            .update({"status": "removed"})
+            .eq("community_id", community_id)
+            .eq("coach_id", coach_id)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "deactivate coach member race community=%s coach=%s: %s",
+            community_id,
+            coach_id,
+            exc,
+        )
+
+
 def ensure_default_community(
     coach_id: str,
     *,

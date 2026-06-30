@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
+import { communityNameFor, type CoachingDuo } from "./coachingDuos";
 
 const STEPS = [
   "Check out securely.",
@@ -51,11 +52,13 @@ function buildBenefits({
   specialties,
   bestFor,
   primaryResult,
+  isDuo = false,
 }: {
   firstName: string;
   specialties: string[];
   bestFor: string[];
   primaryResult?: string;
+  isDuo?: boolean;
 }): string[] {
   const spec = specialties[0];
   const goalVerb = primaryResult ? PRIMARY_RESULT_VERB[primaryResult] : undefined;
@@ -79,10 +82,24 @@ function buildBenefits({
 
   return [
     programming,
-    `Weekly check-ins with ${firstName}`,
-    `Message ${firstName} directly anytime`,
-    fit,
+    isDuo ? "Weekly check-ins with your coaches" : `Weekly check-ins with ${firstName}`,
+    isDuo ? "Message your coaches directly anytime" : `Message ${firstName} directly anytime`,
+    isDuo ? "Two coaches in your corner" : fit,
   ];
+}
+
+function toCommunityVoice(motto?: string): string | undefined {
+  if (!motto) return motto;
+  return motto
+    .replace(/\bI'm\b/gi, "We're")
+    .replace(/\bI'll\b/gi, "We'll")
+    .replace(/\bI've\b/gi, "We've")
+    .replace(/\bI'd\b/gi, "We'd")
+    .replace(/\bI\b/g, "We")
+    .replace(/\bMy\b/g, "Our")
+    .replace(/\bmy\b/g, "our")
+    .replace(/\bme\b/g, "us")
+    .replace(/\bmine\b/g, "ours");
 }
 
 export function StorefrontLanding({
@@ -101,6 +118,7 @@ export function StorefrontLanding({
   socialLinks = {},
   bestFor = [],
   primaryResult,
+  coachingDuo = null,
 }: {
   handle: string;
   coachId?: string | null;
@@ -117,37 +135,59 @@ export function StorefrontLanding({
   socialLinks?: SocialLinks;
   bestFor?: string[];
   primaryResult?: string;
+  coachingDuo?: CoachingDuo | null;
 }) {
+  const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
+  const duoLayout = coachingDuo?.layout ?? "equal";
+  const duoPhotos = isDuo
+    ? coachingDuo!.coaches.map((c) => ({ name: c.name, photoUrl: c.photoUrl }))
+    : undefined;
+  const communityName =
+    isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
+  const heroName = communityName ?? brandName;
+  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
+  const headlineName = communityName ?? firstName;
   const price = formatMoney(priceCents, currency);
-  const benefits = buildBenefits({ firstName, specialties, bestFor, primaryResult });
+  const benefits = buildBenefits({
+    firstName,
+    specialties,
+    bestFor,
+    primaryResult,
+    isDuo,
+  });
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(7rem+env(safe-area-inset-bottom))] lg:h-screen lg:flex-row lg:overflow-hidden lg:pb-0">
       <CoachBrandPanel
-        brandName={brandName}
-        displayName={displayName}
-        motto={motto}
+        brandName={heroName}
+        displayName={communityName ? undefined : displayName}
+        motto={heroMotto}
         bio={bio}
         specialties={specialties}
         certification={certification}
         profilePhotoUrl={profilePhotoUrl}
         socialLinks={socialLinks}
+        duoPhotos={duoPhotos}
+        duoLayout={duoLayout}
       />
 
       <CoachRightPanel fitViewport>
         <div className="fo-presale-rise">
           <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-            Online coaching
+            {isDuo ? "Coaching community" : "Online coaching"}
           </p>
           <h2
             className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Train with {firstName}.
+            {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
           </h2>
           <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-            Custom programming and direct coaching, inside the FitFo app.
+            {isDuo
+              ? coachingDuo?.tagline ||
+                "Custom programming and direct coaching from both coaches, inside the FitFo app."
+              : "Custom programming and direct coaching, inside the FitFo app."}
           </p>
 
           <div className="mt-7 flex items-baseline gap-2">
@@ -202,7 +242,7 @@ export function StorefrontLanding({
       <CoachingStickyBuy
         handle={handle}
         coachId={coachId}
-        brandName={brandName}
+        brandName={heroName}
         priceCents={priceCents}
         currency={currency}
         checkoutEnabled={checkoutEnabled}
