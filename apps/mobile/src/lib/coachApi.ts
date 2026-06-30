@@ -470,3 +470,36 @@ export async function sendClientMessage(
   );
   return res.message;
 }
+
+// ─── Coach chat (Whop embedded) ─────────────────────────────────────────────
+
+export interface CoachChatConfig {
+  enabled: boolean;
+  can_create_rooms: boolean;
+}
+
+export interface CoachChatRoom {
+  id: string;
+  coach_id: string;
+  client_id: string | null;
+  name: string;
+  room_type: "group" | "community" | "announcement" | "general" | "ask" | "private";
+  whop_channel_type: "channel" | "dm" | "support";
+  whop_experience_id: string | null;
+  whop_channel_id: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function fetchCoachChatConfig(token: string): Promise<CoachChatConfig> {
+  return coachRequest<CoachChatConfig>("/me/chat/config", { token });
+}
+
+export function fetchCoachChatToken(token: string): Promise<{ token: string }> {
+  return coachRequest<{ token: string }>("/me/chat/token", { method: "POST", token });
+}
+
+export function listCoachChatRooms(token: string): Promise<{ rooms: CoachChatRoom[] }> {
+  return coachRequest<{ rooms: CoachChatRoom[] }>("/me/chat/rooms", { token });
+}

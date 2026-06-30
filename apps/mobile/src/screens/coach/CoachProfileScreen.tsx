@@ -13,7 +13,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
@@ -41,7 +40,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const tabBarScrollPad = useTabBarScrollPadding();
+  const footerBottomPad = Math.max(insets.bottom, 8) + 56;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +104,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+          contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -146,7 +145,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
       )}
 
       {!loading ? (
-        <View style={[styles.footer, { marginBottom: tabBarScrollPad }]}>
+        <View style={[styles.footer, { marginBottom: footerBottomPad }]}>
           <Pressable
             disabled={saving}
             onPress={save}
@@ -269,7 +268,7 @@ function createStyles(theme: Theme) {
     title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
     signOut: { padding: 4 },
     centered: { alignItems: "center", flex: 1, justifyContent: "center" },
-    scroll: { gap: 18, paddingHorizontal: 16, paddingTop: 18 },
+    scroll: { gap: 18, paddingBottom: 12, paddingHorizontal: 16, paddingTop: 18 },
     section: { gap: 8 },
     sectionLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 11, letterSpacing: 1 },
     sectionBody: {

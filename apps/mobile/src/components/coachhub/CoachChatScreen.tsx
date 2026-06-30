@@ -12,6 +12,11 @@ import {
   openCommunityRoom,
   openDirectRoom,
 } from "../../lib/api";
+import {
+  WHOP_CHAT_BASE_URL,
+  buildWhopEmbeddedChatHtml,
+  emptyCopyForMemberChat,
+} from "../../lib/whopEmbeddedChatHtml";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
@@ -38,95 +43,6 @@ interface CoachChatScreenProps {
   kind: ChatKind;
   themeMode: ThemeMode;
   onBack: () => void;
-}
-
-const WHOP_SCRIPT_URL = "https://apollo.elements.whop.com/release/elements.js";
-const WHOP_BASE_URL = "https://fitfo.app";
-
-/** Whop expects `token` to be an async getter (refreshed by the SDK), not a static string. */
-function buildChatHtml(channelId: string, appearance: "light" | "dark"): string {
-  const bg = appearance === "dark" ? "#080808" : "#ffffff";
-  const chatStyle = appearance === "dark" ? "discord" : "imessage";
-  const safeChannel = JSON.stringify(channelId);
-  return `<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="color-scheme" content="${appearance === "dark" ? "dark" : "light"}" />
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        height: 100%;
-        background: ${bg};
-        color-scheme: ${appearance};
-        overflow: hidden;
-      }
-      #chat { position: absolute; inset: 0; height: 100%; width: 100%; }
-    </style>
-    <script src="${WHOP_SCRIPT_URL}"></script>
-  </head>
-  <body>
-    <div id="chat"></div>
-    <script>
-      var pendingTokens = {};
-
-      window.__resolveWhopToken = function(requestId, token, error) {
-        var pending = pendingTokens[requestId];
-        if (!pending) return;
-        delete pendingTokens[requestId];
-        if (error) pending.reject(new Error(error));
-        else pending.resolve(token);
-      };
-
-      function post(type, payload) {
-        if (window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, payload: payload }));
-        }
-      }
-
-      function fetchWhopToken() {
-        return new Promise(function(resolve, reject) {
-          var requestId = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
-          pendingTokens[requestId] = { resolve: resolve, reject: reject };
-          post("needToken", requestId);
-          setTimeout(function() {
-            if (!pendingTokens[requestId]) return;
-            delete pendingTokens[requestId];
-            reject(new Error("Token request timed out"));
-          }, 20000);
-        });
-      }
-
-      function start() {
-        try {
-          var whopElements = new window.WhopElements();
-          var session = whopElements.createChatSession({ token: fetchWhopToken });
-          var el = session.createElement("chat-element", {
-            channelId: ${safeChannel},
-            style: "${chatStyle}",
-            onReady: function () { post("ready"); },
-            onEvent: function (event) {
-              if (event && event.type === "error") {
-                post("error", String(event.message || event.detail || "Chat error"));
-              }
-            },
-          });
-          el.mount("#chat");
-        } catch (e) {
-          post("error", String(e));
-        }
-      }
-
-      (function waitForSdk(attempts) {
-        if (window.WhopElements) { start(); return; }
-        if (attempts > 100) { post("error", "WhopElements failed to load"); return; }
-        setTimeout(function () { waitForSdk(attempts + 1); }, 100);
-      })(0);
-    </script>
-  </body>
-</html>`;
 }
 
 export function CoachChatScreen({
@@ -223,8 +139,15 @@ export function CoachChatScreen({
   );
 
   const html = useMemo(
-    () => (channelId ? buildChatHtml(channelId, chatAppearance) : null),
-    [channelId, chatAppearance],
+    () =>
+      channelId
+        ? buildWhopEmbeddedChatHtml({
+            channelId,
+            appearance: chatAppearance,
+            empty: emptyCopyForMemberChat(kind, coachName),
+          })
+        : null,
+    [channelId, chatAppearance, kind, coachName],
   );
 
   return (
@@ -247,7 +170,7 @@ export function CoachChatScreen({
             key={`${channelId}-${nonce}`}
             ref={webViewRef}
             originWhitelist={["*"]}
-            source={{ html, baseUrl: WHOP_BASE_URL }}
+            source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
             javaScriptEnabled
             domStorageEnabled
             sharedCookiesEnabled

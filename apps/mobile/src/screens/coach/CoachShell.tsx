@@ -11,7 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 
 import { getTheme, type ThemeMode } from "../../theme";
-import { clearCoachSession, type CoachSession, type CohortClient } from "../../lib/coachApi";
+import { clearCoachSession, type CoachChatRoom, type CoachSession, type CohortClient } from "../../lib/coachApi";
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
 import { CoachClientScreen } from "../CoachClientScreen";
 import { CoachChatScreen } from "./CoachChatScreen";
@@ -19,6 +19,7 @@ import { CoachProgramsScreen } from "./CoachProgramsScreen";
 import { CoachCallsScreen } from "./CoachCallsScreen";
 import { CoachInboxScreen } from "./CoachInboxScreen";
 import { CoachProfileScreen } from "./CoachProfileScreen";
+import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
 type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
 
@@ -63,13 +64,24 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   const [tab, setTab] = useState<CoachTab>("home");
   const [client, setClient] = useState<CohortClient | null>(null);
-  // The Inbox opens a full-screen 1:1 thread; the roster opens the deep dive.
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
+  const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
 
   const handleSignOut = () => {
     void clearCoachSession();
     onSignOut();
   };
+
+  if (chatRoom) {
+    return (
+      <CoachRoomChatScreen
+        session={session}
+        room={chatRoom}
+        onBack={() => setChatRoom(null)}
+        themeMode={themeMode}
+      />
+    );
+  }
 
   if (chatClient) {
     return (
@@ -108,7 +120,12 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         ) : tab === "calls" ? (
           <CoachCallsScreen session={session} themeMode={themeMode} />
         ) : tab === "inbox" ? (
-          <CoachInboxScreen session={session} onOpenClient={setChatClient} themeMode={themeMode} />
+          <CoachInboxScreen
+            session={session}
+            onOpenClient={setChatClient}
+            onOpenRoom={setChatRoom}
+            themeMode={themeMode}
+          />
         ) : (
           <CoachProfileScreen session={session} onSignOut={handleSignOut} themeMode={themeMode} />
         )}

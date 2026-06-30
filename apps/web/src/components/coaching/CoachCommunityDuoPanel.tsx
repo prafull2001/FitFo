@@ -73,7 +73,13 @@ function CommunityToggle({
  * on one plan. An "equal" community also pools presale leads and (server-side)
  * spins up a single shared in-app community for everyone in it.
  */
-export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
+export function CoachCommunityDuoPanel({
+  coach,
+  embedded = false,
+}: {
+  coach: DuoPanelCoach;
+  embedded?: boolean;
+}) {
   const [roster, setRoster] = useState<PublicCoachListItem[]>([]);
   const [enabled, setEnabled] = useState(false);
   const [layout, setLayout] = useState<"equal" | "lead">("equal");
@@ -267,6 +273,133 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       ? previewNames.join(" & ")
       : `${previewNames.slice(0, -1).join(", ")} & ${previewNames[previewNames.length - 1]}`;
 
+  const sectionCls = embedded
+    ? "rounded-xl border border-border-soft bg-surface p-5"
+    : "rounded-2xl border border-border-soft bg-surface p-6";
+
+  const coachPicker = (
+    <div>
+      <p className="text-xs font-medium text-text-secondary">
+        {partners.length ? "Add a co-coach" : "Pick a co-coach"}
+      </p>
+      <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3">
+        <Search size={14} className="text-text-muted" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search coaches…"
+          className="w-full bg-transparent py-2.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+        />
+      </div>
+
+      {loading ? (
+        <p className="mt-3 text-sm text-text-muted">Loading coaches…</p>
+      ) : filtered.length === 0 ? (
+        <p className="mt-3 text-sm text-text-muted">
+          {partners.length ? "No more coaches to add." : "No other coaches found."}
+        </p>
+      ) : (
+        <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+          {filtered.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => togglePartner(c)}
+              className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5 text-left transition hover:border-border"
+            >
+              <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
+                {c.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={c.avatar_url}
+                    alt={c.brand_name || c.name || ""}
+                    className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
+                    {(c.brand_name || c.name || "?").charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-text-primary">
+                  {c.brand_name || c.name}
+                </span>
+                <span className="block truncate text-xs text-text-muted">
+                  {c.handle ? `@${c.handle}` : c.specialty || ""}
+                </span>
+              </span>
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border-soft text-text-muted">
+                <UserPlus size={13} />
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const partnersList =
+    partners.length > 0 ? (
+      <div>
+        <p className="text-xs font-medium text-text-secondary">
+          In this community · {partners.length}
+        </p>
+        <div className="mt-2 space-y-1.5">
+          {partners.map((p) => {
+            const r = p.coachId ? rosterById.get(p.coachId) : undefined;
+            const avatar = r?.avatar_url || p.photoUrl;
+            const handle = r?.handle || p.handle;
+            return (
+              <div
+                key={p.coachId || p.name}
+                className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5"
+              >
+                <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
+                  {avatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatar}
+                      alt={p.name}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
+                      {p.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-text-primary">
+                    {p.name}
+                  </span>
+                  {handle ? (
+                    <span className="block truncate text-xs text-text-muted">
+                      @{handle.replace(/^@/, "")}
+                    </span>
+                  ) : null}
+                </span>
+                <PartnerStatusBadge status={p.status} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaved(false);
+                    setPartners((prev) => prev.filter((x) => x.coachId !== p.coachId));
+                  }}
+                  aria-label={`Remove ${p.name}`}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-white/5 hover:text-text-primary"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
+
   const hasPendingInvites = invites.length > 0;
   const partnerOfName =
     partnerOf?.owner_name || partnerOf?.owner_handle || null;
@@ -384,12 +517,12 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
   }
 
   return (
-    <div className="space-y-4">
-      {invitesBlock}
-      <section className="rounded-2xl border border-border-soft bg-surface p-6">
+    <div className={embedded ? "" : "space-y-4"}>
+      {!embedded ? invitesBlock : null}
+      <section className={sectionCls}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
+          <h2 className={`flex items-center gap-2 font-bold text-text-primary ${embedded ? "text-sm" : "text-lg"}`}>
             <Users size={17} className="text-primary" />
             Community / 2-on-1 page
           </h2>
@@ -471,129 +604,8 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
             />
           </label>
 
-          {partners.length > 0 ? (
-            <div>
-              <p className="text-xs font-medium text-text-secondary">
-                In this community · {partners.length}
-              </p>
-              <div className="mt-2 space-y-1.5">
-                {partners.map((p) => {
-                  const r = p.coachId ? rosterById.get(p.coachId) : undefined;
-                  const avatar = r?.avatar_url || p.photoUrl;
-                  const handle = r?.handle || p.handle;
-                  return (
-                    <div
-                      key={p.coachId || p.name}
-                      className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5"
-                    >
-                      <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
-                        {avatar ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={avatar}
-                            alt={p.name}
-                            className="h-full w-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
-                            {p.name.charAt(0).toUpperCase()}
-                          </span>
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-text-primary">
-                          {p.name}
-                        </span>
-                        {handle ? (
-                          <span className="block truncate text-xs text-text-muted">
-                            @{handle.replace(/^@/, "")}
-                          </span>
-                        ) : null}
-                      </span>
-                      <PartnerStatusBadge status={p.status} />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSaved(false);
-                          setPartners((prev) =>
-                            prev.filter((x) => x.coachId !== p.coachId),
-                          );
-                        }}
-                        aria-label={`Remove ${p.name}`}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-muted transition hover:bg-white/5 hover:text-text-primary"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          <div>
-            <p className="text-xs font-medium text-text-secondary">
-              {partners.length ? "Add more coaches" : "Coaches in this community"}
-            </p>
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3">
-              <Search size={14} className="text-text-muted" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search coaches…"
-                className="w-full bg-transparent py-2.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
-              />
-            </div>
-
-            {loading ? (
-              <p className="mt-3 text-sm text-text-muted">Loading coaches…</p>
-            ) : filtered.length === 0 ? (
-              <p className="mt-3 text-sm text-text-muted">
-                {partners.length ? "No more coaches to add." : "No other coaches found."}
-              </p>
-            ) : (
-              <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                {filtered.map((c) => {
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => togglePartner(c)}
-                      className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-surface-muted p-2.5 text-left transition hover:border-border"
-                    >
-                      <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface ring-1 ring-border-soft">
-                        {c.avatar_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={c.avatar_url}
-                            alt={c.brand_name || c.name || ""}
-                            className="h-full w-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center text-sm font-bold text-text-muted">
-                            {(c.brand_name || c.name || "?").charAt(0).toUpperCase()}
-                          </span>
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-text-primary">
-                          {c.brand_name || c.name}
-                        </span>
-                        <span className="block truncate text-xs text-text-muted">
-                          {c.handle ? `@${c.handle}` : c.specialty || ""}
-                        </span>
-                      </span>
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border-soft text-text-muted">
-                        <UserPlus size={13} />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          {coachPicker}
+          {partnersList}
 
           {!canSave ? (
             <p className="text-xs text-amber-400">Pick at least one other coach.</p>

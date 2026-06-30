@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,32 +8,84 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { ComponentProps } from "react";
 
 import { Text } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
-import { CoachApiError, getCohort, type CohortClient, type CoachSession } from "../../lib/coachApi";
+import {
+  CoachApiError,
+  fetchCoachChatConfig,
+  getCohort,
+  listCoachChatRooms,
+  type CoachChatRoom,
+  type CohortClient,
+  type CoachSession,
+} from "../../lib/coachApi";
 
 type Theme = ReturnType<typeof getTheme>;
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
+const ROOM_TYPE_ORDER: Record<CoachChatRoom["room_type"], number> = {
+  announcement: 0,
+  general: 1,
+  ask: 2,
+  community: 3,
+  private: 4,
+  group: 5,
+};
+
+function sortRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
+  return [...rooms].sort((a, b) => {
+    const orderDiff = (ROOM_TYPE_ORDER[a.room_type] ?? 99) - (ROOM_TYPE_ORDER[b.room_type] ?? 99);
+    if (orderDiff !== 0) return orderDiff;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function roomIcon(roomType: CoachChatRoom["room_type"]): IoniconName {
+  if (roomType === "announcement") return "megaphone-outline";
+  if (roomType === "ask") return "help-circle-outline";
+  if (roomType === "private") return "person-outline";
+  if (roomType === "community") return "people-outline";
+  return "chatbubbles-outline";
+}
+
+function roomSubtitle(room: CoachChatRoom): string {
+  if (room.room_type === "announcement") return "Broadcast to your community";
+  if (room.room_type === "ask") return "Member questions";
+  if (room.room_type === "general") return "General chat";
+  if (room.room_type === "community") return "Community channel";
+  if (room.room_type === "private") return "Direct message";
+  return "Group chat";
+}
 
 interface CoachInboxScreenProps {
   session: CoachSession;
   onOpenClient: (client: CohortClient) => void;
+  onOpenRoom: (room: CoachChatRoom) => void;
   themeMode?: ThemeMode;
 }
 
 /**
- * Inbox — coach message triage. Surfaces every client with their latest
- * message preview and unread count (from `/coaching/me-cohort`), unread first.
- * Tapping a thread opens the client where the conversation lives.
+ * Inbox — community channels, shared chat rooms, and 1:1 client threads.
+ * Mirrors the web coach Messages panel: rooms from `/me/chat/rooms` plus
+ * private DMs from the cohort roster.
  */
-export function CoachInboxScreen({ session, onOpenClient, themeMode = "dark" }: CoachInboxScreenProps) {
+export function CoachInboxScreen({
+  session,
+  onOpenClient,
+  onOpenRoom,
+  themeMode = "dark",
+}: CoachInboxScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
 
   const [clients, setClients] = useState<CohortClient[]>([]);
+  const [rooms, setRooms] = useState<CoachChatRoom[]>([]);
+  const [chatEnabled, setChatEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +96,19 @@ export function CoachInboxScreen({ session, onOpenClient, themeMode = "dark" }: 
       else setLoading(true);
       setError(null);
       try {
-        const data = await getCohort(session.token);
-        setClients(data.clients ?? []);
+        const [cohort, chatConfig, chatRooms] = await Promise.all([
+          getCohort(session.token),
+          fetchCoachChatConfig(session.token).catch(() => ({ enabled: false, can_create_rooms: false })),
+          listCoachChatRooms(session.token).catch(() => ({ rooms: [] as CoachChatRoom[] })),
+        ]);
+        setClients(cohort.clients ?? []);
+        setChatEnabled(chatConfig.enabled);
+        const shared = (chatRooms.rooms ?? []).filter(
+          (r) => r.room_type !== "private" && !r.archived_at && r.whop_channel_id,
+        );
+        setRooms(sortRooms(shared));
       } catch (err) {
-        setError(err instanceof CoachApiError ? err.message : "Couldn’t load messages.");
+        setError(err instanceof CoachApiError ? err.message : "Couldn't load messages.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -61,9 +121,8 @@ export function CoachInboxScreen({ session, onOpenClient, themeMode = "dark" }: 
     void load("initial");
   }, [load]);
 
-  const threads = useMemo(() => {
+  const privateClients = useMemo(() => {
     return [...clients].sort((a, b) => {
-      // Unread first, then by most recent pending message.
       if ((b.unread_message_count > 0 ? 1 : 0) !== (a.unread_message_count > 0 ? 1 : 0)) {
         return b.unread_message_count - a.unread_message_count;
       }
@@ -77,6 +136,8 @@ export function CoachInboxScreen({ session, onOpenClient, themeMode = "dark" }: 
     () => clients.reduce((sum, c) => sum + (c.unread_message_count || 0), 0),
     [clients],
   );
+
+  const hasThreads = rooms.length > 0 || privateClients.length > 0;
 
   return (
     <View style={styles.container}>
@@ -105,42 +166,83 @@ export function CoachInboxScreen({ session, onOpenClient, themeMode = "dark" }: 
           <View style={styles.centered}>
             <Text style={styles.errorText}>{error}</Text>
           </View>
-        ) : threads.length === 0 ? (
+        ) : !hasThreads ? (
           <View style={styles.centered}>
-            <Text style={styles.emptyText}>No conversations yet.</Text>
+            <Text style={styles.emptyText}>
+              {chatEnabled
+                ? "No conversations yet."
+                : "No conversations yet. Messaging will appear here once chat is enabled."}
+            </Text>
           </View>
         ) : (
-          threads.map((c) => {
-            const name = c.preferred_name || c.name || "Client";
-            const preview = c.pending_message_preview || "No messages yet";
-            const unread = c.unread_message_count > 0;
-            return (
-              <Pressable
-                key={c.id}
-                onPress={() => onOpenClient(c)}
-                style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-              >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{name.trim().charAt(0).toUpperCase() || "?"}</Text>
-                </View>
-                <View style={styles.rowBody}>
-                  <Text numberOfLines={1} style={[styles.rowName, unread ? styles.rowNameUnread : null]}>
-                    {name}
-                  </Text>
-                  <Text numberOfLines={1} style={[styles.preview, unread ? styles.previewUnread : null]}>
-                    {preview}
-                  </Text>
-                </View>
-                {unread ? (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{c.unread_message_count}</Text>
-                  </View>
-                ) : (
-                  <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-                )}
-              </Pressable>
-            );
-          })
+          <>
+            {rooms.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  COMMUNITY
+                </Text>
+                {rooms.map((room) => (
+                  <Pressable
+                    key={room.id}
+                    onPress={() => onOpenRoom(room)}
+                    style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+                  >
+                    <View style={styles.iconWrap}>
+                      <Ionicons color={theme.colors.primary} name={roomIcon(room.room_type)} size={18} />
+                    </View>
+                    <View style={styles.rowBody}>
+                      <Text numberOfLines={1} style={styles.rowName}>
+                        {room.name}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.preview}>
+                        {roomSubtitle(room)}
+                      </Text>
+                    </View>
+                    <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {privateClients.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  DIRECT MESSAGES
+                </Text>
+                {privateClients.map((c) => {
+                  const name = c.preferred_name || c.name || "Client";
+                  const preview = c.pending_message_preview || "No messages yet";
+                  const unread = c.unread_message_count > 0;
+                  return (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => onOpenClient(c)}
+                      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+                    >
+                      <View style={styles.avatar}>
+                        <Text style={styles.avatarText}>{name.trim().charAt(0).toUpperCase() || "?"}</Text>
+                      </View>
+                      <View style={styles.rowBody}>
+                        <Text numberOfLines={1} style={[styles.rowName, unread ? styles.rowNameUnread : null]}>
+                          {name}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.preview, unread ? styles.previewUnread : null]}>
+                          {preview}
+                        </Text>
+                      </View>
+                      {unread ? (
+                        <View style={styles.badge}>
+                          <Text style={styles.badgeText}>{c.unread_message_count}</Text>
+                        </View>
+                      ) : (
+                        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </>
         )}
       </ScrollView>
     </View>
@@ -154,7 +256,15 @@ function createStyles(theme: Theme) {
     header: { gap: 4, paddingHorizontal: 22, paddingTop: 12 },
     title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
     titleCount: { color: colors.primary, fontFamily: F.display, fontSize: 22 },
-    scroll: { gap: 8, paddingHorizontal: 16, paddingTop: 16 },
+    scroll: { gap: 12, paddingHorizontal: 16, paddingTop: 16 },
+    section: { gap: 8 },
+    sectionLabel: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1,
+      paddingHorizontal: 4,
+    },
     centered: { alignItems: "center", paddingTop: 64 },
     row: {
       alignItems: "center",
@@ -168,6 +278,14 @@ function createStyles(theme: Theme) {
       paddingVertical: 12,
     },
     rowPressed: { opacity: 0.85 },
+    iconWrap: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 20,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
     avatar: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
@@ -192,7 +310,13 @@ function createStyles(theme: Theme) {
       paddingVertical: 2,
     },
     badgeText: { color: colors.background, fontFamily: F.bold, fontSize: 11 },
-    emptyText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 15 },
+    emptyText: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 15,
+      paddingHorizontal: 24,
+      textAlign: "center",
+    },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
   });
 }

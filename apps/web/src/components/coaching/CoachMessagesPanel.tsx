@@ -21,6 +21,7 @@ import {
   type CohortClient,
 } from "@/lib/coachingApi";
 import { ClientRosterPicker } from "./ClientRosterPicker";
+import { chatEmptyStateForRoom } from "@/lib/whopChatEmptyState";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -285,7 +286,10 @@ export function CoachMessagesPanel({
             <ChatSession token={getChatToken}>
               <ChatElement
                 key={activeRoom.whop_channel_id}
-                options={{ channelId: activeRoom.whop_channel_id }}
+                options={{
+                  channelId: activeRoom.whop_channel_id,
+                  emptyState: chatEmptyStateForRoom(activeRoom),
+                }}
                 style={{ height: "100%", width: "100%" }}
               />
             </ChatSession>

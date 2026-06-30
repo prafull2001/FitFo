@@ -29,7 +29,7 @@ import {
 
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
-import { CoachCommunityDuoPanel } from "./CoachCommunityDuoPanel";
+import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 
 import {
@@ -77,7 +77,7 @@ import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
-import { Field, TagInput, inputCls } from "./coachOnboardingUi";
+import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
 
@@ -539,34 +539,30 @@ export function CoachDashboard() {
             ) : view === "calls" ? (
               <CoachCallsPanel />
             ) : (
-              <div className="space-y-4">
-                <CoachSettingsPanel
-                  coach={overview.coach}
-                  creator={overview.creator}
-                  onSaved={(updated) =>
-                    setOverview((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            coach: {
-                              ...prev.coach,
-                              ...updated,
-                            } as CohortOverview["coach"],
-                          }
-                        : prev,
-                    )
-                  }
-                />
-                <CoachCommunityDuoPanel
-                  coach={{
-                    id: overview.coach.id as string,
-                    name: (overview.coach.name as string) ?? null,
-                    brand_name: (overview.coach.brand_name as string) ?? null,
-                    handle: (overview.coach.handle as string) ?? null,
-                    photo_url: (overview.coach.photo_url as string) ?? null,
-                  }}
-                />
-              </div>
+              <CoachSettingsPanel
+                coach={overview.coach}
+                creator={overview.creator}
+                onSaved={(updated) =>
+                  setOverview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          coach: {
+                            ...prev.coach,
+                            ...updated,
+                          } as CohortOverview["coach"],
+                        }
+                      : prev,
+                  )
+                }
+                communityCoach={{
+                  id: overview.coach.id as string,
+                  name: (overview.coach.name as string) ?? null,
+                  brand_name: (overview.coach.brand_name as string) ?? null,
+                  handle: (overview.coach.handle as string) ?? null,
+                  photo_url: (overview.coach.photo_url as string) ?? null,
+                }}
+              />
             )}
           </div>
         </main>
@@ -1998,21 +1994,13 @@ function CoachLiveControl() {
             />
           </label>
 
-          <div className="mt-4 rounded-xl border border-border-soft bg-surface-muted px-4 py-3">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={hdMode}
-                onChange={(e) => void applyVideoQuality(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-border-soft accent-primary"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-text-primary">HD Mode</span>
-                <span className="mt-0.5 block text-xs text-text-muted">
-                  720p at 30 fps for sharper video on member phones. Wi-Fi recommended.
-                </span>
-              </span>
-            </label>
+          <div className="mt-4">
+            <ToggleField
+              label="HD Mode"
+              hint="720p at 30 fps for sharper video on member phones. Wi-Fi recommended."
+              checked={hdMode}
+              onChange={(enabled) => void applyVideoQuality(enabled)}
+            />
           </div>
 
           {error ? (
@@ -2294,6 +2282,7 @@ type CoachSettingsPanelProps = {
   coach: CoachSettingsCoach;
   creator?: LinkedCreatorProfile | null;
   onSaved: (updated: CoachProfile) => void;
+  communityCoach?: DuoPanelCoach | null;
 };
 
 function applyCreatorFallbacks(
@@ -2324,6 +2313,7 @@ function CoachSettingsPanel({
   coach,
   creator = null,
   onSaved,
+  communityCoach = null,
 }: CoachSettingsPanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
   const [name, setName] = useState(fallbacks.name);
@@ -2508,7 +2498,13 @@ function CoachSettingsPanel({
             </section>
             {saved ? <p className="text-sm text-primary">Saved.</p> : null}
           </>
-        ) : (
+        ) : null}
+
+        {communityCoach ? (
+          <CoachCommunityDuoPanel coach={communityCoach} embedded />
+        ) : null}
+
+        {editing ? (
           <form onSubmit={submit} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -2680,7 +2676,7 @@ function CoachSettingsPanel({
               {saving ? "Saving..." : "Save changes"}
             </button>
           </form>
-        )}
+        ) : null}
       </div>
 
       {/* Live mobile preview */}
