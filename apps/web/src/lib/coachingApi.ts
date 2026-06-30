@@ -435,7 +435,27 @@ export type TwoOnOnePresaleStats = {
 
 /** Live signup count for the 2:1 presale (e.g. 145 / 200). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
-  return request<TwoOnOnePresaleStats>("/2on1-presale/stats");
+  // Browser calls same-origin proxy — avoids cross-origin failures on the presale page.
+  const url =
+    typeof window !== "undefined"
+      ? "/api/coaching/2on1-presale/stats"
+      : `${COACHING_API_BASE}/2on1-presale/stats`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new CoachingApiError(res.status, `HTTP ${res.status}`);
+  return res.json() as Promise<TwoOnOnePresaleStats>;
+}
+
+/** Server-side stats for SSR on the 2:1 presale page (returns null on failure). */
+export async function fetch2on1PresaleStatsServer(): Promise<TwoOnOnePresaleStats | null> {
+  try {
+    const res = await fetch(`${COACHING_API_BASE}/2on1-presale/stats`, {
+      next: { revalidate: 15 },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as TwoOnOnePresaleStats;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchCheckoutStatus(sessionId: string): Promise<{

@@ -124,9 +124,21 @@ function buildE164Phone(raw: string, country: Country): string {
   return `+${combined}`;
 }
 
-function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
-  if (!stats) return null;
-  const pct = Math.min(100, Math.round((stats.count / stats.max) * 100));
+function SpotsCounter({
+  stats,
+  loading = false,
+}: {
+  stats: TwoOnOnePresaleStats | null;
+  loading?: boolean;
+}) {
+  const max = stats?.max ?? 200;
+  const count = stats?.count;
+  const full = stats?.full ?? false;
+  const pct =
+    count !== undefined
+      ? Math.min(100, Math.round((count / max) * 100))
+      : 0;
+
   return (
     <div className="fo-2o1-rise w-full max-w-[280px]" style={{ animationDelay: "0.14s" }}>
       <div
@@ -137,16 +149,18 @@ function SpotsCounter({ stats }: { stats: TwoOnOnePresaleStats | null }) {
         }}
       >
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71717a]">
-          {stats.full ? "All spots claimed" : "Spots claimed"}
+          {full ? "All spots claimed" : "Spots claimed"}
         </p>
         <div className="mt-2 flex items-baseline justify-center gap-1">
           <span
-            className="text-[26px] font-bold tabular-nums tracking-[-0.02em] text-[#f5f5f4]"
+            className={`text-[26px] font-bold tabular-nums tracking-[-0.02em] text-[#f5f5f4] ${
+              loading && count === undefined ? "animate-pulse opacity-60" : ""
+            }`}
             style={{ fontFamily: DISPLAY_FONT }}
           >
-            {stats.count}
+            {count !== undefined ? count : "—"}
           </span>
-          <span className="text-[13px] font-medium text-[#52525b]">/ {stats.max}</span>
+          <span className="text-[13px] font-medium text-[#52525b]">/ {max}</span>
         </div>
         <div
           className="mt-3 h-[3px] w-full overflow-hidden rounded-full"
@@ -430,20 +444,30 @@ function StepItem({
 
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
+  initialStats = null,
 }: {
   /** Identifies which 2:1 offer this page is, so admin can tell signups apart
    *  (and filter) once there are multiple coach pairs. */
   source?: string;
+  /** SSR spot count so the hero counter renders before client hydration. */
+  initialStats?: TwoOnOnePresaleStats | null;
 } = {}) {
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
-  const [stats, setStats] = useState<TwoOnOnePresaleStats | null>(null);
+  const [stats, setStats] = useState<TwoOnOnePresaleStats | null>(initialStats);
+  const [statsLoading, setStatsLoading] = useState(!initialStats);
   const [appliedSuccess, setAppliedSuccess] = useState(false);
 
   const refreshStats = useCallback(() => {
+    setStatsLoading(true);
     fetch2on1PresaleStats()
-      .then(setStats)
-      .catch(() => setStats(null));
+      .then((next) => {
+        setStats(next);
+        setStatsLoading(false);
+      })
+      .catch(() => {
+        setStatsLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -575,7 +599,7 @@ export function TwoOnOnePresale({
               />
               Presale now open
             </span>
-            <SpotsCounter stats={stats} />
+            <SpotsCounter stats={stats} loading={statsLoading} />
           </div>
 
           <div

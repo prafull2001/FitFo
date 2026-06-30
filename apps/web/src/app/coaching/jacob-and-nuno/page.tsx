@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { TwoOnOnePresale } from "@/components/coaching/TwoOnOnePresale";
+import { fetch2on1PresaleStatsServer } from "@/lib/coachingApi";
 import { SITE_URL } from "@/lib/siteUrls";
 
 const OG_PATH = "/og/coaching-jacob-and-nuno.png";
@@ -37,10 +38,12 @@ export const metadata: Metadata = {
   },
 };
 
-export default function JacobAndNunoPresalePage() {
+export default async function JacobAndNunoPresalePage() {
+  const initialStats = await fetch2on1PresaleStatsServer();
+
   return (
     <Suspense fallback={null}>
-      <TwoOnOnePresale source="jacob-and-nuno" />
+      <TwoOnOnePresale source="jacob-and-nuno" initialStats={initialStats} />
     </Suspense>
   );
 }
