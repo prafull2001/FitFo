@@ -243,21 +243,25 @@ def _read_storefront_duo(supa, coach_id: str) -> Optional[Dict[str, Any]]:
     return raw if isinstance(raw, dict) else None
 
 
-def _coach_status(entry: Optional[Mapping[str, Any]]) -> str:
+def _coach_status(
+    entry: Optional[Mapping[str, Any]], owner_id: Optional[str] = None
+) -> str:
     """Invite status for a duo coach entry.
 
-    • Explicit ``pending`` / ``accepted`` / ``declined`` wins.
+    • The community owner (``coachId`` == ``owner_id``) is always accepted.
+    • Explicit ``pending`` / ``accepted`` / ``declined`` wins for everyone else.
     • Manually-typed partners (no ``coachId``) count as accepted.
-    • Linked partners (have ``coachId``) with no status are ``pending`` — they
-      must accept before appearing on the page. (Legacy rows without status behave
-      as pending until the owner re-saves or the partner accepts.)
+    • Linked partners with no status are ``pending`` until they accept.
     """
     if not isinstance(entry, dict):
+        return "accepted"
+    cid = entry.get("coachId")
+    if owner_id and cid and str(cid) == str(owner_id):
         return "accepted"
     s = (entry.get("status") or "").strip().lower()
     if s:
         return s
-    if not entry.get("coachId"):
+    if not cid:
         return "accepted"
     return "pending"
 
@@ -276,7 +280,7 @@ def _visible_duo(
         if isinstance(c, dict)
         and (
             (owner_id and c.get("coachId") == owner_id)
-            or _coach_status(c) == "accepted"
+            or _coach_status(c, owner_id) == "accepted"
         )
     ]
     return {**raw, "coaches": visible}
@@ -352,7 +356,7 @@ def _find_community_owner_handle(
     try:
         rows = (
             supa.table("coaching_coaches")
-            .select("handle, storefront_duo")
+            .select("id, handle, storefront_duo")
             .eq("active", True)
             .contains("storefront_duo", {"coaches": [{"coachId": coach_id}]})
             .limit(5)
@@ -364,8 +368,9 @@ def _find_community_owner_handle(
         return None
     for row in rows:
         duo = row.get("storefront_duo")
+        row_owner_id = row.get("id")
         # Only mirror once the page is publicly live with this coach accepted.
-        if not _is_enabled_duo(_visible_duo(duo, row.get("id"))):
+        if not _is_enabled_duo(_visible_duo(duo, row_owner_id)):
             continue
         if (duo.get("layout") or "equal") != "equal":
             continue
@@ -373,7 +378,7 @@ def _find_community_owner_handle(
         if not any(
             isinstance(c, dict)
             and c.get("coachId") == coach_id
-            and _coach_status(c) == "accepted"
+            and _coach_status(c, row_owner_id) == "accepted"
             for c in coaches
         ):
             continue
@@ -418,7 +423,7 @@ def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
         if not any(
             isinstance(c, dict)
             and c.get("coachId") == coach_id
-            and _coach_status(c) == "accepted"
+            and _coach_status(c, owner_id) == "accepted"
             for c in coaches
         ):
             continue
@@ -464,6 +469,10 @@ def pending_invites_for(coach_id: str) -> List[Dict[str, Any]]:
         return []
     out: List[Dict[str, Any]] = []
     for row in rows:
+        owner_id = row.get("id")
+        # You can't invite yourself from your own community page.
+        if owner_id and str(owner_id) == str(coach_id):
+            continue
         duo = row.get("storefront_duo")
         if not isinstance(duo, dict) or duo.get("enabled") is False:
             continue
@@ -475,9 +484,8 @@ def pending_invites_for(coach_id: str) -> List[Dict[str, Any]]:
             ),
             None,
         )
-        if entry is None or _coach_status(entry) != "pending":
+        if entry is None or _coach_status(entry, owner_id) != "pending":
             continue
-        owner_id = row.get("id")
         out.append(
             {
                 "owner_id": owner_id,
@@ -492,14 +500,19 @@ def pending_invites_for(coach_id: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _duo_member_ids(duo: Optional[Mapping[str, Any]]) -> set:
-    """Coach ids referenced in a duo snapshot's coaches[] — accepted members only
-    (the owner and partners who accepted; pending/declined invites are skipped)."""
+def _duo_member_ids(
+    duo: Optional[Mapping[str, Any]], owner_id: Optional[str] = None
+) -> set:
+    """Coach ids referenced in a duo snapshot's coaches[] — accepted members only."""
     out: set = set()
     if not isinstance(duo, dict):
         return out
     for c in duo.get("coaches") or []:
-        if isinstance(c, dict) and c.get("coachId") and _coach_status(c) == "accepted":
+        if (
+            isinstance(c, dict)
+            and c.get("coachId")
+            and _coach_status(c, owner_id) == "accepted"
+        ):
             out.add(c["coachId"])
     return out
 
@@ -519,7 +532,7 @@ def community_member_coach_ids(coach_id: str) -> list:
     # Owns an equal community → pool every member.
     own = _read_storefront_duo(supa, coach_id)
     if _is_enabled_duo(own) and (own.get("layout") or "equal") == "equal":
-        ids |= _duo_member_ids(own)
+        ids |= _duo_member_ids(own, coach_id)
 
     # Partner in someone else's equal community → pool the owner + co-members.
     try:
@@ -539,7 +552,7 @@ def community_member_coach_ids(coach_id: str) -> list:
         duo = row.get("storefront_duo")
         if not _is_enabled_duo(duo) or (duo.get("layout") or "equal") != "equal":
             continue
-        members = _duo_member_ids(duo)
+        members = _duo_member_ids(duo, row.get("id"))
         if coach_id in members:
             ids |= members
             if row.get("id"):

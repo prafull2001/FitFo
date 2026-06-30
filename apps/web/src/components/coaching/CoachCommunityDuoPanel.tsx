@@ -64,7 +64,7 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
         fetchMyCommunityInvites(),
       ]);
       setRoster(coaches.filter((c) => c.id !== coach.id));
-      setInvites(myInvites);
+      setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
       if (mine.partnerOf) {
         setPartnerOfName(
           mine.partnerOf.owner_name || mine.partnerOf.owner_handle || "another coach",
