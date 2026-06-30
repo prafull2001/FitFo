@@ -1,0 +1,180 @@
+"""Deterministic matcher: pick the best Jacob template for a client profile.
+
+Transparent additive scoring plus the spec's hard guardrails (beginner
+guardrails, frequency penalties for poor consistency/recovery, under-45
+routing). The LLM is never involved — this is the deterministic selection
+that the spec requires. Match reasons and warnings are recorded so the choice
+is explainable and debuggable.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional, Sequence
+
+from app.services import coaching_template_library as lib
+from app.services.client_training_profile import ClientTrainingProfile
+
+
+@dataclass
+class TemplateMatch:
+    template_id: str
+    template_name: str
+    score: int
+    reasons: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    required_adaptations: list[str] = field(default_factory=list)
+
+
+_FULL_GYM_TOKENS = {
+    "full_commercial_gym", "full_gym", "barbell", "machine", "machines",
+    "cable", "cables", "squat_rack",
+}
+_HOME_TOKENS = {"adjustable_dumbbells", "adjustable_dumbbell", "home_gym"}
+_BODYWEIGHT_TOKENS = {"bodyweight_only", "bands"}
+_BEGINNER = {"zero_to_three_months", "three_to_twelve_months", "returning_after_layoff"}
+_POOR_CONSISTENCY = {"zero_per_week", "one_to_two_per_week", "inconsistent_restart"}
+# High-frequency templates a beginner should not be auto-assigned (spec §5).
+_ADVANCED_ONLY = {
+    "advanced_hypertrophy_specialization",
+    "push_pull_legs_hypertrophy",
+    "powerbuilding",
+}
+
+
+def _client_equipment_class(equipment: Sequence[str]) -> str:
+    e = {str(x).lower() for x in equipment}
+    if e & _FULL_GYM_TOKENS:
+        return "full_gym"
+    if (e & _HOME_TOKENS) or ("dumbbells" in e and "bench" in e):
+        return "home"
+    if (e & _BODYWEIGHT_TOKENS) and not (e & {"dumbbells", "dumbbell", "adjustable_dumbbells", "bench"}):
+        return "bodyweight"
+    return "full_gym"  # safe default — full gym can run anything
+
+
+def _template_equipment_class(t: lib.Template) -> str:
+    req = {str(x).lower() for x in t.equipment_required}
+    if req & {"barbell", "machine", "machines", "cable", "cables"}:
+        return "full_gym"
+    if (req & _HOME_TOKENS) or t.template_id == "home_dumbbell_hypertrophy":
+        return "home"
+    if t.split_type == "bodyweight" or t.template_id == "bodyweight_anywhere":
+        return "bodyweight"
+    return "full_gym"
+
+
+def _poor_recovery(recovery: dict) -> bool:
+    return (
+        str(recovery.get("sleep") or "") == "under_5"
+        or str(recovery.get("stress") or "") == "high"
+        or str(recovery.get("soreness") or "") == "soreness_affects_workouts"
+    )
+
+
+def match_template(
+    client_profile: ClientTrainingProfile,
+    templates: Optional[Sequence[lib.Template]] = None,
+    creator_id: str = lib.JACOB_CREATOR_ID,
+) -> TemplateMatch:
+    pool = list(templates if templates is not None else lib.list_templates_for_creator(creator_id))
+    eq_class = _client_equipment_class(client_profile.equipment)
+    poor_recovery = _poor_recovery(client_profile.recovery)
+    poor_consistency = client_profile.recent_consistency in _POOR_CONSISTENCY
+
+    scored: list[TemplateMatch] = []
+    for t in pool:
+        score = 0
+        reasons: list[str] = []
+        warnings: list[str] = []
+        adaptations: list[str] = []
+
+        # Goal (+40)
+        if client_profile.goal in t.goal_tags:
+            score += 40
+            reasons.append(f"Goal '{client_profile.goal}' matches this program.")
+
+        # Days/week (+30 exact, +12 within one)
+        if t.days_per_week == client_profile.days_per_week:
+            score += 30
+            reasons.append(f"{t.days_per_week} days/week matches your schedule.")
+        elif abs(t.days_per_week - client_profile.days_per_week) == 1:
+            score += 12
+
+        # Equipment is a hard constraint, not just a preference (spec §5 rules
+        # 1-2): an under-equipped client must not be routed to a template that
+        # needs gear they lack, even when day-count/goal would otherwise win.
+        t_class = _template_equipment_class(t)
+        if t_class == eq_class:
+            score += 25
+            reasons.append("Equipment matches your setup.")
+        elif eq_class == "full_gym":
+            score += 10  # a full gym can run any template
+        elif eq_class == "home" and t_class == "bodyweight":
+            score += 5  # a home setup can run a bodyweight template
+        elif eq_class == "bodyweight" and t_class in {"home", "full_gym"}:
+            score -= 1000  # bodyweight-only cannot do dumbbell/machine work
+            warnings.append("This program needs equipment you do not have; excluded.")
+        elif eq_class == "home" and t_class == "full_gym":
+            score -= 100  # prefer a home-compatible template over a full-gym one
+            warnings.append("This program needs a full gym; your home setup is preferred elsewhere.")
+
+        # Experience (+20)
+        if client_profile.experience_level in t.experience_levels:
+            score += 20
+            reasons.append("Built for your experience level.")
+
+        # Session length
+        if client_profile.session_length == "under_45" and t.template_id == "minimalist_hypertrophy":
+            score += 30
+            reasons.append("Under-45-minute sessions route to the minimalist plan.")
+        elif client_profile.session_length == "under_45" and t.session_length_minutes > 45:
+            score -= 25
+            warnings.append("This template's sessions run longer than your time budget.")
+        elif t.session_length_minutes <= 60 and client_profile.session_length in {"under_45", "fortyfive_to_60"}:
+            score += 10
+
+        # Weak point (+15)
+        if client_profile.goal == "weak_point" and "weak_point" in t.goal_tags:
+            score += 15
+            reasons.append("Specialization program fills your weak-point priority slots.")
+
+        # Beginner guardrail (-35)
+        if client_profile.experience_level in _BEGINNER and t.template_id in _ADVANCED_ONLY:
+            score -= 35
+            warnings.append("This advanced/high-frequency program is not recommended for your experience level.")
+
+        # Frequency vs poor consistency (spec §10: penalize 5-6 day templates)
+        if poor_consistency and t.days_per_week >= 6:
+            score -= 50
+            warnings.append("Penalized 6-day plan: recent consistency is low — prefer 3-4 days.")
+        elif poor_consistency and t.days_per_week == 5:
+            score -= 30
+            warnings.append("Penalized 5-day plan: recent consistency is low — prefer 3-4 days.")
+
+        # Poor recovery on any high-frequency template
+        if poor_recovery and t.days_per_week >= 5:
+            score -= 20
+            adaptations.append("Poor recovery: reduce accessory volume/intensity or consider fewer days.")
+
+        scored.append(TemplateMatch(t.template_id, t.name, score, reasons, warnings, adaptations))
+
+    if not scored:
+        return TemplateMatch("", "", -999, [], ["no templates available for creator"], [])
+
+    scored.sort(key=lambda m: m.score, reverse=True)
+    best = scored[0]
+
+    # Post-selection: if consistency was the reason we steered away from a
+    # higher-frequency split, make that visible on the chosen match regardless
+    # of which template won (the chosen one may itself be low-frequency).
+    if poor_consistency:
+        best.required_adaptations.append(
+            "Recommended a lower training frequency: recent consistency is low, "
+            "so 5-6 day plans were penalized in favor of a schedule you can keep."
+        )
+
+    if best.score < 20:
+        best.warnings.append(
+            "No strong template match — using the safest conservative option; flag for coach review."
+        )
+    return best

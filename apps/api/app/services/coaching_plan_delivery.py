@@ -19,6 +19,12 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 import httpx
 
 from app.services import coaching_programs, openai_retry, supabase_db
+from app.services import (
+    client_training_profile as ctp,
+    coaching_template_adapter as tpl_adapter,
+    coaching_template_library as tpl_lib,
+    coaching_template_matcher as tpl_matcher,
+)
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -53,6 +59,8 @@ _DAY_NUMBERS = {
 # Ported from the original mobile multi-month custom-program engine.  Keeping
 # this template on the server lets us create the exact same style of real,
 # scheduled workouts for a coached client without asking the client to build it.
+# LEGACY: generic frequency-based templates. Retained as the fallback when
+# USE_TEMPLATE_FIRST_PROGRAMS is disabled or template-first build fails.
 _TEMPLATES: Dict[int, List[Dict[str, Any]]] = {
     2: [
         {
@@ -414,7 +422,7 @@ def _adapt_exercise_for_equipment(name: str, equipment: List[str]) -> str:
 
 
 def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
-    """Return a program payload based on the original multi-month template."""
+    """LEGACY fallback. Prefer build_template_first_program(). Return a program payload based on the original multi-month template."""
     frequency = _frequency(snapshot)
     days = _training_days(snapshot, frequency)
     templates = _templates_for_frequency(frequency)
@@ -616,17 +624,28 @@ def _next_scheduled_dates(start: date, weekdays: List[int], count: int) -> List[
 
 
 def _scheduled_workout_plan(item: Mapping[str, Any], goal: str) -> Dict[str, Any]:
-    exercises = [
-        {
-            "name": name,
-            "sets": item["sets"],
-            "reps": item["reps"],
-            "duration_sec": None,
-            "rest_sec": 90,
-            "notes": item.get("note") or "Use controlled reps and progress only when form stays solid.",
-        }
-        for name in item["exercises"]
-    ]
+    exercises = []
+    for ex in item["exercises"]:
+        if isinstance(ex, Mapping):
+            exercises.append({
+                "name": ex.get("name"),
+                "exercise_id": ex.get("exercise_id"),
+                "sets": ex.get("sets", item.get("sets")),
+                "reps": ex.get("reps", item.get("reps")),
+                "duration_sec": None,
+                "rest_sec": ex.get("rest_sec", 90),
+                "notes": ex.get("notes") or item.get("note")
+                or "Use controlled reps and progress only when form stays solid.",
+            })
+        else:
+            exercises.append({
+                "name": ex,
+                "sets": item["sets"],
+                "reps": item["reps"],
+                "duration_sec": None,
+                "rest_sec": 90,
+                "notes": item.get("note") or "Use controlled reps and progress only when form stays solid.",
+            })
     return {
         "title": f"Fitfo {item['label']}",
         "workout_type": "hypertrophy",
@@ -634,13 +653,56 @@ def _scheduled_workout_plan(item: Mapping[str, Any], goal: str) -> Dict[str, Any
         "muscle_groups": item["muscles"],
         "equipment": [],
         "blocks": [{"name": item["label"], "exercises": exercises}],
-        "notes": f"10-week coaching plan · {goal.replace('_', ' ').title()}",
+        "notes": f"Coaching plan · {goal.replace('_', ' ').title()}",
     }
+
+
+_TEMPLATE_FIRST_DEFAULT = "1"
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _use_template_first() -> bool:
+    return os.environ.get("USE_TEMPLATE_FIRST_PROGRAMS", _TEMPLATE_FIRST_DEFAULT).strip().lower() in _TRUTHY
+
+
+def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Match a Jacob template, adapt it, and return (program_payload, match_info).
+
+    program_payload mirrors build_ten_week_program's keys so _apply_job is unchanged.
+    """
+    profile = ctp.build_client_training_profile(snapshot)
+    templates = tpl_lib.get_templates()
+    match = tpl_matcher.match_template(profile, templates)
+    template = tpl_lib.get_template(match.template_id) or templates[0]
+    draft = tpl_adapter.adapt_template_to_client(template, profile)
+    payload = tpl_adapter.to_program_payload(draft)
+    info = {
+        "selected_template_id": match.template_id,
+        "selected_template_name": match.template_name,
+        "match_score": match.score,
+        "match_reasons": match.reasons,
+        "adaptation_summary": draft.adaptation_summary,
+        "warnings": list(match.warnings) + list(draft.warnings),
+        "needs_human_review": profile.needs_human_review,
+    }
+    # Surface match metadata inside the program metadata for debugging/UX.
+    payload.setdefault("metadata", {})
+    payload["metadata"]["match_info"] = info
+    return payload, info
 
 
 def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
-    program_payload = build_ten_week_program(snapshot)
+    match_info: Dict[str, Any] = {}
+    if _use_template_first():
+        try:
+            program_payload, match_info = build_template_first_program(snapshot)
+        except Exception as exc:  # noqa: BLE001 - never block delivery; fall back to legacy
+            _LOG.exception("template-first program build failed; using legacy template")
+            program_payload = build_ten_week_program(snapshot)
+            match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
+    else:
+        program_payload = build_ten_week_program(snapshot)
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
     start = _next_scheduled_dates(now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), 1)[0]
     program = coaching_programs.create_program(
@@ -663,6 +725,7 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
     ).execute()
 
     scheduled_items = program_payload["scheduled_workouts"]
+    total_weeks = len(program_payload["weeks"]) or PROGRAM_WEEKS
     dates = _next_scheduled_dates(
         now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), len(scheduled_items)
     )
@@ -673,16 +736,16 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
             scheduled_for=scheduled_for.isoformat(),
             scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
             title=str(plan["title"]),
-            description=f"Week {item['week']} of {PROGRAM_WEEKS} · {item['label']}",
+            description=f"Week {item['week']} of {total_weeks} · {item['label']}",
             meta_left=f"{len(item['exercises'])} exercises",
-            meta_right=f"Week {item['week']} of {PROGRAM_WEEKS}",
+            meta_right=f"Week {item['week']} of {total_weeks}",
             badge_label="Coaching Plan",
             workout_plan=plan,
             coaching_plan_job_id=str(job["id"]),
         )
 
     nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
-    update = {
+    update: Dict[str, Any] = {
         "status": "ready",
         "program_id": program["id"],
         "nutrition_plan": nutrition_targets,
@@ -690,6 +753,8 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         "delivered_at": now.isoformat(),
         "error_message": None,
     }
+    if match_info:
+        update["input_snapshot"] = {**snapshot, "template_match": match_info}
     result = get_coaching_supabase().table("coaching_plan_jobs").update(update).eq(
         "id", job["id"]
     ).execute()
