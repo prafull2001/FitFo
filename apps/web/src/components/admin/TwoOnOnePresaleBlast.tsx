@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
-import { launchSmsHref, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
+import { canLaunchSms, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 
@@ -1314,7 +1314,7 @@ function TextLeadButton({
   prominent?: boolean;
   compact?: boolean;
 }) {
-  const canText = Boolean(launchSmsHref(phone, name));
+  const canText = canLaunchSms(phone);
   const first = firstName(name) || "lead";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

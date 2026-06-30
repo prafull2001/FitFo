@@ -1,6 +1,6 @@
 /** Shared Jacob & Nuno 2:1 launch helpers for the coach overview. */
 
-import { issueLaunchAccessCode } from "@/lib/coachingApi";
+import { resolveLaunchAccessCode } from "@/lib/coachingApi";
 
 export interface LaunchLeadFields {
   name?: string | null;
@@ -36,8 +36,9 @@ export const LAUNCH_PIPELINE_META: Record<string, { label: string; className: st
   needs_help: { label: "Needs help", className: "bg-amber-500/10 text-amber-300 border-amber-500/20" },
 };
 
-const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
 const COACHES = ["Jacob", "Nuno"] as const;
+const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
+const SUPPORT_EMAIL = "support@fitfo.app";
 
 function coachForLead(phone: string | null | undefined, name: string | null | undefined): string {
   const seed = `${phone || ""}${name || ""}`;
@@ -46,16 +47,6 @@ function coachForLead(phone: string | null | undefined, name: string | null | un
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   return COACHES[hash % COACHES.length];
-}
-
-function optInMessage(phone: string | null | undefined, name: string | null | undefined): string {
-  const first = ((name || "").trim().split(/\s+/)[0] || "").trim().toLowerCase();
-  const coach = coachForLead(phone, name).toLowerCase();
-  const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
-  return (
-    `${opener}. you reserved a spot for our launch - we're setting up the first group now.\n\n` +
-    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} when you're ready and we'll get you in.`
-  );
 }
 
 function accessCodeMessage(
@@ -67,29 +58,36 @@ function accessCodeMessage(
   const coach = coachForLead(phone, name).toLowerCase();
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
-    `${opener}. your access code is ${accessCode}.\n\n` +
-    `download the fitfo app, create an account, and enter that code to join jacob & nuno. lmk if you need help`
+    `${opener} — stoked to have you in.\n\n` +
+    `your access code:\n${accessCode}\n\n` +
+    `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
+    `questions?\n` +
+    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY}\n\n` +
+    `billing or anything bigger:\n${SUPPORT_EMAIL}`
   );
 }
 
 export function launchSmsMessage(
   phone: string | null | undefined,
   name: string | null | undefined,
-  accessCode?: string | null,
+  accessCode: string,
 ): string {
-  const code = (accessCode || "").trim();
-  if (code) return accessCodeMessage(phone, name, code);
-  return optInMessage(phone, name);
+  return accessCodeMessage(phone, name, accessCode.trim());
 }
 
 export function launchSmsHref(
   phone: string | null | undefined,
   name: string | null | undefined,
-  accessCode?: string | null,
+  accessCode: string,
 ): string | null {
   const to = (phone || "").replace(/[^\d+]/g, "");
   if (to.replace(/\D/g, "").length < 7) return null;
   return `sms:${to}?&body=${encodeURIComponent(launchSmsMessage(phone, name, accessCode))}`;
+}
+
+export function canLaunchSms(phone: string | null | undefined): boolean {
+  const to = (phone || "").replace(/[^\d+]/g, "");
+  return to.replace(/\D/g, "").length >= 7;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -138,14 +136,17 @@ export async function openLaunchLeadSms(options: {
     onError,
   } = options;
 
-  let accessCode = (existingAccessCode || "").trim() || undefined;
-  if (leadId) {
-    try {
-      accessCode = await issueLaunchAccessCode(leadId, accessCode, auth);
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : "Could not get access code");
-      return;
-    }
+  let accessCode: string;
+  try {
+    accessCode = await resolveLaunchAccessCode({
+      leadId,
+      phone,
+      existing: existingAccessCode,
+      auth,
+    });
+  } catch (err) {
+    onError?.(err instanceof Error ? err.message : "Could not get access code");
+    return;
   }
 
   const href = launchSmsHref(phone, name, accessCode);
@@ -159,8 +160,8 @@ export async function openLaunchLeadSms(options: {
   window.location.href = href;
   onNotice?.(
     copied
-      ? "Message copied. Paste it into Messages if it didn't fill automatically."
-      : "Messages opened. Paste the outreach text manually if needed.",
+      ? `Message copied (${accessCode}). Paste into Messages if it didn't fill automatically.`
+      : `Messages opened — paste the text with code ${accessCode} if needed.`,
   );
 }
 

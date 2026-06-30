@@ -6,9 +6,9 @@ import { ChevronRight, Search } from "lucide-react";
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
 import {
   LAUNCH_PIPELINE_META,
+  canLaunchSms,
   formatLaunchRelative,
   launchLeadPriority,
-  launchSmsHref,
   matchesLaunchLeadSearch,
   openLaunchLeadSms,
 } from "@/lib/coaching2on1Launch";
@@ -619,7 +619,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
   const isPaid = Boolean(lead.launch_paid_at);
   const preview = (lead.last_inbound_text || "").trim();
-  const canText = Boolean(launchSmsHref(lead.phone, lead.name));
+  const canText = canLaunchSms(lead.phone);
   const activityAt = lead.last_inbound_at || lead.texted_in_at || lead.created_at;
   const [textBusy, setTextBusy] = useState(false);
 

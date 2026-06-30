@@ -812,15 +812,11 @@ export function fetch2on1LaunchLeads(): Promise<LaunchCommandCenterAudience> {
   return request<LaunchCommandCenterAudience>("/me/2on1-launch", { auth: "coach" });
 }
 
-/** Mint or return a presale lead's community access code (for manual SMS). */
-export async function issueLaunchAccessCode(
+/** Mint or return a presale lead's community access code by lead id (for manual SMS). */
+async function issueLaunchAccessCodeById(
   leadId: string,
-  existing?: string | null,
-  auth: "admin" | "coach" = "admin",
+  auth: "admin" | "coach",
 ): Promise<string> {
-  const trimmed = (existing || "").trim();
-  if (trimmed) return trimmed;
-
   if (auth === "coach") {
     const data = await request<{ access_code: string }>(
       `/me/2on1-launch/leads/${encodeURIComponent(leadId)}/access-code`,
@@ -843,6 +839,78 @@ export async function issueLaunchAccessCode(
   const code = (data.access_code || "").trim();
   if (!code) throw new Error("No access code returned");
   return code;
+}
+
+/** Mint or return a presale lead's community access code by phone (for manual SMS). */
+async function issueLaunchAccessCodeByPhone(
+  phone: string,
+  auth: "admin" | "coach",
+): Promise<string> {
+  if (auth === "coach") {
+    const data = await request<{ access_code: string }>("/me/2on1-launch/access-code", {
+      auth: "coach",
+      method: "POST",
+      body: { phone },
+    });
+    const code = (data.access_code || "").trim();
+    if (!code) throw new Error("No access code returned");
+    return code;
+  }
+
+  const res = await fetch("/api/admin/notifications/2on1-presale/access-code", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
+    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  }
+  const data = (await res.json()) as { access_code?: string };
+  const code = (data.access_code || "").trim();
+  if (!code) throw new Error("No access code returned");
+  return code;
+}
+
+/** Resolve an access code from cache, lead id, or phone — for manual Text outreach. */
+export async function resolveLaunchAccessCode(options: {
+  leadId?: string | null;
+  phone?: string | null;
+  existing?: string | null;
+  auth?: "admin" | "coach";
+}): Promise<string> {
+  const trimmed = (options.existing || "").trim();
+  if (trimmed) return trimmed;
+
+  const auth = options.auth ?? "admin";
+  const errors: string[] = [];
+
+  if (options.leadId) {
+    try {
+      return await issueLaunchAccessCodeById(options.leadId, auth);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "Lead lookup failed");
+    }
+  }
+
+  if (options.phone) {
+    try {
+      return await issueLaunchAccessCodeByPhone(options.phone, auth);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "Phone lookup failed");
+    }
+  }
+
+  throw new Error(errors[0] || "Could not get access code");
+}
+
+/** @deprecated Use resolveLaunchAccessCode */
+export async function issueLaunchAccessCode(
+  leadId: string,
+  existing?: string | null,
+  auth: "admin" | "coach" = "admin",
+): Promise<string> {
+  return resolveLaunchAccessCode({ leadId, existing, auth });
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────

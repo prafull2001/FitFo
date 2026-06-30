@@ -764,6 +764,28 @@ def issue_my_2on1_launch_access_code(
     return result
 
 
+class TwoOnOneAccessCodeByPhoneBody(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+
+
+@router.post("/me/2on1-launch/access-code")
+def issue_my_2on1_launch_access_code_by_phone(
+    body: TwoOnOneAccessCodeByPhoneBody,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint (or return) a presale lead's access code matched by phone."""
+    _require_jacob_nuno_coach(coach)
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.issue_access_code_for_phone(body.phone)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result:
+        raise HTTPException(status_code=404, detail="Lead not found for that phone")
+    return result
+
+
 @router.get("/me/presale")
 def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """Pre-launch interest signups for the signed-in coach (newest first) + counts.

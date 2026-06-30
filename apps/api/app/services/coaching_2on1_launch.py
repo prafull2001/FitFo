@@ -316,6 +316,29 @@ def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
     return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
 
 
+def issue_access_code_for_phone(phone: str) -> Optional[Dict[str, Any]]:
+    """Find a presale lead by phone and return its access code, minting if needed."""
+    phone = (phone or "").strip()
+    if not phone:
+        return None
+    try:
+        rows = query_presale_leads_by_phone(
+            phone,
+            "id, name, phone, community_access_code",
+            limit=1,
+        )
+    except Exception:
+        _LOG.warning("launch: access code phone lookup failed phone=%s", phone, exc_info=True)
+        return None
+    if not rows:
+        return None
+    lead = rows[0]
+    code = issue_access_code(lead)
+    if not code:
+        return None
+    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
+
+
 def record_launch_paid(
     *,
     phone: str,

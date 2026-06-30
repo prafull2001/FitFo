@@ -242,6 +242,29 @@ def issue_2on1_presale_access_code(lead_id: str) -> dict[str, Any]:
     return result
 
 
+class TwoOnOneAccessCodeByPhoneRequest(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+
+
+@router.post(
+    "/2on1-presale/access-code",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def issue_2on1_presale_access_code_by_phone(
+    body: TwoOnOneAccessCodeByPhoneRequest,
+) -> dict[str, Any]:
+    """Mint (or return) a lead's access code matched by phone (manual SMS outreach)."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.issue_access_code_for_phone(body.phone)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result:
+        raise HTTPException(status_code=404, detail="Lead not found for that phone")
+    return result
+
+
 class TwoOnOneBlastRequest(BaseModel):
     message: str = Field(
         min_length=1,

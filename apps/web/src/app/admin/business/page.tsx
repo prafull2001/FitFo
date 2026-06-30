@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
-import { launchSmsHref, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
+import { canLaunchSms, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
 
 const API = "/api/admin/business";
 
@@ -216,12 +216,12 @@ function openLeadSms(
   onError: (message: string) => void,
 ): void {
   event.preventDefault();
-  if (!launchSmsHref(lead.phone, lead.name)) return;
+  if (!canLaunchSms(lead.phone)) return;
 
   void openLaunchLeadSms({
     phone: lead.phone,
     name: lead.name,
-    leadId: lead.kind === "2on1" ? lead.id : undefined,
+    leadId: lead.id,
     existingAccessCode: lead.community_access_code,
     auth: "admin",
     onNotice,
@@ -794,7 +794,7 @@ export default function AdminBusinessPage() {
                         )}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        {launchSmsHref(lead.phone, lead.name) ? (
+                        {lead.kind === "2on1" && canLaunchSms(lead.phone) ? (
                           <button
                             type="button"
                             onClick={(event) =>
