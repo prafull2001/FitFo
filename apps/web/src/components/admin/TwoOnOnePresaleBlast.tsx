@@ -463,7 +463,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
       className={
         isCoach
           ? "space-y-6"
-          : "mt-6 space-y-5 rounded-2xl border border-border bg-surface/60 p-4 sm:p-5"
+          : "mt-6 space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-5"
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -483,44 +483,46 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
       </div>
 
       {!isCoach ? (
-        <div className="flex flex-wrap items-center gap-2 border-y border-border-soft py-3">
-          <span className="text-sm text-text-secondary">Billing</span>
-          <button
-            type="button"
-            disabled={billingBusy || cardDownCount === 0}
-            onClick={() => void runBillingBackfill(true)}
-            className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
-          >
-            {billingBusy ? "…" : "Preview schedule"}
-          </button>
-          <button
-            type="button"
-            disabled={billingBusy || cardDownCount === 0}
-            onClick={requestScheduleBilling}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
-          >
-            {billingBusy ? "…" : "Schedule billing"}
-          </button>
-          <button
-            type="button"
-            disabled={billingBusy || cardDownCount === 0}
-            onClick={() => void runChargeLaunch(true)}
-            className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
-          >
-            {billingBusy ? "…" : "Preview charge"}
-          </button>
-          <button
-            type="button"
-            disabled={billingBusy || cardDownCount === 0}
-            onClick={requestChargeNow}
-            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
-          >
-            {billingBusy ? "…" : "Charge now"}
-          </button>
+        <div className="rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-text-secondary">Billing</span>
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={() => void runBillingBackfill(true)}
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
+            >
+              {billingBusy ? "…" : "Preview schedule"}
+            </button>
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={requestScheduleBilling}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+            >
+              {billingBusy ? "…" : "Schedule billing"}
+            </button>
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={() => void runChargeLaunch(true)}
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
+            >
+              {billingBusy ? "…" : "Preview charge"}
+            </button>
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={requestChargeNow}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+            >
+              {billingBusy ? "…" : "Charge now"}
+            </button>
+          </div>
           {billingError ? (
-            <span className="text-xs text-red-400">{billingError}</span>
+            <p className="mt-2 text-xs text-red-400">{billingError}</p>
           ) : billingResult ? (
-            <span className="text-xs text-text-muted">
+            <p className="mt-2 text-xs text-text-muted">
               {billingResult.dry_run
                 ? billingResult.charged != null
                   ? `Would charge ${billingResult.charged} (${billingResult.reactivated} un-cancel)`
@@ -528,7 +530,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
                 : billingResult.charged != null || billingResult.expected_charged != null
                   ? `Queued — charging ${billingResult.expected_charged ?? billingResult.charged} people`
                   : "Queued — running in background"}
-            </span>
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -549,12 +551,11 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         </select>
       ) : null}
 
-      {audience && !audience.sms_configured && !isCoach ? (
-        <p className="text-xs text-amber-300">Twilio not configured on API.</p>
-      ) : null}
-
       {!isCoach ? (
-        <>
+        <div className="rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-4">
+          {audience && !audience.sms_configured ? (
+            <p className="mb-3 text-xs text-amber-300">Twilio not configured on API.</p>
+          ) : null}
           <textarea
             id="blast-message"
             value={message}
@@ -564,7 +565,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             placeholder="SMS blast message…"
             className="w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
           />
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
               <input
                 type="checkbox"
@@ -594,28 +595,40 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               {busy ? "…" : "Send SMS"}
             </button>
           </div>
-        </>
+          {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+          {result ? (
+            <p className="mt-2 text-sm text-text-secondary">
+              {result.dry_run
+                ? `Preview: would text ${result.candidates} people`
+                : `Queued — texting ${result.candidates} people`}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
-      {error ? <p className="text-sm text-red-400">{error}</p> : null}
-
-      {result && !isCoach ? (
-        <p className="text-sm text-text-secondary">
-          {result.dry_run
-            ? `Preview: would text ${result.candidates} people`
-            : `Queued — texting ${result.candidates} people`}
-        </p>
-      ) : null}
-
-      <PresaleLeadsTable
-        leads={filteredLeads}
-        scoped={sourceFilter !== "all"}
-        loading={loadingAudience}
-        onRefresh={loadAudience}
-        compactHeader={isCoach}
-        collapsible={!isCoach}
-        minimalCards={!isCoach}
-      />
+      {!isCoach ? (
+        <div className="rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-4">
+          <PresaleLeadsTable
+            leads={filteredLeads}
+            scoped={sourceFilter !== "all"}
+            loading={loadingAudience}
+            onRefresh={loadAudience}
+            compactHeader={isCoach}
+            collapsible={!isCoach}
+            minimalCards={!isCoach}
+          />
+        </div>
+      ) : (
+        <PresaleLeadsTable
+          leads={filteredLeads}
+          scoped={sourceFilter !== "all"}
+          loading={loadingAudience}
+          onRefresh={loadAudience}
+          compactHeader={isCoach}
+          collapsible={!isCoach}
+          minimalCards={!isCoach}
+        />
+      )}
 
       <AdminConfirmModal
         open={confirm !== null}
@@ -695,7 +708,7 @@ function PresaleLeadsTable({
   ];
 
   return (
-    <div className={compactHeader ? "mt-2" : "mt-6 border-t border-border-soft pt-5"}>
+    <div className={compactHeader ? "mt-2" : collapsible ? "" : "mt-6 border-t border-border-soft pt-5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {collapsible ? (
           <button

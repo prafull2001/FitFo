@@ -124,16 +124,27 @@ export interface CohortOverview {
   stats: CohortStats;
 }
 
+type Row = Record<string, unknown>;
+
 /** Single-client deep dive (the `?client_id=` slice of `me-cohort`). */
 export interface ClientDeepDive {
-  client: Record<string, unknown>;
-  program: Record<string, unknown> | null;
-  intake: Record<string, unknown> | null;
-  checkins: Record<string, unknown>[];
-  workouts: Record<string, unknown>[];
-  weight: Record<string, unknown>[];
-  weekly_check_ins: Record<string, unknown>[];
-  mobile: Record<string, unknown> | null;
+  client: Row;
+  program: Row | null;
+  intake: Row | null;
+  cycles: Row[];
+  adherence: Row[];
+  checkins: Row[];
+  workouts: Row[];
+  workout_logs: Row[];
+  nutrition: Row[];
+  weight: Row[];
+  measurements: Row[];
+  prs: Row[];
+  weekly_check_ins: Row[];
+  consents: Row[];
+  habits: Row[];
+  habit_logs: Row[];
+  mobile: (Row & { completed_workouts?: Row[]; lifts?: Row[]; profile?: Row }) | null;
 }
 
 // ─── Session storage ────────────────────────────────────────────────────
@@ -232,4 +243,25 @@ export function getClientDeepDive(token: string, clientId: string): Promise<Clie
     `/me-cohort?client_id=${encodeURIComponent(clientId)}`,
     { token },
   );
+}
+
+/** Update coach-scoped client settings (e.g. check-in cadence). */
+export function updateClientSettings(
+  token: string,
+  clientId: string,
+  patch: { check_in_interval_days?: number },
+): Promise<Row> {
+  return coachRequest<Row>(`/clients/${encodeURIComponent(clientId)}`, {
+    method: "PATCH",
+    token,
+    body: patch,
+  });
+}
+
+/** Manually add a client to the coach's roster. */
+export function addClient(
+  token: string,
+  body: { name: string; email?: string; phone?: string },
+): Promise<Row> {
+  return coachRequest<Row>("/clients", { method: "POST", token, body });
 }

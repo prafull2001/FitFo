@@ -107,7 +107,7 @@ export default function AdminNotificationsPage() {
     <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
       <AdminPageHeader title="Notifications" />
 
-      <section className="mt-6 rounded-2xl border border-border bg-surface/60 p-4 sm:p-5">
+      <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
         <h2 className="font-display text-lg font-bold text-text-primary sm:text-xl">
           Push broadcast
         </h2>
