@@ -44,7 +44,9 @@ export async function generateMetadata({
   const profile = store.public_profile;
   // Community (equal co-host) pages bill both coaches by name in the hero, so
   // the tab/share title should match — e.g. "Suraj & Justin Coaching".
-  const duo = normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
+  const duo =
+    normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
+    coachingDuoFor(store.handle);
   const isEqualDuo = Boolean(duo && (duo.layout ?? "equal") === "equal");
   const titleName = isEqualDuo && duo ? communityNameFor(duo) : store.brand_name;
   const title = `${titleName} Coaching`;
@@ -115,7 +117,8 @@ export default async function CoachStorefrontPage({
   const isPresale = Boolean(store.presale_enabled);
   // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
   const coachingDuo =
-    normalizeStoredDuo(store.coaching_duo) ?? coachingDuoFor(store.handle);
+    normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
+    coachingDuoFor(store.handle);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 

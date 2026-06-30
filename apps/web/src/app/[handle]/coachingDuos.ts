@@ -112,19 +112,28 @@ export function coachingDuoFor(
  * CoachingDuo, or null when it's off / incomplete. Takes precedence over the
  * hardcoded map when present.
  */
+function isPublicDuoCoach(
+  coach: DuoCoach,
+  ownerCoachId?: string | null,
+): boolean {
+  if (!coach?.name) return false;
+  const id = coach.coachId;
+  // Manually-typed partners (no roster link) always show.
+  if (!id) return true;
+  // Owner is always visible — matches backend _coach_status / _visible_duo.
+  if (ownerCoachId && id === ownerCoachId) return true;
+  return coach.status === "accepted";
+}
+
 export function normalizeStoredDuo(
   raw: CoachingDuo | null | undefined,
+  ownerCoachId?: string | null,
 ): CoachingDuo | null {
   if (!raw || raw.enabled === false) return null;
   // Only show the owner + partners who accepted. Linked partners without a
   // status (legacy) or with pending/declined stay hidden on the public page.
   const coaches = Array.isArray(raw.coaches)
-    ? raw.coaches.filter(
-        (c) =>
-          c &&
-          c.name &&
-          (!c.coachId || c.status === "accepted"),
-      )
+    ? raw.coaches.filter((c) => isPublicDuoCoach(c, ownerCoachId))
     : [];
   // "lead" shows this coach as the main photo + partner accents (1 partner is a
   // valid duo); "equal" lists everyone side by side (needs 2).

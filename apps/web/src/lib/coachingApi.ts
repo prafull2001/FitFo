@@ -496,8 +496,8 @@ export async function startLaunchCheckout(
 /** Server-side fetch for the public sales page. Returns null on 404. */
 export async function fetchStorefront(handle: string): Promise<CoachStorefront | null> {
   const res = await fetch(`${COACHING_API_BASE}/storefront/${encodeURIComponent(handle)}`, {
-    // Public, cache briefly at the edge; coaches edit offers infrequently.
-    next: { revalidate: 60 },
+    // Community invites/accepts should reflect quickly on the public page.
+    cache: "no-store",
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new CoachingApiError(res.status, `HTTP ${res.status}`);
