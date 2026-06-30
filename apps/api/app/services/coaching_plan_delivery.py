@@ -241,6 +241,13 @@ def build_context_snapshot(
         or _as_list(intake_extra.get("food_restrictions")),
         "injuries": intake.get("injuries"),
         "extra_notes": intake_extra.get("extra_notes"),
+        # Thread the questionnaire fields through so ClientTrainingProfile can
+        # read them; whitelisted so only known keys reach the matcher/adapter.
+        "extra": {
+            key: intake_extra[key]
+            for key in ctp.PROFILE_EXTRA_KEYS
+            if key in intake_extra
+        },
     }
     return {
         "profile": public_profile,

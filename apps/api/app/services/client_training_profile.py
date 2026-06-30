@@ -35,6 +35,16 @@ PAIN_KEYWORDS: dict[str, tuple[str, ...]] = {
     "neck": ("neck", "cervical"),
 }
 
+# The questionnaire fields the mobile intake writes into intake.extra. This is
+# the single source of truth for the whitelist the API persists and the plan
+# snapshot threads through, so the form, storage, and parser cannot drift.
+PROFILE_EXTRA_KEYS: tuple[str, ...] = (
+    "weak_points", "avoid_exercises", "intensity_comfort", "recovery",
+    "cardio_preference", "current_steps", "nutrition_phase", "tracking_willingness",
+    "program_commitment", "sport_context", "pain_flags", "pain_notes",
+    "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
+)
+
 
 @dataclass
 class ClientTrainingProfile:
@@ -147,7 +157,20 @@ def normalize_legacy_intake_to_training_profile(
     except (TypeError, ValueError):
         dpw = 0
     days_per_week = len(days) or (dpw if dpw else 3)
-    pain_flags, pain_notes = _pain_from_text(str(intake.get("injuries") or ""))
+
+    # Prefer the explicit pain_flags the questionnaire collects; fall back to
+    # keyword-scanning the free-text injuries field for legacy/older intakes.
+    explicit_flags = extra.get("pain_flags")
+    explicit_norm = (
+        [_norm(f) for f in explicit_flags if _norm(f) and _norm(f) != "none"]
+        if isinstance(explicit_flags, (list, tuple))
+        else []
+    )
+    if explicit_norm:
+        pain_flags = tuple(explicit_norm)
+        pain_notes = str(extra.get("pain_notes") or intake.get("injuries") or "").strip()
+    else:
+        pain_flags, pain_notes = _pain_from_text(str(intake.get("injuries") or ""))
 
     return ClientTrainingProfile(
         goal=_normalize_goal(intake.get("primary_goal")),

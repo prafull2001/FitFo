@@ -78,6 +78,32 @@ class ClientTrainingProfileTests(unittest.TestCase):
         self.assertEqual(p.intensity_comfort, "trains_one_to_two_rir")
         self.assertEqual(p.nutrition_phase, "fat_loss_deficit")
 
+    def test_explicit_pain_flags_from_extra(self):
+        # Explicit pain_flags win over the injuries free-text scan.
+        snap = _legacy_snapshot()
+        snap["intake"]["injuries"] = ""
+        snap["intake"]["extra"] = {"pain_flags": ["shoulder", "lower_back"], "pain_notes": "achy left side"}
+        p = ctp.build_client_training_profile(snap)
+        self.assertIn("shoulder", p.pain_flags)
+        self.assertIn("lower_back", p.pain_flags)
+        self.assertEqual(p.pain_notes, "achy left side")
+
+    def test_pain_falls_back_to_injuries_when_no_flags(self):
+        # Legacy intakes with no explicit flags still derive from injuries text.
+        snap = _legacy_snapshot()
+        snap["intake"]["injuries"] = "knee pain after running"
+        snap["intake"]["extra"] = {}
+        p = ctp.build_client_training_profile(snap)
+        self.assertIn("knee", p.pain_flags)
+
+    def test_pain_flags_none_value_uses_fallback(self):
+        # A "none" selection (or empty list) should not suppress the fallback.
+        snap = _legacy_snapshot()
+        snap["intake"]["injuries"] = "tweaky shoulder"
+        snap["intake"]["extra"] = {"pain_flags": ["none"]}
+        p = ctp.build_client_training_profile(snap)
+        self.assertIn("shoulder", p.pain_flags)
+
     def test_validate_returns_list(self):
         p = ctp.build_client_training_profile(_legacy_snapshot())
         self.assertIsInstance(ctp.validate_client_training_profile(p), list)
