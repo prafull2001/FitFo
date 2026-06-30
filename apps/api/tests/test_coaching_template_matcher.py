@@ -63,6 +63,23 @@ class MatcherTests(unittest.TestCase):
         m = matcher.match_template(_p())
         self.assertTrue(m.reasons)
 
+    def test_bodyweight_client_never_routed_to_full_gym(self):
+        # Off-nominal: 6-day bodyweight-only advanced client must NOT get a
+        # full-gym split just because the day count lines up.
+        m = matcher.match_template(_p(equipment=("bodyweight_only", "bands"),
+                                      experience_level="three_plus_years", days_per_week=6,
+                                      recent_consistency="five_plus_per_week"))
+        self.assertEqual(m.template_id, "bodyweight_anywhere")
+
+    def test_home_client_not_routed_to_full_gym_minimalist(self):
+        # Off-nominal: a home client wanting short sessions must not be routed
+        # to the full-gym minimalist plan; equipment outranks session length.
+        m = matcher.match_template(_p(equipment=("adjustable_dumbbells", "bench"),
+                                      goal="limited_time", session_length="under_45",
+                                      days_per_week=3))
+        self.assertNotEqual(m.template_id, "minimalist_hypertrophy")
+        self.assertIn(m.template_id, {"home_dumbbell_hypertrophy", "bodyweight_anywhere"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -100,13 +100,23 @@ def match_template(
         elif abs(t.days_per_week - client_profile.days_per_week) == 1:
             score += 12
 
-        # Equipment (+25 exact class, +10 if client has a full gym)
+        # Equipment is a hard constraint, not just a preference (spec §5 rules
+        # 1-2): an under-equipped client must not be routed to a template that
+        # needs gear they lack, even when day-count/goal would otherwise win.
         t_class = _template_equipment_class(t)
         if t_class == eq_class:
             score += 25
             reasons.append("Equipment matches your setup.")
         elif eq_class == "full_gym":
             score += 10  # a full gym can run any template
+        elif eq_class == "home" and t_class == "bodyweight":
+            score += 5  # a home setup can run a bodyweight template
+        elif eq_class == "bodyweight" and t_class in {"home", "full_gym"}:
+            score -= 1000  # bodyweight-only cannot do dumbbell/machine work
+            warnings.append("This program needs equipment you do not have; excluded.")
+        elif eq_class == "home" and t_class == "full_gym":
+            score -= 100  # prefer a home-compatible template over a full-gym one
+            warnings.append("This program needs a full gym; your home setup is preferred elsewhere.")
 
         # Experience (+20)
         if client_profile.experience_level in t.experience_levels:
