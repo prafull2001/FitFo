@@ -31,7 +31,7 @@ interface BusinessTotals {
 }
 
 interface BusinessCreatorMember {
-  coach_id: string;
+  coach_id: string | null;
   name: string | null;
   handle: string | null;
   email: string | null;
@@ -129,6 +129,29 @@ const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
   nuno: "/assets/team/nuno1.jpeg",
 };
 
+const JN_FALLBACK_MEMBERS: BusinessCreatorMember[] = [
+  {
+    coach_id: null,
+    name: "Jacob",
+    handle: "jacob",
+    email: "jacob@fitfo.app",
+    photo_url: null,
+    active_clients: 0,
+    gross_cents: 0,
+    presale_leads: 0,
+  },
+  {
+    coach_id: null,
+    name: "Nuno",
+    handle: "nuno",
+    email: "nuno@fitfo.app",
+    photo_url: null,
+    active_clients: 0,
+    gross_cents: 0,
+    presale_leads: 0,
+  },
+];
+
 const STAGE_META: Record<string, { label: string; className: string }> = {
   needs_help: { label: "Needs help", className: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
   new: { label: "New, close me", className: "bg-primary/15 text-primary border-primary/30" },
@@ -144,6 +167,7 @@ const STAGE_META: Record<string, { label: string; className: string }> = {
 };
 
 type StageFilter = "all" | "open" | "needs_help" | "new" | "paid" | "card_down";
+type LeadKindFilter = "all" | "2on1";
 
 function money(cents: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
@@ -156,7 +180,9 @@ function money(cents: number, currency = "USD"): string {
 
 function coachIdsForCreator(creator: BusinessCreator): string[] {
   if (creator.kind === "duo" && creator.members?.length) {
-    return creator.members.map((m) => m.coach_id);
+    return creator.members
+      .map((m) => m.coach_id)
+      .filter((id): id is string => Boolean(id));
   }
   return [creator.id];
 }
@@ -230,6 +256,7 @@ export default function AdminBusinessPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<StageFilter>("all");
+  const [leadKindFilter, setLeadKindFilter] = useState<LeadKindFilter>("all");
   const [duoModal, setDuoModal] = useState<BusinessCreator | null>(null);
   const [creatorFilter, setCreatorFilter] = useState<string | null>(null);
   const [txnSearch, setTxnSearch] = useState("");
@@ -259,6 +286,7 @@ export default function AdminBusinessPage() {
     if (!data) return [];
     const q = search.trim().toLowerCase();
     return data.leads.filter((l) => {
+      if (leadKindFilter === "2on1" && l.kind !== "2on1") return false;
       if (stageFilter === "open" && l.is_paid) return false;
       if (stageFilter === "paid" && !l.is_paid) return false;
       if (stageFilter === "needs_help" && l.close_stage !== "needs_help") return false;
@@ -282,7 +310,7 @@ export default function AdminBusinessPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [data, search, stageFilter]);
+  }, [data, search, stageFilter, leadKindFilter]);
 
   const totals = data?.totals;
 
@@ -334,6 +362,14 @@ export default function AdminBusinessPage() {
     setCreatorFilter((prev) => (prev === creator.id ? null : creator.id));
     setTxnSearch("");
     document.getElementById("business-transactions")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
+  const view2on1Leads = useCallback(() => {
+    setLeadKindFilter("2on1");
+    setStageFilter("all");
+    setSearch("");
+    setDuoModal(null);
+    document.getElementById("business-leads")?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
   return (
@@ -487,6 +523,7 @@ export default function AdminBusinessPage() {
                 filterByCreator(duoModal);
                 setDuoModal(null);
               }}
+              onViewLeads={view2on1Leads}
             />
           ) : null}
 
@@ -627,16 +664,29 @@ export default function AdminBusinessPage() {
         </>
       ) : null}
 
-      <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60">
+      <section
+        id="business-leads"
+        className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60"
+      >
         <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-lg font-bold text-text-primary">All leads to close</h2>
             <p className="mt-0.5 text-xs text-text-muted">
               {visibleLeads.length} shown · sorted by urgency (needs help & new first)
+              {leadKindFilter === "2on1" ? " · Jacob & Nuno 2:1 only" : ""}
             </p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="flex flex-wrap gap-2">
+              {leadKindFilter === "2on1" ? (
+                <button
+                  type="button"
+                  onClick={() => setLeadKindFilter("all")}
+                  className="rounded-full border border-primary/50 bg-primary/15 px-3 py-1 text-xs font-semibold text-primary"
+                >
+                  2:1 only ×
+                </button>
+              ) : null}
               {(
                 [
                   ["open", "Open"],
@@ -839,12 +889,18 @@ function DuoCreatorModal({
   creator,
   onClose,
   onViewTransactions,
+  onViewLeads,
 }: {
   creator: BusinessCreator;
   onClose: () => void;
   onViewTransactions: () => void;
+  onViewLeads: () => void;
 }) {
-  const members = creator.members ?? [];
+  const members =
+    creator.members && creator.members.length > 0
+      ? creator.members
+      : JN_FALLBACK_MEMBERS;
+  const coachesMissing = !creator.members?.length;
 
   return (
     <div
@@ -853,7 +909,7 @@ function DuoCreatorModal({
       role="presentation"
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-labelledby="duo-modal-title"
@@ -877,48 +933,109 @@ function DuoCreatorModal({
           </button>
         </div>
 
+        <div className="mb-4 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl border border-border-soft bg-surface-muted/60 px-2 py-2">
+            <p className="text-lg font-bold text-indigo-300">{creator.card_down}</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Card down</p>
+          </div>
+          <div className="rounded-xl border border-border-soft bg-surface-muted/60 px-2 py-2">
+            <p className="text-lg font-bold text-emerald-300">{creator.paid}</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Paid</p>
+          </div>
+          <div className="rounded-xl border border-border-soft bg-surface-muted/60 px-2 py-2">
+            <p className="text-lg font-bold text-text-primary">{creator.open}</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Open</p>
+          </div>
+        </div>
+
+        {coachesMissing ? (
+          <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            Coach dashboard accounts for Jacob &amp; Nuno aren&apos;t seeded yet — run migration{" "}
+            <code className="text-amber-100">073_seed_jacob_nuno_coaches.sql</code> to enable admin links.
+          </p>
+        ) : null}
+
         <div className="grid gap-3 sm:grid-cols-2">
-          {members.map((member) => (
-            <Link
-              key={member.coach_id}
-              href={`/admin/coaching/${member.coach_id}`}
-              className="group rounded-xl border border-border-soft bg-surface-muted/60 p-3 transition hover:border-primary/40 hover:bg-surface-muted"
-            >
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={memberAvatarSrc(member)}
-                  alt=""
-                  className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover ring-2 ring-border-soft group-hover:ring-primary/30"
-                />
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-text-primary group-hover:text-primary">
-                    {member.name || member.handle || "Coach"}
-                  </p>
-                  {member.handle ? (
-                    <p className="truncate text-xs text-text-muted">@{member.handle.replace(/^@/, "")}</p>
-                  ) : null}
-                  {member.email ? (
-                    <p className="truncate text-[10px] text-text-muted">{member.email}</p>
-                  ) : null}
+          {members.map((member) => {
+            const card = (
+              <>
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={memberAvatarSrc(member)}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover ring-2 ring-border-soft group-hover:ring-primary/30"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-text-primary group-hover:text-primary">
+                      {member.name || member.handle || "Coach"}
+                    </p>
+                    {member.handle ? (
+                      <p className="truncate text-xs text-text-muted">@{member.handle.replace(/^@/, "")}</p>
+                    ) : null}
+                    {member.email ? (
+                      <p className="truncate text-[10px] text-text-muted">{member.email}</p>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-text-secondary">
-                <span>{member.active_clients} clients</span>
-                <span>{money(member.gross_cents)} GMV</span>
-              </div>
-              <p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-primary">
-                View coach →
-              </p>
-            </Link>
-          ))}
+                <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-text-secondary">
+                  <span>{member.active_clients} clients</span>
+                  <span>{money(member.gross_cents)} GMV</span>
+                </div>
+                <p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                  {member.coach_id ? "View coach →" : "Storefront only"}
+                </p>
+              </>
+            );
+
+            if (member.coach_id) {
+              return (
+                <Link
+                  key={member.coach_id}
+                  href={`/admin/coaching/${member.coach_id}`}
+                  className="group rounded-xl border border-border-soft bg-surface-muted/60 p-3 transition hover:border-primary/40 hover:bg-surface-muted"
+                >
+                  {card}
+                </Link>
+              );
+            }
+
+            return (
+              <a
+                key={member.handle || member.name}
+                href="https://www.fitfo.app/coaching/jacob-and-nuno"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group rounded-xl border border-border-soft bg-surface-muted/60 p-3 transition hover:border-primary/40 hover:bg-surface-muted"
+              >
+                {card}
+              </a>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid gap-2">
+          <button
+            type="button"
+            onClick={onViewLeads}
+            className="w-full rounded-xl border border-primary/30 bg-primary/10 py-2.5 text-sm font-semibold text-primary hover:bg-primary/20"
+          >
+            View {creator.signups} 2:1 leads
+          </button>
+          <Link
+            href="/admin/notifications"
+            className="block w-full rounded-xl border border-border-soft bg-surface-muted py-2.5 text-center text-sm font-semibold text-text-primary hover:border-primary/30"
+            onClick={onClose}
+          >
+            2:1 SMS blast &amp; outreach →
+          </Link>
         </div>
 
         {creator.transaction_count > 0 ? (
           <button
             type="button"
             onClick={onViewTransactions}
-            className="mt-4 w-full rounded-xl border border-primary/30 bg-primary/10 py-2.5 text-sm font-semibold text-primary hover:bg-primary/20"
+            className="mt-2 w-full rounded-xl border border-border-soft py-2.5 text-sm font-semibold text-text-secondary hover:text-text-primary"
           >
             View {creator.transaction_count} transaction{creator.transaction_count === 1 ? "" : "s"}
           </button>

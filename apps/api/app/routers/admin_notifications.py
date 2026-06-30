@@ -327,10 +327,11 @@ def resend_2on1_presale_confirmation_emails(
     dependencies=[Depends(require_admin_users_access)],
 )
 def backfill_2on1_presale_billing(
+    background_tasks: BackgroundTasks,
     limit: int = Query(default=200, ge=1, le=500),
     dry_run: bool = Query(default=False),
 ) -> dict[str, Any]:
-    """Schedule Jul-1 billing for card-down leads whose presale sub was cancelled."""
+    """Schedule launch billing for card-down leads whose presale sub was cancelled."""
     from app.services import coaching_public, stripe_billing
 
     if not stripe_billing.is_configured():
@@ -339,8 +340,27 @@ def backfill_2on1_presale_billing(
             detail="Stripe is not configured — billing backfill cannot run.",
         )
     try:
-        return coaching_public.backfill_2on1_presale_billing_subscriptions(
-            limit=limit, dry_run=dry_run
+        if dry_run:
+            return coaching_public.backfill_2on1_presale_billing_subscriptions(
+                limit=limit, dry_run=True
+            )
+
+        preview = coaching_public.backfill_2on1_presale_billing_subscriptions(
+            limit=limit, dry_run=True
         )
+        background_tasks.add_task(
+            coaching_public.backfill_2on1_presale_billing_subscriptions,
+            limit=limit,
+            dry_run=False,
+        )
+        return {
+            "queued": True,
+            "dry_run": False,
+            "scanned": preview.get("scanned", 0),
+            "expected_created": preview.get("created", 0),
+            "expected_reactivated": preview.get("reactivated", 0),
+            "launch_at": preview.get("launch_at"),
+            "note": "Backfill running in the background — check API logs for errors.",
+        }
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

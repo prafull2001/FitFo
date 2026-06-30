@@ -1493,6 +1493,8 @@ def backfill_2on1_presale_billing_subscriptions(
 
     Older presale checkouts cancelled the hold subscription at card save. This
     backfill schedules $100/mo billing on launch for those leads.
+
+    ``dry_run=True`` is DB-only (no Stripe calls) so nginx doesn't 502 on preview.
     """
     from app.services import stripe_billing
 
@@ -1516,6 +1518,35 @@ def backfill_2on1_presale_billing_subscriptions(
     )
 
     trial_end = _2on1_presale_trial_end()
+
+    if dry_run:
+        created = 0
+        reactivate_candidates = 0
+        skipped = 0
+        for row in rows:
+            if not (row.get("stripe_customer_id") or "").strip():
+                skipped += 1
+                continue
+            if (row.get("launch_subscription_id") or "").strip():
+                reactivate_candidates += 1
+            else:
+                created += 1
+        return {
+            "dry_run": True,
+            "trial_end": trial_end,
+            "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+            "scanned": len(rows),
+            "created": created,
+            "reactivated": reactivate_candidates,
+            "skipped": skipped,
+            "failed": 0,
+            "errors": [],
+            "note": (
+                "Preview only — dry_run skips Stripe. Set dry_run=false to queue "
+                "the real backfill (runs in the background)."
+            ),
+        }
+
     created = 0
     reactivated = 0
     skipped = 0
@@ -1535,25 +1566,18 @@ def backfill_2on1_presale_billing_subscriptions(
             status = (sub or {}).get("status")
             if status == "trialing":
                 if sub.get("cancel_at_period_end"):
-                    if dry_run:
+                    try:
+                        stripe_billing.reactivate_subscription(sub_id)
                         reactivated += 1
-                    else:
-                        try:
-                            stripe_billing.reactivate_subscription(sub_id)
-                            reactivated += 1
-                        except Exception as exc:  # noqa: BLE001
-                            failed += 1
-                            errors.append(f"{lead_id}: reactivate {sub_id}: {exc}")
+                    except Exception as exc:  # noqa: BLE001
+                        failed += 1
+                        errors.append(f"{lead_id}: reactivate {sub_id}: {exc}")
                     continue
                 skipped += 1
                 continue
             if status == "active":
                 skipped += 1
                 continue
-
-        if dry_run:
-            created += 1
-            continue
 
         if sub_id:
             stripe_billing.cancel_immediate_subscription(sub_id)
