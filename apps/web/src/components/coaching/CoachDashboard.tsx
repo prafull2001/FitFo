@@ -30,6 +30,7 @@ import {
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel } from "./CoachCommunityDuoPanel";
+import { CoachLoginScreen } from "./CoachLoginScreen";
 
 import {
   CoachingApiError,
@@ -218,63 +219,15 @@ export function CoachDashboard() {
   // ── Email + password gate ──────────────────────────────────────────────
   if (!authed) {
     return (
-      <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-        <form
-          onSubmit={submitLogin}
-          className="w-full max-w-sm rounded-xl border border-border-soft bg-surface p-7 shadow-2xl shadow-black/40"
-        >
-          <div className="flex items-center gap-2.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/vector-no-bg.png" alt="FitFo" className="h-7 w-7" />
-            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-              FitFo coaching
-            </p>
-          </div>
-          <h1
-            className="mt-2 text-[26px] font-bold tracking-[-0.5px] text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Coach sign in
-          </h1>
-          <p className="mt-2 text-sm text-text-secondary">
-            Sign in with your coach email and password.
-          </p>
-
-          <label className="mt-5 block text-xs font-medium text-text-secondary">
-            Email
-            <input
-              type="email"
-              autoFocus
-              autoComplete="email"
-              value={email}
-              onChange={(ev) => setEmail(ev.target.value)}
-              placeholder="you@example.com"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-
-          <label className="mt-3 block text-xs font-medium text-text-secondary">
-            Password
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(ev) => setPassword(ev.target.value)}
-              placeholder="••••••••"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
-            />
-          </label>
-
-          {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
-          <button
-            type="submit"
-            disabled={signingIn || !email.trim() || !password}
-            className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-          >
-            {signingIn ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-      </main>
+      <CoachLoginScreen
+        email={email}
+        password={password}
+        signingIn={signingIn}
+        error={error}
+        onEmailChange={setEmail}
+        onPasswordChange={setPassword}
+        onSubmit={submitLogin}
+      />
     );
   }
 

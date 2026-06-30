@@ -28,7 +28,7 @@ from typing import Any, Dict, Mapping, Optional
 
 from dotenv import load_dotenv
 
-from app.services.coaching_2on1_inbound import phone_candidates
+from app.services.coaching_2on1_inbound import query_presale_leads_by_phone
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -204,23 +204,12 @@ def get_or_create_link_by_phone(phone: str) -> Optional[Dict[str, Any]]:
     Picks the most recent matching lead, mints a token if needed, and returns the
     link plus current funnel state so the agent can personalize its reply.
     """
-    candidates = phone_candidates(phone)
-    if not candidates:
-        return None
-    supa = get_coaching_supabase()
     try:
-        rows = (
-            supa.table(_TABLE)
-            .select(
-                "id, name, phone, launch_token, launch_opened_at, launch_paid_at, "
-                "community_access_code, card_saved_at, stripe_customer_id"
-            )
-            .in_("phone", candidates)
-            .order("created_at", desc=True)
-            .limit(1)
-            .execute()
-            .data
-            or []
+        rows = query_presale_leads_by_phone(
+            phone,
+            "id, name, phone, launch_token, launch_opened_at, launch_paid_at, "
+            "community_access_code, card_saved_at, stripe_customer_id",
+            limit=1,
         )
     except Exception:
         _LOG.warning("launch: link lookup by phone failed", exc_info=True)
@@ -310,23 +299,11 @@ def record_launch_paid(
     Matched by phone (from Stripe metadata). Idempotent: a second webhook for the
     same lead won't overwrite the paid timestamp or re-issue the code.
     """
-    candidates = phone_candidates(phone)
-    if not candidates:
-        _LOG.warning("launch: record_launch_paid no phone candidates")
-        return None
-    supa = get_coaching_supabase()
     try:
-        rows = (
-            supa.table(_TABLE)
-            .select(
-                "id, name, phone, email, launch_paid_at, community_access_code"
-            )
-            .in_("phone", candidates)
-            .order("created_at", desc=True)
-            .limit(1)
-            .execute()
-            .data
-            or []
+        rows = query_presale_leads_by_phone(
+            phone,
+            "id, name, phone, email, launch_paid_at, community_access_code",
+            limit=1,
         )
     except Exception:
         _LOG.warning("launch: record_launch_paid lookup failed", exc_info=True)
@@ -353,6 +330,7 @@ def record_launch_paid(
     if needs_email and clean_email and "@" in clean_email:
         patch["email"] = clean_email
         lead = {**lead, "email": clean_email}
+    supa = get_coaching_supabase()
     try:
         supa.table(_TABLE).update(patch).eq("id", lead["id"]).execute()
     except Exception:

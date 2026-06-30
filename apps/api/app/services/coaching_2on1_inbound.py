@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 
-from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
@@ -66,11 +66,31 @@ def _digits(value: str) -> str:
     return re.sub(r"\D", "", value or "")
 
 
+def _canonical_digit_keys(raw: str) -> list[str]:
+    """Digit-only keys used to compare two phone strings for equivalence."""
+    digits = _digits(raw)
+    if not digits:
+        return []
+    keys: list[str] = [digits]
+    if len(digits) == 11 and digits.startswith("1"):
+        keys.append(digits[1:])
+    elif len(digits) == 10:
+        keys.append(f"1{digits}")
+    return list(dict.fromkeys(keys))
+
+
+def phones_equivalent(a: str, b: str) -> bool:
+    """True when two stored/inbound phones refer to the same line (e.g. 10-digit vs +1)."""
+    if not (a or "").strip() or not (b or "").strip():
+        return False
+    return bool(set(_canonical_digit_keys(a)) & set(_canonical_digit_keys(b)))
+
+
 def phone_candidates(raw: str) -> list[str]:
     """Plausible stored forms of an inbound number, for an exact-match lookup.
 
-    Leads are stored normalized to E.164 (+1XXXXXXXXXX), but we try a few
-    variants so a non-normalized historical row still matches.
+    Leads are usually stored as E.164 (+1XXXXXXXXXX), but older rows may be
+    bare 10-digit NANP. We try both shapes plus libphonenumber canonical E.164.
     """
     raw = (raw or "").strip()
     digits = _digits(raw)
@@ -91,7 +111,66 @@ def phone_candidates(raw: str) -> list[str]:
             add(f"+{digits}")
             add(digits[1:])
             add(f"+1{digits[1:]}")
+    try:
+        from app.services import supabase_db
+
+        canonical = supabase_db.normalize_phone_number(raw)
+        add(canonical)
+        cd = _digits(canonical)
+        if len(cd) == 11 and cd.startswith("1"):
+            add(cd[1:])
+            add(cd)
+            add(f"+{cd}")
+    except ValueError:
+        pass
     return out
+
+
+def query_presale_leads_by_phone(
+    phone: str,
+    select: str,
+    *,
+    limit: int | None = None,
+) -> list[Mapping[str, Any]]:
+    """Match presale leads by phone: exact candidate list first, then digit-normalized scan."""
+    candidates = phone_candidates(phone)
+    supa = get_coaching_supabase()
+
+    if candidates:
+        try:
+            q = (
+                supa.table(_TABLE)
+                .select(select)
+                .in_("phone", candidates)
+                .order("created_at", desc=True)
+            )
+            if limit is not None:
+                q = q.limit(limit)
+            rows = q.execute().data or []
+            if rows:
+                return rows
+        except Exception:
+            _LOG.warning("2on1-inbound: lead lookup by candidates failed", exc_info=True)
+
+    if not _canonical_digit_keys(phone):
+        return []
+
+    try:
+        all_rows = fetch_all_rows(
+            lambda: supa.table(_TABLE).select(select).order("created_at", desc=True)
+        )
+    except Exception:
+        _LOG.warning("2on1-inbound: lead lookup fallback failed", exc_info=True)
+        return []
+
+    matched = [
+        row
+        for row in all_rows
+        if phones_equivalent(phone, str(row.get("phone") or ""))
+    ]
+    if limit is not None:
+        return matched[:limit]
+    return matched
 
 
 def find_leads_by_phone(phone: str) -> list[Mapping[str, Any]]:
@@ -102,23 +181,10 @@ def find_leads_by_phone(phone: str) -> list[Mapping[str, Any]]:
     ``+19145225446``). We return every match, newest first, so the caller can
     decide deterministically instead of grabbing an arbitrary row.
     """
-    supa = get_coaching_supabase()
-    candidates = phone_candidates(phone)
-    if not candidates:
-        return []
-    try:
-        return (
-            supa.table(_TABLE)
-            .select("id, name, phone, pipeline_status, texted_in_at, created_at")
-            .in_("phone", candidates)
-            .order("created_at", desc=True)
-            .execute()
-            .data
-            or []
-        )
-    except Exception:
-        _LOG.warning("2on1-inbound: lead lookup failed", exc_info=True)
-        return []
+    return query_presale_leads_by_phone(
+        phone,
+        "id, name, phone, pipeline_status, texted_in_at, created_at",
+    )
 
 
 def _first_name(name: Optional[str]) -> str:
