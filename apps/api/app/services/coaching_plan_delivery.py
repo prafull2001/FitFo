@@ -698,7 +698,7 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         try:
             program_payload, match_info = build_template_first_program(snapshot)
         except Exception as exc:  # noqa: BLE001 - never block delivery; fall back to legacy
-            logging.exception("template-first program build failed; using legacy template")
+            _LOG.exception("template-first program build failed; using legacy template")
             program_payload = build_ten_week_program(snapshot)
             match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
     else:
@@ -743,17 +743,8 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
             coaching_plan_job_id=str(job["id"]),
         )
 
-    if match_info:
-        try:
-            new_snapshot = {**snapshot, "template_match": match_info}
-            get_coaching_supabase().table("coaching_plan_jobs").update(
-                {"input_snapshot": new_snapshot}
-            ).eq("id", job["id"]).execute()
-        except Exception:  # noqa: BLE001
-            pass
-
     nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
-    update = {
+    update: Dict[str, Any] = {
         "status": "ready",
         "program_id": program["id"],
         "nutrition_plan": nutrition_targets,
@@ -761,6 +752,8 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         "delivered_at": now.isoformat(),
         "error_message": None,
     }
+    if match_info:
+        update["input_snapshot"] = {**snapshot, "template_match": match_info}
     result = get_coaching_supabase().table("coaching_plan_jobs").update(update).eq(
         "id", job["id"]
     ).execute()
