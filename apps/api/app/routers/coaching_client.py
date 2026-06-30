@@ -7,7 +7,7 @@ resolve the linked coaching data and accept the client's write-backs.
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -239,14 +239,18 @@ def schedule_program(
 @router.post("/intake")
 def submit_intake(
     body: IntakeSubmissionRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Save the client's training brief before their first program is built."""
     try:
-        return coaching_client.submit_intake(
+        result = coaching_client.submit_intake(
             profile_id,
             body.model_dump(exclude_none=True),
         )
+        if coaching_plan_delivery._require_review():
+            background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
+        return result
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
     except SupabaseNotConfiguredError as exc:
@@ -258,6 +262,7 @@ def submit_intake(
 @router.post("/plan/change-request")
 def request_plan_change(
     body: PlanChangeRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Queue an automated revised plan from the client's latest data."""
@@ -265,6 +270,8 @@ def request_plan_change(
         job = coaching_plan_delivery.request_plan_change(
             profile_id, request=body.request.strip()
         )
+        if coaching_plan_delivery._require_review():
+            background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
         return {"ok": True, "status": job.get("status"), "deliver_at": job.get("deliver_at")}
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")

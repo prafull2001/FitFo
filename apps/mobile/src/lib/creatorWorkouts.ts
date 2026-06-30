@@ -2,7 +2,7 @@ import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
 import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "./api";
-import type { CoachPublicProfileJson } from "@fitfo/coach-profile";
+import type { CoachPublicProfileJson, CoachSocialLinks } from "@fitfo/coach-profile";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
 
@@ -505,21 +505,67 @@ export function getCreatorStats(creator: CreatorWorkoutCatalog): CreatorStats {
   };
 }
 
+type SocialPlatform = "instagram" | "tiktok" | "youtube" | "website";
+
+type SocialLinksRecord =
+  | CoachSocialLinks
+  | Partial<Record<string, string | null | undefined>>;
+
+function readSocialUrl(
+  links: SocialLinksRecord | null | undefined,
+  platform: SocialPlatform,
+): string | null {
+  if (!links) {
+    return null;
+  }
+  const keyed = links as Partial<Record<string, string | null | undefined>>;
+  const urlKey = `${platform}_url`;
+  const val = keyed[urlKey] ?? keyed[platform];
+  if (typeof val === "string" && val.trim()) {
+    return val.trim();
+  }
+  return null;
+}
+
+function socialUrlFromProfileUrls(
+  urls: readonly string[],
+  platform: "instagram" | "tiktok",
+): string | null {
+  const needle = platform === "instagram" ? "instagram.com" : "tiktok.com";
+  for (const url of urls) {
+    if (url.toLowerCase().includes(needle)) {
+      return url;
+    }
+  }
+  return null;
+}
+
+function collectExplicitSocialUrls(
+  sources: Array<SocialLinksRecord | null | undefined>,
+): string[] {
+  const urls: string[] = [];
+  for (const platform of ["tiktok", "instagram", "youtube", "website"] as const) {
+    for (const source of sources) {
+      const url = readSocialUrl(source, platform);
+      if (url) {
+        urls.push(url);
+        break;
+      }
+    }
+  }
+  return urls;
+}
+
 export function getCreatorSocialLinks(
   creator: CreatorWorkoutCatalog,
 ): CreatorSocialLinks {
-  let tiktok: string | null = null;
-  let instagram: string | null = null;
-
-  for (const url of creator.profileUrls) {
-    const lower = url.toLowerCase();
-    if (tiktok === null && lower.includes("tiktok.com")) {
-      tiktok = url;
-    }
-    if (instagram === null && lower.includes("instagram.com")) {
-      instagram = url;
-    }
-  }
+  const pubLinks = creator.publicProfile?.social_links;
+  const instagram =
+    readSocialUrl(pubLinks, "instagram") ??
+    socialUrlFromProfileUrls(creator.profileUrls, "instagram");
+  const tiktok =
+    readSocialUrl(pubLinks, "tiktok") ??
+    socialUrlFromProfileUrls(creator.profileUrls, "tiktok");
 
   return { tiktok, instagram };
 }
@@ -643,21 +689,15 @@ function dedupeProfileUrls(urls: string[]): string[] {
 
 function buildProfileUrls(creator: CreatorWorkoutApiCreator): string[] {
   const bundled = bundledCatalogMatch(creator.handle, creator.id);
-  const links = creator.social_links ?? {};
-  const urls: string[] = [];
-
-  for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
-    const url = links[key];
-    if (typeof url === "string" && url.trim()) {
-      urls.push(url.trim());
-    }
-  }
+  const urls = collectExplicitSocialUrls([creator.social_links]);
 
   if (bundled?.profileUrls?.length) {
     urls.push(...bundled.profileUrls);
   }
 
-  urls.push(...defaultProfileUrlsForHandle(creator.handle));
+  if (urls.length === 0) {
+    urls.push(...defaultProfileUrlsForHandle(creator.handle));
+  }
 
   return dedupeProfileUrls(urls);
 }
@@ -793,15 +833,10 @@ export function buildCatalogFromCoachingCoaches(
       coach.avatar_url?.trim() ||
       pub?.profile_photo_url?.trim() ||
       null;
-    const links = coach.social_links ?? {};
-    const urls: string[] = [];
-    for (const key of ["tiktok", "instagram", "youtube", "website"] as const) {
-      const url = links[key];
-      if (typeof url === "string" && url.trim()) {
-        urls.push(url.trim());
-      }
-    }
-    urls.push(...defaultProfileUrlsForHandle(handle));
+    const urls = collectExplicitSocialUrls([
+      pub?.social_links,
+      coach.social_links,
+    ]);
 
     return {
       id: coach.id,
