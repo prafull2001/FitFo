@@ -134,10 +134,7 @@ def create_program(
         supersede_pending_plan_jobs(str(client_id))
         from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
-        try:
-            sync_calendar_for_client_program(client_id, assigned)
-        except Exception:
-            pass
+        sync_calendar_for_client_program(client_id, assigned)
     return assigned
 
 
@@ -191,10 +188,7 @@ def assign_template_to_client(
     from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
     supersede_pending_plan_jobs(client_id)
-    try:
-        sync_calendar_for_client_program(client_id, assigned)
-    except Exception:
-        pass
+    sync_calendar_for_client_program(client_id, assigned)
     return assigned
 
 
@@ -282,10 +276,7 @@ def bulk_assign(
                 from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
                 supersede_pending_plan_jobs(str(cid))
-                try:
-                    sync_calendar_for_client_program(cid, res.data[0])
-                except Exception:
-                    pass
+                sync_calendar_for_client_program(cid, res.data[0])
                 assigned.append(res.data[0])
             else:
                 failed.append(cid)
