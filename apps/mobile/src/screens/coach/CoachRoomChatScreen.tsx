@@ -19,6 +19,7 @@ import {
   buildWhopEmbeddedChatHtml,
   emptyCopyForCoachRoom,
 } from "../../lib/whopEmbeddedChatHtml";
+import { WhopChatEmptyOverlay } from "../../components/coach/WhopChatEmptyOverlay";
 
 interface CoachRoomChatScreenProps {
   session: CoachSession;
@@ -44,7 +45,13 @@ export function CoachRoomChatScreen({
     channelId ? null : "This chat isn't set up yet.",
   );
   const [webReady, setWebReady] = useState(false);
+  const [hasMessages, setHasMessages] = useState(false);
   const [nonce, setNonce] = useState(0);
+
+  const emptyCopy = useMemo(
+    () => emptyCopyForCoachRoom(room.room_type, room.name),
+    [room.room_type, room.name],
+  );
 
   const chatAppearance = themeMode === "dark" ? "dark" : "light";
 
@@ -79,6 +86,10 @@ export function CoachRoomChatScreen({
           setWebReady(true);
           return;
         }
+        if (data.type === "messageState") {
+          setHasMessages(data.payload === "hasMessages");
+          return;
+        }
         if (data.type === "error") {
           setError(data.payload ?? "Chat failed to load.");
         }
@@ -95,14 +106,15 @@ export function CoachRoomChatScreen({
         ? buildWhopEmbeddedChatHtml({
             channelId,
             appearance: chatAppearance,
-            empty: emptyCopyForCoachRoom(room.room_type, room.name),
+            empty: emptyCopy,
           })
         : null,
-    [channelId, chatAppearance, room.room_type, room.name, nonce],
+    [channelId, chatAppearance, emptyCopy, nonce],
   );
 
   useEffect(() => {
     setWebReady(false);
+    setHasMessages(false);
     setError(channelId ? null : "This chat isn't set up yet.");
   }, [channelId, nonce]);
 
@@ -164,6 +176,12 @@ export function CoachRoomChatScreen({
               return true;
             }}
           />
+          <WhopChatEmptyOverlay
+            bottomInset={composerBottomInset}
+            copy={emptyCopy}
+            themeMode={themeMode}
+            visible={webReady && !hasMessages}
+          />
         </View>
       )}
     </View>
@@ -193,7 +211,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       justifyContent: "center",
       zIndex: 2,
     },
-    webWrap: { flex: 1, paddingBottom: composerBottomInset },
+    webWrap: { flex: 1, paddingBottom: composerBottomInset, position: "relative" },
     web: { backgroundColor: colors.background, flex: 1 },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
     retry: {

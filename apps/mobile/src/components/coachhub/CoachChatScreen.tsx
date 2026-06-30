@@ -17,6 +17,7 @@ import {
   buildWhopEmbeddedChatHtml,
   emptyCopyForMemberChat,
 } from "../../lib/whopEmbeddedChatHtml";
+import { WhopChatEmptyOverlay } from "../coach/WhopChatEmptyOverlay";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
@@ -62,7 +63,13 @@ export function CoachChatScreen({
   const [channelId, setChannelId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [webReady, setWebReady] = useState(false);
+  const [hasMessages, setHasMessages] = useState(false);
   const [nonce, setNonce] = useState(0);
+
+  const emptyCopy = useMemo(
+    () => emptyCopyForMemberChat(kind, coachName),
+    [kind, coachName],
+  );
 
   const chatAppearance = themeMode === "dark" ? "dark" : "light";
 
@@ -73,6 +80,7 @@ export function CoachChatScreen({
     setError(null);
     setChannelId(null);
     setWebReady(false);
+    setHasMessages(false);
 
     const open = kind === "community" ? openCommunityRoom : openDirectRoom;
     open(accessToken, coachId)
@@ -128,6 +136,10 @@ export function CoachChatScreen({
           setWebReady(true);
           return;
         }
+        if (data.type === "messageState") {
+          setHasMessages(data.payload === "hasMessages");
+          return;
+        }
         if (data.type === "error") {
           setError(data.payload ?? "Chat failed to load.");
         }
@@ -144,10 +156,10 @@ export function CoachChatScreen({
         ? buildWhopEmbeddedChatHtml({
             channelId,
             appearance: chatAppearance,
-            empty: emptyCopyForMemberChat(kind, coachName),
+            empty: emptyCopy,
           })
         : null,
-    [channelId, chatAppearance, kind, coachName],
+    [channelId, chatAppearance, emptyCopy, nonce],
   );
 
   return (
@@ -200,6 +212,12 @@ export function CoachChatScreen({
               <ActivityIndicator color={theme.colors.primary} />
             </View>
           ) : null}
+          <WhopChatEmptyOverlay
+            bottomInset={composerBottomInset}
+            copy={emptyCopy}
+            themeMode={themeMode}
+            visible={webReady && !hasMessages}
+          />
         </View>
       )}
     </View>
@@ -211,7 +229,7 @@ function createStyles(mode: ThemeMode, composerBottomInset: number) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    webWrap: { flex: 1, paddingBottom: composerBottomInset },
+    webWrap: { flex: 1, paddingBottom: composerBottomInset, position: "relative" },
     web: { flex: 1 },
     overlay: {
       ...StyleSheet.absoluteFillObject,

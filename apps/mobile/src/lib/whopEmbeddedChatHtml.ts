@@ -211,6 +211,38 @@ export function buildWhopEmbeddedChatHtml(input: {
             },
           });
           el.mount("#chat");
+          function postMessageState(hasMessages) {
+            post("messageState", hasMessages ? "hasMessages" : "empty");
+          }
+
+          function injectShadowHideStyles(shadowRoot) {
+            if (!shadowRoot || shadowRoot.querySelector("style[data-fitfo-empty-hide]")) return;
+            var style = document.createElement("style");
+            style.setAttribute("data-fitfo-empty-hide", "1");
+            style.textContent =
+              '[data-empty-state="true"],[class*="EmptyState"],[class*="empty-state"],[class*="emptyState"],[class*="Empty"]{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;max-height:0!important;overflow:hidden!important;pointer-events:none!important;}';
+            try {
+              shadowRoot.appendChild(style);
+            } catch (e) {
+              /* ignore closed roots */
+            }
+          }
+
+          function walkAndStyleShadows(root) {
+            if (!root) return;
+            if (root instanceof Element && root.shadowRoot) {
+              injectShadowHideStyles(root.shadowRoot);
+              walkAndStyleShadows(root.shadowRoot);
+            }
+            var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+            for (var i = 0; i < nodes.length; i++) {
+              if (nodes[i].shadowRoot) {
+                injectShadowHideStyles(nodes[i].shadowRoot);
+                walkAndStyleShadows(nodes[i].shadowRoot);
+              }
+            }
+          }
+
           var WHOP_EMPTY_SNIPPETS = ["what's pop", "whats pop", "be the first to start the conversation"];
 
           function looksLikeWhopEmpty(node) {
@@ -272,6 +304,8 @@ export function buildWhopEmbeddedChatHtml(input: {
             var host = document.getElementById("chat");
             var overlay = document.getElementById("fitfo-empty");
             if (!host || !overlay) return;
+            walkAndStyleShadows(host);
+            if (host.shadowRoot) walkAndStyleShadows(host.shadowRoot);
             walkScopes(host, hideWhopEmpty);
             if (host.shadowRoot) walkScopes(host.shadowRoot, hideWhopEmpty);
             var hasMessages = false;
@@ -284,6 +318,7 @@ export function buildWhopEmbeddedChatHtml(input: {
               });
             }
             overlay.style.display = hasMessages ? "none" : "flex";
+            postMessageState(hasMessages);
           }
 
           syncEmptyOverlay();
