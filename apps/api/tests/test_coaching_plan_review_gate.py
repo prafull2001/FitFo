@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest import mock
 
 from app.services import coaching_plan_delivery as cpd
@@ -141,12 +141,11 @@ class GenerateDraftTests(unittest.TestCase):
 
 
 class QueuePlanDeliveryTests(unittest.TestCase):
-    def test_review_gate_queues_for_immediate_generation(self):
+    def test_queues_for_immediate_generation(self):
         now = datetime(2026, 6, 30, 12, tzinfo=timezone.utc)
         inserted = {"id": "job-1", "status": "queued", "deliver_at": now.isoformat()}
 
         with (
-            mock.patch.dict(os.environ, {"REQUIRE_COACH_PLAN_REVIEW": "1"}, clear=False),
             mock.patch.object(cpd, "get_coaching_supabase") as get_supa,
             mock.patch.object(cpd, "build_context_snapshot", return_value={"intake": {}}),
         ):
@@ -161,28 +160,6 @@ class QueuePlanDeliveryTests(unittest.TestCase):
             )
             row = supa.table.return_value.insert.call_args[0][0]
             self.assertEqual(row["deliver_at"], now.isoformat())
-
-    def test_auto_send_keeps_promised_delivery_window(self):
-        now = datetime(2026, 6, 30, 12, tzinfo=timezone.utc)
-
-        with (
-            mock.patch.dict(os.environ, {"REQUIRE_COACH_PLAN_REVIEW": "0"}, clear=False),
-            mock.patch.object(cpd, "get_coaching_supabase") as get_supa,
-            mock.patch.object(cpd, "build_context_snapshot", return_value={"intake": {}}),
-            mock.patch.object(cpd, "_delivery_at", return_value=now + timedelta(hours=30)) as delivery_at,
-        ):
-            supa = mock.MagicMock()
-            get_supa.return_value = supa
-            supa.table.return_value.insert.return_value.execute.return_value.data = [{"id": "job-1"}]
-            cpd.queue_plan(
-                profile_id="profile-1",
-                client={"id": "client-1", "coach_id": "coach-1"},
-                intake={"id": "intake-1"},
-                now=now,
-            )
-            delivery_at.assert_called_once()
-            row = supa.table.return_value.insert.call_args[0][0]
-            self.assertEqual(row["deliver_at"], (now + timedelta(hours=30)).isoformat())
 
 
 if __name__ == "__main__":

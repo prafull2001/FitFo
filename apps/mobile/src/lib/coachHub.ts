@@ -169,7 +169,7 @@ export function planCardState(
       return {
         kind: "building",
         revision: plan.kind === "revision",
-        expectedAt: plan.status === "pending_review" ? null : plan.deliver_at ?? null,
+        expectedAt: null,
       };
     }
     if (plan.status === "failed") {
