@@ -220,10 +220,6 @@ function goalsLabel(goals: Onboarding["goals"]): string | null {
   return goals;
 }
 
-function defaultDirection(field: SortField): SortDirection {
-  return field === "instagram" || field === "subscription" ? "asc" : "desc";
-}
-
 function copyTextWithSelection(text: string): boolean {
   const textArea = document.createElement("textarea");
   textArea.value = text;
@@ -284,15 +280,16 @@ async function readApiError(res: Response): Promise<string> {
 
 // ── Page ─────────────────────────────────────────────────────────────────
 
+type UserFilter = "all" | "top";
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sort, setSort] = useState<SortField>("workouts");
-  const [direction, setDirection] = useState<SortDirection>("desc");
+  const [filter, setFilter] = useState<UserFilter>("all");
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -302,126 +299,59 @@ export default function AdminUsersPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const listKeyRef = useRef("");
-  const fetchGenerationRef = useRef(0);
-  const loadingMoreRef = useRef(false);
+
+  const sort: SortField = filter === "top" ? "workouts" : "signed_up";
+  const direction: SortDirection = "desc";
 
   useEffect(() => {
     debounceRef.current = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
-  const listKey = `${debouncedSearch}|${sort}|${direction}`;
+  const fetchUsers = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(page * PAGE_SIZE),
+        sort,
+        direction,
+      });
+      if (debouncedSearch) params.set("search", debouncedSearch);
 
-  const fetchUsersPage = useCallback(
-    async (offset: number, append: boolean) => {
-      const generation = fetchGenerationRef.current;
-      if (append) {
-        if (loadingMoreRef.current) {
-          return;
-        }
-        loadingMoreRef.current = true;
-        setLoadingMore(true);
-      } else {
-        loadingMoreRef.current = false;
-        setLoading(true);
+      const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
+        cache: "no-store",
+      });
+      if (res.status === 401) {
+        setNeedsLogin(true);
+        setUsers([]);
+        setTotal(0);
+        return;
       }
-      setError(null);
-      try {
-        const params = new URLSearchParams({
-          limit: String(PAGE_SIZE),
-          offset: String(offset),
-          sort,
-          direction,
-        });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-
-        const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
-          cache: "no-store",
-        });
-        if (generation !== fetchGenerationRef.current) {
-          return;
-        }
-        if (res.status === 401) {
-          setNeedsLogin(true);
-          setUsers([]);
-          setTotal(0);
-          return;
-        }
-        if (!res.ok) {
-          throw new Error(await readApiError(res));
-        }
-        const data = (await res.json()) as { users: AdminUser[]; total: number };
-        if (generation !== fetchGenerationRef.current) {
-          return;
-        }
-        setUsers((current) =>
-          append ? [...current, ...data.users] : data.users,
-        );
-        setTotal(data.total);
-        setNeedsLogin(false);
-      } catch (err) {
-        if (generation !== fetchGenerationRef.current) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : String(err));
-        if (!append) {
-          setUsers([]);
-          setTotal(0);
-        }
-      } finally {
-        if (generation === fetchGenerationRef.current) {
-          if (append) {
-            loadingMoreRef.current = false;
-            setLoadingMore(false);
-          } else {
-            setLoading(false);
-          }
-        }
+      if (!res.ok) {
+        throw new Error(await readApiError(res));
       }
-    },
-    [debouncedSearch, direction, sort],
-  );
-
-  useEffect(() => {
-    if (listKeyRef.current !== listKey) {
-      listKeyRef.current = listKey;
-      fetchGenerationRef.current += 1;
+      const data = (await res.json()) as { users: AdminUser[]; total: number };
+      setUsers(data.users);
+      setTotal(data.total);
+      setNeedsLogin(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
       setUsers([]);
       setTotal(0);
-      setExpandedId(null);
-      setDetail(null);
-      void fetchUsersPage(0, false);
+    } finally {
+      setLoading(false);
     }
-  }, [fetchUsersPage, listKey]);
-
-  const hasMore = users.length < total;
+  }, [debouncedSearch, direction, page, sort]);
 
   useEffect(() => {
-    const node = loadMoreRef.current;
-    if (!node || !hasMore || loading || loadingMore) {
-      return;
-    }
+    void fetchUsers();
+  }, [fetchUsers]);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (
-          !entries[0]?.isIntersecting ||
-          loadingMoreRef.current ||
-          loading ||
-          loadingMore
-        ) {
-          return;
-        }
-        void fetchUsersPage(users.length, true);
-      },
-      { rootMargin: "240px 0px" },
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [fetchUsersPage, hasMore, loading, loadingMore, users.length]);
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, filter]);
 
   const fetchDetail = useCallback(async (userId: string) => {
     setDetailLoading(true);
@@ -461,25 +391,6 @@ export default function AdminUsersPage() {
     }
   }, []);
 
-  const handleSort = (field: SortField) => {
-    if (sort === field) {
-      setDirection((current) => (current === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSort(field);
-    setDirection(defaultDirection(field));
-  };
-
-  const handleRowClick = (userId: string) => {
-    if (expandedId === userId) {
-      setExpandedId(null);
-      setDetail(null);
-    } else {
-      setExpandedId(userId);
-      void fetchDetail(userId);
-    }
-  };
-
   const handleInstagramDmClick = useCallback(
     (
       event: React.MouseEvent<HTMLAnchorElement>,
@@ -501,8 +412,20 @@ export default function AdminUsersPage() {
     [],
   );
 
+  const handleRowClick = (userId: string) => {
+    if (expandedId === userId) {
+      setExpandedId(null);
+      setDetail(null);
+    } else {
+      setExpandedId(userId);
+      void fetchDetail(userId);
+    }
+  };
+
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
   if (needsLogin) {
-    return <AdminLoginPanel onAuthenticated={() => void fetchUsersPage(0, false)} />;
+    return <AdminLoginPanel onAuthenticated={fetchUsers} />;
   }
 
   return (
@@ -522,30 +445,38 @@ export default function AdminUsersPage() {
         </Link>
       </div>
 
-      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <label className="block w-full sm:max-w-xl">
-          <span className="sr-only">Search users</span>
-          <input
-            type="text"
-            placeholder="Search name, phone, email, username, Instagram..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
+      <div className="mt-8 flex flex-col gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <label className="block w-full sm:max-w-xl">
+            <span className="sr-only">Search users</span>
+            <input
+              type="text"
+              placeholder="Search name, phone, email, username, Instagram..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
+            />
+          </label>
+          <p className="text-sm text-text-muted sm:text-right">
+            {loading
+              ? "Loading..."
+              : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
+            {debouncedSearch ? ` matching "${debouncedSearch}"` : null}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <FilterChip
+            active={filter === "all"}
+            onClick={() => setFilter("all")}
+            label="All users"
           />
-        </label>
-        <p className="text-sm text-text-muted sm:text-right">
-          {loading && users.length === 0
-            ? "Loading..."
-            : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
-          {!loading || users.length > 0
-            ? debouncedSearch
-              ? ` matching "${debouncedSearch}"`
-              : " · top users first"
-            : null}
-          {users.length > 0 && total > users.length
-            ? ` · showing ${users.length.toLocaleString()}`
-            : null}
-        </p>
+          <FilterChip
+            active={filter === "top"}
+            onClick={() => setFilter("top")}
+            label="Top users"
+          />
+        </div>
       </div>
 
       {error ? (
@@ -576,75 +507,24 @@ export default function AdminUsersPage() {
             <tr className="border-b border-border-soft bg-surface-muted/60 text-[10px] uppercase tracking-wide text-text-muted">
               <th className="px-2 py-2 font-semibold">User</th>
               <th className="px-2 py-2 font-semibold">Contact</th>
-              <th className="px-2 py-2 font-semibold">
-                <SortButton
-                  field="instagram"
-                  label="IG"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                />
-              </th>
-              <th className="px-2 py-2 font-semibold">
-                <SortButton
-                  field="subscription"
-                  label="Status"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                />
-              </th>
-              <th className="px-2 py-2 text-right font-semibold">
-                <SortButton
-                  field="workouts"
-                  label="Wk"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                  align="right"
-                />
-              </th>
-              <th className="px-2 py-2 text-right font-semibold">
-                <SortButton
-                  field="imports"
-                  label="Imp"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                  align="right"
-                />
-              </th>
-              <th className="px-2 py-2 font-semibold">
-                <SortButton
-                  field="signed_up"
-                  label="Joined"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                />
-              </th>
-              <th className="px-2 py-2 font-semibold">
-                <SortButton
-                  field="last_active"
-                  label="Active"
-                  sort={sort}
-                  direction={direction}
-                  onSort={handleSort}
-                />
-              </th>
+              <th className="px-2 py-2 font-semibold">IG</th>
+              <th className="px-2 py-2 font-semibold">Status</th>
+              <th className="px-2 py-2 text-right font-semibold">Wk</th>
+              <th className="px-2 py-2 text-right font-semibold">Imp</th>
+              <th className="px-2 py-2 font-semibold">Joined</th>
+              <th className="px-2 py-2 font-semibold">Active</th>
             </tr>
           </thead>
           <tbody>
-            {loading && users.length === 0
-              ? Array.from({ length: 8 }).map((_, index) => (
-                  <tr key={`skeleton-${index}`} className="border-b border-border-soft">
-                    <td colSpan={8} className="px-2 py-3">
-                      <div className="h-7 animate-pulse rounded bg-surface-muted/80" />
-                    </td>
-                  </tr>
-                ))
-              : null}
-            {users.map((u) => {
+            {loading ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-12 text-center text-text-muted">
+                  Loading...
+                </td>
+              </tr>
+            ) : null}
+            {!loading
+              ? users.map((u) => {
               const status = resolveSubStatus(u);
               const isExpanded = expandedId === u.profile.id;
               return (
@@ -659,8 +539,9 @@ export default function AdminUsersPage() {
                   onInstagramDmClick={handleInstagramDmClick}
                 />
               );
-            })}
-            {users.length === 0 && !loading ? (
+            })
+              : null}
+            {!loading && users.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-12 text-center text-text-muted">
                   No users found.
@@ -671,17 +552,28 @@ export default function AdminUsersPage() {
         </table>
       </div>
 
-      {hasMore ? (
-        <div
-          ref={loadMoreRef}
-          className="mt-4 flex items-center justify-center py-4 text-sm text-text-muted"
-        >
-          {loadingMore ? "Loading more users..." : "Scroll for more"}
+      {totalPages > 1 ? (
+        <div className="mt-4 flex items-center justify-between">
+          <button
+            type="button"
+            disabled={page === 0 || loading}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <span className="text-sm text-text-muted">
+            Page {page + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={page >= totalPages - 1 || loading}
+            onClick={() => setPage((p) => p + 1)}
+            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
+          >
+            Next
+          </button>
         </div>
-      ) : users.length > 0 ? (
-        <p className="mt-4 text-center text-sm text-text-muted">
-          All {total.toLocaleString()} users loaded.
-        </p>
       ) : null}
     </main>
   );
@@ -766,33 +658,26 @@ function AdminLoginPanel({ onAuthenticated }: { onAuthenticated: () => void }) {
 
 // ── Table Controls ───────────────────────────────────────────────────────
 
-function SortButton({
-  field,
+function FilterChip({
   label,
-  sort,
-  direction,
-  onSort,
-  align = "left",
+  active,
+  onClick,
 }: {
-  field: SortField;
   label: string;
-  sort: SortField;
-  direction: SortDirection;
-  onSort: (field: SortField) => void;
-  align?: "left" | "right";
+  active: boolean;
+  onClick: () => void;
 }) {
-  const active = sort === field;
-  const arrow = active ? (direction === "asc" ? "^" : "v") : "";
   return (
     <button
       type="button"
-      onClick={() => onSort(field)}
-      className={`inline-flex w-full items-center gap-0.5 text-[10px] font-semibold uppercase tracking-wide transition-colors hover:text-text-primary ${
-        align === "right" ? "justify-end" : "justify-start"
-      } ${active ? "text-primary-soft-text" : "text-text-muted"}`}
+      onClick={onClick}
+      className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${
+        active
+          ? "border-primary/40 bg-primary/15 text-primary"
+          : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary"
+      }`}
     >
-      <span>{label}</span>
-      {arrow ? <span aria-hidden>{arrow}</span> : null}
+      {label}
     </button>
   );
 }

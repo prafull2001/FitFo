@@ -713,7 +713,7 @@ def list_users(
     search: str = Query("", max_length=200),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    sort: SortField = Query("workouts"),
+    sort: SortField = Query("signed_up"),
     direction: SortDirection = Query("desc"),
     subscription_status: str = Query("", max_length=200),
     has_instagram: Optional[bool] = Query(default=None),

@@ -13,6 +13,7 @@ slices. Everything is read-only.
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -20,9 +21,14 @@ from app.services import coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
+_LOG = logging.getLogger(__name__)
+
 _JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno"})
+_JACOB_NUNO_EMAILS = frozenset({"jacob@fitfo.app", "nuno@fitfo.app"})
 _JACOB_NUNO_2ON1_SOURCE = "jacob-and-nuno"
 _JACOB_NUNO_LAUNCH_PRICE_CENTS = 10_000  # $100/mo launch offer
+
+_jacob_nuno_coach_ids_cache: Optional[frozenset[str]] = None
 
 _HUB_CHECKIN_COLS = (
     "id, client_id, coach_id, profile_id, weight, notes, photo_urls, "
@@ -173,20 +179,67 @@ def _safe_rows(build) -> List[Dict[str, Any]]:
         return []
 
 
+def _jacob_nuno_coach_ids() -> frozenset[str]:
+    """Coach row ids for Jacob & Nuno (cached). Used when handle/email drift."""
+    global _jacob_nuno_coach_ids_cache
+    if _jacob_nuno_coach_ids_cache is not None:
+        return _jacob_nuno_coach_ids_cache
+    ids: set[str] = set()
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .in_("handle", sorted(_JACOB_NUNO_HANDLES))
+            .execute()
+            .data
+            or []
+        )
+        ids = {str(row["id"]) for row in rows if row.get("id")}
+    except Exception:
+        pass
+    _jacob_nuno_coach_ids_cache = frozenset(ids)
+    return _jacob_nuno_coach_ids_cache
+
+
+def _is_jacob_nuno_coach(coach: Dict[str, Any]) -> bool:
+    """True when this coach should see the shared Jacob & Nuno 2:1 presale list."""
+    handle = (coach.get("handle") or "").strip().lower()
+    if handle in _JACOB_NUNO_HANDLES:
+        return True
+    email = (coach.get("email") or "").strip().lower()
+    if email in _JACOB_NUNO_EMAILS:
+        return True
+    local = email.split("@", 1)[0] if "@" in email else ""
+    if local in _JACOB_NUNO_HANDLES:
+        return True
+    coach_id = str(coach.get("id") or "")
+    return bool(coach_id and coach_id in _jacob_nuno_coach_ids())
+
+
 def _merge_jacob_nuno_2on1_leads(
     coach: Dict[str, Any], leads: List[Dict[str, Any]]
 ) -> List[Dict[str, Any]]:
     """Jacob & Nuno share one 2:1 presale list — surface it on each coach's overview."""
-    handle = (coach.get("handle") or "").strip().lower()
-    if handle not in _JACOB_NUNO_HANDLES:
+    if not _is_jacob_nuno_coach(coach):
         return leads
 
     from app.services.coaching_2on1_blast import list_leads
 
+    try:
+        presale_rows = list_leads()
+    except Exception:
+        _LOG.warning(
+            "cohort: 2on1 presale lead fetch failed coach=%s",
+            coach.get("id"),
+            exc_info=True,
+        )
+        return leads
+
     existing_ids = {l.get("id") for l in leads}
     existing_phones = {(l.get("phone") or "").strip() for l in leads if l.get("phone")}
 
-    for row in list_leads():
+    for row in presale_rows:
         if row.get("id") in existing_ids:
             continue
         phone = (row.get("phone") or "").strip()
@@ -498,9 +551,8 @@ def get_cohort_overview(
     onboarding = onboarding_rows[0] if onboarding_rows else {}
     offers = coaching_public._load_offers(supa, coach["id"])
     coaching_price_cents, _ = coaching_public._resolve_coaching_price(offers, onboarding)
-    coach_handle = (coach_full.get("handle") or "").strip().lower()
     launch_stats: Optional[Dict[str, Any]] = None
-    if coach_handle in _JACOB_NUNO_HANDLES:
+    if _is_jacob_nuno_coach(coach_full):
         if not coaching_price_cents:
             coaching_price_cents = _JACOB_NUNO_LAUNCH_PRICE_CENTS
         launch_stats = _launch_stats_for_leads(leads)
