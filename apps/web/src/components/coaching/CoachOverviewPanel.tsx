@@ -45,9 +45,9 @@ function avatarColor(name: string): string {
 }
 
 function formatCheckInTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "—";
+  if (!Number.isFinite(date.getTime())) return "-";
 
   const now = new Date();
   const sameDay =
@@ -75,7 +75,7 @@ function formatCheckInTime(iso: string | null | undefined): string {
 }
 
 function formatTierLabel(tier: string | null | undefined): string {
-  if (!tier) return "—";
+  if (!tier) return "-";
   return tier.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
@@ -99,7 +99,7 @@ function clientPulse(c: CohortClient): ClientPulse {
 
 function streakLabel(c: CohortClient): string {
   const days = c.adherence?.days_checked_in;
-  if (days == null || days <= 0) return "—";
+  if (days == null || days <= 0) return "-";
   return `${days}d`;
 }
 
@@ -111,7 +111,7 @@ function adherenceValue(c: CohortClient): number | null {
 function programLabel(c: CohortClient): string {
   const cycle = c.adherence?.cycle_number;
   const tier = formatTierLabel(c.tier);
-  if (cycle != null && tier !== "—") return `${tier} · Cycle ${cycle}`;
+  if (cycle != null && tier !== "-") return `${tier} · Cycle ${cycle}`;
   if (cycle != null) return `Cycle ${cycle}`;
   return tier;
 }
@@ -181,7 +181,7 @@ function formatMoney(cents: number): string {
 }
 
 /**
- * Subtle decorative trend line for the stat tiles — purely visual flair to
+ * Subtle decorative trend line for the stat tiles - purely visual flair to
  * match the dashboard style; it does not encode specific data points.
  */
 function Sparkline({ tone = "primary" }: { tone?: "primary" | "emerald" }) {
@@ -332,7 +332,7 @@ export function CoachOverviewPanel({
 
       {launch?.sendblue_configured === false ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-          Sendblue isn&apos;t configured on the API yet — inbound FITFO replies won&apos;t update
+          Sendblue isn&apos;t configured on the API yet. Inbound FITFO replies won&apos;t update
           pipeline status until{" "}
           <code className="font-mono text-xs">SENDBLUE_API_KEY</code> is set.
         </div>
@@ -430,7 +430,7 @@ export function CoachOverviewPanel({
           value={
             annualRevCents != null && coachingPriceCents != null
               ? formatMoney(annualRevCents)
-              : "—"
+              : "-"
           }
           sub={
             coachingPriceCents != null && projectedSalesCents != null
@@ -445,7 +445,7 @@ export function CoachOverviewPanel({
           value={
             projectedSalesCents != null && coachingPriceCents != null
               ? formatMoney(projectedSalesCents)
-              : "—"
+              : "-"
           }
           sub={
             coachingPriceCents != null
@@ -530,8 +530,8 @@ export function CoachOverviewPanel({
                           </div>
                         </td>
                         <td className="px-5 py-4 text-text-secondary">Presale</td>
-                        <td className="px-5 py-4 text-text-muted">—</td>
-                        <td className="px-5 py-4 text-text-muted">—</td>
+                        <td className="px-5 py-4 text-text-muted">-</td>
+                        <td className="px-5 py-4 text-text-muted">-</td>
                         <td className="px-5 py-4 text-text-secondary">
                           {formatCheckInTime(lead.created_at)}
                         </td>
@@ -574,7 +574,7 @@ export function CoachOverviewPanel({
                             />
                           </div>
                           <span className="w-10 text-right text-text-secondary">
-                            {pct == null ? "—" : `${pct}%`}
+                            {pct == null ? "-" : `${pct}%`}
                           </span>
                         </div>
                       </td>
@@ -666,7 +666,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
         ) : needsFirstText ? (
           <span className="text-xs font-medium text-primary">Needs first text</span>
         ) : (
-          <span className="text-text-muted">—</span>
+          <span className="text-text-muted">-</span>
         )}
       </td>
       <td className="max-w-[200px] px-5 py-4">
@@ -675,7 +675,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
             {preview}
           </span>
         ) : (
-          <span className="text-text-muted">—</span>
+          <span className="text-text-muted">-</span>
         )}
       </td>
       <td className="px-5 py-4 text-xs text-text-secondary">
@@ -705,7 +705,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
             Text
           </a>
         ) : (
-          <span className="text-text-muted">—</span>
+          <span className="text-text-muted">-</span>
         )}
       </td>
     </tr>

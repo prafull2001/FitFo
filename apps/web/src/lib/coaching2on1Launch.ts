@@ -93,9 +93,9 @@ export function matchesLaunchLeadSearch(lead: LaunchLeadFields, query: string): 
 }
 
 export function formatLaunchRelative(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return "—";
+  if (!Number.isFinite(d.getTime())) return "-";
   const mins = Math.floor((Date.now() - d.getTime()) / 60_000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins}m ago`;

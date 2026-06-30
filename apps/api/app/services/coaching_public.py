@@ -1054,8 +1054,13 @@ def _normalize_presale_phone(phone: str) -> str:
 def get_2on1_presale_stats() -> Dict[str, Any]:
     """How many 2:1 presale spots are claimed vs the current tier cap (auto-expands +20)."""
     supa = get_coaching_supabase()
-    rows = supa.table("coaching_2on1_presale_leads").select("id").execute().data or []
-    count = len(rows)
+    res = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id", count="exact")
+        .limit(0)
+        .execute()
+    )
+    count = res.count if res.count is not None else 0
     max_spots = effective_2on1_presale_max(count)
     return {
         "count": count,

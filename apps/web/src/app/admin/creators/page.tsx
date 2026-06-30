@@ -7,7 +7,6 @@ import { CreatorTypeBadge } from "@/components/admin/CreatorTypeBadge";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import {
   Creator,
-  CreatorCorpusCounts,
   LibraryApiError,
   createCreator,
   listCreators,
@@ -251,63 +250,11 @@ export default function AdminCreatorsPage() {
                     {creator.tagline}
                   </p>
                 ) : null}
-
-                <div className="mt-4 space-y-2">
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <CountChip label="workouts" value={creator.counts.total} />
-                    <CountChip label="approved" value={creator.counts.approved} />
-                    <CountChip label="pending" value={creator.counts.pending} />
-                  </div>
-                  <CorpusRow counts={creator.corpus_counts} />
-                </div>
               </Link>
             </li>
           ))}
         </ul>
       )}
     </main>
-  );
-}
-
-function CountChip({ label, value }: { label: string; value: number }) {
-  return (
-    <span className="rounded-lg bg-surface-muted px-2.5 py-1 text-text-secondary">
-      <span className="font-semibold tabular-nums text-text-primary">{value}</span>{" "}
-      {label}
-    </span>
-  );
-}
-
-function CorpusRow({ counts }: { counts?: CreatorCorpusCounts }) {
-  const sources = counts?.sources ?? 0;
-  const chunks = counts?.chunks ?? 0;
-  const approved = counts?.approved_chunks ?? 0;
-  const pending = Math.max(0, chunks - approved);
-  const hasCorpus = sources > 0 || chunks > 0;
-
-  return (
-    <div className="rounded-xl border border-border/80 bg-surface-muted/40 px-3 py-2">
-      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-        Corpus
-      </p>
-      <div className="flex flex-wrap gap-2 text-xs">
-        <CountChip label="sources" value={sources} />
-        <CountChip label="chunks" value={chunks} />
-        <CountChip label="approved" value={approved} />
-        {pending > 0 ? (
-          <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-200/90">
-            <span className="font-semibold tabular-nums">{pending}</span> review
-          </span>
-        ) : hasCorpus ? (
-          <span className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-200/90">
-            ready
-          </span>
-        ) : (
-          <span className="rounded-lg border border-border px-2.5 py-1 text-text-muted">
-            not ingested
-          </span>
-        )}
-      </div>
-    </div>
   );
 }

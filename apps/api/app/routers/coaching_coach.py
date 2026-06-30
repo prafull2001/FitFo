@@ -638,17 +638,17 @@ def get_my_2on1_launch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
     from app.services import sendblue
     from app.services.coaching_2on1_blast import (
         audience_to_dict,
-        get_audience_for_source,
-        list_leads_for_source,
+        get_audience,
+        list_leads,
     )
 
     try:
-        audience = get_audience_for_source(_JACOB_NUNO_SOURCE)
+        audience = get_audience()
         return {
             **audience_to_dict(audience),
             "sendblue_configured": sendblue.configured(),
             "sendblue_number": sendblue.get_number() or None,
-            "leads": list_leads_for_source(_JACOB_NUNO_SOURCE),
+            "leads": list_leads(),
         }
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

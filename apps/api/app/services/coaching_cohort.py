@@ -181,12 +181,12 @@ def _merge_jacob_nuno_2on1_leads(
     if handle not in _JACOB_NUNO_HANDLES:
         return leads
 
-    from app.services.coaching_2on1_blast import list_leads_for_source
+    from app.services.coaching_2on1_blast import list_leads
 
     existing_ids = {l.get("id") for l in leads}
     existing_phones = {(l.get("phone") or "").strip() for l in leads if l.get("phone")}
 
-    for row in list_leads_for_source(_JACOB_NUNO_2ON1_SOURCE):
+    for row in list_leads():
         if row.get("id") in existing_ids:
             continue
         phone = (row.get("phone") or "").strip()

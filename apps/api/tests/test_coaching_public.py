@@ -9,8 +9,9 @@ from app.main import app
 
 
 class _FakeResult:
-    def __init__(self, data):
+    def __init__(self, data, count=None):
         self.data = data
+        self.count = count
 
 
 class _FakeQuery:
@@ -22,10 +23,13 @@ class _FakeQuery:
         self.filters: dict = {}
         self._limit = None
         self._cols = None
+        self._count = None
+        self._range: tuple[int, int] | None = None
 
-    def select(self, cols="*", *_a, **_k):
+    def select(self, cols="*", count=None, **_k):
         if cols and cols != "*":
             self._cols = [c.strip() for c in cols.split(",")]
+        self._count = count
         return self
 
     def eq(self, col, val):
@@ -42,6 +46,10 @@ class _FakeQuery:
         self._limit = n
         return self
 
+    def range(self, start: int, end: int):
+        self._range = (start, end)
+        return self
+
     def execute(self):
         rows = self.store.get(self.table)
         if rows is None:
@@ -50,10 +58,16 @@ class _FakeQuery:
         result = rows
         if "slug" in self.filters:
             result = [r for r in result if r.get("slug") == self.filters["slug"]]
-        if self._limit is not None:
+        total = len(result)
+        if self._range is not None:
+            start, end = self._range
+            result = result[start : end + 1]
+        elif self._limit is not None:
             result = result[: self._limit]
         if self._cols is not None:
             result = [{k: r.get(k) for k in self._cols} for r in result]
+        if self._count == "exact":
+            return _FakeResult(result, count=total)
         return _FakeResult(result)
 
 

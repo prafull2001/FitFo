@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 
 const API = "/api/admin/business";
 
@@ -16,6 +17,7 @@ interface BusinessTotals {
   paid_leads: number;
   need_outreach: number;
   needs_help: number;
+  card_down: number;
   in_conversation: number;
   collected_mrr_cents: number;
   pipeline_mrr_cents: number;
@@ -27,26 +29,57 @@ interface BusinessTotals {
   creators: number;
 }
 
-interface BusinessCreator {
+interface BusinessCreatorMember {
   coach_id: string;
   name: string | null;
   handle: string | null;
   email: string | null;
-  active: boolean;
-  presale_leads: number;
+  photo_url: string | null;
   active_clients: number;
   gross_cents: number;
-  projected_mrr_cents: number;
+  presale_leads: number;
 }
 
-interface BusinessOffer {
-  source: string;
-  label: string;
-  total: number;
+interface BusinessCreator {
+  id: string;
+  kind: "solo" | "duo";
+  name: string | null;
+  handle: string | null;
+  email: string | null;
+  active: boolean;
+  signups: number;
   paid: number;
+  card_down: number;
   open: number;
-  projected_mrr_cents: number;
+  active_clients: number;
+  gross_cents: number;
+  transaction_count: number;
   collected_mrr_cents: number;
+  pipeline_mrr_cents: number;
+  members?: BusinessCreatorMember[];
+}
+
+interface BusinessTransaction {
+  id: string;
+  coach_id: string | null;
+  coach_name: string;
+  coach_handle: string | null;
+  kind: string;
+  gross_cents: number;
+  platform_fee_cents: number;
+  stripe_fee_cents: number | null;
+  net_cents: number;
+  refunded_cents: number;
+  currency: string;
+  status: string;
+  buyer_email: string | null;
+  stripe_checkout_session_id: string | null;
+  stripe_payment_intent_id: string | null;
+  stripe_subscription_id: string | null;
+  stripe_invoice_id: string | null;
+  paid_out_at: string | null;
+  payout_reference: string | null;
+  created_at: string;
 }
 
 interface BusinessLead {
@@ -80,15 +113,26 @@ interface BusinessOverview {
   lead_mrr_cents: number;
   totals: BusinessTotals;
   creators: BusinessCreator[];
-  offers: BusinessOffer[];
+  transactions: BusinessTransaction[];
   leads: BusinessLead[];
 }
 
+const KIND_LABEL: Record<string, string> = {
+  one_time: "One-time",
+  subscription_initial: "Sub · first",
+  subscription_renewal: "Sub · renewal",
+};
+
+const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
+  jacob: "/assets/team/jacob1.jpeg",
+  nuno: "/assets/team/nuno1.jpeg",
+};
+
 const STAGE_META: Record<string, { label: string; className: string }> = {
   needs_help: { label: "Needs help", className: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
-  new: { label: "New — close me", className: "bg-primary/15 text-primary border-primary/30" },
+  new: { label: "New, close me", className: "bg-primary/15 text-primary border-primary/30" },
   notified: { label: "Texted", className: "bg-sky-500/10 text-sky-300 border-sky-500/20" },
-  card_saved: { label: "Card saved", className: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
+  card_saved: { label: "Card down", className: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
   texted_in: { label: "Texted in", className: "bg-sky-500/10 text-sky-300 border-sky-500/20" },
   sent_link: { label: "Link sent", className: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
   ready: { label: "Ready", className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" },
@@ -98,21 +142,42 @@ const STAGE_META: Record<string, { label: string; className: string }> = {
   paid: { label: "Paid", className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
 };
 
-type StageFilter = "all" | "open" | "needs_help" | "new" | "paid";
+type StageFilter = "all" | "open" | "needs_help" | "new" | "paid" | "card_down";
 
-function money(cents: number): string {
+function money(cents: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "USD",
+    currency: currency.toUpperCase(),
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format((cents || 0) / 100);
 }
 
+function coachIdsForCreator(creator: BusinessCreator): string[] {
+  if (creator.kind === "duo" && creator.members?.length) {
+    return creator.members.map((m) => m.coach_id);
+  }
+  return [creator.id];
+}
+
+function stripeRef(txn: BusinessTransaction): string | null {
+  return (
+    txn.stripe_payment_intent_id ||
+    txn.stripe_invoice_id ||
+    txn.stripe_checkout_session_id ||
+    txn.stripe_subscription_id ||
+    null
+  );
+}
+
+function mrrPerMonth(cents: number): string {
+  return `${Math.round((cents || 0) / 100)}/mo`;
+}
+
 function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return "—";
+  if (!Number.isFinite(d.getTime())) return "-";
   return d.toLocaleString("en-US", {
     month: "short",
     day: "numeric",
@@ -130,7 +195,10 @@ export default function AdminBusinessPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [stageFilter, setStageFilter] = useState<StageFilter>("open");
+  const [stageFilter, setStageFilter] = useState<StageFilter>("all");
+  const [duoModal, setDuoModal] = useState<BusinessCreator | null>(null);
+  const [creatorFilter, setCreatorFilter] = useState<string | null>(null);
+  const [txnSearch, setTxnSearch] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -160,6 +228,7 @@ export default function AdminBusinessPage() {
       if (stageFilter === "paid" && !l.is_paid) return false;
       if (stageFilter === "needs_help" && l.close_stage !== "needs_help") return false;
       if (stageFilter === "new" && l.close_stage !== "new") return false;
+      if (stageFilter === "card_down" && (!l.card_saved_at || l.is_paid)) return false;
       if (!q) return true;
       const hay = [
         l.name,
@@ -182,6 +251,57 @@ export default function AdminBusinessPage() {
 
   const totals = data?.totals;
 
+  const visibleCreators = useMemo(() => {
+    if (!data) return [];
+    return data.creators.filter(
+      (c) =>
+        c.signups > 0 ||
+        c.gross_cents > 0 ||
+        c.active_clients > 0 ||
+        (c.transaction_count ?? 0) > 0,
+    );
+  }, [data]);
+
+  const filteredCreator = useMemo(
+    () => visibleCreators.find((c) => c.id === creatorFilter) ?? null,
+    [visibleCreators, creatorFilter],
+  );
+
+  const filteredCoachIds = useMemo(() => {
+    if (!filteredCreator) return null;
+    return new Set(coachIdsForCreator(filteredCreator));
+  }, [filteredCreator]);
+
+  const visibleTransactions = useMemo(() => {
+    if (!data) return [];
+    const q = txnSearch.trim().toLowerCase();
+    return (data.transactions ?? []).filter((t) => {
+      if (filteredCoachIds && !filteredCoachIds.has(String(t.coach_id || ""))) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        t.coach_name,
+        t.coach_handle,
+        t.buyer_email,
+        t.kind,
+        t.status,
+        t.payout_reference,
+        stripeRef(t),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [data, filteredCoachIds, txnSearch]);
+
+  const filterByCreator = useCallback((creator: BusinessCreator) => {
+    setCreatorFilter((prev) => (prev === creator.id ? null : creator.id));
+    setTxnSearch("");
+    document.getElementById("business-transactions")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
   return (
     <main className="mx-auto max-w-[1800px] px-4 py-10 sm:px-6 lg:px-10">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-soft pb-8">
@@ -193,9 +313,6 @@ export default function AdminBusinessPage() {
           >
             Business
           </h1>
-          <p className="mt-2 max-w-2xl text-sm text-text-secondary">
-            GMV, pipeline ARR, and every lead across creators. Each lead = {money(data?.lead_mrr_cents ?? 10_000)}/mo.
-          </p>
         </div>
         <button
           type="button"
@@ -222,82 +339,262 @@ export default function AdminBusinessPage() {
             <MetricCard label="Projected ARR" value={money(totals.projected_arr_cents)} sub={`If all ${totals.total_leads} leads convert`} />
           </section>
 
-          <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
             <MetricCard label="Total leads" value={String(totals.total_leads)} sub={`${totals.creators} creators · ${totals.active_clients} active clients`} compact />
             <MetricCard label="Need outreach" value={String(totals.need_outreach)} sub="Never contacted" highlight={totals.need_outreach > 0} compact />
+            <MetricCard label="Card down" value={String(totals.card_down)} sub="Stripe card on file" highlight={totals.card_down > 0} compact />
             <MetricCard label="Needs help" value={String(totals.needs_help)} sub="Reply waiting" highlight={totals.needs_help > 0} compact />
             <MetricCard label="In conversation" value={String(totals.in_conversation)} sub="Mid-funnel" compact />
             <MetricCard label="Collected ARR" value={money(totals.collected_arr_cents)} sub={`Pipeline ARR ${money(totals.pipeline_arr_cents)}`} accent compact />
           </section>
-
-          {data!.offers.length > 0 ? (
-            <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60">
-              <div className="border-b border-border-soft px-5 py-4">
-                <h2 className="text-lg font-bold text-text-primary">2:1 offers</h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                      <th className="px-5 py-3">Offer</th>
-                      <th className="px-5 py-3">Signups</th>
-                      <th className="px-5 py-3">Paid</th>
-                      <th className="px-5 py-3">Open</th>
-                      <th className="px-5 py-3">Collected MRR</th>
-                      <th className="px-5 py-3">Projected MRR</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data!.offers.map((o) => (
-                      <tr key={o.source} className="border-b border-border-soft/60 last:border-0">
-                        <td className="px-5 py-3 font-medium text-text-primary">{o.label}</td>
-                        <td className="px-5 py-3">{o.total}</td>
-                        <td className="px-5 py-3 text-emerald-300">{o.paid}</td>
-                        <td className="px-5 py-3">{o.open}</td>
-                        <td className="px-5 py-3">{money(o.collected_mrr_cents)}</td>
-                        <td className="px-5 py-3">{money(o.projected_mrr_cents)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ) : null}
 
           <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60">
             <div className="border-b border-border-soft px-5 py-4">
               <h2 className="text-lg font-bold text-text-primary">Creators</h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-sm">
+              <table className="w-full min-w-[1100px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                     <th className="px-5 py-3">Creator</th>
-                    <th className="px-5 py-3">Presale leads</th>
+                    <th className="px-5 py-3">Signups</th>
+                    <th className="px-5 py-3">Paid</th>
+                    <th className="px-5 py-3">Card down</th>
+                    <th className="px-5 py-3">Open</th>
                     <th className="px-5 py-3">Active clients</th>
                     <th className="px-5 py-3">GMV</th>
+                    <th className="px-5 py-3">Txns</th>
+                    <th className="px-5 py-3">Collected MRR</th>
                     <th className="px-5 py-3">Pipeline MRR</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data!.creators
-                    .filter((c) => c.presale_leads > 0 || c.gross_cents > 0 || c.active_clients > 0)
-                    .map((c) => (
-                      <tr key={c.coach_id} className="border-b border-border-soft/60 last:border-0">
+                  {visibleCreators.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="px-5 py-10 text-center text-text-muted">
+                        No creator activity yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleCreators.map((c) => (
+                      <tr key={c.id} className="border-b border-border-soft/60 last:border-0">
                         <td className="px-5 py-3">
-                          <Link href={`/admin/coaching/${c.coach_id}`} className="font-medium text-primary hover:underline">
-                            {c.name || c.handle || "Coach"}
-                          </Link>
-                          {c.handle ? (
-                            <span className="mt-0.5 block text-xs text-text-muted">@{c.handle.replace(/^@/, "")}</span>
-                          ) : null}
+                          {c.kind === "duo" ? (
+                            <button
+                              type="button"
+                              onClick={() => setDuoModal(c)}
+                              className="group text-left"
+                            >
+                              <span className="font-medium text-primary group-hover:underline">
+                                {c.name}
+                              </span>
+                              <span className="mt-0.5 block text-xs text-text-muted">
+                                2:1 launch · click for Jacob & Nuno
+                              </span>
+                            </button>
+                          ) : (
+                            <>
+                              <Link
+                                href={`/admin/coaching/${c.id}`}
+                                className="font-medium text-primary hover:underline"
+                              >
+                                {c.name || c.handle || "Coach"}
+                              </Link>
+                              {c.handle ? (
+                                <span className="mt-0.5 block text-xs text-text-muted">
+                                  @{c.handle.replace(/^@/, "")}
+                                </span>
+                              ) : null}
+                            </>
+                          )}
                         </td>
-                        <td className="px-5 py-3">{c.presale_leads}</td>
+                        <td className="px-5 py-3">{c.signups}</td>
+                        <td className="px-5 py-3 text-emerald-300">{c.paid}</td>
+                        <td className="px-5 py-3 text-indigo-300">{c.card_down}</td>
+                        <td className="px-5 py-3">{c.open}</td>
                         <td className="px-5 py-3">{c.active_clients}</td>
                         <td className="px-5 py-3">{money(c.gross_cents)}</td>
-                        <td className="px-5 py-3">{money(c.projected_mrr_cents)}</td>
+                        <td className="px-5 py-3">
+                          {c.transaction_count > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => filterByCreator(c)}
+                              className={`font-semibold hover:underline ${
+                                creatorFilter === c.id ? "text-primary" : "text-sky-300"
+                              }`}
+                            >
+                              {c.transaction_count}
+                            </button>
+                          ) : (
+                            <span className="text-text-muted">0</span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3">{money(c.collected_mrr_cents)}</td>
+                        <td className="px-5 py-3">{money(c.pipeline_mrr_cents)}</td>
                       </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {duoModal ? (
+            <DuoCreatorModal
+              creator={duoModal}
+              onClose={() => setDuoModal(null)}
+              onViewTransactions={() => {
+                filterByCreator(duoModal);
+                setDuoModal(null);
+              }}
+            />
+          ) : null}
+
+          <section
+            id="business-transactions"
+            className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60"
+          >
+            <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-text-primary">All transactions</h2>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  {visibleTransactions.length} shown
+                  {filteredCreator ? ` · ${filteredCreator.name}` : " · every coaching payment"}
+                </p>
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreatorFilter(null)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      !creatorFilter
+                        ? "border-primary/50 bg-primary/15 text-primary"
+                        : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
+                    }`}
+                  >
+                    All creators
+                  </button>
+                  {visibleCreators
+                    .filter((c) => c.transaction_count > 0)
+                    .map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => filterByCreator(c)}
+                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                          creatorFilter === c.id
+                            ? "border-primary/50 bg-primary/15 text-primary"
+                            : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
+                        }`}
+                      >
+                        {c.name || c.handle} ({c.transaction_count})
+                      </button>
                     ))}
+                </div>
+                <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:w-72">
+                  <Search size={15} className="shrink-0 text-text-muted" />
+                  <input
+                    value={txnSearch}
+                    onChange={(e) => setTxnSearch(e.target.value)}
+                    placeholder="Search buyer, creator, Stripe ref…"
+                    className="w-full bg-transparent text-sm outline-none placeholder:text-text-muted"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1200px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    <th className="px-5 py-3">Date</th>
+                    <th className="px-5 py-3">Creator</th>
+                    <th className="px-5 py-3">Buyer</th>
+                    <th className="px-5 py-3">Type</th>
+                    <th className="px-5 py-3 text-right">Gross</th>
+                    <th className="px-5 py-3 text-right">Platform</th>
+                    <th className="px-5 py-3 text-right">Stripe</th>
+                    <th className="px-5 py-3 text-right">Coach net</th>
+                    <th className="px-5 py-3">Payout</th>
+                    <th className="px-5 py-3">Stripe ref</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleTransactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="px-5 py-12 text-center text-text-muted">
+                        No transactions match.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleTransactions.map((t) => {
+                      const ref = stripeRef(t);
+                      return (
+                        <tr key={t.id} className="border-b border-border-soft/60 last:border-0">
+                          <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(t.created_at)}</td>
+                          <td className="px-5 py-3">
+                            {t.coach_id ? (
+                              <Link
+                                href={`/admin/coaching/${t.coach_id}`}
+                                className="font-medium text-primary hover:underline"
+                              >
+                                {t.coach_name}
+                              </Link>
+                            ) : (
+                              t.coach_name
+                            )}
+                            {t.coach_handle ? (
+                              <span className="mt-0.5 block text-[10px] text-text-muted">
+                                @{t.coach_handle.replace(/^@/, "")}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-5 py-3 text-xs text-text-secondary">
+                            {t.buyer_email || "-"}
+                          </td>
+                          <td className="px-5 py-3 text-xs text-text-muted">
+                            {KIND_LABEL[t.kind] ?? t.kind}
+                          </td>
+                          <td className="px-5 py-3 text-right text-text-primary">
+                            {money(t.gross_cents, t.currency)}
+                            {t.refunded_cents > 0 ? (
+                              <span className="block text-[10px] text-red-400">
+                                -{money(t.refunded_cents, t.currency)} refunded
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-5 py-3 text-right text-text-muted">
+                            -{money(t.platform_fee_cents, t.currency)}
+                          </td>
+                          <td className="px-5 py-3 text-right text-text-muted">
+                            {t.stripe_fee_cents == null
+                              ? "-"
+                              : `-${money(t.stripe_fee_cents, t.currency)}`}
+                          </td>
+                          <td className="px-5 py-3 text-right font-medium text-text-primary">
+                            {money(t.net_cents, t.currency)}
+                          </td>
+                          <td className="px-5 py-3 text-xs">
+                            {t.paid_out_at ? (
+                              <span className="text-text-muted" title={t.payout_reference || undefined}>
+                                Paid out
+                              </span>
+                            ) : t.status === "paid" ? (
+                              <span className="font-semibold text-amber-300">Owed</span>
+                            ) : (
+                              <span className="text-red-400">{t.status}</span>
+                            )}
+                          </td>
+                          <td className="max-w-[140px] px-5 py-3">
+                            <p className="truncate font-mono text-[10px] text-text-muted" title={ref || undefined}>
+                              {ref || "-"}
+                            </p>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -308,7 +605,7 @@ export default function AdminBusinessPage() {
       <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60">
         <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-lg font-bold text-text-primary">All leads — close every one</h2>
+            <h2 className="text-lg font-bold text-text-primary">All leads to close</h2>
             <p className="mt-0.5 text-xs text-text-muted">
               {visibleLeads.length} shown · sorted by urgency (needs help & new first)
             </p>
@@ -318,6 +615,7 @@ export default function AdminBusinessPage() {
               {(
                 [
                   ["open", "Open"],
+                  ["card_down", "Card down"],
                   ["needs_help", "Needs help"],
                   ["new", "New"],
                   ["paid", "Paid"],
@@ -430,16 +728,16 @@ export default function AdminBusinessPage() {
                       </td>
                       <td className="max-w-[220px] px-5 py-3">
                         <p className="line-clamp-2 text-xs text-text-secondary">
-                          {lead.last_inbound_text?.trim() || "—"}
+                          {lead.last_inbound_text?.trim() || "-"}
                         </p>
                       </td>
                       <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(lead.created_at)}</td>
                       <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(lastActivity)}</td>
                       <td className="px-5 py-3 text-xs">
                         {lead.is_paid ? (
-                          <span className="font-semibold text-emerald-300">{money(lead.collected_mrr_cents)}/mo</span>
+                          <span className="font-semibold text-emerald-300">{mrrPerMonth(lead.collected_mrr_cents)}</span>
                         ) : (
-                          <span className="text-text-secondary">{money(lead.pipeline_mrr_cents)}/mo potential</span>
+                          <span className="text-text-secondary">{mrrPerMonth(lead.pipeline_mrr_cents)}</span>
                         )}
                       </td>
                       <td className="px-5 py-3 text-right">
@@ -451,7 +749,7 @@ export default function AdminBusinessPage() {
                             Text
                           </a>
                         ) : (
-                          <span className="text-text-muted">—</span>
+                          <span className="text-text-muted">-</span>
                         )}
                       </td>
                     </tr>
@@ -494,6 +792,108 @@ function MetricCard({
       <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
       <p className={`mt-1 font-bold text-text-primary ${compact ? "text-xl" : "text-2xl"}`}>{value}</p>
       <p className="mt-1 text-xs text-text-secondary">{sub}</p>
+    </div>
+  );
+}
+
+function memberAvatarSrc(member: BusinessCreatorMember): string {
+  const url = member.photo_url?.trim();
+  if (url?.startsWith("http://") || url?.startsWith("https://") || url?.startsWith("/")) {
+    return url;
+  }
+  const handle = (member.handle || "").replace(/^@/, "").toLowerCase();
+  return TEAM_AVATAR_BY_HANDLE[handle] ?? CREATOR_AVATAR_FALLBACK;
+}
+
+function DuoCreatorModal({
+  creator,
+  onClose,
+  onViewTransactions,
+}: {
+  creator: BusinessCreator;
+  onClose: () => void;
+  onViewTransactions: () => void;
+}) {
+  const members = creator.members ?? [];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-labelledby="duo-modal-title"
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 id="duo-modal-title" className="text-lg font-bold text-text-primary">
+              {creator.name}
+            </h3>
+            <p className="mt-0.5 text-xs text-text-muted">
+              {creator.signups} signups · {creator.open} open · {money(creator.pipeline_mrr_cents)} pipeline MRR
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-border-soft p-1.5 text-text-muted hover:text-text-primary"
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {members.map((member) => (
+            <Link
+              key={member.coach_id}
+              href={`/admin/coaching/${member.coach_id}`}
+              className="group rounded-xl border border-border-soft bg-surface-muted/60 p-3 transition hover:border-primary/40 hover:bg-surface-muted"
+            >
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={memberAvatarSrc(member)}
+                  alt=""
+                  className="h-12 w-12 shrink-0 rounded-full bg-surface-muted object-cover ring-2 ring-border-soft group-hover:ring-primary/30"
+                />
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-text-primary group-hover:text-primary">
+                    {member.name || member.handle || "Coach"}
+                  </p>
+                  {member.handle ? (
+                    <p className="truncate text-xs text-text-muted">@{member.handle.replace(/^@/, "")}</p>
+                  ) : null}
+                  {member.email ? (
+                    <p className="truncate text-[10px] text-text-muted">{member.email}</p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-text-secondary">
+                <span>{member.active_clients} clients</span>
+                <span>{money(member.gross_cents)} GMV</span>
+              </div>
+              <p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                View coach →
+              </p>
+            </Link>
+          ))}
+        </div>
+
+        {creator.transaction_count > 0 ? (
+          <button
+            type="button"
+            onClick={onViewTransactions}
+            className="mt-4 w-full rounded-xl border border-primary/30 bg-primary/10 py-2.5 text-sm font-semibold text-primary hover:bg-primary/20"
+          >
+            View {creator.transaction_count} transaction{creator.transaction_count === 1 ? "" : "s"}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

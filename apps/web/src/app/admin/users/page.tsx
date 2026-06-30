@@ -465,7 +465,7 @@ export default function AdminUsersPage() {
         </h1>
         <Link
           href="/admin/cancellations"
-          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text-secondary transition hover:border-text-muted hover:text-text-primary"
+          className="cta-lift inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-2 ring-primary/40 transition hover:bg-primary-bright hover:shadow-primary/40"
         >
           View cancellations →
         </Link>

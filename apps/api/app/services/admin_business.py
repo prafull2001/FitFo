@@ -6,9 +6,12 @@ from collections import defaultdict
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.services.coaching_2on1_blast import list_leads as list_2on1_leads
-from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
 LEAD_MRR_CENTS = 10_000  # $100/mo per lead (launch offer)
+_JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno"})
+_JACOB_NUNO_SOURCE = "jacob-and-nuno"
+_JACOB_NUNO_DUO_ID = "duo:jacob-and-nuno"
 
 
 def _close_stage_2on1(row: Mapping[str, Any]) -> str:
@@ -101,12 +104,73 @@ def _lead_row(
     }
 
 
+def _enrich_transactions(
+    txn_rows: List[Mapping[str, Any]],
+    coach_by_id: Mapping[str, Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for row in txn_rows:
+        coach = coach_by_id.get(str(row.get("coach_id") or ""), {})
+        gross = int(row.get("gross_cents") or 0)
+        refunded = int(row.get("refunded_cents") or 0)
+        out.append(
+            {
+                "id": row.get("id"),
+                "coach_id": row.get("coach_id"),
+                "coach_name": coach.get("brand_name") or coach.get("name") or "Unknown",
+                "coach_handle": coach.get("handle"),
+                "kind": row.get("kind") or "one_time",
+                "gross_cents": gross,
+                "platform_fee_cents": int(row.get("platform_fee_cents") or 0),
+                "stripe_fee_cents": row.get("stripe_fee_cents"),
+                "net_cents": int(row.get("net_cents") or 0),
+                "refunded_cents": refunded,
+                "currency": (row.get("currency") or "usd").lower(),
+                "status": row.get("status") or "paid",
+                "buyer_email": row.get("buyer_email"),
+                "stripe_checkout_session_id": row.get("stripe_checkout_session_id"),
+                "stripe_payment_intent_id": row.get("stripe_payment_intent_id"),
+                "stripe_subscription_id": row.get("stripe_subscription_id"),
+                "stripe_invoice_id": row.get("stripe_invoice_id"),
+                "paid_out_at": row.get("paid_out_at"),
+                "payout_reference": row.get("payout_reference"),
+                "created_at": row.get("created_at"),
+            }
+        )
+    return out
+
+
+def _counts_paid_gross(txn_rows: List[Mapping[str, Any]]) -> tuple[int, int, int, int, Dict[str, int]]:
+    gmv_cents = 0
+    platform_fee_cents = 0
+    net_cents = 0
+    txn_count = 0
+    gross_by_coach: Dict[str, int] = defaultdict(int)
+    for t in txn_rows:
+        status = (t.get("status") or "").lower()
+        if status not in ("paid", "succeeded", "complete", "partially_refunded"):
+            continue
+        gross = int(t.get("gross_cents") or 0)
+        refunded = int(t.get("refunded_cents") or 0)
+        net_gross = max(0, gross - refunded)
+        if net_gross <= 0:
+            continue
+        gmv_cents += net_gross
+        platform_fee_cents += int(t.get("platform_fee_cents") or 0)
+        net_cents += int(t.get("net_cents") or 0)
+        txn_count += 1
+        cid = t.get("coach_id")
+        if cid:
+            gross_by_coach[str(cid)] += net_gross
+    return gmv_cents, platform_fee_cents, net_cents, txn_count, gross_by_coach
+
+
 def get_business_overview() -> Dict[str, Any]:
     supa = get_coaching_supabase()
 
     coaches = (
         supa.table("coaching_coaches")
-        .select("id, name, brand_name, handle, email, active")
+        .select("id, name, brand_name, handle, email, active, photo_url")
         .order("name")
         .execute()
         .data
@@ -114,38 +178,36 @@ def get_business_overview() -> Dict[str, Any]:
     )
     coach_by_id = {c["id"]: c for c in coaches}
 
-    presale_rows = (
-        supa.table("coaching_presale_leads")
-        .select(
+    presale_rows = fetch_all_rows(
+        lambda: supa.table("coaching_presale_leads").select(
             "id, coach_id, name, phone, email, source, notified_at, created_at"
-        )
-        .order("created_at", desc=True)
-        .execute()
-        .data
-        or []
+        ).order("created_at", desc=True)
     )
 
     two_on_one_rows = list_2on1_leads()
 
-    client_rows = (
-        supa.table("coaching_clients")
-        .select("id, coach_id, status")
-        .execute()
-        .data
-        or []
+    client_rows = fetch_all_rows(
+        lambda: supa.table("coaching_clients").select("id, coach_id, status")
     )
     active_clients_by_coach: Dict[str, int] = defaultdict(int)
     for c in client_rows:
         if c.get("status") == "active" and c.get("coach_id"):
             active_clients_by_coach[str(c["coach_id"])] += 1
 
-    txns = (
-        supa.table("coaching_transactions")
-        .select("coach_id, gross_cents, platform_fee_cents, net_cents, status, refunded_cents")
-        .execute()
-        .data
-        or []
+    txn_rows = fetch_all_rows(
+        lambda: supa.table("coaching_transactions").select(
+            "id, coach_id, entitlement_id, offer_id, kind, gross_cents, platform_fee_cents, "
+            "net_cents, stripe_fee_cents, currency, status, refunded_cents, buyer_email, "
+            "stripe_checkout_session_id, stripe_payment_intent_id, stripe_subscription_id, "
+            "stripe_invoice_id, paid_out_at, payout_reference, created_at"
+        ).order("created_at", desc=True)
     )
+    transactions = _enrich_transactions(txn_rows, coach_by_id)
+    txn_count_by_coach: Dict[str, int] = defaultdict(int)
+    for t in txn_rows:
+        cid = t.get("coach_id")
+        if cid:
+            txn_count_by_coach[str(cid)] += 1
 
     leads: List[Dict[str, Any]] = []
     for row in presale_rows:
@@ -169,27 +231,9 @@ def get_business_overview() -> Dict[str, Any]:
     projected_mrr = len(leads) * LEAD_MRR_CENTS
     pipeline_mrr = open_leads * LEAD_MRR_CENTS
 
-    gmv_cents = 0
-    platform_fee_cents = 0
-    net_cents = 0
-    txn_count = 0
-    gross_by_coach: Dict[str, int] = defaultdict(int)
-    for t in txns:
-        status = (t.get("status") or "").lower()
-        if status not in ("paid", "succeeded", "complete"):
-            continue
-        gross = int(t.get("gross_cents") or 0)
-        refunded = int(t.get("refunded_cents") or 0)
-        net_gross = max(0, gross - refunded)
-        if net_gross <= 0:
-            continue
-        gmv_cents += net_gross
-        platform_fee_cents += int(t.get("platform_fee_cents") or 0)
-        net_cents += int(t.get("net_cents") or 0)
-        txn_count += 1
-        cid = t.get("coach_id")
-        if cid:
-            gross_by_coach[str(cid)] += net_gross
+    gmv_cents, platform_fee_cents, net_cents, txn_count, gross_by_coach = _counts_paid_gross(
+        txn_rows
+    )
 
     presale_by_coach: Dict[str, int] = defaultdict(int)
     for row in presale_rows:
@@ -197,47 +241,111 @@ def get_business_overview() -> Dict[str, Any]:
         if cid:
             presale_by_coach[str(cid)] += 1
 
-    two_on_one_by_source: Dict[str, Dict[str, int]] = defaultdict(lambda: {"total": 0, "paid": 0})
+    two_on_one_by_source: Dict[str, Dict[str, int]] = defaultdict(
+        lambda: {"total": 0, "paid": 0, "card_down": 0}
+    )
+    jn_members: List[Dict[str, Any]] = []
     for row in two_on_one_rows:
         src = (row.get("source") or "").strip() or "unknown"
         two_on_one_by_source[src]["total"] += 1
         if row.get("launch_paid_at"):
             two_on_one_by_source[src]["paid"] += 1
+        elif row.get("card_saved_at"):
+            two_on_one_by_source[src]["card_down"] += 1
+
+    jn_stats = two_on_one_by_source.get(_JACOB_NUNO_SOURCE) or {
+        "total": len(two_on_one_rows),
+        "paid": sum(1 for r in two_on_one_rows if r.get("launch_paid_at")),
+        "card_down": sum(
+            1
+            for r in two_on_one_rows
+            if r.get("card_saved_at") and not r.get("launch_paid_at")
+        ),
+    }
+    jn_open = jn_stats["total"] - jn_stats["paid"]
 
     creators: List[Dict[str, Any]] = []
     for coach in coaches:
         cid = str(coach["id"])
+        handle = (coach.get("handle") or "").strip().lower()
         pl = presale_by_coach.get(cid, 0)
+        active_clients = active_clients_by_coach.get(cid, 0)
+        gross = gross_by_coach.get(cid, 0)
+
+        if handle in _JACOB_NUNO_HANDLES:
+            jn_members.append(
+                {
+                    "coach_id": cid,
+                    "name": coach.get("brand_name") or coach.get("name"),
+                    "handle": coach.get("handle"),
+                    "email": coach.get("email"),
+                    "photo_url": coach.get("photo_url"),
+                    "active_clients": active_clients,
+                    "gross_cents": gross,
+                    "presale_leads": pl,
+                }
+            )
+            continue
+
         creators.append(
             {
-                "coach_id": cid,
+                "id": cid,
+                "kind": "solo",
                 "name": coach.get("brand_name") or coach.get("name"),
                 "handle": coach.get("handle"),
                 "email": coach.get("email"),
                 "active": bool(coach.get("active")),
-                "presale_leads": pl,
-                "active_clients": active_clients_by_coach.get(cid, 0),
-                "gross_cents": gross_by_coach.get(cid, 0),
-                "projected_mrr_cents": pl * LEAD_MRR_CENTS,
+                "signups": pl,
+                "paid": 0,
+                "card_down": 0,
+                "open": pl,
+                "active_clients": active_clients,
+                "gross_cents": gross,
+                "transaction_count": txn_count_by_coach.get(cid, 0),
+                "collected_mrr_cents": 0,
+                "pipeline_mrr_cents": pl * LEAD_MRR_CENTS,
             }
         )
-    creators.sort(key=lambda c: (-c["presale_leads"], -(c["gross_cents"])))
 
-    offers = [
-        {
-            "source": src,
-            "label": src.replace("_", " ").replace("-", " ").title(),
-            "total": counts["total"],
-            "paid": counts["paid"],
-            "open": counts["total"] - counts["paid"],
-            "projected_mrr_cents": counts["total"] * LEAD_MRR_CENTS,
-            "collected_mrr_cents": counts["paid"] * LEAD_MRR_CENTS,
-        }
-        for src, counts in sorted(two_on_one_by_source.items(), key=lambda x: -x[1]["total"])
-    ]
+    if jn_stats["total"] > 0 or jn_members:
+        jn_members.sort(key=lambda m: (m.get("handle") or ""))
+        creators.insert(
+            0,
+            {
+                "id": _JACOB_NUNO_DUO_ID,
+                "kind": "duo",
+                "name": "Jacob & Nuno",
+                "handle": _JACOB_NUNO_SOURCE,
+                "email": None,
+                "active": True,
+                "signups": jn_stats["total"],
+                "paid": jn_stats["paid"],
+                "card_down": jn_stats["card_down"],
+                "open": jn_open,
+                "active_clients": sum(m["active_clients"] for m in jn_members),
+                "gross_cents": sum(m["gross_cents"] for m in jn_members),
+                "transaction_count": sum(txn_count_by_coach.get(m["coach_id"], 0) for m in jn_members),
+                "collected_mrr_cents": jn_stats["paid"] * LEAD_MRR_CENTS,
+                "pipeline_mrr_cents": jn_open * LEAD_MRR_CENTS,
+                "members": jn_members,
+            },
+        )
+
+    creators.sort(
+        key=lambda c: (
+            0 if c.get("kind") == "duo" else 1,
+            -int(c.get("signups") or 0),
+            -int(c.get("gross_cents") or 0),
+        )
+    )
 
     need_outreach = sum(1 for l in leads if l["close_stage"] == "new")
     needs_help = sum(1 for l in leads if l["close_stage"] == "needs_help")
+    card_down = sum(
+        1
+        for l in leads
+        if l.get("kind") == "2on1" and l.get("card_saved_at") and not l.get("is_paid")
+    )
     in_conversation = sum(
         1
         for l in leads
@@ -257,6 +365,7 @@ def get_business_overview() -> Dict[str, Any]:
             "paid_leads": paid_leads,
             "need_outreach": need_outreach,
             "needs_help": needs_help,
+            "card_down": card_down,
             "in_conversation": in_conversation,
             "collected_mrr_cents": collected_mrr,
             "pipeline_mrr_cents": pipeline_mrr,
@@ -268,6 +377,6 @@ def get_business_overview() -> Dict[str, Any]:
             "creators": len(coaches),
         },
         "creators": creators,
-        "offers": offers,
+        "transactions": transactions,
         "leads": leads,
     }

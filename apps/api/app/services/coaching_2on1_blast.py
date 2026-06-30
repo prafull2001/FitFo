@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional
 
 from app.services import twilio_sms
-from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def result_to_dict(r: PresaleBlastResult) -> Mapping[str, Any]:
 def get_audience() -> PresaleBlastAudience:
     """Total signups, how many are still un-texted, and how many were notified."""
     supa = get_coaching_supabase()
-    rows = supa.table(_TABLE).select("id, notified_at").execute().data or []
+    rows = fetch_all_rows(lambda: supa.table(_TABLE).select("id, notified_at"))
     total = len(rows)
     notified = sum(1 for r in rows if r.get("notified_at"))
     return PresaleBlastAudience(total=total, pending=total - notified, notified=notified)
@@ -79,10 +79,20 @@ def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[M
     supa = get_coaching_supabase()
 
     def _run(columns: str) -> List[Mapping[str, Any]]:
-        query = supa.table(_TABLE).select(columns).eq("source", source).order("created_at", desc=True)
+        def _query():
+            q = (
+                supa.table(_TABLE)
+                .select(columns)
+                .eq("source", source)
+                .order("created_at", desc=True)
+            )
+            if limit:
+                q = q.limit(limit)
+            return q
+
         if limit:
-            query = query.limit(limit)
-        return query.execute().data or []
+            return _query().execute().data or []
+        return fetch_all_rows(_query)
 
     try:
         return _run(
@@ -114,10 +124,15 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     supa = get_coaching_supabase()
 
     def _run(columns: str) -> List[Mapping[str, Any]]:
-        query = supa.table(_TABLE).select(columns).order("created_at", desc=True)
+        def _query():
+            q = supa.table(_TABLE).select(columns).order("created_at", desc=True)
+            if limit:
+                q = q.limit(limit)
+            return q
+
         if limit:
-            query = query.limit(limit)
-        return query.execute().data or []
+            return _query().execute().data or []
+        return fetch_all_rows(_query)
 
     # Include the Sendblue inbound + launch-funnel columns when present; fall back
     # to narrower sets if the 071/072 migrations haven't run yet so the admin sheet
@@ -149,17 +164,21 @@ def _fetch_leads(
     *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
 ) -> List[Mapping[str, Any]]:
     supa = get_coaching_supabase()
-    query = supa.table(_TABLE).select("id, name, phone, notified_at")
-    if only_pending:
-        query = query.is_("notified_at", "null")
-    if source:
-        # Scope to a single offer (e.g. "jacob-and-nuno") so the coach pairs can
-        # be texted independently once there are several 2:1 pages.
-        query = query.eq("source", source)
-    query = query.order("created_at", desc=False)
+
+    def _query():
+        query = supa.table(_TABLE).select("id, name, phone, notified_at")
+        if only_pending:
+            query = query.is_("notified_at", "null")
+        if source:
+            query = query.eq("source", source)
+        query = query.order("created_at", desc=False)
+        if limit:
+            query = query.limit(limit)
+        return query
+
     if limit:
-        query = query.limit(limit)
-    return query.execute().data or []
+        return _query().execute().data or []
+    return fetch_all_rows(_query)
 
 
 def count_candidates(
