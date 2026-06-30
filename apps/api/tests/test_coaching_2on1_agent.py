@@ -1,0 +1,108 @@
+"""Tests for the 2:1 Sendblue conversational agent."""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from app.services.coaching_2on1_agent import (
+    _fallback_reply,
+    agent_enabled,
+    generate_agent_reply,
+)
+
+
+class TestAgentFallback(unittest.TestCase):
+    def test_opt_in_fallback_includes_link(self) -> None:
+        reply = _fallback_reply(
+            phone="+15555550100",
+            name="Rohan Kulkarni",
+            content="FITFO",
+            launch={"link": "https://www.fitfo.app/launch?u=abc123"},
+        )
+        self.assertIn("rohan", reply.lower())
+        self.assertIn("launch?u=abc123", reply)
+        self.assertIn("$100/mo", reply)
+
+    def test_paid_fallback_includes_code(self) -> None:
+        reply = _fallback_reply(
+            phone="+15555550100",
+            name="Rohan",
+            content="where's my code",
+            launch={
+                "link": "https://www.fitfo.app/launch?u=abc123",
+                "paid": True,
+                "access_code": "JN-ABC123",
+            },
+        )
+        self.assertIn("JN-ABC123", reply)
+        self.assertIn("fitfo app", reply.lower())
+
+
+class TestGenerateAgentReply(unittest.IsolatedAsyncioTestCase):
+    async def test_uses_llm_reply_when_available(self) -> None:
+        with patch(
+            "app.services.coaching_2on1_agent.llm_json.chat_json",
+            new_callable=AsyncMock,
+        ) as mock_llm:
+            mock_llm.return_value = {
+                "reply": "yo rohan its jacob. open your link and pay $100/mo",
+                "send_reply": True,
+                "intent": "question",
+                "mark_link_sent": True,
+                "pipeline_status": "sent_link",
+            }
+            with patch(
+                "app.services.coaching_2on1_agent.get_or_create_link_by_phone",
+                return_value={"link": "https://www.fitfo.app/launch?u=tok"},
+            ):
+                with patch(
+                    "app.services.coaching_2on1_agent.list_recent_messages",
+                    return_value=[],
+                ):
+                    result = await generate_agent_reply(
+                        phone="+15555550100",
+                        content="how does this work?",
+                        name="Rohan",
+                        pipeline_status="texted_in",
+                    )
+        self.assertTrue(result["send_reply"])
+        self.assertIn("jacob", result["reply"].lower())
+        self.assertEqual(result["intent"], "question")
+
+    async def test_falls_back_when_llm_empty(self) -> None:
+        with patch(
+            "app.services.coaching_2on1_agent.llm_json.chat_json",
+            new_callable=AsyncMock,
+            return_value={},
+        ):
+            with patch(
+                "app.services.coaching_2on1_agent.get_or_create_link_by_phone",
+                return_value={"link": "https://www.fitfo.app/launch?u=tok"},
+            ):
+                with patch(
+                    "app.services.coaching_2on1_agent.list_recent_messages",
+                    return_value=[],
+                ):
+                    result = await generate_agent_reply(
+                        phone="+15555550100",
+                        content="FITFO",
+                        name="Rohan",
+                        pipeline_status="",
+                    )
+        self.assertTrue(result["send_reply"])
+        self.assertIn("launch?u=tok", result["reply"])
+
+
+class TestAgentEnabled(unittest.TestCase):
+    def test_enabled_by_default(self) -> None:
+        with patch.dict("os.environ", {"SENDBLUE_AGENT_ENABLED": ""}, clear=False):
+            self.assertTrue(agent_enabled())
+
+    def test_disabled_when_zero(self) -> None:
+        with patch.dict("os.environ", {"SENDBLUE_AGENT_ENABLED": "0"}, clear=False):
+            self.assertFalse(agent_enabled())
+
+
+if __name__ == "__main__":
+    unittest.main()

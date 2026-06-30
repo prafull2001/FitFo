@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
+import { launchSmsHref, launchSmsMessage } from "@/lib/coaching2on1Launch";
 
 const API = "/api/admin/business";
 
@@ -180,6 +181,49 @@ function leadLabel(l: BusinessLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    textArea.setAttribute("readonly", "");
+    textArea.style.position = "fixed";
+    textArea.style.left = "-9999px";
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      document.body.removeChild(textArea);
+    }
+  }
+}
+
+function openLeadSms(
+  event: React.MouseEvent<HTMLAnchorElement>,
+  phone: string | null,
+  name: string | null,
+  onNotice: (message: string) => void,
+): void {
+  event.preventDefault();
+  const href = launchSmsHref(phone, name);
+  if (!href) return;
+
+  void copyText(launchSmsMessage(phone, name)).then((copied) => {
+    window.location.href = href;
+    onNotice(
+      copied
+        ? "Message copied. Paste it into Messages if it didn't fill automatically."
+        : "Messages opened. Paste the outreach text manually if needed.",
+    );
+  });
+}
+
 export default function AdminBusinessPage() {
   const [data, setData] = useState<BusinessOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,6 +233,7 @@ export default function AdminBusinessPage() {
   const [duoModal, setDuoModal] = useState<BusinessCreator | null>(null);
   const [creatorFilter, setCreatorFilter] = useState<string | null>(null);
   const [txnSearch, setTxnSearch] = useState("");
+  const [textNotice, setTextNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -316,6 +361,12 @@ export default function AdminBusinessPage() {
       {error ? (
         <div className="mt-6 rounded-lg border border-red-700/60 bg-red-950/40 p-4 text-sm text-red-300">
           {error}
+        </div>
+      ) : null}
+
+      {textNotice ? (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-primary/30 bg-surface-raised px-4 py-3 text-sm font-medium text-text-primary shadow-2xl">
+          {textNotice}
         </div>
       ) : null}
 
@@ -655,8 +706,7 @@ export default function AdminBusinessPage() {
                     label: lead.close_stage,
                     className: "bg-surface-muted text-text-secondary border-border-soft",
                   };
-                  const phone = (lead.phone || "").replace(/\D/g, "");
-                  const sms = phone.length >= 7 ? `sms:${lead.phone}` : null;
+                  const sms = launchSmsHref(lead.phone, lead.name);
                   const lastActivity =
                     lead.last_inbound_at ||
                     lead.texted_in_at ||
@@ -718,6 +768,12 @@ export default function AdminBusinessPage() {
                         {sms ? (
                           <a
                             href={sms}
+                            onClick={(event) =>
+                              openLeadSms(event, lead.phone, lead.name, (message) => {
+                                setTextNotice(message);
+                                window.setTimeout(() => setTextNotice(null), 5000);
+                              })
+                            }
                             className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
                           >
                             Text

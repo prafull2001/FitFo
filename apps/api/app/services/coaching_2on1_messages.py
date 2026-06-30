@@ -92,3 +92,27 @@ def stamp_lead_intent(*, lead_ids: tuple[str, ...], intent: str) -> None:
             supa.table(_LEADS).update({"last_inbound_intent": intent}).eq("id", lead_id).execute()
     except Exception:
         _LOG.warning("2on1-messages: stamp lead intent failed", exc_info=True)
+
+
+def list_recent_messages(*, phone: str, limit: int = 12) -> list[dict[str, Any]]:
+    """Recent inbound/outbound thread for this phone, oldest first."""
+    phone = (phone or "").strip()
+    if len(phone) < 7:
+        return []
+    cap = max(1, min(limit, 30))
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table(_TABLE)
+            .select("direction, content, created_at, intent")
+            .eq("phone", phone)
+            .order("created_at", desc=True)
+            .limit(cap)
+            .execute()
+            .data
+            or []
+        )
+        return list(reversed(rows))
+    except Exception:
+        _LOG.warning("2on1-messages: history fetch failed phone=%s", phone, exc_info=True)
+        return []

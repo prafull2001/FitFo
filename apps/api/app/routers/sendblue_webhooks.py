@@ -1,14 +1,17 @@
 """Sendblue inbound webhook receiver — the 2:1 launch command center.
 
 Flow: manual SMS / IG / email / stories tell people to text ``FITFO`` to the
-Sendblue line. Sendblue POSTs each inbound message here. We:
+Sendblue line (+1 845-866-5930). Sendblue POSTs each inbound message here. We:
 
   1. Match the sender to a ``coaching_2on1_presale_leads`` row and stamp their
      pipeline status (``texted_in`` on first contact) + the message body.
   2. Log every inbound/outbound message to ``coaching_2on1_messages``.
-  3. Run keyword classification synchronously (fast); LLM + Sendblue tag sync
-     run in a background task so this handler always returns immediately.
-  4. On the FITFO opt-in keyword, auto-reply with the setup link via Sendblue.
+  3. Run keyword classification synchronously (fast); LLM refinement + Sendblue
+     tag sync run in a background task.
+  4. When ``SENDBLUE_AGENT_ENABLED=1`` (default), a conversational agent replies
+     in the background — walks them through onboarding, sends their personal
+     launch link, and answers questions. Falls back to a simple link auto-reply
+     when the agent is off.
 
 Set the receive webhook to this URL in your Sendblue dashboard / CLI:
 
@@ -35,6 +38,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 
 from app.services import sendblue
 from app.services.coaching_2on1_classify import run_inbound_classification_bg
+from app.services.coaching_2on1_agent import agent_enabled, run_inbound_agent_bg
 from app.services.coaching_2on1_inbound import (
     STATUS_SENT_LINK,
     mark_link_sent_many,
@@ -207,7 +211,11 @@ async def sendblue_webhook(
         result.keyword_intent,
     )
 
-    should_reply = _autoreply_enabled() and (result.is_opt_in or result.first_contact)
+    should_reply = (
+        _autoreply_enabled()
+        and not agent_enabled()
+        and (result.is_opt_in or result.first_contact)
+    )
     if should_reply and sendblue.configured():
         reply_body = _autoreply_text(
             result.name, _launch_link_for(from_number), phone=from_number
@@ -231,5 +239,16 @@ async def sendblue_webhook(
         content=content,
         pipeline_status=pipeline_status,
     )
+
+    if agent_enabled():
+        background_tasks.add_task(
+            run_inbound_agent_bg,
+            message_id=result.message_id,
+            lead_ids=result.lead_ids,
+            phone=result.phone,
+            content=content,
+            name=result.name,
+            pipeline_status=pipeline_status,
+        )
 
     return {"ok": True}

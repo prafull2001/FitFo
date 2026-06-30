@@ -373,7 +373,7 @@ def test_list_users_default_view_uses_db_pagination(monkeypatch: Any) -> None:
     client = TestClient(app)
 
     response = client.get(
-        "/admin/users?limit=2",
+        "/admin/users?limit=2&sort=signed_up",
         headers={"X-Admin-Token": "test-admin-token"},
     )
 

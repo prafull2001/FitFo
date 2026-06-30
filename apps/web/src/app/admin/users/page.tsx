@@ -291,10 +291,10 @@ export default function AdminUsersPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sort, setSort] = useState<SortField>("workouts");
   const [direction, setDirection] = useState<SortDirection>("desc");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -302,54 +302,126 @@ export default function AdminUsersPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const listKeyRef = useRef("");
+  const fetchGenerationRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
     debounceRef.current = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        limit: String(PAGE_SIZE),
-        offset: String(page * PAGE_SIZE),
-        sort,
-        direction,
-      });
-      if (debouncedSearch) params.set("search", debouncedSearch);
+  const listKey = `${debouncedSearch}|${sort}|${direction}`;
 
-      const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
-        cache: "no-store",
-      });
-      if (res.status === 401) {
-        setNeedsLogin(true);
-        setUsers([]);
-        setTotal(0);
-        return;
+  const fetchUsersPage = useCallback(
+    async (offset: number, append: boolean) => {
+      const generation = fetchGenerationRef.current;
+      if (append) {
+        if (loadingMoreRef.current) {
+          return;
+        }
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadingMoreRef.current = false;
+        setLoading(true);
       }
-      if (!res.ok) {
-        throw new Error(await readApiError(res));
+      setError(null);
+      try {
+        const params = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String(offset),
+          sort,
+          direction,
+        });
+        if (debouncedSearch) params.set("search", debouncedSearch);
+
+        const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
+          cache: "no-store",
+        });
+        if (generation !== fetchGenerationRef.current) {
+          return;
+        }
+        if (res.status === 401) {
+          setNeedsLogin(true);
+          setUsers([]);
+          setTotal(0);
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(await readApiError(res));
+        }
+        const data = (await res.json()) as { users: AdminUser[]; total: number };
+        if (generation !== fetchGenerationRef.current) {
+          return;
+        }
+        setUsers((current) =>
+          append ? [...current, ...data.users] : data.users,
+        );
+        setTotal(data.total);
+        setNeedsLogin(false);
+      } catch (err) {
+        if (generation !== fetchGenerationRef.current) {
+          return;
+        }
+        setError(err instanceof Error ? err.message : String(err));
+        if (!append) {
+          setUsers([]);
+          setTotal(0);
+        }
+      } finally {
+        if (generation === fetchGenerationRef.current) {
+          if (append) {
+            loadingMoreRef.current = false;
+            setLoadingMore(false);
+          } else {
+            setLoading(false);
+          }
+        }
       }
-      const data = (await res.json()) as { users: AdminUser[]; total: number };
-      setUsers(data.users);
-      setTotal(data.total);
-      setNeedsLogin(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
+    },
+    [debouncedSearch, direction, sort],
+  );
+
+  useEffect(() => {
+    if (listKeyRef.current !== listKey) {
+      listKeyRef.current = listKey;
+      fetchGenerationRef.current += 1;
+      setUsers([]);
+      setTotal(0);
+      setExpandedId(null);
+      setDetail(null);
+      void fetchUsersPage(0, false);
     }
-  }, [debouncedSearch, direction, page, sort]);
+  }, [fetchUsersPage, listKey]);
+
+  const hasMore = users.length < total;
 
   useEffect(() => {
-    void fetchUsers();
-  }, [fetchUsers]);
+    const node = loadMoreRef.current;
+    if (!node || !hasMore || loading || loadingMore) {
+      return;
+    }
 
-  useEffect(() => {
-    setPage(0);
-  }, [debouncedSearch, direction, sort]);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (
+          !entries[0]?.isIntersecting ||
+          loadingMoreRef.current ||
+          loading ||
+          loadingMore
+        ) {
+          return;
+        }
+        void fetchUsersPage(users.length, true);
+      },
+      { rootMargin: "240px 0px" },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fetchUsersPage, hasMore, loading, loadingMore, users.length]);
 
   const fetchDetail = useCallback(async (userId: string) => {
     setDetailLoading(true);
@@ -429,10 +501,8 @@ export default function AdminUsersPage() {
     [],
   );
 
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-
   if (needsLogin) {
-    return <AdminLoginPanel onAuthenticated={fetchUsers} />;
+    return <AdminLoginPanel onAuthenticated={() => void fetchUsersPage(0, false)} />;
   }
 
   return (
@@ -464,8 +534,17 @@ export default function AdminUsersPage() {
           />
         </label>
         <p className="text-sm text-text-muted sm:text-right">
-          {loading ? "Loading..." : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
-          {debouncedSearch ? ` matching "${debouncedSearch}"` : " · top users first"}
+          {loading && users.length === 0
+            ? "Loading..."
+            : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
+          {!loading || users.length > 0
+            ? debouncedSearch
+              ? ` matching "${debouncedSearch}"`
+              : " · top users first"
+            : null}
+          {users.length > 0 && total > users.length
+            ? ` · showing ${users.length.toLocaleString()}`
+            : null}
         </p>
       </div>
 
@@ -556,6 +635,15 @@ export default function AdminUsersPage() {
             </tr>
           </thead>
           <tbody>
+            {loading && users.length === 0
+              ? Array.from({ length: 8 }).map((_, index) => (
+                  <tr key={`skeleton-${index}`} className="border-b border-border-soft">
+                    <td colSpan={8} className="px-2 py-3">
+                      <div className="h-7 animate-pulse rounded bg-surface-muted/80" />
+                    </td>
+                  </tr>
+                ))
+              : null}
             {users.map((u) => {
               const status = resolveSubStatus(u);
               const isExpanded = expandedId === u.profile.id;
@@ -583,26 +671,17 @@ export default function AdminUsersPage() {
         </table>
       </div>
 
-      {totalPages > 1 ? (
-        <div className="mt-4 flex items-center justify-between">
-          <button
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
-          >
-            Previous
-          </button>
-          <span className="text-sm text-text-muted">
-            Page {page + 1} of {totalPages}
-          </span>
-          <button
-            disabled={page >= totalPages - 1}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
-          >
-            Next
-          </button>
+      {hasMore ? (
+        <div
+          ref={loadMoreRef}
+          className="mt-4 flex items-center justify-center py-4 text-sm text-text-muted"
+        >
+          {loadingMore ? "Loading more users..." : "Scroll for more"}
         </div>
+      ) : users.length > 0 ? (
+        <p className="mt-4 text-center text-sm text-text-muted">
+          All {total.toLocaleString()} users loaded.
+        </p>
       ) : null}
     </main>
   );

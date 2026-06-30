@@ -169,6 +169,9 @@ def _apply_has_instagram(query: Any, has_instagram: Optional[bool]) -> Any:
     return query
 
 
+_ACTIVITY_SORT_FIELDS = frozenset({"workouts", "imports", "last_active"})
+
+
 def _can_paginate_in_db(
     *,
     sort: SortField,
@@ -182,6 +185,85 @@ def _can_paginate_in_db(
         and has_workouts is None
         and has_instagram is not False
     )
+
+
+def _can_paginate_activity_in_db(
+    *,
+    sort: SortField,
+    subscription_status: str,
+    has_instagram: Optional[bool],
+    has_workouts: Optional[bool],
+) -> bool:
+    return (
+        sort in _ACTIVITY_SORT_FIELDS
+        and not subscription_status.strip()
+        and has_workouts is None
+        and has_instagram is not False
+    )
+
+
+def _fetch_profiles_by_ids(
+    supa: Any,
+    user_ids: list[str],
+) -> list[dict[str, Any]]:
+    if not user_ids:
+        return []
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for chunk_start in range(0, len(user_ids), _RELATED_IN_CHUNK_SIZE):
+        chunk = user_ids[chunk_start : chunk_start + _RELATED_IN_CHUNK_SIZE]
+        rows = _execute_rows(
+            supa.table("profiles").select(PROFILE_SELECT).in_("id", chunk)
+        )
+        for row in rows:
+            uid = str(row.get("id") or "")
+            if uid:
+                by_id[uid] = row
+
+    return [by_id[uid] for uid in user_ids if uid in by_id]
+
+
+def _fetch_activity_page_via_rpc(
+    supa: Any,
+    *,
+    needle: str,
+    sort: SortField,
+    descending: bool,
+    offset: int,
+    limit: int,
+    has_instagram: Optional[bool],
+) -> Optional[tuple[list[str], int]]:
+    rpc = getattr(supa, "rpc", None)
+    if rpc is None:
+        return None
+
+    try:
+        rows = _execute_rows(
+            rpc(
+                "admin_users_activity_page",
+                {
+                    "search_query": needle,
+                    "sort_field": sort,
+                    "sort_desc": descending,
+                    "page_offset": offset,
+                    "page_limit": limit,
+                    "require_instagram": has_instagram,
+                },
+            )
+        )
+    except Exception as exc:
+        logger.warning(
+            "admin users activity RPC unavailable, falling back to full scan: %s",
+            exc,
+        )
+        return None
+
+    if not rows:
+        return [], 0
+
+    user_ids = [str(row["user_id"]) for row in rows if row.get("user_id")]
+    total = int(rows[0].get("total_count") or 0)
+    return user_ids, total
 
 
 def _count_profiles(supa: Any, needle: str, has_instagram: Optional[bool]) -> int:
@@ -645,6 +727,31 @@ def list_users(
     # page at the database level and hydrate just the rows we return. This keeps
     # the query load proportional to the page size instead of the entire user
     # base, which is what was tipping the dashboard into 503 timeouts.
+    if _can_paginate_activity_in_db(
+        sort=sort,
+        subscription_status=subscription_status,
+        has_instagram=has_instagram,
+        has_workouts=has_workouts,
+    ):
+        rpc_page = _fetch_activity_page_via_rpc(
+            supa,
+            needle=needle,
+            sort=sort,
+            descending=direction == "desc",
+            offset=offset,
+            limit=limit,
+            has_instagram=has_instagram,
+        )
+        if rpc_page is not None:
+            user_ids, total = rpc_page
+            page_profiles = _fetch_profiles_by_ids(supa, user_ids)
+            return {
+                "users": _hydrate_users(supa, page_profiles),
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
+
     if _can_paginate_in_db(
         sort=sort,
         subscription_status=subscription_status,

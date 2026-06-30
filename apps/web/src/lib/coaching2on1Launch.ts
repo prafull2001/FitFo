@@ -56,6 +56,13 @@ function optInMessage(phone: string | null | undefined, name: string | null | un
   );
 }
 
+export function launchSmsMessage(
+  phone: string | null | undefined,
+  name: string | null | undefined,
+): string {
+  return optInMessage(phone, name);
+}
+
 export function launchSmsHref(
   phone: string | null | undefined,
   name: string | null | undefined,
