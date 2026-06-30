@@ -7,6 +7,8 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -63,6 +65,8 @@ function leadSubtitle(lead: CohortLead): string {
   return lead.phone?.trim() || lead.email?.trim() || "Signup";
 }
 
+const LEADS_PAGE_SIZE = 40;
+
 /**
  * Coach roster — clients plus community/presale signups from `/coaching/me-cohort`.
  */
@@ -82,6 +86,7 @@ export function CoachDashboardScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [visibleLeadCount, setVisibleLeadCount] = useState(LEADS_PAGE_SIZE);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
@@ -112,6 +117,33 @@ export function CoachDashboardScreen({
   const leads = overview?.leads ?? [];
   const launch = overview?.stats?.launch;
   const channels = overview?.community_channels ?? [];
+
+  useEffect(() => {
+    setVisibleLeadCount(LEADS_PAGE_SIZE);
+  }, [leads]);
+
+  const visibleLeads = useMemo(
+    () => leads.slice(0, visibleLeadCount),
+    [leads, visibleLeadCount],
+  );
+  const hasMoreLeads = visibleLeadCount < leads.length;
+
+  const loadMoreLeads = useCallback(() => {
+    setVisibleLeadCount((count) => Math.min(leads.length, count + LEADS_PAGE_SIZE));
+  }, [leads.length]);
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!hasMoreLeads) return;
+      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - layoutMeasurement.height - contentOffset.y;
+      if (distanceFromBottom < 360) {
+        loadMoreLeads();
+      }
+    },
+    [hasMoreLeads, loadMoreLeads],
+  );
 
   const signupCount = useMemo(
     () => launch?.total ?? overview?.stats?.leads?.total ?? leads.length,
@@ -194,6 +226,8 @@ export function CoachDashboardScreen({
             tintColor={theme.colors.textMuted}
           />
         }
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
@@ -279,11 +313,13 @@ export function CoachDashboardScreen({
                 <Text translate={false} style={styles.sectionLabel}>
                   {launch ? "LAUNCH SIGNUPS" : "COMMUNITY SIGNUPS"} ({leads.length})
                 </Text>
-                {leads.slice(0, 50).map((lead) => (
+                {visibleLeads.map((lead) => (
                   <LeadRow key={lead.id} lead={lead} theme={theme} />
                 ))}
-                {leads.length > 50 ? (
-                  <Text style={styles.moreText}>+{leads.length - 50} more signups</Text>
+                {hasMoreLeads ? (
+                  <View style={styles.loadMoreFooter}>
+                    <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -731,12 +767,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 11,
     },
-    moreText: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-      paddingTop: 4,
-      textAlign: "center",
+    loadMoreFooter: {
+      alignItems: "center",
+      paddingVertical: 16,
     },
     emptyText: {
       color: colors.textSecondary,

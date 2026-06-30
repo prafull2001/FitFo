@@ -40,6 +40,7 @@ import {
 } from "../../lib/coachProgramsShared";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   CoachApiError,
   assignTemplateBulk,
@@ -66,9 +67,15 @@ type Theme = ReturnType<typeof getTheme>;
 interface CoachProgramsScreenProps {
   session: CoachSession;
   themeMode?: ThemeMode;
+  /** Hide the coach tab bar while building a program. */
+  onProgramWizardActiveChange?: (active: boolean) => void;
 }
 
-export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgramsScreenProps) {
+export function CoachProgramsScreen({
+  session,
+  themeMode = "dark",
+  onProgramWizardActiveChange,
+}: CoachProgramsScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -143,6 +150,13 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
     void loadReviews();
     void loadRoster();
   }, [loadLibrary, loadReviews, loadRoster]);
+
+  const programWizardActive = !(step === "start" && !showScratch);
+
+  useEffect(() => {
+    onProgramWizardActiveChange?.(programWizardActive);
+    return () => onProgramWizardActiveChange?.(false);
+  }, [programWizardActive, onProgramWizardActiveChange]);
 
   const selectClient = async (client: CohortClient) => {
     lastLoadedClientRef.current = client.id;
@@ -342,25 +356,54 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.header}>
-        <Text style={styles.title}>Programs</Text>
+        {step === "start" && showScratch ? (
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              setShowScratch(false);
+              setError(null);
+            }}
+            style={styles.headerBack}
+          >
+            <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
+            <Text style={styles.headerBackText}>Programs</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.title}>Programs</Text>
+        )}
       </View>
 
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {step !== "done" && !(step === "start" && !showScratch) ? (
-          <FlowStepper step={step} theme={theme} />
-        ) : null}
+      {step === "start" && showScratch ? (
+        <LaunchBriefWizard
+          brief={brief}
+          clients={clients}
+          communitySize={communitySize}
+          generating={generating}
+          loadingClient={loadingClient}
+          onGenerate={() => void generate()}
+          onSelectClient={(c) => void selectClient(c)}
+          onSelectCommunity={selectCommunity}
+          onFocusClientTarget={() => setProgramTarget("client")}
+          programTarget={programTarget}
+          selectedClientId={selectedClientId}
+          setBrief={setBrief}
+          theme={theme}
+        />
+      ) : (
+        <ScrollView
+          contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {step === "build" || step === "review" ? <FlowStepper step={step} theme={theme} /> : null}
 
-        {error ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+          {error ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
 
-        {step === "start" && !showScratch ? (
+          {step === "start" && !showScratch ? (
           <View style={styles.startStack}>
             <PlanReviewSection
               loading={reviewsLoading}
@@ -393,25 +436,7 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
           </View>
         ) : null}
 
-        {step === "start" && showScratch ? (
-          <LaunchBriefWizard
-            brief={brief}
-            clients={clients}
-            communitySize={communitySize}
-            generating={generating}
-            loadingClient={loadingClient}
-            onGenerate={() => void generate()}
-            onSelectClient={(c) => void selectClient(c)}
-            onSelectCommunity={selectCommunity}
-            onFocusClientTarget={() => setProgramTarget("client")}
-            programTarget={programTarget}
-            selectedClientId={selectedClientId}
-            setBrief={setBrief}
-            theme={theme}
-          />
-        ) : null}
-
-        {step === "build" ? (
+          {step === "build" ? (
           <BuildStep
             activeWeek={activeWeek}
             draft={draft}
@@ -470,7 +495,8 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
             theme={theme}
           />
         ) : null}
-      </ScrollView>
+        </ScrollView>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -740,6 +766,9 @@ function LaunchBriefWizard(props: {
     theme,
   } = props;
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const footerBottom = Math.max(insets.bottom, 8) + 12;
+  const WIZARD_NAV_HEIGHT = 68;
   const [sub, setSub] = useState(0);
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const set = <K extends keyof ProgramBrief>(key: K, value: ProgramBrief[K]) =>
@@ -754,21 +783,33 @@ function LaunchBriefWizard(props: {
   const isCommunityProgram = programTarget === "community";
   const isClientProgram = programTarget === "client";
 
-  return (
-    <View style={styles.wizard}>
-      <Text style={styles.heroTitle}>Build your coaching program</Text>
-      <Text style={styles.heroSub}>
-        Answer a few questions and FitFo drafts a full multi-week program in your style.
-        {selectedClient && !isCommunityProgram
-          ? ` personalized for ${clientDisplayName(selectedClient)}.`
-          : communitySize > 0 && isCommunityProgram
-            ? ` shared with your whole community (${communitySize} member${communitySize === 1 ? "" : "s"}).`
-            : communitySize > 0
-              ? " pick a client or your whole community below."
-              : " ready to launch your paid community, even before you have a single client."}
-      </Text>
+  const heroDetail = selectedClient && !isCommunityProgram
+    ? `Personalized for ${clientDisplayName(selectedClient)}.`
+    : communitySize > 0 && isCommunityProgram
+      ? `Shared with your community (${communitySize} member${communitySize === 1 ? "" : "s"}).`
+      : communitySize > 0
+        ? "Pick a client or your whole community below."
+        : "Launch your paid community before your first client joins.";
 
-      <View style={styles.progressRow}>
+  return (
+    <View style={styles.wizardShell}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.wizardScrollContent,
+          { paddingBottom: footerBottom + WIZARD_NAV_HEIGHT + 16 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.wizardScroll}
+      >
+        <View style={styles.wizardIntro}>
+          <Text style={styles.heroTitle}>Build your program</Text>
+          <Text numberOfLines={2} style={styles.heroSub}>
+            {heroDetail}
+          </Text>
+        </View>
+
+        <View style={styles.progressRow}>
         {BRIEF_SCREENS.map((label, i) => (
           <View key={label} style={styles.progressItem}>
             <View style={[styles.progressBar, i <= sub ? styles.progressBarActive : null]} />
@@ -952,25 +993,28 @@ function LaunchBriefWizard(props: {
             </Question>
           </>
         ) : null}
-      </View>
+        </View>
+      </ScrollView>
 
-      <View style={styles.wizardNav}>
-        <Pressable disabled={sub === 0 || generating} onPress={() => setSub((s) => Math.max(0, s - 1))} style={styles.ghostBtn}>
-          <Text style={styles.ghostBtnText}>Back</Text>
-        </Pressable>
-        {sub < last ? (
-          <Pressable disabled={!canNext} onPress={() => canNext && setSub((s) => Math.min(last, s + 1))} style={[styles.primaryBtn, !canNext ? styles.btnDisabled : null]}>
-            <Text style={styles.primaryBtnText}>Continue</Text>
+      <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>
+        <View style={styles.wizardNav}>
+          <Pressable disabled={sub === 0 || generating} onPress={() => setSub((s) => Math.max(0, s - 1))} style={styles.ghostBtn}>
+            <Text style={styles.ghostBtnText}>Back</Text>
           </Pressable>
-        ) : (
-          <Pressable disabled={generating} onPress={onGenerate} style={[styles.primaryBtn, generating ? styles.btnDisabled : null]}>
-            {generating ? (
-              <ActivityIndicator color={theme.colors.background} size="small" />
-            ) : (
-              <Text style={styles.primaryBtnText}>Generate program</Text>
-            )}
-          </Pressable>
-        )}
+          {sub < last ? (
+            <Pressable disabled={!canNext} onPress={() => canNext && setSub((s) => Math.min(last, s + 1))} style={[styles.primaryBtn, !canNext ? styles.btnDisabled : null]}>
+              <Text style={styles.primaryBtnText}>Continue</Text>
+            </Pressable>
+          ) : (
+            <Pressable disabled={generating} onPress={onGenerate} style={[styles.primaryBtn, generating ? styles.btnDisabled : null]}>
+              {generating ? (
+                <ActivityIndicator color={theme.colors.background} size="small" />
+              ) : (
+                <Text style={styles.primaryBtnText}>Generate program</Text>
+              )}
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <ClientPickerModal
@@ -1439,6 +1483,8 @@ function createStyles(theme: Theme) {
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
     header: { paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
+    headerBack: { alignItems: "center", flexDirection: "row", gap: 2 },
+    headerBackText: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 17, letterSpacing: -0.2 },
     title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
     scroll: { gap: 0, paddingHorizontal: 20, paddingTop: 8 },
     startStack: { gap: 28 },
@@ -1463,16 +1509,31 @@ function createStyles(theme: Theme) {
       fontSize: 15,
       lineHeight: 22,
     },
-    heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.4 },
-    heroSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
+    heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22, letterSpacing: -0.35 },
+    heroSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
+    wizardShell: { flex: 1, position: "relative" },
+    wizardScroll: { flex: 1 },
+    wizardScrollContent: { gap: 12, paddingHorizontal: 20, paddingTop: 4 },
+    wizardIntro: { gap: 4 },
+    wizardNavBar: {
+      backgroundColor: colors.background,
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      left: 0,
+      paddingBottom: 4,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      position: "absolute",
+      right: 0,
+    },
     card: {
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
       borderRadius: 14,
       borderWidth: StyleSheet.hairlineWidth,
-      gap: 10,
-      paddingHorizontal: 16,
-      paddingVertical: 18,
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
     },
     cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15, letterSpacing: -0.2 },
     mutedText: { color: colors.textMuted, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
@@ -1521,33 +1582,33 @@ function createStyles(theme: Theme) {
     stepLabelActive: { color: colors.textPrimary, fontFamily: F.bold },
     stepLabelDone: { color: colors.textSecondary },
     stepSep: { color: colors.textMuted, fontSize: 16, marginHorizontal: 2 },
-    wizard: { gap: 14 },
-    progressRow: { flexDirection: "row", gap: 8 },
-    progressItem: { flex: 1, gap: 6 },
-    progressBar: { backgroundColor: colors.borderSoft, borderRadius: 999, height: 4 },
+    wizard: { gap: 10 },
+    progressRow: { flexDirection: "row", gap: 6 },
+    progressItem: { flex: 1, gap: 4 },
+    progressBar: { backgroundColor: colors.borderSoft, borderRadius: 999, height: 3 },
     progressBarActive: { backgroundColor: colors.primary },
-    progressLabel: { color: colors.textMuted, fontFamily: F.bold, fontSize: 10, letterSpacing: 0.6, textTransform: "uppercase" },
+    progressLabel: { color: colors.textMuted, fontFamily: F.bold, fontSize: 9, letterSpacing: 0.5, textTransform: "uppercase" },
     progressLabelActive: { color: colors.textSecondary },
-    wizardNav: { alignItems: "center", flexDirection: "row", gap: 10, justifyContent: "space-between", marginTop: 4 },
-    question: { gap: 6 },
-    questionTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 17, letterSpacing: -0.2 },
-    questionSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
-    questionBody: { gap: 8, marginTop: 4 },
-    choiceGrid: { gap: 10 },
+    wizardNav: { alignItems: "center", flexDirection: "row", gap: 10, justifyContent: "space-between" },
+    question: { gap: 4 },
+    questionTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16, letterSpacing: -0.2 },
+    questionSub: { color: colors.textMuted, fontFamily: F.regular, fontSize: 13, lineHeight: 18 },
+    questionBody: { gap: 6, marginTop: 2 },
+    choiceGrid: { gap: 8 },
     choiceCard: {
       alignItems: "center",
       backgroundColor: colors.background,
       borderColor: colors.borderSoft,
-      borderRadius: 14,
-      borderWidth: 1,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     choiceCardActive: { backgroundColor: "rgba(255,111,34,0.1)", borderColor: "rgba(255,111,34,0.45)" },
-    choiceLabel: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    choiceHint: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, marginTop: 2 },
+    choiceLabel: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 14 },
+    choiceHint: { color: colors.textMuted, fontFamily: F.regular, fontSize: 12, lineHeight: 16, marginTop: 1 },
     chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     chip: {
       backgroundColor: colors.background,

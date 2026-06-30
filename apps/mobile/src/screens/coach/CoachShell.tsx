@@ -67,6 +67,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [client, setClient] = useState<CohortClient | null>(null);
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
+  const [programWizardActive, setProgramWizardActive] = useState(false);
 
   const handleReengageClient = useCallback(async (client: CohortClient, message: string) => {
     const isReplyOnly = client.unread_message_count > 0;
@@ -131,7 +132,11 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
             themeMode={themeMode}
           />
         ) : tab === "programs" ? (
-          <CoachProgramsScreen session={session} themeMode={themeMode} />
+          <CoachProgramsScreen
+            session={session}
+            themeMode={themeMode}
+            onProgramWizardActiveChange={setProgramWizardActive}
+          />
         ) : tab === "calls" ? (
           <CoachCallsScreen session={session} themeMode={themeMode} />
         ) : tab === "inbox" ? (
@@ -146,6 +151,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         )}
       </View>
 
+      {programWizardActive ? null : (
       <View
         style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
         pointerEvents="box-none"
@@ -183,6 +189,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
           </View>
         </BlurView>
       </View>
+      )}
     </View>
   );
 }
