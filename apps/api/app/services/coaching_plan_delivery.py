@@ -983,6 +983,93 @@ def regenerate_plan_draft(
     return generate_plan_draft({**job, "input_snapshot": merged}, now=current)
 
 
+def _client_name_for(client_id: str) -> str:
+    rows = (
+        get_coaching_supabase().table("coaching_clients")
+        .select("name, preferred_name, email").eq("id", client_id).limit(1)
+        .execute().data or []
+    )
+    if not rows:
+        return "Client"
+    c = rows[0]
+    return (c.get("preferred_name") or c.get("name") or c.get("email") or "Client").strip()
+
+
+def _program_counts(program: Mapping[str, Any]) -> tuple[int, int, int]:
+    weeks = program.get("weeks") or []
+    workouts = exercises = 0
+    for w in weeks:
+        for d in (w.get("workouts") or []):
+            workouts += 1
+            exercises += len([e for e in (d.get("exercises") or []) if isinstance(e, dict) and e.get("name")])
+    return len(weeks), workouts, exercises
+
+
+def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
+    from app.services import coaching_programs
+
+    jobs = (
+        get_coaching_supabase().table("coaching_plan_jobs")
+        .select("id, client_id, program_id, created_at, input_snapshot")
+        .eq("coach_id", coach_id).eq("status", "pending_review")
+        .order("created_at", desc=True).execute().data or []
+    )
+    out: List[Dict[str, Any]] = []
+    for job in jobs:
+        program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
+        if not program:
+            continue
+        weeks, workouts, exercises = _program_counts(program)
+        match = (job.get("input_snapshot") or {}).get("template_match") or {}
+        out.append({
+            "job_id": str(job["id"]),
+            "client_id": str(job["client_id"]),
+            "client_name": _client_name_for(str(job["client_id"])),
+            "program_id": str(program["id"]),
+            "program_name": program.get("name"),
+            "weeks": weeks,
+            "workouts": workouts,
+            "exercises": exercises,
+            "match_reasons": match.get("match_reasons") or [],
+            "adaptation_summary": match.get("adaptation_summary") or [],
+            "warnings": match.get("warnings") or [],
+            "needs_human_review": bool(match.get("needs_human_review")),
+            "created_at": job.get("created_at"),
+        })
+    return out
+
+
+def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
+    from app.services import coaching_programs
+
+    rows = (
+        get_coaching_supabase().table("coaching_plan_jobs").select("*")
+        .eq("id", job_id).limit(1).execute().data or []
+    )
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if str(job.get("coach_id")) != str(coach_id):
+        raise PermissionError("not_your_job")
+    program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
+    if not program:
+        raise LookupError("draft_program_not_found")
+    return {
+        "job_id": str(job["id"]),
+        "client_id": str(job["client_id"]),
+        "client_name": _client_name_for(str(job["client_id"])),
+        "status": job.get("status"),
+        "program": {
+            "id": str(program["id"]),
+            "name": program.get("name"),
+            "description": program.get("description"),
+            "weeks": program.get("weeks") or [],
+        },
+        "nutrition_markdown": job.get("nutrition_markdown"),
+        "match_info": (job.get("input_snapshot") or {}).get("template_match") or {},
+    }
+
+
 def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) -> int:
     """Generate every due plan. Safe to call repeatedly from the scheduler."""
     current = _now(now)

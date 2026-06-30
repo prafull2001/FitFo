@@ -16,6 +16,7 @@ from app.services import (
     coaching_client,
     coaching_cohort,
     coaching_live,
+    coaching_plan_delivery,
     coaching_program_ai,
     coaching_programs,
     coaching_public,
@@ -46,6 +47,16 @@ class ProgramUpdateRequest(BaseModel):
     status: Optional[str] = None
     description: Optional[str] = Field(default=None, max_length=2000)
     metadata: Optional[Dict[str, Any]] = None
+
+
+class PlanReviewEditRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    weeks: Optional[List[Dict[str, Any]]] = None
+
+
+class PlanReviewRegenerateRequest(BaseModel):
+    overrides: Optional[Dict[str, Any]] = None
 
 
 class ProgramGenerateRequest(BaseModel):
@@ -1350,6 +1361,103 @@ def update_program(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update program: {exc}") from exc
+
+
+@router.get("/me/plan-reviews")
+def list_plan_reviews(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    try:
+        return {"reviews": coaching_plan_delivery.list_plan_reviews(coach["id"])}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load plan reviews: {exc}") from exc
+
+
+@router.get("/me/plan-reviews/{job_id}")
+def get_plan_review(job_id: str, coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    try:
+        return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load plan review: {exc}") from exc
+
+
+@router.patch("/me/plan-reviews/{job_id}")
+def edit_plan_review(
+    job_id: str,
+    body: PlanReviewEditRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)  # validates ownership + status
+        if review.get("status") != "pending_review":
+            raise HTTPException(status_code=409, detail="Plan is not pending review.")
+        patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+        if "name" in patch:
+            patch["name"] = str(patch["name"]).strip()
+        if not patch:
+            raise HTTPException(status_code=400, detail="No fields to update.")
+        updated = coaching_programs.update_program(review["program"]["id"], patch)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Draft program not found.")
+        return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update plan: {exc}") from exc
+
+
+@router.post("/me/plan-reviews/{job_id}/approve")
+def approve_plan_review(job_id: str, coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    try:
+        return coaching_plan_delivery.approve_plan_job(job_id, coach_id=coach["id"])
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not approve plan: {exc}") from exc
+
+
+@router.post("/me/plan-reviews/{job_id}/regenerate")
+def regenerate_plan_review(
+    job_id: str,
+    body: PlanReviewRegenerateRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)  # validates ownership
+        if review.get("status") != "pending_review":
+            raise HTTPException(status_code=409, detail="Plan is not pending review.")
+        coaching_plan_delivery.regenerate_plan_draft(job_id, overrides=body.overrides)
+        return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not regenerate plan: {exc}") from exc
 
 
 # ─── Link a client to a FitFo app account ───────────────────────────────
