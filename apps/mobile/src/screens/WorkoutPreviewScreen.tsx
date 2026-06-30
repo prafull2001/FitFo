@@ -5,7 +5,6 @@ import {
   useState,
 } from "react";
 import {
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -156,7 +155,8 @@ export function WorkoutPreviewScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
+  const safeBottom = Math.max(insets.bottom, 8);
+  const footerBottomInset = safeBottom + 16;
   const accent = theme.colors.primary;
   const beginMeasureRef = useRef<View | null>(null);
   const { width: screenWidth } = useWindowDimensions();
@@ -292,9 +292,7 @@ export function WorkoutPreviewScreen({
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          androidBottomInset > 0
-            ? { paddingBottom: 120 + androidBottomInset }
-            : null,
+          { paddingBottom: 120 + safeBottom },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -426,14 +424,7 @@ export function WorkoutPreviewScreen({
         themeMode={themeMode}
       />
 
-      <View
-        style={[
-          styles.footer,
-          androidBottomInset > 0
-            ? { paddingBottom: 12 + androidBottomInset }
-            : null,
-        ]}
-      >
+      <View style={[styles.footer, { paddingBottom: footerBottomInset }]}>
         <View style={styles.footerRow}>
           <Pressable
             accessibilityRole="button"
