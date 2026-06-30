@@ -49,10 +49,10 @@ export default function TeamOfFitfoPage() {
           className="text-center text-lg font-bold tracking-[-0.01em] text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          Fitfo Team
+          The Fitfo Team
         </h1>
         <p className="mt-1 text-center text-[12px] text-[var(--text-muted)]">
-          Vaayu Athletics LLC
+          FitFo is managed by Vaayu Athletics LLC
         </p>
 
         <div className="mt-8 divide-y divide-[var(--border-soft)] rounded-2xl border border-[var(--border-soft)] bg-[var(--surface)]">
