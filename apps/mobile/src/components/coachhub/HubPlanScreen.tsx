@@ -9,6 +9,7 @@ import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import {
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
+  isProgramWeekLocked,
 } from "../../lib/coachingProgramPlan";
 import type { CoachingPlanDelivery, CoachingProgram, CoachingProgramWorkout } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
@@ -67,6 +68,8 @@ export function HubPlanScreen({
   const totalWeeks = weeks.length;
   const weekNumber = totalWeeks ? Math.min(Math.max(currentWeek ?? 1, 1), totalWeeks) : 0;
   const thisWeek = totalWeeks ? weeks[weekNumber - 1] : null;
+  const weekLocked = isProgramWeekLocked(thisWeek);
+  const lockedWeeks = weeks.filter((w) => isProgramWeekLocked(w));
 
   const completedKeys = new Set(
     (recentSessions ?? [])
@@ -170,7 +173,7 @@ export function HubPlanScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {thisWeek ? (
+        {thisWeek && !weekLocked ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>
@@ -342,6 +345,26 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
+        ) : null}
+
+        {weekLocked ? (
+          <View style={s.section}>
+            <View style={s.sectionHead}>
+              <Text style={s.eyebrow}>Week {weekNumber}</Text>
+              <Text style={s.sectionTitle}>Not generated yet</Text>
+            </View>
+            <Text style={s.lockedBody}>
+              Complete your weekly check-in to unlock Week {weekNumber}. Your coach builds each week
+              from how you trained, recovered, and felt — not all at once upfront.
+            </Text>
+            {lockedWeeks.length > 1 ? (
+              <Text style={s.lockedMeta}>
+                {lockedWeeks.length} upcoming weeks will unlock after check-ins.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
         {!thisWeek && !nutritionMarkdown ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
@@ -503,5 +526,17 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
     },
     emptyText: { ...shared.cardBody, textAlign: "center" },
+    lockedBody: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 21,
+      color: c.textSecondary,
+    },
+    lockedMeta: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      marginTop: 4,
+    },
   });
 }

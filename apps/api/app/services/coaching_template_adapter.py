@@ -9,8 +9,12 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
 from app.data import exercise_catalog as cat
+from app.services import coaching_goal_anchors as ga
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
+
+WEEK_STATUS_GENERATED = "generated"
+WEEK_STATUS_LOCKED = "locked"
 
 # pain_flag -> substitution_group -> ordered candidate catalog ids (first resolvable wins)
 SUBSTITUTIONS: dict[str, dict[str, list[str]]] = {
@@ -143,11 +147,31 @@ def _generic_group_sub(group: str, exclude: frozenset[str] = frozenset()) -> Opt
     return _first_resolvable(candidates)
 
 
-def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
-                    summary: list[str], warnings: list[str]) -> dict:
+def _goal_context(profile: ClientTrainingProfile, *, goal_detail: str = "") -> ga.GoalAnchorContext:
+    anchors = ga.extract_goal_anchors(
+        goal_detail=goal_detail or profile.pain_notes,
+        primary_goal=profile.goal,
+        current_lifts=profile.current_lifts,
+    )
+    return ga.GoalAnchorContext(
+        anchors=anchors,
+        pain_flags=profile.pain_flags,
+        experience_level=profile.experience_level,
+        injuries_text=profile.pain_notes,
+    )
+
+
+def _adapt_exercise(
+    ex: lib.TemplateExercise,
+    profile: ClientTrainingProfile,
+    goal_ctx: ga.GoalAnchorContext,
+    summary: list[str],
+    warnings: list[str],
+) -> dict:
     chosen_id = ex.exercise_id
     chosen_name = ex.exercise_name
     swapped = False
+    equip_tokens = _equipment_tokens(profile)
 
     # 1) explicit avoids — only displace the specific exercise id(s) the client named
     for avoid in profile.exercises_to_avoid:
@@ -155,8 +179,16 @@ def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
         if chosen_id in avoided_ids:
             # Substitute within the exercise's substitution group, excluding both the
             # avoided id and the current id so we never self-substitute.
-            exclude = avoided_ids | {chosen_id}
-            sub = _generic_group_sub(ex.substitution_group, exclude)
+            exclude = avoided_ids | {chosen_id or ""}
+            pattern = ga.pattern_for_substitution_group(ex.substitution_group)
+            sub = ga.regression_entry_for_pattern(
+                pattern,
+                pain_flags=profile.pain_flags,
+                experience_level=profile.experience_level,
+                equipment_tokens=equip_tokens,
+            )
+            if sub is None or sub.id in exclude:
+                sub = _generic_group_sub(ex.substitution_group, exclude)
             if sub is not None and sub.id != chosen_id:
                 summary.append(f"Substituted '{chosen_name}' for '{sub.name}' (you asked to avoid {avoid}).")
                 chosen_id, chosen_name, swapped = sub.id, sub.name, True
@@ -164,18 +196,20 @@ def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
                 warnings.append(f"Could not find a suitable substitute for '{chosen_name}' (avoid {avoid}); left in place for coach review.")
             break
 
-    # 2) pain flags — swap if the exercise's substitution_group is flagged
+    # 2) pain / injury — regress within the goal pattern instead of eliminating it
     if not swapped:
-        for flag in profile.pain_flags:
-            group_map = SUBSTITUTIONS.get(flag, {})
-            if ex.substitution_group in group_map:
-                sub = _first_resolvable(group_map[ex.substitution_group])
-                if sub is not None and sub.id != chosen_id:
-                    summary.append(
-                        f"Substituted '{chosen_name}' for '{sub.name}' to protect your {flag}."
-                    )
-                    chosen_id, chosen_name, swapped = sub.id, sub.name, True
-                    break
+        sub, reason = ga.choose_injury_aware_exercise(
+            substitution_group=ex.substitution_group,
+            current_id=chosen_id,
+            current_name=chosen_name,
+            pain_flags=goal_ctx.pain_flags,
+            anchors=goal_ctx.anchors,
+            experience_level=profile.experience_level,
+            equipment_tokens=equip_tokens,
+        )
+        if sub is not None and reason:
+            summary.append(reason)
+            chosen_id, chosen_name, swapped = sub.id, sub.name, True
 
     # 3) equipment availability — swap machine/cable-only exercises when equipment unavailable
     entry = _resolve(chosen_id, chosen_name)
@@ -251,37 +285,195 @@ def _poor_recovery(recovery: dict) -> bool:
             or str(recovery.get("soreness") or "") == "soreness_affects_workouts")
 
 
+def _placeholder_week(week: int, total_weeks: int) -> dict:
+    return {
+        "week": week,
+        "label": f"Week {week} — unlocks after check-in",
+        "status": WEEK_STATUS_LOCKED,
+        "workouts": [],
+    }
+
+
+def _reps_for_week(base_reps: str, week: int, label: str, *, simplify: bool = False) -> str:
+    """Vary rep prescription by week phase instead of copy-pasting."""
+    if simplify or label == "Deload":
+        if "-" in base_reps:
+            lo, _, hi = base_reps.partition("-")
+            try:
+                return f"{max(1, int(lo))}-{max(int(lo), int(hi) - 2)}"
+            except ValueError:
+                return base_reps
+        return base_reps
+    if label == "Foundation" and week == 1:
+        return base_reps
+    if label == "Build" and "-" in base_reps:
+        lo, _, hi = base_reps.partition("-")
+        try:
+            return f"{int(lo) + 1}-{int(hi) + 1}"
+        except ValueError:
+            return base_reps
+    if label == "Performance":
+        return base_reps.replace("-", "-")  # keep top-end target
+    return base_reps
+
+
+def _progression_hint_for_week(week: int, label: str, adjustment_notes: Sequence[str]) -> str:
+    if adjustment_notes:
+        return adjustment_notes[0]
+    if label == "Deload":
+        return "Deload week: hold loads, cut one set on accessories, and leave 3+ reps in reserve."
+    if week == 1:
+        return "Baseline week: log every set; we progress from here based on your check-in."
+    if label == "Build":
+        return "If last week felt good, add the smallest load jump or 1 rep on anchor lifts."
+    if label == "Performance":
+        return "Push the top set when prior weeks were pain-free; otherwise repeat."
+    return ""
+
+
+def generate_week_from_blueprint(
+    *,
+    week: int,
+    template: lib.Template,
+    profile: ClientTrainingProfile,
+    blueprint_days: Sequence[Mapping[str, Any]],
+    days_idx: Sequence[int],
+    deload_week: Optional[int],
+    goal_ctx: ga.GoalAnchorContext,
+    drop_one_accessory: bool = False,
+    simplify: bool = False,
+    adjustment_notes: Optional[Sequence[str]] = None,
+) -> tuple[dict, list[dict]]:
+    """Build one program week + scheduled items from a fixed day blueprint."""
+    label, intensity_note = _week_label_and_intensity(week, template.length_weeks, deload_week)
+    if simplify:
+        label = "Recovery"
+        intensity_note = "Hold loads, reduce accessories, and prioritize sleep and form."
+
+    workouts: list[dict] = []
+    scheduled: list[dict] = []
+    notes = list(adjustment_notes or [])
+
+    for di, bp in enumerate(blueprint_days):
+        weekday = days_idx[di % len(days_idx)]
+        ex_rows = []
+        for j, ex in enumerate(bp["exercises"]):
+            sets = ex["sets"]
+            if label in {"Deload", "Recovery"}:
+                sets = max(2, sets - 1)
+            elif drop_one_accessory and j > 0 and sets > 1:
+                sets = sets - 1
+            reps = _reps_for_week(str(ex["reps"]), week, label, simplify=simplify)
+            is_anchor = j == 0 or ga.is_anchor_pattern(
+                ga.pattern_for_substitution_group(str(ex.get("substitution_group") or "")),
+                goal_ctx.anchors,
+            )
+            note = ga.build_detailed_exercise_note(
+                exercise_name=str(ex["name"]),
+                substitution_group=str(ex.get("substitution_group") or ""),
+                sets=sets,
+                reps=reps,
+                intensity_note=intensity_note if j == 0 else "",
+                anchors=goal_ctx.anchors,
+                pain_flags=goal_ctx.pain_flags,
+                experience_level=profile.experience_level,
+                injuries_text=goal_ctx.injuries_text,
+                is_anchor_slot=is_anchor,
+                progression_hint=_progression_hint_for_week(week, label, notes) if j == 0 else "",
+            )
+            if j > 0 and week > 1:
+                # Accessories: rotate emphasis so weeks are not copy-paste.
+                note = f"{ex.get('notes') or 'Focus on controlled tempo.'} Week {week}: {note[:220]}"
+            ex_rows.append({
+                "name": ex["name"],
+                "exercise_id": ex["exercise_id"],
+                "sets": str(sets),
+                "reps": reps,
+                "rest_sec": ex["rest_sec"],
+                "notes": note,
+                "substitution_group": ex.get("substitution_group"),
+            })
+        workouts.append({
+            "day": di + 1,
+            "name": bp["day_name"],
+            "duration": template.session_length_minutes,
+            "weekday": weekday,
+            "exercises": ex_rows,
+        })
+        primary = ex_rows[0] if ex_rows else {"sets": "3", "reps": "8-12"}
+        scheduled.append({
+            "week": week,
+            "day": di + 1,
+            "weekday": weekday,
+            "label": bp["day_name"],
+            "muscles": bp["muscles"],
+            "sets": int(str(primary["sets"]).split("-")[0] or "3"),
+            "reps": primary["reps"],
+            "duration": template.session_length_minutes,
+            "exercises": ex_rows,
+            "note": intensity_note,
+        })
+
+    week_doc = {
+        "week": week,
+        "label": f"Week {week} · {label}",
+        "status": WEEK_STATUS_GENERATED,
+        "workouts": workouts,
+    }
+    return week_doc, scheduled
+
+
+def build_program_blueprint(
+    template: lib.Template,
+    client_profile: ClientTrainingProfile,
+    *,
+    goal_detail: str = "",
+) -> tuple[list[dict], ga.GoalAnchorContext, list[str], list[str]]:
+    """Adapt template days once; reused for rolling week generation."""
+    summary: list[str] = []
+    warnings: list[str] = []
+    goal_ctx = _goal_context(client_profile, goal_detail=goal_detail)
+    cap = 5 if client_profile.session_length == "under_45" else None
+    blueprint_days: list[dict] = []
+    for day in template.days:
+        adapted = [
+            _adapt_exercise(ex, client_profile, goal_ctx, summary, warnings)
+            for ex in day.exercises
+        ]
+        if client_profile.weak_points:
+            adapted = _bias_weak_points(adapted, client_profile.weak_points)
+        if cap is not None and len(adapted) > cap:
+            adapted = adapted[:cap]
+            summary.append(f"Capped {day.day_name} to {cap} exercises for your time budget.")
+        muscles = sorted({m for ex in day.exercises for m in ex.muscle_groups})
+        blueprint_days.append({"day_name": day.day_name, "muscles": muscles, "exercises": adapted})
+    return blueprint_days, goal_ctx, summary, warnings
+
+
 def adapt_template_to_client(
     template: lib.Template,
     client_profile: ClientTrainingProfile,
     recent_logs: Optional[Sequence[Mapping[str, Any]]] = None,
     checkins: Optional[Sequence[Mapping[str, Any]]] = None,
+    *,
+    rolling: bool = True,
+    through_week: Optional[int] = None,
+    goal_detail: str = "",
+    simplify_next: bool = False,
+    adjustment_notes: Optional[Sequence[str]] = None,
 ) -> AdaptedProgramDraft:
     summary: list[str] = []
     warnings: list[str] = []
 
-    # Session-length cap: for under_45 cap accessories at 5 exercises per session.
-    cap = 5 if client_profile.session_length == "under_45" else None
     drop_one_accessory = _poor_recovery(client_profile.recovery)
     if drop_one_accessory:
         summary.append("Reduced accessory volume by one set due to limited recovery.")
 
-    # Build the adapted day blueprints once (weekly structure is fixed).
-    blueprint_days: list[dict] = []
-    for day in template.days:
-        adapted = [
-            _adapt_exercise(ex, client_profile, summary, warnings)
-            for ex in day.exercises
-        ]
-        # Weak-point priority: move a matching accessory earlier (after main lift).
-        if client_profile.weak_points:
-            adapted = _bias_weak_points(adapted, client_profile.weak_points)
-        if cap is not None and len(adapted) > cap:
-            # keep required/compound first, drop lowest-priority accessories
-            adapted = adapted[:cap]
-            summary.append(f"Capped {day.day_name} to {cap} exercises for your time budget.")
-        muscles = sorted({m for ex in day.exercises for m in ex.muscle_groups})
-        blueprint_days.append({"day_name": day.day_name, "muscles": muscles, "exercises": adapted})
+    blueprint_days, goal_ctx, bp_summary, bp_warnings = build_program_blueprint(
+        template, client_profile, goal_detail=goal_detail
+    )
+    summary.extend(bp_summary)
+    warnings.extend(bp_warnings)
 
     days_idx = list(client_profile.available_days) or _default_days(template.days_per_week)
     deload_week: Optional[int] = None
@@ -290,49 +482,29 @@ def adapt_template_to_client(
         if isinstance(val, int):
             deload_week = val
 
+    generate_through = through_week if through_week is not None else (1 if rolling else template.length_weeks)
+    generate_through = max(1, min(template.length_weeks, generate_through))
+
     weeks: list[dict] = []
     scheduled: list[dict] = []
     for week in range(1, template.length_weeks + 1):
-        label, intensity_note = _week_label_and_intensity(week, template.length_weeks, deload_week)
-        workouts: list[dict] = []
-        for di, bp in enumerate(blueprint_days):
-            weekday = days_idx[di % len(days_idx)]
-            ex_rows = []
-            for j, ex in enumerate(bp["exercises"]):
-                sets = ex["sets"]
-                if label == "Deload":
-                    sets = max(2, sets - 1)
-                elif drop_one_accessory and j > 0 and sets > 1:
-                    sets = sets - 1
-                ex_rows.append({
-                    "name": ex["name"],
-                    "exercise_id": ex["exercise_id"],
-                    "sets": str(sets),
-                    "reps": ex["reps"],
-                    "rest_sec": ex["rest_sec"],
-                    "notes": (intensity_note if j == 0 else ex["notes"]),
-                })
-            workouts.append({
-                "day": di + 1,
-                "name": bp["day_name"],
-                "duration": template.session_length_minutes,
-                "weekday": weekday,
-                "exercises": ex_rows,
-            })
-            primary = ex_rows[0] if ex_rows else {"sets": "3", "reps": "8-12"}
-            scheduled.append({
-                "week": week,
-                "day": di + 1,
-                "weekday": weekday,
-                "label": bp["day_name"],
-                "muscles": bp["muscles"],
-                "sets": int(str(primary["sets"]).split("-")[0] or "3"),
-                "reps": primary["reps"],
-                "duration": template.session_length_minutes,
-                "exercises": ex_rows,   # structured dicts (Task 5 plan-builder handles these)
-                "note": intensity_note,
-            })
-        weeks.append({"week": week, "label": f"Week {week} · {label}", "workouts": workouts})
+        if week <= generate_through:
+            week_doc, week_sched = generate_week_from_blueprint(
+                week=week,
+                template=template,
+                profile=client_profile,
+                blueprint_days=blueprint_days,
+                days_idx=days_idx,
+                deload_week=deload_week,
+                goal_ctx=goal_ctx,
+                drop_one_accessory=drop_one_accessory,
+                simplify=simplify_next and week == generate_through,
+                adjustment_notes=adjustment_notes,
+            )
+            weeks.append(week_doc)
+            scheduled.extend(week_sched)
+        else:
+            weeks.append(_placeholder_week(week, template.length_weeks))
 
     if client_profile.needs_human_review:
         warnings.append("Profile flagged for human review (pain + multiple restrictions + low intensity comfort).")
@@ -357,6 +529,12 @@ def adapt_template_to_client(
             "deload_rules": template.deload_rules,
             "coach_notes": list(template.coach_notes),
             "training_days": days_idx,
+            "generation": {
+                "mode": "rolling" if rolling else "full",
+                "planned_weeks": template.length_weeks,
+                "generated_through": generate_through,
+                "goal_anchors": [{"pattern": a.pattern, "label": a.label} for a in goal_ctx.anchors],
+            },
         },
         warnings=warnings,
         adaptation_summary=summary,

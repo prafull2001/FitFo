@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from app.services import coaching_template_adapter as adapter
+from app.services import coaching_goal_anchors as ga
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile as P
 from app.data import exercise_catalog as cat
@@ -54,14 +55,21 @@ class AdapterTests(unittest.TestCase):
                          "db_shoulder_press should have been swapped out for shoulder pain")
         self.assertFalse(any("seated dumbbell shoulder press" in n for n in names),
                          "Seated Dumbbell Shoulder Press should not appear when shoulder pain is flagged")
-        self.assertTrue(any("substituted" in s.lower() and "shoulder" in s.lower()
-                            for s in draft.adaptation_summary))
+        self.assertTrue(any("shoulder" in s.lower() for s in draft.adaptation_summary))
 
-    def test_lower_back_pain_swaps_hinge_and_squat(self):
-        draft = adapter.adapt_template_to_client(self.template, _p(pain_flags=("lower_back",)))
+    def test_lower_back_pain_regresses_squat_pattern(self):
+        draft = adapter.adapt_template_to_client(
+            self.template,
+            _p(pain_flags=("lower_back",)),
+            goal_detail="squat 300",
+        )
         names = [ex["name"].lower() for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
-        self.assertFalse(any("romanian deadlift" in n for n in names))
+        ids = [ex["exercise_id"] for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
         self.assertFalse(any("barbell back squat" in n for n in names))
+        self.assertTrue(
+            any(eid in ga.REGRESSION_CHAINS["squat"] for eid in ids if eid),
+            "A squat-pattern regression should remain when lower back pain is flagged",
+        )
 
     def test_avoid_exercise_substituted(self):
         draft = adapter.adapt_template_to_client(self.template, _p(exercises_to_avoid=("barbell_squat",)))
@@ -112,7 +120,9 @@ class AdapterTests(unittest.TestCase):
 
     def test_deload_week_present_when_template_has_one(self):
         ul = lib.get_template("upper_lower_hypertrophy")
-        draft = adapter.adapt_template_to_client(ul, _p(experience_level="one_to_three_years", days_per_week=4))
+        draft = adapter.adapt_template_to_client(
+            ul, _p(experience_level="one_to_three_years", days_per_week=4), rolling=False
+        )
         labels = [w["label"].lower() for w in draft.weeks]
         self.assertTrue(any("deload" in l for l in labels))
 

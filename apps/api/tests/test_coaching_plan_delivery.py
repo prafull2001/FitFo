@@ -36,9 +36,11 @@ class AutomatedCoachingPlanTests(unittest.TestCase):
         program = build_ten_week_program(SNAPSHOT)
 
         self.assertEqual(len(program["weeks"]), 10)
-        self.assertEqual(len(program["scheduled_workouts"]), 30)
+        generated = [w for w in program["weeks"] if w.get("status") == "generated"]
+        self.assertEqual(len(generated), 1)
+        self.assertEqual(len(program["scheduled_workouts"]), 3)
         self.assertEqual(program["weeks"][0]["workouts"][0]["name"], "Full Body")
-        self.assertEqual(program["weeks"][3]["label"], "Deload")
+        self.assertEqual(program["weeks"][0]["label"], "Foundation")
         self.assertIn("Keep knee movements pain-free", program["weeks"][0]["workouts"][0]["exercises"][1]["notes"])
 
     def test_fallback_diet_respects_the_client_context(self):

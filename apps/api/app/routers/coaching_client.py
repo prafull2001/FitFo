@@ -27,8 +27,21 @@ from app.services.coaching_subscription import AmbiguousSubscriptionError
 from app.services.stripe_billing import StripeNotConfiguredError
 
 import uuid
+import json
 
 _CHECKIN_MAX_PHOTOS = 6
+
+
+def _parse_questionnaire_form(raw: Optional[str]) -> Dict[str, Any]:
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="invalid_questionnaire_json") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail="invalid_questionnaire_json")
+    return coaching_checkins._clean_questionnaire(parsed)
 
 router = APIRouter(prefix="/coaching/client", tags=["coaching-client"])
 
@@ -344,13 +357,11 @@ async def submit_weekly_checkin(
     coach_id: str = Form(...),
     weight: Optional[float] = Form(default=None),
     notes: Optional[str] = Form(default=None),
+    questionnaire: Optional[str] = Form(default=None),
     photos: List[UploadFile] = File(default_factory=list),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    """Submit this week's check-in: weight, notes, and progress photos.
-
-    Photos are uploaded to storage here; the service enforces once-per-week.
-    """
+    """Submit this week's check-in: weight, notes, questionnaire, and progress photos."""
     photo_urls: List[str] = []
     try:
         for index, upload in enumerate(photos[:_CHECKIN_MAX_PHOTOS]):
@@ -367,6 +378,7 @@ async def submit_weekly_checkin(
             weight=weight,
             notes=notes,
             photo_urls=photo_urls,
+            questionnaire=_parse_questionnaire_form(questionnaire),
         )
     except HTTPException:
         raise
@@ -402,13 +414,12 @@ async def update_weekly_checkin(
     checkin_id: str,
     weight: Optional[float] = Form(default=None),
     notes: Optional[str] = Form(default=None),
+    questionnaire: Optional[str] = Form(default=None),
     photos: List[UploadFile] = File(default_factory=list),
     retained_photo_urls: Optional[str] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    """Update an existing check-in (weight, notes, and/or photos)."""
-    import json
-
+    """Update an existing check-in (weight, notes, questionnaire, and/or photos)."""
     photo_urls: Optional[List[str]] = None
     replace_photos = False
     try:
@@ -439,6 +450,7 @@ async def update_weekly_checkin(
             notes=notes,
             photo_urls=photo_urls,
             replace_photos=replace_photos,
+            questionnaire=_parse_questionnaire_form(questionnaire) if questionnaire else None,
         )
     except HTTPException:
         raise

@@ -55,15 +55,14 @@ class TemplateFirstWiringTests(unittest.TestCase):
         self.assertEqual(plan["blocks"][0]["exercises"][0]["name"], "Leg Press")
 
     def test_foundation_hypertrophy_payload_has_8_weeks(self):
-        # Foundation template is 8 weeks; the "Week X of N" denominator must be 8, not 10.
         payload, info = cpd.build_template_first_program(_snapshot())
         self.assertEqual(info["selected_template_id"], "foundation_hypertrophy")
-        self.assertEqual(len(payload["weeks"]), 8,
-                         "foundation_hypertrophy should produce exactly 8 program weeks")
-        # Verify that the delivery code's total_weeks computation would yield 8 (not PROGRAM_WEEKS=10).
+        self.assertEqual(len(payload["weeks"]), 8)
+        generated = [w for w in payload["weeks"] if w.get("status") == "generated"]
+        self.assertEqual(len(generated), 1)
+        self.assertEqual(payload["metadata"]["generation"]["generated_through"], 1)
         total_weeks = len(payload["weeks"]) or cpd.PROGRAM_WEEKS
-        self.assertEqual(total_weeks, 8,
-                         "total_weeks derived from payload should be 8, not the legacy PROGRAM_WEEKS constant")
+        self.assertEqual(total_weeks, 8)
 
     def test_intake_extra_threads_through_snapshot_to_profile(self):
         # Plumbing proof: questionnaire fields stored in intake.extra survive

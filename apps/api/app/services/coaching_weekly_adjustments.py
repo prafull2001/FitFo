@@ -43,6 +43,15 @@ def detect_flags(checkin: Optional[Mapping[str, Any]]) -> list[str]:
             flags.append(f"pain:{part} — pause aggravating movement, substitute, review if sharp/worsening.")
     if str(checkin.get("workout_completion")) in {"missed_2_plus", "skipped_most"}:
         flags.append("adherence:low — simplify next week before adding volume.")
+    try:
+        fatigue = int(checkin.get("fatigue_level") or 0)
+        soreness = int(checkin.get("soreness_level") or 0)
+    except (TypeError, ValueError):
+        fatigue = soreness = 0
+    if fatigue >= 4 or soreness >= 4:
+        flags.append("recovery:low — hold or reduce volume on anchor lifts; keep the movement pattern.")
+    if str(checkin.get("schedule_changes") or "").strip():
+        flags.append(f"schedule:{str(checkin['schedule_changes']).strip()[:120]}")
     return flags
 
 
@@ -54,9 +63,22 @@ def build_weekly_adjustment(
 ) -> WeeklyAdjustment:
     flags = detect_flags(checkin)
     simplify = str((checkin or {}).get("workout_completion")) in {"missed_2_plus", "skipped_most"}
+    try:
+        fatigue = int((checkin or {}).get("fatigue_level") or 0)
+        soreness = int((checkin or {}).get("soreness_level") or 0)
+    except (TypeError, ValueError):
+        fatigue = soreness = 0
+    if fatigue >= 5 or soreness >= 5:
+        simplify = True
     notes: list[str] = []
     if simplify:
-        notes.append("Low adherence: hold or simplify the plan before progressing volume.")
+        notes.append("Low adherence or recovery: hold or simplify before progressing volume.")
+    focus = str((checkin or {}).get("next_week_focus") or "").strip()
+    if focus:
+        notes.append(f"Client focus for next week: {focus[:200]}")
+    for item in (checkin or {}).get("exercise_feedback") or []:
+        if isinstance(item, dict) and item.get("exercise") and item.get("feedback"):
+            notes.append(f"{item['exercise']}: {str(item['feedback'])[:160]}")
     return WeeklyAdjustment(
         progressions=recommend_next_week_progressions(workout_logs),
         flags=flags,

@@ -20,6 +20,7 @@ import {
   getWeeklyCheckInStatus,
   submitWeeklyCheckIn,
   updateWeeklyCheckIn,
+  type WeeklyCheckInQuestionnaire,
   type WeeklyCheckInRecord,
   type WeeklyCheckInStatus,
 } from "../../lib/api";
@@ -46,6 +47,55 @@ type FormKind = "create" | "edit";
 
 const MAX_PHOTOS = 6;
 
+const WORKOUT_COMPLETION_OPTIONS = [
+  { id: "completed_all", label: "Completed all planned sessions" },
+  { id: "missed_1", label: "Missed 1 session" },
+  { id: "missed_2_plus", label: "Missed 2+ sessions" },
+  { id: "skipped_most", label: "Skipped most of the week" },
+] as const;
+
+const PAIN_OPTIONS = [
+  { id: "none", label: "No pain issues" },
+  { id: "lower_back", label: "Lower back" },
+  { id: "knee", label: "Knee" },
+  { id: "shoulder", label: "Shoulder" },
+  { id: "hip", label: "Hip" },
+  { id: "elbow", label: "Elbow" },
+] as const;
+
+function RatingRow({
+  label,
+  value,
+  onChange,
+  themeMode,
+  disabled,
+}: {
+  label: string;
+  value: number;
+  onChange: (n: number) => void;
+  themeMode: ThemeMode;
+  disabled?: boolean;
+}) {
+  const s = createStyles(themeMode);
+  return (
+    <View style={s.ratingRow}>
+      <Text style={s.ratingLabel}>{label}</Text>
+      <View style={s.ratingBtns}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Pressable
+            key={n}
+            disabled={disabled}
+            onPress={() => onChange(n)}
+            style={[s.ratingBtn, value === n ? s.ratingBtnActive : null]}
+          >
+            <Text style={[s.ratingBtnText, value === n ? s.ratingBtnTextActive : null]}>{n}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function WeeklyCheckInScreen({
   accessToken,
   coachId,
@@ -67,6 +117,14 @@ export function WeeklyCheckInScreen({
   const [weight, setWeight] = useState("");
   const [notes, setNotes] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [workoutCompletion, setWorkoutCompletion] = useState<string>("completed_all");
+  const [painFlags, setPainFlags] = useState<string[]>(["none"]);
+  const [fatigueLevel, setFatigueLevel] = useState(3);
+  const [sorenessLevel, setSorenessLevel] = useState(3);
+  const [energyLevel, setEnergyLevel] = useState(3);
+  const [scheduleChanges, setScheduleChanges] = useState("");
+  const [exerciseFeedback, setExerciseFeedback] = useState("");
+  const [nextWeekFocus, setNextWeekFocus] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,20 +164,68 @@ export function WeeklyCheckInScreen({
     setWeight("");
     setNotes("");
     setPhotos([]);
+    setWorkoutCompletion("completed_all");
+    setPainFlags(["none"]);
+    setFatigueLevel(3);
+    setSorenessLevel(3);
+    setEnergyLevel(3);
+    setScheduleChanges("");
+    setExerciseFeedback("");
+    setNextWeekFocus("");
     setEditingId(null);
     setError(null);
+  };
+
+  const buildQuestionnaire = (): WeeklyCheckInQuestionnaire => ({
+    workout_completion: workoutCompletion,
+    pain_this_week: painFlags.filter((p) => p !== "none"),
+    fatigue_level: fatigueLevel,
+    soreness_level: sorenessLevel,
+    energy_level: energyLevel,
+    schedule_changes: scheduleChanges.trim() || undefined,
+    exercise_feedback: exerciseFeedback.trim()
+      ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
+      : undefined,
+    next_week_focus: nextWeekFocus.trim() || undefined,
+  });
+
+  const applyQuestionnaire = (q?: WeeklyCheckInQuestionnaire) => {
+    if (!q) return;
+    if (q.workout_completion) setWorkoutCompletion(q.workout_completion);
+    if (q.pain_this_week?.length) setPainFlags(q.pain_this_week);
+    if (q.fatigue_level) setFatigueLevel(q.fatigue_level);
+    if (q.soreness_level) setSorenessLevel(q.soreness_level);
+    if (q.energy_level) setEnergyLevel(q.energy_level);
+    if (q.schedule_changes) setScheduleChanges(q.schedule_changes);
+    if (q.next_week_focus) setNextWeekFocus(q.next_week_focus);
+    const fb = q.exercise_feedback?.[0]?.feedback;
+    if (fb) setExerciseFeedback(fb);
   };
 
   const prefillFromCheckin = (checkin: WeeklyCheckInRecord) => {
     setEditingId(checkin.id);
     setWeight(checkin.weight != null ? String(checkin.weight) : "");
     setNotes(checkin.notes ?? "");
+    applyQuestionnaire(checkin.questionnaire);
     setPhotos(
       (checkin.photo_urls ?? []).map((uri) => ({
         uri,
         remote: true,
       })),
     );
+  };
+
+  const togglePain = (id: string) => {
+    if (id === "none") {
+      setPainFlags(["none"]);
+      return;
+    }
+    setPainFlags((prev) => {
+      const withoutNone = prev.filter((p) => p !== "none");
+      return withoutNone.includes(id)
+        ? withoutNone.filter((p) => p !== id)
+        : [...withoutNone, id];
+    });
   };
 
   const openCreate = () => {
@@ -161,6 +267,7 @@ export function WeeklyCheckInScreen({
           checkinId: editingId,
           weight: parsedWeight,
           notes,
+          questionnaire: buildQuestionnaire(),
           retainedPhotoUrls: photos.filter((photo) => photo.remote).map((photo) => photo.uri),
           photos: newPhotos.length ? newPhotos : undefined,
         });
@@ -169,6 +276,7 @@ export function WeeklyCheckInScreen({
           coachId,
           weight: parsedWeight,
           notes,
+          questionnaire: buildQuestionnaire(),
           photos: photos.filter((photo) => !photo.remote),
         });
       }
@@ -273,6 +381,93 @@ export function WeeklyCheckInScreen({
                 </Pressable>
               ) : null}
             </View>
+
+            <Text style={s.label}>How did training go this week?</Text>
+            <View style={s.chipRow}>
+              {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
+                <Pressable
+                  key={opt.id}
+                  disabled={submitting}
+                  onPress={() => setWorkoutCompletion(opt.id)}
+                  style={[s.chip, workoutCompletion === opt.id ? s.chipActive : null]}
+                >
+                  <Text style={[s.chipText, workoutCompletion === opt.id ? s.chipTextActive : null]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={s.label}>Pain or discomfort this week</Text>
+            <View style={s.chipRow}>
+              {PAIN_OPTIONS.map((opt) => {
+                const active =
+                  opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
+                return (
+                  <Pressable
+                    key={opt.id}
+                    disabled={submitting}
+                    onPress={() => togglePain(opt.id)}
+                    style={[s.chip, active ? s.chipActive : null]}
+                  >
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{opt.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <RatingRow
+              label="Fatigue"
+              value={fatigueLevel}
+              onChange={setFatigueLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+            <RatingRow
+              label="Soreness"
+              value={sorenessLevel}
+              onChange={setSorenessLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+            <RatingRow
+              label="Energy"
+              value={energyLevel}
+              onChange={setEnergyLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+
+            <Text style={s.label}>Schedule changes</Text>
+            <TextInput
+              value={scheduleChanges}
+              onChangeText={setScheduleChanges}
+              placeholder="Travel, missed days, gym access changes…"
+              placeholderTextColor={theme.colors.textMuted}
+              style={s.input}
+              editable={!submitting}
+            />
+
+            <Text style={s.label}>Exercise feedback</Text>
+            <TextInput
+              value={exerciseFeedback}
+              onChangeText={setExerciseFeedback}
+              placeholder="Lifts that felt great, awkward, or painful…"
+              placeholderTextColor={theme.colors.textMuted}
+              multiline
+              style={[s.input, s.notesInput]}
+              editable={!submitting}
+            />
+
+            <Text style={s.label}>Focus for next week</Text>
+            <TextInput
+              value={nextWeekFocus}
+              onChangeText={setNextWeekFocus}
+              placeholder="What should we prioritize next week?"
+              placeholderTextColor={theme.colors.textMuted}
+              style={s.input}
+              editable={!submitting}
+            />
 
             <Text style={s.label}>Notes & questions</Text>
             <TextInput
@@ -520,5 +715,33 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
       marginTop: 4,
     },
+    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: c.surfaceMuted,
+    },
+    chipActive: { borderColor: c.primary, backgroundColor: mode === "dark" ? "rgba(255,111,34,0.15)" : "rgba(71,88,240,0.08)" },
+    chipText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
+    chipTextActive: { color: c.primary, fontFamily: F.bold },
+    ratingRow: { gap: 8, marginTop: 4 },
+    ratingLabel: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.5, textTransform: "uppercase", color: c.textMuted },
+    ratingBtns: { flexDirection: "row", gap: 8 },
+    ratingBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+    },
+    ratingBtnActive: { borderColor: c.primary, backgroundColor: c.primary },
+    ratingBtnText: { fontFamily: F.bold, fontSize: 14, color: c.textSecondary },
+    ratingBtnTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
   });
 }

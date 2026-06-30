@@ -160,6 +160,16 @@ export function sessionKeyForCoachingWorkout(week: number, day: number): string 
   return `${week}:${day}`;
 }
 
+export function isProgramWeekLocked(week?: { status?: string; workouts?: unknown[] } | null): boolean {
+  if (!week) return true;
+  if (week.status === "locked") return true;
+  return (week.workouts?.length ?? 0) === 0 && week.status !== "generated";
+}
+
+export function countGeneratedWeeks(weeks: { status?: string; workouts?: unknown[] }[]): number {
+  return weeks.filter((w) => !isProgramWeekLocked(w)).length;
+}
+
 export function parseCoachingSessionNotes(notes?: string | null): {
   week?: number;
   day?: number;

@@ -19,8 +19,52 @@ DEFAULT_INTERVAL_DAYS = 7
 
 _DETAIL_COLS = (
     "id, entitlement_id, client_id, coach_id, profile_id, weight, notes, "
-    "photo_urls, week_start_date, submitted_at, created_at"
+    "photo_urls, week_start_date, submitted_at, created_at, questionnaire"
 )
+
+# Keys accepted in the weekly check-in questionnaire (fed to next-week generation).
+QUESTIONNAIRE_KEYS = (
+    "workout_completion",
+    "adherence_workout_pct",
+    "pain_this_week",
+    "fatigue_level",
+    "soreness_level",
+    "energy_level",
+    "schedule_changes",
+    "exercise_feedback",
+    "next_week_focus",
+)
+
+
+def _clean_questionnaire(raw: Any) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key in QUESTIONNAIRE_KEYS:
+        if key not in raw:
+            continue
+        val = raw[key]
+        if key == "pain_this_week" and isinstance(val, list):
+            out[key] = [str(v).strip() for v in val if str(v).strip()]
+        elif key == "exercise_feedback" and isinstance(val, list):
+            cleaned = []
+            for item in val:
+                if isinstance(item, dict) and item.get("exercise"):
+                    cleaned.append({
+                        "exercise": str(item["exercise"]).strip()[:200],
+                        "feedback": str(item.get("feedback") or "").strip()[:500],
+                    })
+            if cleaned:
+                out[key] = cleaned
+        elif key in {"fatigue_level", "soreness_level", "energy_level", "adherence_workout_pct"}:
+            try:
+                n = int(val)
+                out[key] = max(1, min(100 if key.endswith("_pct") else 5, n))
+            except (TypeError, ValueError):
+                continue
+        elif val is not None and str(val).strip():
+            out[key] = str(val).strip()[:2000]
+    return out
 
 
 class AlreadySubmittedTodayError(Exception):
@@ -186,6 +230,7 @@ def submit(
     weight: Optional[float],
     notes: Optional[str],
     photo_urls: List[str],
+    questionnaire: Optional[Dict[str, Any]] = None,
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """Persist a new check-in. At most one submission per calendar day (UTC)."""
@@ -208,12 +253,25 @@ def submit(
         "photo_urls": photo_urls or [],
         "week_start_date": period_start.isoformat(),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "questionnaire": _clean_questionnaire(questionnaire or {}),
     }
     res = get_coaching_supabase().table("coaching_checkins").insert(payload).execute()
     rows = res.data or []
     if not rows:
         raise RuntimeError("Failed to save check-in")
-    return rows[0]
+    saved = rows[0]
+    try:
+        from app.services.coaching_week_generator import maybe_generate_after_checkin
+
+        maybe_generate_after_checkin(
+            profile_id=profile_id,
+            client_id=client_id,
+            checkin_row=saved,
+            is_new_submission=True,
+        )
+    except Exception:  # noqa: BLE001 - check-in must succeed even if generation fails
+        pass
+    return saved
 
 
 def update(
@@ -224,6 +282,7 @@ def update(
     notes: Optional[str],
     photo_urls: Optional[List[str]] = None,
     replace_photos: bool = False,
+    questionnaire: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Update an existing check-in owned by the caller."""
     existing = get_detail(profile_id, checkin_id)
@@ -232,6 +291,8 @@ def update(
         "notes": (notes or None),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    if questionnaire is not None:
+        patch["questionnaire"] = _clean_questionnaire(questionnaire)
     if photo_urls is not None:
         if replace_photos:
             patch["photo_urls"] = photo_urls

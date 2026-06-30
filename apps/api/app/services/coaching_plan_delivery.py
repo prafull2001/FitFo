@@ -419,7 +419,7 @@ def _adapt_exercise_for_equipment(name: str, equipment: List[str]) -> str:
 
 
 def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
-    """LEGACY fallback. Prefer build_template_first_program(). Return a program payload based on the original multi-month template."""
+    """LEGACY fallback. Prefer build_template_first_program(). Rolling mode: week 1 only."""
     frequency = _frequency(snapshot)
     days = _training_days(snapshot, frequency)
     templates = _templates_for_frequency(frequency)
@@ -436,6 +436,14 @@ def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
     weeks: List[Dict[str, Any]] = []
     scheduled: List[Dict[str, Any]] = []
     for week in range(1, PROGRAM_WEEKS + 1):
+        if week > 1:
+            weeks.append({
+                "week": week,
+                "label": f"Week {week} — unlocks after check-in",
+                "status": "locked",
+                "workouts": [],
+            })
+            continue
         sets, reps, label, progression_note = _week_style(week)
         if low_recent_activity and week <= 2:
             sets = max(2, sets - 1)
@@ -478,7 +486,7 @@ def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
                     "note": personal_note,
                 }
             )
-        weeks.append({"week": week, "label": label, "workouts": workouts})
+        weeks.append({"week": week, "label": label, "status": "generated", "workouts": workouts})
     primary_goal = str(intake.get("primary_goal") or "training").replace("_", " ")
     return {
         "name": f"10-Week {primary_goal.title()} Plan",
@@ -491,6 +499,7 @@ def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
         "metadata": {
             "source": "automated_10_week_custom_template",
             "training_days": days,
+            "generation": {"mode": "rolling", "planned_weeks": PROGRAM_WEEKS, "generated_through": 1},
             "context_summary": {
                 "goals": profile.get("goals"),
                 "intake_goal": intake.get("primary_goal"),
@@ -742,10 +751,17 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
     program_payload mirrors build_ten_week_program's keys so _apply_job is unchanged.
     """
     profile = ctp.build_client_training_profile(snapshot)
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    constraints = snapshot.get("client_constraints") if isinstance(snapshot.get("client_constraints"), dict) else {}
+    goal_detail = str(
+        intake.get("goal_detail")
+        or constraints.get("goal_statement")
+        or ""
+    )
     templates = tpl_lib.get_templates()
     match = tpl_matcher.match_template(profile, templates)
     template = tpl_lib.get_template(match.template_id) or templates[0]
-    draft = tpl_adapter.adapt_template_to_client(template, profile)
+    draft = tpl_adapter.adapt_template_to_client(template, profile, goal_detail=goal_detail)
     payload = tpl_adapter.to_program_payload(draft)
     info = {
         "selected_template_id": match.template_id,

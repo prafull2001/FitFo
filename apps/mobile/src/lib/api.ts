@@ -1710,6 +1710,18 @@ export async function reactivateCoachingSubscription(
   });
 }
 
+export interface WeeklyCheckInQuestionnaire {
+  workout_completion?: string;
+  adherence_workout_pct?: number;
+  pain_this_week?: string[];
+  fatigue_level?: number;
+  soreness_level?: number;
+  energy_level?: number;
+  schedule_changes?: string;
+  exercise_feedback?: { exercise: string; feedback: string }[];
+  next_week_focus?: string;
+}
+
 export interface WeeklyCheckInRecord {
   id: string;
   weight: number | null;
@@ -1717,6 +1729,7 @@ export interface WeeklyCheckInRecord {
   photo_urls: string[];
   week_start_date: string;
   submitted_at: string | null;
+  questionnaire?: WeeklyCheckInQuestionnaire;
 }
 
 export interface WeeklyCheckInStatus {
@@ -1760,6 +1773,7 @@ export async function submitWeeklyCheckIn(
     coachId: string;
     weight?: number | null;
     notes?: string | null;
+    questionnaire?: WeeklyCheckInQuestionnaire;
     photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
   },
 ): Promise<WeeklyCheckInRecord> {
@@ -1770,6 +1784,9 @@ export async function submitWeeklyCheckIn(
   }
   if (input.notes?.trim()) {
     form.append("notes", input.notes.trim());
+  }
+  if (input.questionnaire && Object.keys(input.questionnaire).length > 0) {
+    form.append("questionnaire", JSON.stringify(input.questionnaire));
   }
   for (const [index, photo] of (input.photos ?? []).entries()) {
     const name = (photo.name?.trim() || `checkin-${index}.jpg`).replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -1801,6 +1818,7 @@ export async function updateWeeklyCheckIn(
     checkinId: string;
     weight?: number | null;
     notes?: string | null;
+    questionnaire?: WeeklyCheckInQuestionnaire;
     retainedPhotoUrls?: string[];
     photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
   },
@@ -1811,6 +1829,9 @@ export async function updateWeeklyCheckIn(
   }
   if (input.notes != null) {
     form.append("notes", input.notes.trim());
+  }
+  if (input.questionnaire && Object.keys(input.questionnaire).length > 0) {
+    form.append("questionnaire", JSON.stringify(input.questionnaire));
   }
   if (input.retainedPhotoUrls != null) {
     form.append("retained_photo_urls", JSON.stringify(input.retainedPhotoUrls));

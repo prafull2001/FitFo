@@ -215,6 +215,7 @@ export interface CoachingProgramWorkout {
 export interface CoachingProgramWeek {
   week?: number;
   label?: string;
+  status?: "generated" | "locked" | string;
   workouts: CoachingProgramWorkout[];
 }
 export interface CoachingProgram {
