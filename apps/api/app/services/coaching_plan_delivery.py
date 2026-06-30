@@ -811,7 +811,7 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         now=now,
     )
 
-    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    nutrition_targets, nutrition_markdown = None, None
     update: Dict[str, Any] = {
         "status": "ready",
         "program_id": program["id"],
@@ -873,13 +873,12 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
         program_payload = build_ten_week_program(snapshot)
 
     draft = _insert_draft_program(job, program_payload)
-    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
 
     update: Dict[str, Any] = {
         "status": "pending_review",
         "program_id": draft["id"],
-        "nutrition_plan": nutrition_targets,
-        "nutrition_markdown": nutrition_markdown,
+        "nutrition_plan": None,
+        "nutrition_markdown": None,
         "error_message": None,
         "input_snapshot": {**snapshot, "template_match": match_info} if match_info else snapshot,
     }

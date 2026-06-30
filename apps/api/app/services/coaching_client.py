@@ -258,7 +258,7 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     goal_detail = str(body.get("goal_detail") or "").strip()[:2000]
     goal_timeframe = str(body.get("goal_timeframe") or "").strip()[:120]
     experience_level = str(body.get("experience_level") or "").strip()[:80]
-    nutrition_support = str(body.get("nutrition_support") or "").strip()[:120]
+    nutrition_support = str(body.get("nutrition_support") or "no_nutrition_guidance").strip()[:120]
     training_days = clean_list(body.get("training_days"), limit=7)
     equipment = clean_list(body.get("equipment"), limit=20)
     food_restrictions = str(body.get("food_restrictions") or "").strip()[:1000]

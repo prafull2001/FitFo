@@ -1145,6 +1145,12 @@ function ProgramTab({
 
           {week ? (
             <div className="space-y-2">
+              {week.status === "locked" || !(week.workouts?.length) ? (
+                <EmptyNote>
+                  Week {week.week ?? weekIndex + 1} unlocks after the client completes their weekly
+                  check-in. Only generated weeks contain workouts.
+                </EmptyNote>
+              ) : null}
               {(week.workouts ?? []).map((day, dayIndex) => {
                 const dayKey = `${weekIndex}-${dayIndex}`;
                 const isOpen = expandedDays.has(dayKey);
@@ -1399,18 +1405,10 @@ function WeeklyCheckInDetailModal({
                 <span className="text-text-muted">Notes:</span> {gstr(checkin, "notes")}
               </p>
             ) : null}
-            {gnum(checkin, "adherence_workout_pct") != null ||
-            gnum(checkin, "adherence_nutrition_pct") != null ? (
+            {gnum(checkin, "adherence_workout_pct") != null ? (
               <p className="text-xs text-text-muted">
                 {gnum(checkin, "adherence_workout_pct") != null
                   ? `Workout ${pctLabel(gnum(checkin, "adherence_workout_pct"))}`
-                  : null}
-                {gnum(checkin, "adherence_workout_pct") != null &&
-                gnum(checkin, "adherence_nutrition_pct") != null
-                  ? " · "
-                  : null}
-                {gnum(checkin, "adherence_nutrition_pct") != null
-                  ? `Nutrition ${pctLabel(gnum(checkin, "adherence_nutrition_pct"))}`
                   : null}
               </p>
             ) : null}
@@ -1423,9 +1421,6 @@ function WeeklyCheckInDetailModal({
               ) : null}
               {gnum(checkin, "stress_level") != null ? (
                 <span>Stress {gstr(checkin, "stress_level")}/5</span>
-              ) : null}
-              {gnum(checkin, "hunger_level") != null ? (
-                <span>Hunger {gstr(checkin, "hunger_level")}/5</span>
               ) : null}
             </div>
             {gv(checkin, "what_worked") ? (

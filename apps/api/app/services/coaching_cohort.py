@@ -716,7 +716,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         "progress_photos": _progress_photos_for_client(supa, client_id),
         # The current program (from the latest cycle's program_id), including its
         # full week-by-week structure so the coach sees what the client is running.
-        "program": _current_program(supa, cycles),
+        "program": _current_program(supa, cycles, client_id),
         # The client's linked FitFo app account (goals, training history, weight,
         # lifts) so the coach hub shows one unified profile. Null if not linked.
         "mobile": _linked_mobile_profile(client.get("profile_id")),
@@ -762,21 +762,39 @@ def update_client_settings(
     return out
 
 
-def _current_program(supa: Any, cycles: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The program tied to the client's most recent cycle (with its weeks)."""
+def _current_program(
+    supa: Any, cycles: List[Dict[str, Any]], client_id: str
+) -> Optional[Dict[str, Any]]:
+    """The client's current assigned program (with weeks).
+
+    Coach-assigned and automated plans live on ``coaching_programs``; legacy rows
+    may only reference a program through ``coaching_client_cycles.program_id``.
+    """
+    from app.services import coaching_programs
+
+    active = coaching_programs._active_program(client_id)
+    if active:
+        return active
+
     program_id = next(
         (c.get("program_id") for c in cycles if c.get("program_id")), None
     )
-    if not program_id:
-        return None
-    rows = _safe_rows(
-        lambda: supa.table("coaching_programs")
-        .select("*")
-        .eq("id", program_id)
-        .limit(1)
-        .execute()
-    )
-    return rows[0] if rows else None
+    if program_id:
+        rows = _safe_rows(
+            lambda: supa.table("coaching_programs")
+            .select("*")
+            .eq("id", program_id)
+            .limit(1)
+            .execute()
+        )
+        if rows:
+            return rows[0]
+
+    # In-review draft (automated intake awaiting coach approval).
+    for row in coaching_programs.list_client_programs(client_id):
+        if row.get("status") == "draft":
+            return row
+    return None
 
 
 def _whop_pending_direct_messages(

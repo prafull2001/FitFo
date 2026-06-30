@@ -1662,6 +1662,7 @@ export interface ProgramWorkout {
 export interface ProgramWeek {
   week?: number;
   label?: string;
+  status?: string;
   workouts: ProgramWorkout[];
 }
 
