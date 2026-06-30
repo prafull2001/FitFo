@@ -96,7 +96,8 @@ def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[M
 
     try:
         return _run(
-            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
             "launch_paid_at, community_access_code, code_redeemed_at"
@@ -105,7 +106,8 @@ def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[M
         _LOG.warning("2on1 list_leads_for_source: launch columns missing (072 pending?)")
     try:
         return _run(
-            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent"
         )
@@ -139,7 +141,8 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     # still loads.
     try:
         return _run(
-            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
             "launch_paid_at, community_access_code, code_redeemed_at"
@@ -149,7 +152,8 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
 
     try:
         return _run(
-            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent"
         )
@@ -238,3 +242,89 @@ def run_blast(
         "2on1-blast: candidates=%s sent=%s failed=%s", len(leads), sent, failed
     )
     return sent
+
+
+def _fetch_email_leads(
+    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
+) -> List[Mapping[str, Any]]:
+    """Leads with an email address — for Resend launch blasts."""
+    supa = get_coaching_supabase()
+
+    def _build_query(*, with_notified_col: bool):
+        cols = "id, name, email" + (", email_notified_at" if with_notified_col else "")
+        query = supa.table(_TABLE).select(cols).not_.is_("email", "null")
+        if only_pending and with_notified_col:
+            query = query.is_("email_notified_at", "null")
+        if source:
+            query = query.eq("source", source)
+        query = query.order("created_at", desc=False)
+        if limit:
+            query = query.limit(limit)
+        return query
+
+    try:
+        if limit:
+            rows = _build_query(with_notified_col=True).execute().data or []
+        else:
+            rows = fetch_all_rows(lambda: _build_query(with_notified_col=True))
+    except Exception:
+        _LOG.warning("2on1 email-blast: email_notified_at missing (077 pending?)")
+        if limit:
+            rows = _build_query(with_notified_col=False).execute().data or []
+        else:
+            rows = fetch_all_rows(lambda: _build_query(with_notified_col=False))
+    return [r for r in rows if "@" in str(r.get("email") or "")]
+
+
+def count_email_candidates(
+    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
+) -> int:
+    return len(_fetch_email_leads(only_pending=only_pending, limit=limit, source=source))
+
+
+def run_email_blast(
+    *,
+    message: str,
+    only_pending: bool,
+    limit: Optional[int],
+    source: Optional[str] = None,
+) -> tuple[int, int]:
+    """Email every targeted lead via Resend and stamp ``email_notified_at``.
+
+    Returns (sent, failed). Never raises.
+    """
+    from app.services import coaching_emails
+
+    leads = _fetch_email_leads(only_pending=only_pending, limit=limit, source=source)
+    if not leads:
+        _LOG.info("2on1 email-blast: no leads to email")
+        return 0, 0
+
+    supa = get_coaching_supabase()
+    sent = 0
+    failed = 0
+    for lead in leads:
+        addr = str(lead.get("email") or "").strip().lower()
+        if "@" not in addr:
+            continue
+        body = _personalize(message, lead.get("name"))
+        if not coaching_emails.send_2on1_presale_launch_blast(
+            buyer_email=addr, body_text=body, name=lead.get("name")
+        ):
+            failed += 1
+            continue
+        sent += 1
+        try:
+            supa.table(_TABLE).update({"email_notified_at": "now()"}).eq(
+                "id", lead["id"]
+            ).execute()
+        except Exception:
+            _LOG.warning("2on1 email-blast: mark-notified failed lead=%s", lead.get("id"))
+
+    _LOG.info(
+        "2on1 email-blast: candidates=%s sent=%s failed=%s",
+        len(leads),
+        sent,
+        failed,
+    )
+    return sent, failed

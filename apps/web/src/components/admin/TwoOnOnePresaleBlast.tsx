@@ -10,6 +10,9 @@ import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 const ADMIN_API = "/api/admin/notifications/2on1-presale";
 const BILLING_API = "/api/admin/notifications/2on1-presale/backfill-billing";
 const CHARGE_API = "/api/admin/notifications/2on1-presale/charge-launch";
+const EMAIL_BLAST_API = "/api/admin/notifications/2on1-presale/email-blast";
+const CONFIRMATION_EMAIL_API =
+  "/api/admin/notifications/2on1-presale/resend-confirmation-emails";
 
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
@@ -84,6 +87,8 @@ interface PresaleLead {
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
   card_saved_at?: string | null;
+  email_notified_at?: string | null;
+  email_confirmation_sent_at?: string | null;
 }
 
 interface BillingBackfillResult {
@@ -111,6 +116,7 @@ interface Audience {
   pending: number;
   notified: number;
   sms_configured: boolean;
+  email_configured?: boolean;
   sendblue_configured?: boolean;
   sendblue_number?: string | null;
   leads: PresaleLead[];
@@ -326,11 +332,20 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [loadingAudience, setLoadingAudience] = useState(true);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
+  const [emailOnlyPending, setEmailOnlyPending] = useState(true);
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlastResult | null>(null);
+
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailResult, setEmailResult] = useState<BlastResult | null>(null);
+  const [confirmationResult, setConfirmationResult] = useState<{
+    candidates: number;
+    queued?: boolean;
+  } | null>(null);
 
   const [billingBusy, setBillingBusy] = useState(false);
   const [billingError, setBillingError] = useState<string | null>(null);
@@ -405,6 +420,23 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     return { total, notified, pending: total - notified };
   }, [filteredLeads]);
 
+  const emailScoped = useMemo(() => {
+    const withEmail = filteredLeads.filter((l) => (l.email || "").includes("@"));
+    const notified = withEmail.filter((l) => l.email_notified_at).length;
+    return { total: withEmail.length, pending: withEmail.length - notified };
+  }, [filteredLeads]);
+
+  const confirmationPending = useMemo(
+    () =>
+      filteredLeads.filter(
+        (l) =>
+          l.card_saved_at &&
+          (l.email || "").includes("@") &&
+          !l.email_confirmation_sent_at,
+      ).length,
+    [filteredLeads],
+  );
+
   // Only pass a real source to the API. "unknown" rows have no source value,
   // so they can't be scope-sent — fall back to all (and we surface a hint).
   const sendSource =
@@ -462,6 +494,90 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     },
     [executeSubmit, onlyPending, scoped, offerLabel],
   );
+
+  const executeEmailSubmit = useCallback(
+    async (dryRun: boolean) => {
+      setEmailBusy(true);
+      setEmailError(null);
+      setEmailResult(null);
+      try {
+        const res = await fetch(EMAIL_BLAST_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: message.trim(),
+            only_pending: emailOnlyPending,
+            dry_run: dryRun,
+            source: sendSource,
+          }),
+        });
+        const json = (await res.json()) as BlastResult & { detail?: string };
+        if (!res.ok) {
+          throw new Error(json.detail || `Request failed (${res.status}).`);
+        }
+        setEmailResult(json);
+        if (!dryRun) void loadAudience();
+      } catch (err) {
+        setEmailError(err instanceof Error ? err.message : "Email send failed.");
+      } finally {
+        setEmailBusy(false);
+      }
+    },
+    [message, emailOnlyPending, sendSource, loadAudience],
+  );
+
+  const submitEmail = useCallback(
+    (dryRun: boolean) => {
+      if (dryRun) {
+        void executeEmailSubmit(true);
+        return;
+      }
+      const target = emailOnlyPending ? emailScoped.pending : emailScoped.total;
+      setConfirm({
+        title: "Send emails",
+        body: `Email ${target} lead${target === 1 ? "" : "s"} with an address for ${offerLabel}? Sends in the background.`,
+        confirmLabel: "Send",
+        variant: "danger",
+        action: () => executeEmailSubmit(false),
+      });
+    },
+    [executeEmailSubmit, emailOnlyPending, emailScoped, offerLabel],
+  );
+
+  const runConfirmationEmails = useCallback(async (dryRun: boolean) => {
+    setEmailBusy(true);
+    setEmailError(null);
+    setConfirmationResult(null);
+    try {
+      const res = await fetch(
+        `${CONFIRMATION_EMAIL_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
+        { method: "POST" },
+      );
+      const json = (await parseApiResponse<{
+        candidates: number;
+        queued?: boolean;
+        detail?: string;
+      }>(res));
+      if (!res.ok) {
+        throw new Error(json.detail || `Request failed (${res.status}).`);
+      }
+      setConfirmationResult(json);
+      if (!dryRun) void loadAudience();
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : "Confirmation emails failed.");
+    } finally {
+      setEmailBusy(false);
+    }
+  }, [loadAudience]);
+
+  const requestConfirmationEmails = useCallback(() => {
+    setConfirm({
+      title: "Send card confirmations",
+      body: `Email ${confirmationPending} card-down lead${confirmationPending === 1 ? "" : "s"} their "you're on the list" receipt. Runs in the background.`,
+      confirmLabel: "Send",
+      action: () => runConfirmationEmails(false),
+    });
+  }, [confirmationPending, runConfirmationEmails]);
 
   const runBillingBackfill = useCallback(async (dryRun: boolean) => {
     setBillingBusy(true);
@@ -628,6 +744,107 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
 
       {!isCoach ? (
         <div className="rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-text-secondary">Email</span>
+            {!loadingAudience ? (
+              <span className="text-xs text-text-muted">
+                {emailScoped.total} with email · {emailScoped.pending} unsent ·{" "}
+                {confirmationPending} need confirmation
+              </span>
+            ) : null}
+          </div>
+          {audience && !audience.email_configured ? (
+            <p className="mt-2 text-xs text-amber-300">
+              Resend not configured on API — set RESEND_API_KEY.
+            </p>
+          ) : null}
+          <textarea
+            value={message}
+            maxLength={MESSAGE_MAX}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={3}
+            placeholder="Launch email body…"
+            className="mt-3 w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={emailOnlyPending}
+                onChange={(e) => setEmailOnlyPending(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Unsent only
+            </label>
+            <span className="text-xs text-text-muted">
+              {message.length}/{MESSAGE_MAX}
+            </span>
+            <button
+              type="button"
+              disabled={emailBusy || !message.trim()}
+              onClick={() => submitEmail(true)}
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
+            >
+              {emailBusy ? "…" : "Preview"}
+            </button>
+            <button
+              type="button"
+              disabled={
+                emailBusy ||
+                !message.trim() ||
+                (audience ? !audience.email_configured : false) ||
+                emailScoped.total === 0
+              }
+              onClick={() => submitEmail(false)}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+            >
+              {emailBusy ? "…" : "Send email"}
+            </button>
+            <button
+              type="button"
+              disabled={
+                emailBusy ||
+                confirmationPending === 0 ||
+                (audience ? !audience.email_configured : false)
+              }
+              onClick={() => void runConfirmationEmails(true)}
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
+            >
+              Preview confirmations
+            </button>
+            <button
+              type="button"
+              disabled={
+                emailBusy ||
+                confirmationPending === 0 ||
+                (audience ? !audience.email_configured : false)
+              }
+              onClick={requestConfirmationEmails}
+              className="rounded-lg border border-indigo-500/40 px-3 py-1.5 text-xs font-semibold text-indigo-200 disabled:opacity-40"
+            >
+              Send confirmations
+            </button>
+          </div>
+          {emailError ? <p className="mt-2 text-sm text-red-400">{emailError}</p> : null}
+          {emailResult ? (
+            <p className="mt-2 text-sm text-text-secondary">
+              {emailResult.dry_run
+                ? `Preview: would email ${emailResult.candidates} people`
+                : `Queued — emailing ${emailResult.candidates} people`}
+            </p>
+          ) : null}
+          {confirmationResult ? (
+            <p className="mt-2 text-xs text-text-muted">
+              {confirmationResult.queued
+                ? `Queued — sending ${confirmationResult.candidates} card confirmations`
+                : `Preview: ${confirmationResult.candidates} card confirmations to send`}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!isCoach ? (
+        <div className="rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-4">
           {audience && !audience.sms_configured ? (
             <p className="mb-3 text-xs text-amber-300">Twilio not configured on API.</p>
           ) : null}
@@ -710,7 +927,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         title={confirm?.title ?? ""}
         confirmLabel={confirm?.confirmLabel ?? "Confirm"}
         variant={confirm?.variant ?? "default"}
-        busy={busy || billingBusy}
+        busy={busy || billingBusy || emailBusy}
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
           if (!confirm) return;

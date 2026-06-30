@@ -40,6 +40,9 @@ const COACH_ERROR_COPY: Record<string, string> = {
 function friendlyCoachError(code: string, status: number): string {
   if (COACH_ERROR_COPY[code]) return COACH_ERROR_COPY[code];
   if (status === 401) return "That email or password isn’t right.";
+  if (code.startsWith("Failed to load profile:") || code.startsWith("Could not update profile:")) {
+    return code;
+  }
   if (status >= 500) return "Something went wrong on our end. Please try again.";
   return code || "Something went wrong. Please try again.";
 }

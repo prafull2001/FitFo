@@ -242,6 +242,101 @@ _COACH_PROFILE_SELECT = (
     "onboarded_at, created_at"
 )
 
+# Columns added in later migrations — stripped on retry when prod hasn't run them yet.
+_COACH_PROFILE_OPTIONAL_COLS = (
+    "presale_enabled",
+    "launch_at",
+    "calls_enabled",
+    "calls_booking_url",
+    "calls_note",
+)
+
+_COACH_PROFILE_KEYS = [k.strip() for k in _COACH_PROFILE_SELECT.split(",")]
+
+
+def _coach_profile_select_variants() -> List[str]:
+    """Progressively narrower selects so /me loads before every migration ships."""
+    variants: List[str] = []
+    cols = list(_COACH_PROFILE_KEYS)
+    while cols:
+        variants.append(", ".join(cols))
+        if not _COACH_PROFILE_OPTIONAL_COLS:
+            break
+        removed = False
+        for opt in _COACH_PROFILE_OPTIONAL_COLS:
+            if opt in cols:
+                cols = [c for c in cols if c != opt]
+                removed = True
+                break
+        if not removed:
+            break
+    return variants
+
+
+def _normalize_coach_profile_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(row)
+    for key in _COACH_PROFILE_KEYS:
+        out.setdefault(key, None)
+    return out
+
+
+def _fetch_coach_profile_row(supa: Any, coach_id: str) -> Dict[str, Any]:
+    last_exc: Optional[Exception] = None
+    for columns in _coach_profile_select_variants():
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .select(columns)
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data:
+                return _normalize_coach_profile_row(res.data[0])
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc:
+        raise last_exc
+    raise HTTPException(status_code=404, detail="Coach not found.")
+
+
+def _update_coach_profile_row(
+    supa: Any, coach_id: str, patch: Dict[str, Any]
+) -> Dict[str, Any]:
+    """PATCH coaching_coaches; drop optional columns if the migration isn't live yet."""
+    attempt = dict(patch)
+    optional = set(_COACH_PROFILE_OPTIONAL_COLS)
+    last_exc: Optional[Exception] = None
+    while attempt:
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .update(attempt)
+                .eq("id", coach_id)
+                .execute()
+            )
+            if not res.data:
+                raise HTTPException(status_code=404, detail="Coach not found.")
+            return _normalize_coach_profile_row(res.data[0])
+        except HTTPException:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            msg = str(exc).lower()
+            missing_col = "column" in msg or "42703" in msg
+            drop_key = next((k for k in attempt if k in optional), None)
+            if missing_col and drop_key:
+                _LOG.warning(
+                    "coach profile update: dropping %s (migration pending?)", drop_key
+                )
+                attempt.pop(drop_key, None)
+                continue
+            raise
+    if last_exc:
+        raise last_exc
+    raise HTTPException(status_code=404, detail="Coach not found.")
+
 _ONBOARDING_SELECT = (
     "coach_id, primary_platform, other_platforms, audience_size, audience_asks, "
     "specialties, experience_level, who_you_help, coaching_style, offer_goal, "
@@ -311,7 +406,7 @@ def _sync_coach_from_onboarding(
 
 
 def _coach_profile_out(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: row.get(k) for k in _COACH_PROFILE_SELECT.split(", ")}
+    return {k: row.get(k) for k in _COACH_PROFILE_KEYS}
 
 
 @router.get("/me")
@@ -320,31 +415,16 @@ def get_me(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
 
     try:
         supa = get_coaching_supabase()
+        row = _fetch_coach_profile_row(supa, str(coach["id"]))
+        creator = None
         try:
-            res = (
-                supa.table("coaching_coaches")
-                .select(_COACH_PROFILE_SELECT)
-                .eq("id", coach["id"])
-                .limit(1)
-                .execute()
-            )
+            linked = creator_library_db.resolve_creator_for_coach(row)
+            creator = creator_profile_enrich.creator_public_shape(linked)
         except Exception:
-            # launch_at column may not be migrated yet — drop it and retry so the
-            # dashboard still loads (missing keys come back as null downstream).
-            res = (
-                supa.table("coaching_coaches")
-                .select(_COACH_PROFILE_SELECT.replace("launch_at, ", ""))
-                .eq("id", coach["id"])
-                .limit(1)
-                .execute()
-            )
-        if not res.data:
-            raise HTTPException(status_code=404, detail="Coach not found.")
-        row = res.data[0]
-        linked = creator_library_db.resolve_creator_for_coach(row)
+            _LOG.warning("coach profile creator link failed coach=%s", coach["id"], exc_info=True)
         return {
             "coach": _coach_profile_out(row),
-            "creator": creator_profile_enrich.creator_public_shape(linked),
+            "creator": creator,
         }
     except HTTPException:
         raise
@@ -397,16 +477,8 @@ def update_me(
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
-        res = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .update(patch)
-            .eq("id", coach["id"])
-            .execute()
-        )
-        if not res.data:
-            raise HTTPException(status_code=404, detail="Coach not found.")
-        return {"coach": _coach_profile_out(res.data[0])}
+        row = _update_coach_profile_row(get_coaching_supabase(), str(coach["id"]), patch)
+        return {"coach": _coach_profile_out(row)}
     except HTTPException:
         raise
     except SupabaseNotConfiguredError as exc:

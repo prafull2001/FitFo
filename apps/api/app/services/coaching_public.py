@@ -1817,6 +1817,17 @@ def backfill_2on1_presale_billing_subscriptions(
 
 def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, int]:
     """Resend confirmation emails for card-saved leads that never got one."""
+    return _run_2on1_presale_confirmation_emails(limit=limit, dry_run=False)
+
+
+def preview_2on1_presale_confirmation_emails(*, limit: int = 500) -> Dict[str, int]:
+    """Count card-saved leads with email who never got the confirmation message."""
+    return _run_2on1_presale_confirmation_emails(limit=limit, dry_run=True)
+
+
+def _run_2on1_presale_confirmation_emails(
+    *, limit: int, dry_run: bool
+) -> Dict[str, int]:
     supa = get_coaching_supabase()
     base = (
         supa.table("coaching_2on1_presale_leads")
@@ -1834,6 +1845,10 @@ def backfill_2on1_presale_confirmation_emails(*, limit: int = 200) -> Dict[str, 
         )
     except Exception:
         rows = base.limit(limit).execute().data or []
+
+    rows = [r for r in rows if "@" in str(r.get("email") or "")]
+    if dry_run:
+        return {"candidates": len(rows), "sent": 0, "skipped": 0}
 
     sent = 0
     skipped = 0

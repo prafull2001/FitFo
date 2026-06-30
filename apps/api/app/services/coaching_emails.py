@@ -486,3 +486,66 @@ def send_2on1_presale_confirmation(
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("2on1 presale confirmation email failed (%s): %s", buyer_email, exc)
         return False
+
+
+def send_2on1_presale_launch_blast(
+    *,
+    buyer_email: str,
+    body_text: str,
+    name: Optional[str] = None,
+) -> bool:
+    """Admin launch announcement email — mirrors the SMS blast copy via Resend."""
+    if not buyer_email or "@" not in buyer_email:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("2on1 email blast skipped: RESEND_API_KEY not configured")
+        return False
+
+    first = (name or "").strip().split(" ")[0] if name else ""
+    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+    safe_body = _html.escape(body_text.strip()).replace("\n", "<br/>")
+
+    html = f"""<!doctype html>
+<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
+        <tr><td align="center" style="padding:28px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:14px 32px 0 32px;">
+          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
+                    text-transform:uppercase;color:#ff5a14;">2:1 Coaching</p>
+          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
+            Jacob &amp; Nuno are live
+          </h1>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            {greeting}
+          </p>
+          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
+            {safe_body}
+          </p>
+        </td></tr>
+        <tr><td style="padding:28px 32px 32px 32px;">
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
+            Sent by FitFo · 2:1 Coaching with Jacob &amp; Nuno
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+    try:
+        email_send.send_email(
+            to=buyer_email.strip().lower(),
+            subject="FitFo 2:1 coaching is live",
+            html=html,
+            text=body_text.strip(),
+        )
+        _LOG.info("2on1 presale launch email sent to %s", buyer_email)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("2on1 presale launch email failed (%s): %s", buyer_email, exc)
+        return False

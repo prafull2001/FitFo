@@ -19,11 +19,14 @@ from app.services.coaching_2on1_blast import (
     PresaleBlastResult,
     audience_to_dict,
     count_candidates,
+    count_email_candidates,
     get_audience,
     list_leads as list_2on1_leads,
     result_to_dict as presale_blast_result_to_dict,
     run_blast,
+    run_email_blast,
 )
+from app.services import email_send
 from app.services.custom_broadcast import (
     CustomBroadcastResult,
     custom_broadcast_result_to_dict,
@@ -215,6 +218,7 @@ def get_2on1_presale_audience() -> dict[str, Any]:
     return {
         **audience_to_dict(audience),
         "sms_configured": twilio_sms.sms_configured(),
+        "email_configured": email_send.email_configured(),
         "sendblue_configured": sendblue.configured(),
         "sendblue_number": sendblue.get_number() or None,
         "leads": list_2on1_leads(),
@@ -312,17 +316,101 @@ def send_2on1_presale(
     dependencies=[Depends(require_admin_users_access)],
 )
 def resend_2on1_presale_confirmation_emails(
-    limit: int = Query(default=200, ge=1, le=500),
+    background_tasks: BackgroundTasks,
+    limit: int = Query(default=500, ge=1, le=500),
+    dry_run: bool = Query(default=False),
 ) -> dict[str, Any]:
     """Send card-save confirmation emails to leads that never received one."""
-    from app.services import coaching_public, email_send
+    from app.services import coaching_public
 
     if not email_send.email_configured():
         raise HTTPException(
             status_code=503,
             detail="RESEND_API_KEY is not configured — confirmation emails cannot send.",
         )
-    return coaching_public.backfill_2on1_presale_confirmation_emails(limit=limit)
+    if dry_run:
+        return coaching_public.preview_2on1_presale_confirmation_emails(limit=limit)
+    preview = coaching_public.preview_2on1_presale_confirmation_emails(limit=limit)
+    background_tasks.add_task(
+        coaching_public.backfill_2on1_presale_confirmation_emails, limit=limit
+    )
+    return {
+        "queued": True,
+        "dry_run": False,
+        "candidates": preview.get("candidates", 0),
+        "note": "Confirmation emails sending in the background — check API logs.",
+    }
+
+
+@router.post(
+    "/2on1-presale/email-blast",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def send_2on1_presale_email_blast(
+    body: TwoOnOneBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    """Email (or preview) the 2:1 presale list via Resend — leads must have email."""
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required.")
+
+    source = (body.source or "").strip() or None
+    candidates = count_email_candidates(
+        only_pending=body.only_pending, limit=body.limit, source=source
+    )
+
+    if body.dry_run:
+        return presale_blast_result_to_dict(
+            PresaleBlastResult(
+                candidates=candidates,
+                sent=0,
+                failed=0,
+                dry_run=True,
+                queued=False,
+            )
+        )
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    background_tasks.add_task(
+        _run_email_blast_task,
+        message=message,
+        only_pending=body.only_pending,
+        limit=body.limit,
+        source=source,
+    )
+    return presale_blast_result_to_dict(
+        PresaleBlastResult(
+            candidates=candidates,
+            sent=0,
+            failed=0,
+            dry_run=False,
+            queued=True,
+        )
+    )
+
+
+def _run_email_blast_task(
+    *,
+    message: str,
+    only_pending: bool,
+    limit: Optional[int],
+    source: Optional[str],
+) -> None:
+    try:
+        run_email_blast(
+            message=message,
+            only_pending=only_pending,
+            limit=limit,
+            source=source,
+        )
+    except Exception:
+        _LOG.exception("2on1 presale email blast failed")
 
 
 @router.post(
