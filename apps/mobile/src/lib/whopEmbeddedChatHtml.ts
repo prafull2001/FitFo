@@ -70,6 +70,23 @@ export function buildWhopEmbeddedChatHtml(input: {
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="${appearance === "dark" ? "dark" : "light"}" />
     <style>
+      @font-face {
+        font-family: "Satoshi";
+        src: url("/fonts/Satoshi-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Satoshi";
+        src: url("/fonts/Satoshi-Medium.ttf") format("truetype");
+        font-weight: 500 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      html, body, #chat {
+        font-family: "Satoshi", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
       html, body {
         margin: 0;
         padding: 0;
@@ -85,17 +102,21 @@ export function buildWhopEmbeddedChatHtml(input: {
         height: 100%;
         width: 100%;
       }
-      /* FitFo polish on Whop empty states when custom copy still renders inside their shell */
+      #chat * {
+        font-family: inherit !important;
+      }
       #chat [data-empty-state="true"] h1,
       #chat [data-empty-state="true"] h2,
       #chat [data-empty-state="true"] [class*="EmptyStateTitle"] {
         font-weight: 700 !important;
-        letter-spacing: -0.02em !important;
+        letter-spacing: -0.03em !important;
       }
       #chat [data-empty-state="true"] p,
       #chat [data-empty-state="true"] [class*="EmptyStateDescription"] {
+        font-weight: 500 !important;
         opacity: 0.72 !important;
         line-height: 1.45 !important;
+        letter-spacing: -0.01em !important;
       }
     </style>
     <script src="${WHOP_SCRIPT_URL}"></script>
@@ -143,6 +164,9 @@ export function buildWhopEmbeddedChatHtml(input: {
                 accentColor: "orange",
                 grayColor: "auto",
               },
+              variables: {
+                "--font-family-default": "'Satoshi', ui-sans-serif, system-ui, sans-serif",
+              },
             },
           });
           var session = whopElements.createChatSession({ token: fetchWhopToken });
@@ -158,9 +182,21 @@ export function buildWhopEmbeddedChatHtml(input: {
             },
           });
           el.mount("#chat");
+          var satoshi = "'Satoshi', ui-sans-serif, system-ui, -apple-system, sans-serif";
+          function applySatoshi(root) {
+            if (!root) return;
+            if (root.style) root.style.setProperty("font-family", satoshi, "important");
+            var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
+            for (var i = 0; i < nodes.length; i++) {
+              nodes[i].style.setProperty("font-family", satoshi, "important");
+              if (nodes[i].shadowRoot) applySatoshi(nodes[i].shadowRoot);
+            }
+          }
           function polishEmptyState() {
             var root = document.getElementById("chat");
             if (!root) return;
+            applySatoshi(root);
+            if (root.shadowRoot) applySatoshi(root.shadowRoot);
             root.querySelectorAll("img, picture, svg").forEach(function (el) {
               var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
               if (box.height > 64 && box.width > 64) {

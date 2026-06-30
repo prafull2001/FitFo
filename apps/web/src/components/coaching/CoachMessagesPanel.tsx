@@ -281,7 +281,13 @@ export function CoachMessagesPanel({
         {activeRoom?.whop_channel_id && elements ? (
           <Elements
             elements={elements}
-            appearance={{ theme: { appearance: "dark", accentColor: "orange", grayColor: "auto" } }}
+            appearance={{
+              theme: { appearance: "dark", accentColor: "orange", grayColor: "auto" },
+              variables: {
+                "--font-family-default":
+                  "var(--font-sans), Satoshi, ui-sans-serif, system-ui, sans-serif",
+              },
+            }}
           >
             <ChatSession token={getChatToken}>
               <ChatElement
