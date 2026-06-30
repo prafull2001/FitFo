@@ -20,6 +20,10 @@ export interface LaunchOverviewStats {
   total: number;
   paid: number;
   joined: number;
+  recurring?: number;
+  cancel_pending?: number;
+  no_billing?: number;
+  lapsed?: number;
   needs_help: number;
   need_first_text: number;
   in_conversation: number;

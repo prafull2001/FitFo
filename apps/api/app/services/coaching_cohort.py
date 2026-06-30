@@ -316,6 +316,40 @@ def _launch_stats_for_leads(leads: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _launch_billing_by_profiles(profile_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Batch billing snapshots for joined launch members (coach roster)."""
+    ids = [str(pid).strip() for pid in profile_ids if pid]
+    if not ids:
+        return {}
+    try:
+        from app.services.coaching_2on1_launch import (
+            get_lead_by_profile_id,
+            launch_billing_status_for_profile,
+        )
+    except Exception:
+        return {}
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for pid in ids:
+        try:
+            snap = launch_billing_status_for_profile(pid)
+            if snap:
+                out[pid] = snap
+                continue
+            lead = get_lead_by_profile_id(pid)
+            if lead:
+                out[pid] = {
+                    "status": "no_billing",
+                    "launch_paid_at": lead.get("launch_paid_at"),
+                    "launch_subscription_id": lead.get("launch_subscription_id"),
+                    "cancel_at_period_end": False,
+                    "current_period_end": None,
+                }
+        except Exception:
+            continue
+    return out
+
+
 def _dedupe_jacob_nuno_clients(
     clients: List[Dict[str, Any]], *, prefer_coach_id: str
 ) -> List[Dict[str, Any]]:
@@ -546,6 +580,19 @@ def get_cohort_overview(
         for c in clients
     ]
 
+    if jn_coach:
+        billing_by_profile = _launch_billing_by_profiles(
+            [str(c.get("profile_id") or "") for c in clients]
+        )
+        if billing_by_profile:
+            enriched = [
+                {
+                    **row,
+                    "launch_billing": billing_by_profile.get(str(row.get("profile_id") or "")),
+                }
+                for row in enriched
+            ]
+
     # ── A few high-value secondary arrays ─────────────────────────────────
     pending_reviews = _safe_rows(
         lambda: supa.table("coaching_reviews")
@@ -631,6 +678,23 @@ def get_cohort_overview(
         except Exception:
             launch_stats["sendblue_configured"] = False
             launch_stats["sendblue_number"] = None
+        billing_rows = [
+            c.get("launch_billing")
+            for c in enriched
+            if isinstance(c.get("launch_billing"), dict)
+        ]
+        launch_stats["recurring"] = sum(
+            1 for b in billing_rows if b.get("status") == "active"
+        )
+        launch_stats["cancel_pending"] = sum(
+            1 for b in billing_rows if b.get("status") == "cancel_pending"
+        )
+        launch_stats["no_billing"] = sum(
+            1 for b in billing_rows if b.get("status") == "no_billing"
+        )
+        launch_stats["lapsed"] = sum(
+            1 for b in billing_rows if b.get("status") == "lapsed"
+        )
 
     client_count = len(clients) + len(leads)
     projected_sales_cents = coaching_price_cents * client_count

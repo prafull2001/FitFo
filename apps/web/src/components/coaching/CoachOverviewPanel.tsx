@@ -181,25 +181,69 @@ function formatMoney(cents: number): string {
   }).format(Math.round(cents / 100));
 }
 
+type BentoAccent = "orange" | "emerald" | "sky" | "violet";
+
+const BENTO_ACCENT: Record<
+  BentoAccent,
+  { glow: string; stroke: string; ring: string; label: string }
+> = {
+  orange: {
+    glow: "rgba(255,90,20,.32)",
+    stroke: "#FF6A2C",
+    ring: "border-orange-500/20",
+    label: "text-orange-300/80",
+  },
+  emerald: {
+    glow: "rgba(52,211,153,.28)",
+    stroke: "#34d399",
+    ring: "border-emerald-500/20",
+    label: "text-emerald-300/80",
+  },
+  sky: {
+    glow: "rgba(56,189,248,.26)",
+    stroke: "#38bdf8",
+    ring: "border-sky-500/20",
+    label: "text-sky-300/80",
+  },
+  violet: {
+    glow: "rgba(167,139,250,.26)",
+    stroke: "#a78bfa",
+    ring: "border-violet-500/20",
+    label: "text-violet-300/80",
+  },
+};
+
 /**
- * Subtle decorative trend line for the stat tiles - purely visual flair to
- * match the dashboard style; it does not encode specific data points.
+ * Decorative trend line — visual flair only, not real data.
  */
-function Sparkline({ tone = "primary" }: { tone?: "primary" | "emerald" }) {
-  const stroke = tone === "emerald" ? "#34d399" : "#FF5A14";
-  const gid = `spark-${tone}`;
+function Sparkline({
+  accent = "orange",
+  tall = false,
+}: {
+  accent?: BentoAccent;
+  tall?: boolean;
+}) {
+  const { stroke } = BENTO_ACCENT[accent];
+  const gid = `spark-${accent}${tall ? "-t" : ""}`;
   return (
     <svg
       viewBox="0 0 100 28"
       preserveAspectRatio="none"
-      className="mt-4 h-8 w-full"
+      className={`w-full ${tall ? "mt-auto h-14" : "mt-3 h-7"}`}
       aria-hidden
     >
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.35" />
           <stop offset="100%" stopColor={stroke} stopOpacity="0" />
         </linearGradient>
+        <filter id={`${gid}-glow`}>
+          <feGaussianBlur stdDeviation="1.2" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
       </defs>
       <path
         d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5 L100 28 L0 28 Z"
@@ -209,11 +253,148 @@ function Sparkline({ tone = "primary" }: { tone?: "primary" | "emerald" }) {
         d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5"
         fill="none"
         stroke={stroke}
-        strokeWidth="1.75"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
+        filter={`url(#${gid}-glow)`}
       />
     </svg>
+  );
+}
+
+function BentoTile({
+  label,
+  value,
+  sub,
+  accent = "orange",
+  className = "",
+  hero = false,
+  footer,
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: string;
+  accent?: BentoAccent;
+  className?: string;
+  hero?: boolean;
+  footer?: ReactNode;
+}) {
+  const tone = BENTO_ACCENT[accent];
+  return (
+    <div
+      className={`group relative flex min-h-[108px] flex-col overflow-hidden rounded-[22px] border bg-surface/80 p-4 backdrop-blur-sm transition-[border-color,box-shadow] duration-300 hover:border-white/14 sm:p-5 ${tone.ring} ${className}`}
+      style={{
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,.06), 0 20px 50px -28px rgba(0,0,0,.55)`,
+      }}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-6 -top-8 h-32 w-32 rounded-full opacity-70 blur-3xl transition-opacity duration-500 group-hover:opacity-100"
+        style={{ background: `radial-gradient(circle, ${tone.glow}, transparent 68%)` }}
+      />
+      {hero ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-[0.18]"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px)",
+            backgroundSize: "32px 32px",
+            maskImage: "radial-gradient(ellipse 90% 80% at 30% 20%, black, transparent)",
+          }}
+        />
+      ) : null}
+      <div className="relative flex flex-1 flex-col">
+        <p
+          className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${tone.label}`}
+        >
+          {label}
+        </p>
+        <p
+          className={`mt-2 font-bold tabular-nums leading-none tracking-[-0.04em] text-text-primary ${
+            hero ? "text-[clamp(2.25rem,5vw,3.25rem)]" : "text-[clamp(1.75rem,3.5vw,2.125rem)]"
+          }`}
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {value}
+        </p>
+        {sub ? (
+          <p className="mt-1.5 max-w-[28ch] text-[11px] leading-snug text-text-muted">
+            {sub}
+          </p>
+        ) : null}
+        <div className="mt-auto pt-2">{footer ?? <Sparkline accent={accent} tall={hero} />}</div>
+      </div>
+    </div>
+  );
+}
+
+function LaunchBentoStats({
+  launch,
+  joinedClientCount,
+  coachingPriceCents,
+}: {
+  launch: NonNullable<CohortOverview["stats"]>["launch"] & object;
+  joinedClientCount: number;
+  coachingPriceCents: number | null | undefined;
+}) {
+  const priceLabel = formatMoney(coachingPriceCents ?? 10_000);
+  const joined = launch.joined ?? joinedClientCount;
+
+  return (
+    <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:grid-rows-3 md:gap-4">
+      <BentoTile
+        label="Projected MRR"
+        value={formatMoney(launch.projected_mrr_cents)}
+        sub={`${priceLabel} / mo × ${launch.total} signups`}
+        accent="orange"
+        hero
+        className="col-span-2 row-span-2 min-h-[200px] md:min-h-[240px]"
+      />
+      <BentoTile
+        label="Joined"
+        value={String(joined)}
+        sub={
+          launch.recurring != null && launch.recurring > 0
+            ? `${launch.recurring} recurring${launch.no_billing ? ` · ${launch.no_billing} no billing` : ""}`
+            : "Redeemed a JN- code"
+        }
+        accent="emerald"
+        className="col-span-1"
+      />
+      <BentoTile
+        label="In conversation"
+        value={String(launch.in_conversation)}
+        sub="Texted in, not joined"
+        accent="sky"
+        className="col-span-1"
+      />
+      <BentoTile
+        label="Paid"
+        value={String(launch.paid)}
+        sub={
+          launch.needs_help > 0
+            ? `${launch.needs_help} need${launch.needs_help === 1 ? "s" : ""} help`
+            : "Launch members"
+        }
+        accent="emerald"
+        className="col-span-2"
+      />
+      <BentoTile
+        label="Signups"
+        value={String(launch.total)}
+        sub="Jacob & Nuno presale list"
+        accent="violet"
+        className="col-span-1 md:col-span-2"
+      />
+      <BentoTile
+        label="Collected MRR"
+        value={formatMoney(launch.collected_mrr_cents)}
+        sub={`${priceLabel} / mo × ${launch.paid} paid`}
+        accent="emerald"
+        className="col-span-1 md:col-span-2"
+      />
+    </section>
   );
 }
 
@@ -351,54 +532,14 @@ export function CoachOverviewPanel({
         </div>
       ) : null}
 
-      <section
-        className={`grid gap-4 ${launchMode ? "sm:grid-cols-2 xl:grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-4"}`}
-      >
-        {launchMode && launch ? (
-          <>
-            <StatCard
-              label="Signups"
-              value={String(launch.total)}
-              sub="Presale list · not in the app yet"
-              footer={<Sparkline tone="primary" />}
-            />
-            <StatCard
-              label="Joined"
-              value={String(launch.joined ?? joinedClientCount)}
-              sub="Redeemed a JN- code in Fitfo"
-              footer={<Sparkline tone="emerald" />}
-            />
-            <StatCard
-              label="In conversation"
-              value={String(launch.in_conversation)}
-              sub="Texted in, not joined yet"
-              footer={<Sparkline tone="emerald" />}
-            />
-            <StatCard
-              label="Paid"
-              value={String(launch.paid)}
-              sub={
-                launch.needs_help > 0
-                  ? `${launch.needs_help} need${launch.needs_help === 1 ? "s" : ""} help`
-                  : "Launch members"
-              }
-              footer={<Sparkline tone="emerald" />}
-            />
-            <StatCard
-              label="Collected MRR"
-              value={formatMoney(launch.collected_mrr_cents)}
-              sub={`${formatMoney(coachingPriceCents ?? 10_000)} / mo × ${launch.paid} paid`}
-              footer={<Sparkline tone="emerald" />}
-            />
-            <StatCard
-              label="Projected MRR"
-              value={formatMoney(launch.projected_mrr_cents)}
-              sub={`${formatMoney(coachingPriceCents ?? 10_000)} / mo × ${launch.total} signups`}
-              footer={<Sparkline tone="primary" />}
-            />
-          </>
-        ) : (
-          <>
+      {launchMode && launch ? (
+        <LaunchBentoStats
+          launch={launch}
+          joinedClientCount={joinedClientCount}
+          coachingPriceCents={coachingPriceCents}
+        />
+      ) : (
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Active clients"
           value={String(activeCount)}
@@ -412,7 +553,7 @@ export function CoachOverviewPanel({
               ? `of ${totalClients} total client${totalClients === 1 ? "" : "s"} · ${leadCount} lead${leadCount === 1 ? "" : "s"}`
               : `of ${totalClients} total client${totalClients === 1 ? "" : "s"}`
           }
-          footer={<Sparkline tone="primary" />}
+          footer={<Sparkline accent="orange" />}
         />
 
         <StatCard
@@ -428,7 +569,7 @@ export function CoachOverviewPanel({
             activeCount > 0 ? (
               <ProgressBar pct={checkedTodayPct} />
             ) : (
-              <Sparkline tone="emerald" />
+              <Sparkline accent="emerald" />
             )
           }
         />
@@ -445,7 +586,7 @@ export function CoachOverviewPanel({
               ? `${formatMoney(projectedSalesCents)} / mo × 12 · ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
               : "Set your coaching price"
           }
-          footer={<Sparkline tone="primary" />}
+          footer={<Sparkline accent="orange" />}
         />
 
         <StatCard
@@ -460,11 +601,10 @@ export function CoachOverviewPanel({
               ? `${formatMoney(coachingPriceCents)} / mo × ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
               : "Set your coaching price"
           }
-          footer={<Sparkline tone="primary" />}
+          footer={<Sparkline accent="orange" />}
         />
-          </>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="overflow-hidden rounded-[24px] border border-border-soft bg-surface">
         <div className="border-b border-border-soft px-5 py-4">
@@ -484,7 +624,7 @@ export function CoachOverviewPanel({
             <thead className="sticky top-0 z-10 bg-surface">
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
                 <th className="bg-surface px-5 py-5">{launchMode ? "Lead" : "Client"}</th>
-                <th className="bg-surface px-5 py-5">{launchMode ? "Pipeline" : "Program"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Billing" : "Program"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Last message" : "Adherence"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Signed up" : "Streak"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Last activity" : "Last check-in"}</th>
@@ -576,7 +716,13 @@ export function CoachOverviewPanel({
                           <span className="font-medium text-text-primary">{name}</span>
                         </div>
                       </td>
-                      <td className="px-5 py-5 text-text-secondary">{programLabel(client)}</td>
+                      <td className="px-5 py-5">
+                        {launchMode ? (
+                          <LaunchClientBillingCell client={client} />
+                        ) : (
+                          <span className="text-text-secondary">{programLabel(client)}</span>
+                        )}
+                      </td>
                       <td className="px-5 py-5">
                         <div className="flex min-w-[120px] items-center gap-3">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
@@ -640,7 +786,59 @@ export function CoachOverviewPanel({
   );
 }
 
-function LaunchLeadRow({ lead }: { lead: CohortLead }) {
+function launchBillingMeta(status: string | undefined): { label: string; badge: string } {
+  switch (status) {
+    case "active":
+      return {
+        label: "Recurring",
+        badge: "border-emerald-500/20 bg-emerald-500/10 text-emerald-300",
+      };
+    case "cancel_pending":
+      return {
+        label: "Cancel pending",
+        badge: "border-amber-500/20 bg-amber-500/10 text-amber-300",
+      };
+    case "lapsed":
+      return {
+        label: "Lapsed",
+        badge: "border-red-500/20 bg-red-500/10 text-red-300",
+      };
+    case "paid_unlinked":
+      return {
+        label: "Paid · sync billing",
+        badge: "border-sky-500/20 bg-sky-500/10 text-sky-300",
+      };
+    case "no_billing":
+    default:
+      return {
+        label: "No billing",
+        badge: "border-zinc-500/20 bg-zinc-500/10 text-text-muted",
+      };
+  }
+}
+
+function LaunchClientBillingCell({ client }: { client: CohortClient }) {
+  const billing = client.launch_billing;
+  const meta = launchBillingMeta(billing?.status);
+  const periodEnd = billing?.current_period_end
+    ? formatCheckInTime(billing.current_period_end)
+    : null;
+  return (
+    <div className="space-y-1">
+      <span
+        className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
+      >
+        {meta.label}
+      </span>
+      {billing?.status === "cancel_pending" && periodEnd ? (
+        <span className="block text-xs text-text-muted">Ends {periodEnd}</span>
+      ) : billing?.status === "active" && periodEnd ? (
+        <span className="block text-xs text-text-muted">Renews {periodEnd}</span>
+      ) : null}
+    </div>
+  );
+}
+ lead }: { lead: CohortLead }) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;

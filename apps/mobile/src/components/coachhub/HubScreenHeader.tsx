@@ -9,7 +9,11 @@ interface HubScreenHeaderProps {
   themeMode: ThemeMode;
   title?: string | null;
   onBack: () => void;
-  rightAction?: { icon: keyof typeof Ionicons.glyphMap; onPress: () => void };
+  rightAction?: {
+    icon: keyof typeof Ionicons.glyphMap;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  };
 }
 
 const SIDE_BTN = 44;
@@ -28,6 +32,7 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
         {rightAction ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={rightAction.accessibilityLabel}
             onPress={rightAction.onPress}
             style={s.sideBtn}
             hitSlop={10}

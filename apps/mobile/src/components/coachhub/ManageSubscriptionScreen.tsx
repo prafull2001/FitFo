@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   StyleSheet,
   TextInput,
@@ -36,6 +37,14 @@ function formatDate(iso: string | null | undefined): string | null {
   return d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
 }
 
+function formatMoney(cents: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(Math.round(cents / 100));
+}
+
 export function ManageSubscriptionScreen({
   accessToken,
   entitlement,
@@ -52,9 +61,23 @@ export function ManageSubscriptionScreen({
 
   const sub = entitlement.subscription;
   const isSubscription = !!sub?.isSubscription;
+  const billingActive = sub?.billingActive ?? false;
+  const billingRequired = !!sub?.billingRequired;
+  const checkoutUrl = sub?.launchCheckoutUrl?.trim() || null;
+  const priceLabel =
+    sub?.priceCents != null ? `${formatMoney(sub.priceCents)} / mo` : "$100 / mo";
   const cancelPending = !!sub?.cancelAtPeriodEnd;
   const periodEnd = formatDate(sub?.currentPeriodEnd);
   const planLabel = entitlement.offer?.title ?? "Coaching membership";
+
+  const openCheckout = async () => {
+    if (!checkoutUrl) return;
+    try {
+      await Linking.openURL(checkoutUrl);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Couldn't open billing page.");
+    }
+  };
 
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState("");
@@ -97,16 +120,19 @@ export function ManageSubscriptionScreen({
   };
 
   const endingSoon = cancelPending || done === "cancelled";
+  const needsBillingSetup = billingRequired || (isSubscription && !billingActive && !!checkoutUrl);
 
-  const statusLabel = !isSubscription
-    ? "One-time purchase"
-    : endingSoon
-      ? periodEnd
-        ? `Ends ${periodEnd}`
-        : "Ending soon"
-      : periodEnd
-        ? `Renews ${periodEnd}`
-        : "Active";
+  const statusLabel = needsBillingSetup
+    ? "Billing not set up"
+    : !isSubscription
+      ? "One-time purchase"
+      : endingSoon
+        ? periodEnd
+          ? `Ends ${periodEnd}`
+          : "Ending soon"
+        : periodEnd
+          ? `Renews ${periodEnd}`
+          : "Active";
 
   return (
     <View style={s.container}>
@@ -131,6 +157,26 @@ export function ManageSubscriptionScreen({
               access stays as-is.
             </Text>
           </View>
+        ) : needsBillingSetup ? (
+          <>
+            <View style={s.note}>
+              <Ionicons name="card-outline" size={18} color={c.textSecondary} />
+              <Text style={s.noteText}>
+                Your coaching access is active, but {priceLabel} billing isn&apos;t connected yet.
+                Set it up to keep your membership going after launch.
+              </Text>
+            </View>
+            <Pressable
+              style={[shared.primaryBtn, s.fullWidthBtn, !checkoutUrl ? s.btnDisabled : null]}
+              onPress={() => void openCheckout()}
+              disabled={!checkoutUrl}
+              accessibilityRole="button"
+            >
+              <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>
+                {billingActive ? "Update billing" : `Start ${priceLabel} membership`}
+              </Text>
+            </Pressable>
+          </>
         ) : endingSoon ? (
           <>
             <View style={s.note}>

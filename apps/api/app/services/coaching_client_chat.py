@@ -635,7 +635,23 @@ def send_message_for_client(
     )
     labeled = _label_chat_messages([message], coach_id=coach_id, client=client)
     enriched = _enrich_message_attachments(labeled, user_id=user_id)
-    return enriched[0]
+    formatted = enriched[0]
+    try:
+        from app.services import coaching_chat_notifications
+
+        coaching_chat_notifications.notify_new_chat_message(
+            coach_id=coach_id,
+            chat_kind=normalized,
+            author_name=_client_chat_display_name(client),
+            content=clean_content,
+            message_id=str(formatted.get("id") or message.get("id") or ""),
+            sender_profile_id=profile_id,
+            sender_is_coach=False,
+            has_attachments=bool(attachment_ids),
+        )
+    except Exception:  # noqa: BLE001 — never fail the send
+        pass
+    return formatted
 
 
 def _upgrade_direct_room(room: Dict[str, Any]) -> Dict[str, Any]:

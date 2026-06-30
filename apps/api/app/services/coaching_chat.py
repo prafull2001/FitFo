@@ -178,7 +178,32 @@ def send_direct_message_for_coach(
     message = whop_chat.create_message_as_user(
         user_id=coach_user_id, channel_id=channel_id, content=text
     )
-    return format_chat_message(message)
+    formatted = format_chat_message(message)
+    try:
+        from app.services import coaching_chat_notifications
+
+        coach_row = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, name, brand_name, handle, email")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or [{}]
+        )[0]
+        coaching_chat_notifications.notify_new_chat_message(
+            coach_id=str(coach_id),
+            chat_kind="direct",
+            author_name=_coach_chat_display_name(coach_row),
+            content=text,
+            message_id=str(formatted.get("id") or message.get("id") or ""),
+            sender_is_coach=True,
+            client_id=client_id,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return formatted
 
 
 def list_rooms(coach_id: str) -> List[Dict[str, Any]]:

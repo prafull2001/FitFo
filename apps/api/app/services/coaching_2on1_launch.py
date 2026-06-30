@@ -444,7 +444,199 @@ def record_launch_paid(
     if first_paid:
         _send_launch_welcome_email(lead, code)
 
+    profile_id = str(lead.get("redeemed_profile_id") or "").strip()
+    if profile_id:
+        sync_launch_billing_for_profile(profile_id)
+
     return {"lead_id": str(lead["id"]), "name": lead.get("name"), "access_code": code}
+
+
+def get_lead_by_profile_id(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Presale lead row for a member who redeemed a JN- code in the app."""
+    pid = (profile_id or "").strip()
+    if not pid:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table(_TABLE)
+            .select(
+                "id, name, email, phone, launch_token, launch_paid_at, "
+                "launch_subscription_id, code_redeemed_at, redeemed_profile_id, "
+                "pipeline_status"
+            )
+            .eq("redeemed_profile_id", pid)
+            .order("code_redeemed_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else None
+    except Exception:
+        _LOG.warning("launch: lead lookup by profile failed profile=%s", pid, exc_info=True)
+        return None
+
+
+def launch_checkout_url_for_profile(profile_id: str) -> Optional[str]:
+    """Personal /launch checkout link for a member to start or resume billing."""
+    lead = get_lead_by_profile_id(profile_id)
+    if not lead:
+        return None
+    token = ensure_launch_token(lead)
+    if not token:
+        return None
+    try:
+        from app.services import stripe_billing
+
+        base = stripe_billing.public_web_url().rstrip("/")
+    except Exception:
+        base = "https://www.fitfo.app"
+    return f"{base}/launch?u={token}"
+
+
+def sync_launch_billing_for_profile(profile_id: str) -> None:
+    """Link the lead's Stripe subscription onto coaching entitlements + mirror period end.
+
+    Launch members often redeem a JN- code before (or without) a linked Stripe sub on
+    their entitlement row. Hub billing UI and coach dashboard both depend on this sync.
+    Best-effort — never raises.
+    """
+    pid = (profile_id or "").strip()
+    if not pid:
+        return
+    lead = get_lead_by_profile_id(pid)
+    if not lead:
+        return
+
+    subscription_id = (lead.get("launch_subscription_id") or "").strip() or None
+    coach_ids = launch_coach_ids()
+    if not coach_ids:
+        return
+
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table("coaching_entitlements")
+            .select(
+                "id, coach_id, stripe_subscription_id, access_active, status, "
+                "cancel_at_period_end, current_period_end"
+            )
+            .eq("profile_id", pid)
+            .execute()
+            .data
+            or []
+        )
+        coach_id_set = set(coach_ids)
+        ent_rows = [
+            row for row in rows if str(row.get("coach_id") or "") in coach_id_set
+        ]
+    except Exception:
+        _LOG.warning("launch: billing sync entitlement lookup failed", exc_info=True)
+        return
+
+    if not ent_rows:
+        return
+
+    stripe_patch: Dict[str, Any] = {}
+    if subscription_id:
+        try:
+            from app.services import stripe_billing
+
+            sub = stripe_billing.retrieve_subscription(subscription_id)
+            if sub:
+                stripe_patch["cancel_at_period_end"] = bool(sub.get("cancel_at_period_end"))
+                period_end = sub.get("current_period_end")
+                if period_end:
+                    stripe_patch["current_period_end"] = datetime.fromtimestamp(
+                        int(period_end), tz=timezone.utc
+                    ).isoformat()
+                status = str(sub.get("status") or "")
+                if status in ("active", "trialing"):
+                    stripe_patch["access_active"] = True
+                    stripe_patch["status"] = "active"
+                elif status in ("canceled", "unpaid", "incomplete_expired"):
+                    stripe_patch["access_active"] = False
+                    stripe_patch["status"] = "cancelled"
+        except Exception:
+            _LOG.warning(
+                "launch: billing sync stripe read failed sub=%s", subscription_id, exc_info=True
+            )
+
+    now = _now()
+    for ent in ent_rows:
+        patch: Dict[str, Any] = {"updated_at": now, **stripe_patch}
+        if subscription_id and not (ent.get("stripe_subscription_id") or "").strip():
+            patch["stripe_subscription_id"] = subscription_id
+        if not patch.keys() - {"updated_at"}:
+            continue
+        try:
+            supa.table("coaching_entitlements").update(patch).eq("id", ent["id"]).execute()
+        except Exception:
+            _LOG.warning(
+                "launch: billing sync entitlement patch failed ent=%s",
+                ent.get("id"),
+                exc_info=True,
+            )
+
+
+def launch_billing_status_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Compact billing snapshot for coach dashboard + hub (after sync)."""
+    pid = (profile_id or "").strip()
+    if not pid:
+        return None
+    sync_launch_billing_for_profile(pid)
+    lead = get_lead_by_profile_id(pid)
+    if not lead:
+        return None
+
+    coach_ids = launch_coach_ids()
+    ent = None
+    if coach_ids:
+        try:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_entitlements")
+                .select(
+                    "stripe_subscription_id, access_active, status, "
+                    "cancel_at_period_end, current_period_end, coach_id"
+                )
+                .eq("profile_id", pid)
+                .execute()
+                .data
+                or []
+            )
+            coach_id_set = set(coach_ids)
+            scoped = [row for row in rows if str(row.get("coach_id") or "") in coach_id_set]
+            scoped.sort(key=lambda row: bool(row.get("access_active")), reverse=True)
+            ent = scoped[0] if scoped else None
+        except Exception:
+            ent = None
+
+    sub_id = (ent or {}).get("stripe_subscription_id") or lead.get("launch_subscription_id")
+    paid = bool(lead.get("launch_paid_at"))
+    access_active = bool((ent or {}).get("access_active")) if ent else paid
+    cancel_pending = bool((ent or {}).get("cancel_at_period_end"))
+
+    if sub_id and access_active and not cancel_pending:
+        status = "active"
+    elif sub_id and cancel_pending:
+        status = "cancel_pending"
+    elif sub_id and not access_active:
+        status = "lapsed"
+    elif paid and not sub_id:
+        status = "paid_unlinked"
+    else:
+        status = "no_billing"
+
+    return {
+        "status": status,
+        "launch_paid_at": lead.get("launch_paid_at"),
+        "launch_subscription_id": sub_id,
+        "cancel_at_period_end": cancel_pending,
+        "current_period_end": (ent or {}).get("current_period_end"),
+        "checkout_url": launch_checkout_url_for_profile(pid),
+    }
 
 
 def _send_launch_welcome_email(
@@ -721,7 +913,11 @@ def _ensure_launch_client(
             or []
         )
         if created:
-            return str(created[0]["id"])
+            client_id = str(created[0]["id"])
+            from app.services.coaching_client import sync_profile_intake_to_client
+
+            sync_profile_intake_to_client(profile_id, client_id)
+            return client_id
     except Exception:
         _LOG.warning(
             "launch: client create failed profile=%s coach=%s",
@@ -974,6 +1170,8 @@ def redeem_code(
             ).eq("id", lead["id"]).execute()
         except Exception:
             _LOG.warning("launch: redeem stamp failed", exc_info=True)
+
+    sync_launch_billing_for_profile(profile_id)
 
     return {
         "ok": True,

@@ -18,6 +18,8 @@ _SUPA_TARGETS = [
     "app.services.coaching_checkins.get_coaching_supabase",
     "app.services.coaching_live.get_coaching_supabase",
     "app.services.coaching_client_chat.get_coaching_supabase",
+    "app.services.coaching_hub.get_coaching_supabase",
+    "app.services.coaching_2on1_launch.get_coaching_supabase",
 ]
 
 
@@ -36,6 +38,10 @@ def _db(**overrides):
             {"id": "coach-2", "name": "Nuno", "handle": "nuno", "photo_url": "u2"},
         ],
         "coaching_offers": [{"id": "offer-1", "name": "Elite Coaching"}],
+        "coaching_clients": [
+            {"id": "client-1", "created_at": "2026-01-01T00:00:00Z"},
+            {"id": "client-2", "created_at": "2026-01-01T00:00:00Z"},
+        ],
         "coaching_checkins": [
             {"id": "ci-1", "client_id": "client-1", "coach_id": "coach-1",
              "profile_id": "prof-1", "week_start_date": WEEK_START,

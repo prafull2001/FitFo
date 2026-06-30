@@ -44,6 +44,61 @@ def chat_config(_profile_id: str = Depends(require_profile_id)) -> Dict[str, Any
     return {"enabled": whop_chat.is_configured()}
 
 
+@router.get("/snapshot")
+def chat_snapshot(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
+    """Latest message per chat channel — used for mobile background notifications."""
+    _require_chat()
+    try:
+        from app.services import coaching_chat_notifications
+
+        channels = coaching_chat_notifications.get_chat_snapshot_for_profile(profile_id)
+        return {"channels": channels}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load chat snapshot: {exc}") from exc
+
+
+class ChatMuteRequest(BaseModel):
+    coach_id: str = Field(..., min_length=1, max_length=64)
+    chat_kind: str = Field(..., min_length=1, max_length=32)
+    muted: bool
+
+
+@router.get("/mutes")
+def chat_mutes(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
+    try:
+        from app.services import coaching_chat_mute
+
+        return {"mutes": coaching_chat_mute.list_mutes(profile_id)}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load chat mutes: {exc}") from exc
+
+
+@router.put("/mutes")
+def set_chat_mute(
+    body: ChatMuteRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        from app.services import coaching_chat_mute
+
+        return coaching_chat_mute.set_mute(
+            profile_id,
+            body.coach_id,
+            body.chat_kind,
+            muted=body.muted,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update chat mute: {exc}") from exc
+
+
 @router.post("/token")
 def chat_token(profile_id: str = Depends(require_profile_id)) -> Dict[str, str]:
     _require_chat()

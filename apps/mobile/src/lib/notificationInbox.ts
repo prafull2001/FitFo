@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { AppTab } from "../types";
+import { COACHING_CHAT_NOTIFICATION_KIND } from "./coachingChatNotifications";
 
 const KEY_PREFIX = "@fitfo:notification-inbox";
 const MAX_INBOX_ITEMS = 100;
@@ -23,6 +24,7 @@ export type InboxNotificationAction =
   | { type: "import"; jobId?: string | null }
   | { type: "add_workout" }
   | { type: "coaching" }
+  | { type: "coaching_chat"; coachId: string; chatKind: string }
   | { type: "creator_workouts" }
   | { type: "settings" }
   | { type: "none" };
@@ -249,6 +251,20 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Welcome to Fitfo Pro",
       body: body || "Your subscription is active.",
       action: { type: "none" },
+    };
+  }
+
+  if (kind === COACHING_CHAT_NOTIFICATION_KIND) {
+    const coachId = typeof data.coachId === "string" ? data.coachId.trim() : "";
+    const chatKind = typeof data.chatKind === "string" ? data.chatKind.trim() : "";
+    const messageId = typeof data.messageId === "string" ? data.messageId.trim() : "";
+    return {
+      id: messageId ? `chat-${coachId}-${chatKind}-${messageId}` : `chat-${coachId}-${Date.now()}`,
+      dedupeKey: messageId ? `chat-${coachId}-${chatKind}-${messageId}` : undefined,
+      category: "coach",
+      title: title || "New message",
+      body,
+      action: { type: "coaching_chat", coachId, chatKind },
     };
   }
 

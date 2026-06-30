@@ -249,13 +249,27 @@ def schedule_program(
         raise HTTPException(status_code=400, detail=f"Could not schedule program: {exc}") from exc
 
 
+@router.get("/intake")
+def get_intake(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
+    """Load the member's saved coaching brief for edit/resume."""
+    try:
+        intake = coaching_client.get_intake(profile_id)
+        return {"intake": intake}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load intake: {exc}") from exc
+
+
 @router.post("/intake")
 def submit_intake(
     body: IntakeSubmissionRequest,
     background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    """Save the client's training brief before their first program is built."""
+    """Save or update the client's training brief before their program is built."""
     try:
         result = coaching_client.submit_intake(
             profile_id,

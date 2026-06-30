@@ -172,6 +172,7 @@ import {
   uploadWorkoutPostPhoto,
   verifyOtp,
 } from "./src/lib/api";
+import type { CoachingChatKind } from "./src/lib/api";
 import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
@@ -349,6 +350,13 @@ import {
   upsertInboxNotification,
   type InboxNotification,
 } from "./src/lib/notificationInbox";
+import {
+  COACHING_CHAT_NOTIFICATION_KIND,
+  markCoachingChatSeenFromPush,
+  parseCoachingChatNotificationData,
+  syncCoachingChatNotifications,
+} from "./src/lib/coachingChatNotifications";
+import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
 import {
   PostComposerModal,
   type PostComposerSubmit,
@@ -911,6 +919,9 @@ export default function App() {
   const [isClaimingCommunity, setIsClaimingCommunity] = useState(false);
   // After joining a coach's community, confirm the Fitfo Pro grant. Holds the
   // coach name for the confirmation copy; null means the modal is hidden.
+  const [pendingCoachProUnlock, setPendingCoachProUnlock] = useState<{
+    coachName: string | null;
+  } | null>(null);
   const [coachProUnlock, setCoachProUnlock] = useState<{
     coachName: string | null;
   } | null>(null);
@@ -926,6 +937,10 @@ export default function App() {
   const [isCoachingDiscoveryVisible, setIsCoachingDiscoveryVisible] =
     useState(false);
   const [coachingSection, setCoachingSection] = useState<CoachingSection>("hub");
+  const [pendingCoachingChat, setPendingCoachingChat] = useState<{
+    coachId: string;
+    kind: CoachingChatKind;
+  } | null>(null);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -1056,6 +1071,9 @@ export default function App() {
     useCoachingHub(accessToken);
   const hasCoachingHub = (coachingHubPayload?.activeEntitlements?.length ?? 0) > 0;
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
+  const needsCoachingIntake = Boolean(
+    coachingMe?.client?.id && !coachingMe.client.intake_completed_at,
+  );
 
   const isCreatorCommunityMember = useCallback(
     (creator: CreatorWorkoutCatalog) => {
@@ -2002,6 +2020,16 @@ export default function App() {
     setIsNotificationsVisible(true);
   }, []);
 
+  const openCoachingChatFromNotification = useCallback((data: Record<string, unknown>) => {
+    const parsed = parseCoachingChatNotificationData(data);
+    if (!parsed) {
+      return;
+    }
+    setActiveTab("coaching");
+    setCoachingSection("hub");
+    setPendingCoachingChat(parsed);
+  }, []);
+
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
       setIsNotificationsVisible(false);
@@ -2022,6 +2050,16 @@ export default function App() {
         case "coaching":
           setActiveTab("coaching");
           return;
+        case "coaching_chat": {
+          const rawKind = action.chatKind === "community" ? "general" : action.chatKind;
+          setActiveTab("coaching");
+          setCoachingSection("hub");
+          setPendingCoachingChat({
+            coachId: action.coachId,
+            kind: rawKind as CoachingChatKind,
+          });
+          return;
+        }
         case "creator_workouts":
           setActiveTab("saved");
           setIsCreatorWorkoutsVisible(true);
@@ -2130,6 +2168,11 @@ export default function App() {
             ? (raw.screen as EngagementNotificationScreen)
             : null;
         handleEngagementFromNotification(screen);
+        return;
+      }
+      if (raw?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        openCoachingChatFromNotification(raw);
       }
     })();
     return () => {
@@ -2141,11 +2184,10 @@ export default function App() {
     currentUser?.id,
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
+    openCoachingChatFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
-
-  // Load the persisted auto-notify preference once on mount.
   useEffect(() => {
     let isMounted = true;
     void getAutoNotifyImportsPreference().then((value) => {
@@ -2190,6 +2232,10 @@ export default function App() {
               ? ((data as { screen?: string }).screen as EngagementNotificationScreen)
               : null;
           handleEngagementFromNotification(screen);
+          return;
+        }
+        if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
+          openCoachingChatFromNotification(data as Record<string, unknown>);
         }
       },
     );
@@ -2197,6 +2243,7 @@ export default function App() {
   }, [
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
+    openCoachingChatFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -2204,11 +2251,67 @@ export default function App() {
   useEffect(() => {
     const subscription = Notifications.addNotificationReceivedListener(
       (notification) => {
-        void recordInboxFromPush(notification.request.content);
+        const data = notification.request.content.data as Record<string, unknown> | undefined;
+        void (async () => {
+          if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND && currentUser?.id) {
+            const parsed = parseCoachingChatNotificationData(data);
+            if (parsed) {
+              const muted = await isCoachingChatMuted(
+                currentUser.id,
+                parsed.coachId,
+                parsed.kind,
+              );
+              if (muted) {
+                await markCoachingChatSeenFromPush(currentUser.id, data);
+                return;
+              }
+            }
+            await markCoachingChatSeenFromPush(currentUser.id, data);
+          }
+          await recordInboxFromPush(notification.request.content);
+        })();
       },
     );
     return () => subscription.remove();
-  }, [recordInboxFromPush]);
+  }, [currentUser?.id, recordInboxFromPush]);
+
+  useEffect(() => {
+    if (!isAuthReady || !accessToken?.trim() || !currentUser?.id) {
+      return;
+    }
+    if (!coachingMe?.linked && !hasCoachingHub) {
+      return;
+    }
+
+    void syncCoachingChatMutesFromServer({
+      accessToken,
+      userId: currentUser.id,
+    });
+
+    const run = () => {
+      void syncCoachingChatNotifications({
+        accessToken,
+        userId: currentUser.id,
+        appIsActive: AppState.currentState === "active",
+      });
+    };
+
+    run();
+    const interval = setInterval(run, 30_000);
+    const appStateSub = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        void syncCoachingChatMutesFromServer({
+          accessToken,
+          userId: currentUser.id,
+        });
+        run();
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isAuthReady, accessToken, currentUser?.id, coachingMe?.linked, hasCoachingHub]);
 
   useEffect(
     () => () => {
@@ -2331,6 +2434,14 @@ export default function App() {
       void loadCoachingMe(accessToken);
     }
   }, [accessToken, loadCoachingMe]);
+
+  useEffect(() => {
+    if (!pendingCoachProUnlock) return;
+    if (coachingMe?.client?.intake_completed_at) {
+      setCoachProUnlock(pendingCoachProUnlock);
+      setPendingCoachProUnlock(null);
+    }
+  }, [coachingMe?.client?.intake_completed_at, pendingCoachProUnlock]);
 
   const handleCompleteCoachingWorkout = useCallback(
     async (args: { week: number; day: number; name: string }) => {
@@ -2459,11 +2570,11 @@ export default function App() {
         return;
       }
       const { coachName } = await redeemCodeWithFallback(code);
-      void loadCoachingMe(accessToken);
+      await loadCoachingMe(accessToken);
       void refreshProfileAfterClaim();
       setCoachingSection("hub");
       setActiveTab("coaching");
-      setCoachProUnlock({ coachName });
+      setPendingCoachProUnlock({ coachName });
     },
     [accessToken, redeemCodeWithFallback, loadCoachingMe, refreshProfileAfterClaim],
   );
@@ -2500,7 +2611,7 @@ export default function App() {
         setIsCoachingDiscoveryVisible(false);
         setCoachingSection("hub");
         setActiveTab("coaching");
-        setCoachProUnlock({ coachName });
+        setPendingCoachProUnlock({ coachName });
       } catch (error) {
         setCommunityJoinError(
           error instanceof Error
@@ -3153,7 +3264,8 @@ export default function App() {
         if (
           !POST_SIGNUP_HUB_GUIDANCE_ENABLED ||
           !hasBillingAccess ||
-          isBillingCheckPending
+          isBillingCheckPending ||
+          needsCoachingIntake
         ) {
           setIsFirstHubTipVisible(false);
           setHubTourStep(null);
@@ -3185,6 +3297,7 @@ export default function App() {
     hasBillingAccess,
     isBillingCheckPending,
     loadSavedWorkouts,
+    needsCoachingIntake,
   ]);
 
   const handleExtractWorkout = useCallback(async (url: string) => {
@@ -6714,6 +6827,9 @@ export default function App() {
             userAvatarUrl={currentUser.avatar_url ?? null}
             userDisplayName={currentUser.full_name ?? null}
             availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+            onboarding={currentUser.onboarding ?? null}
+            pendingCoachingChat={pendingCoachingChat}
+            onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
           />
         );
       }
@@ -6763,6 +6879,7 @@ export default function App() {
           onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
           onCoachingImmersiveChange={setCoachingHubImmersive}
+          onboarding={currentUser.onboarding ?? null}
           themeMode={themeMode}
         />
       );
@@ -6898,6 +7015,7 @@ export default function App() {
       !POST_SIGNUP_HUB_GUIDANCE_ENABLED ||
       hubTourStep == null ||
       !hasBillingAccess ||
+      needsCoachingIntake ||
       isFirstHubTipVisible ||
       isPostPaywallWelcomeVisible ||
       isPostPaywallInviteVisible ||
@@ -6944,6 +7062,7 @@ export default function App() {
     isActiveWorkoutVisible,
     isAddWorkoutVisible,
     isFirstHubTipVisible,
+    needsCoachingIntake,
     isPostPaywallWelcomeVisible,
     isPostPaywallInviteVisible,
     isProfileVisible,
@@ -7720,6 +7839,7 @@ export default function App() {
           POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
           isFirstHubTipVisible &&
           hasAppAccess &&
+          !needsCoachingIntake &&
           !isPostPaywallWelcomeVisible &&
           !isPostPaywallInviteVisible
         }

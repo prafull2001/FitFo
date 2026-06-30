@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.routers.deps import require_profile_id
+from app.services import coaching_client
 from app.services.coaching_auth import require_coach
 
 
@@ -280,6 +281,63 @@ class LinkServiceTests(unittest.TestCase):
         entitlement = db.tables["coaching_entitlements"][0]
         self.assertEqual(entitlement["client_id"], client_id)
         self.assertEqual(entitlement["profile_id"], "profile-1")
+
+
+class ProfileIntakeSyncTests(unittest.TestCase):
+    def test_profile_intake_completed_at_uses_any_coach_row(self):
+        with patch(
+            "app.services.coaching_client._clients_for_profile",
+            return_value=[
+                {"id": "c-jacob", "intake_completed_at": "2026-06-01T00:00:00+00:00"},
+                {"id": "c-nuno", "intake_completed_at": None},
+            ],
+        ):
+            completed = coaching_client._profile_intake_completed_at("profile-1")
+        self.assertEqual(completed, "2026-06-01T00:00:00+00:00")
+
+    def test_get_me_reports_profile_level_intake_completion(self):
+        with patch(
+            "app.services.coaching_client.get_client_by_profile",
+            side_effect=[
+                {
+                    "id": "c-nuno",
+                    "coach_id": "coach-nuno",
+                    "name": "Member",
+                    "status": "active",
+                    "tier": None,
+                    "intake_completed_at": None,
+                },
+                {
+                    "id": "c-nuno",
+                    "coach_id": "coach-nuno",
+                    "name": "Member",
+                    "status": "active",
+                    "tier": None,
+                    "intake_completed_at": "2026-06-01T00:00:00+00:00",
+                },
+            ],
+        ), patch(
+            "app.services.coaching_client.ensure_profile_intake_synced",
+        ), patch(
+            "app.services.coaching_client._profile_intake_completed_at",
+            return_value="2026-06-01T00:00:00+00:00",
+        ), patch(
+            "app.services.coaching_client._coach_public",
+            return_value={"id": "coach-nuno", "name": "Nuno"},
+        ), patch(
+            "app.services.coaching_client._active_program",
+            return_value=None,
+        ), patch(
+            "app.services.coaching_client.coaching_plan_delivery.get_plan_delivery",
+            return_value=None,
+        ), patch(
+            "app.services.coaching_client.get_coaching_supabase",
+        ) as mock_supa:
+            mock_supa.return_value.table.return_value.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            payload = coaching_client.get_me("profile-1")
+
+        self.assertTrue(payload["linked"])
+        self.assertEqual(payload["client"]["intake_completed_at"], "2026-06-01T00:00:00+00:00")
 
 
 if __name__ == "__main__":

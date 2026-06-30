@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -14,6 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
+import { getCoachingIntake } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -22,6 +23,7 @@ import type {
   CoachingIntakeSubmission,
   CoachingPlanDelivery,
   CoachingProgramWorkout,
+  UserOnboarding,
 } from "../types";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
@@ -41,6 +43,7 @@ interface CoachingScreenProps {
   onOpenCreatorWorkouts?: () => void;
   onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
+  onboarding?: UserOnboarding | null;
   themeMode?: ThemeMode;
 }
 
@@ -57,6 +60,7 @@ export function CoachingScreen({
   onOpenCreatorWorkouts,
   onOpenCoachProfile,
   onCoachingImmersiveChange,
+  onboarding = null,
   themeMode = "dark",
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -74,6 +78,19 @@ export function CoachingScreen({
   const [changeBusy, setChangeBusy] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
   const { catalog: coachingCoaches } = useCoachingCoaches();
+  const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
+  const needsIntakeGate = Boolean(me?.client?.id) && !me?.client?.intake_completed_at;
+
+  const loadSavedIntake = useCallback(async () => {
+    if (!accessToken) return null;
+    const result = await getCoachingIntake(accessToken);
+    return result.intake;
+  }, [accessToken]);
+
+  const refreshAll = useCallback(() => {
+    refetchHub();
+    onRefresh();
+  }, [onRefresh, refetchHub]);
 
   const submitClaim = async () => {
     const code = claimCode.trim();
@@ -94,7 +111,6 @@ export function CoachingScreen({
 
   const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
   const week = me?.program?.weeks?.[weekIndex] ?? me?.program?.weeks?.[0] ?? null;
-  const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
   const coachProfile = useMemo(() => {
     const coachId = me?.coach?.id;
     const coachHandle = me?.coach?.handle?.replace(/^@/, "").toLowerCase();
@@ -173,6 +189,25 @@ export function CoachingScreen({
   // Paid members land on the Coach Hub. Everyone else keeps the discovery /
   // claim / program experience below.
   const hubEntitlements = hub?.activeEntitlements ?? [];
+  if (needsIntakeGate && accessToken) {
+    return (
+      <View style={styles.container}>
+        <CoachingIntakeCard
+          clientId={me?.client?.id}
+          coachName={coachName}
+          completed={false}
+          onSubmit={onSubmitIntake}
+          onLoadIntake={loadSavedIntake}
+          onCompleted={refreshAll}
+          blocking
+          forceOpen
+          onboardingPrefill={onboarding}
+          themeMode={themeMode}
+        />
+      </View>
+    );
+  }
+
   if (accessToken && hubEntitlements.length > 0) {
     return (
       <CoachHub
@@ -301,6 +336,9 @@ export function CoachingScreen({
               coachName={coachName}
               completed={Boolean(me.client?.intake_completed_at)}
               onSubmit={onSubmitIntake}
+              onLoadIntake={loadSavedIntake}
+              onCompleted={refreshAll}
+              onboardingPrefill={onboarding}
               themeMode={themeMode}
             />
           ) : null}
