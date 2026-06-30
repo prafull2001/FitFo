@@ -51,7 +51,7 @@ function optInMessage(phone: string | null | undefined, name: string | null | un
   const coach = coachForLead(phone, name).toLowerCase();
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
-    `${opener}. you reserved a spot for our launch - we're setting up the first group now. ` +
+    `${opener}. you reserved a spot for our launch - we're setting up the first group now.\n\n` +
     `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} when you're ready and we'll get you in.`
   );
 }
