@@ -34,6 +34,11 @@ const TEAM = [
     role: "COO",
     bio: "Leads operations and business execution.",
   },
+  {
+    name: "Ethan Wolk",
+    role: "Head of Influencer Outreach",
+    bio: "Leads outreach and influencer contact.",
+  },
 ];
 
 export default function TeamOfFitfoPage() {
