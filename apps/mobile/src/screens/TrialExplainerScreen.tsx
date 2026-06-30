@@ -28,6 +28,8 @@ interface TrialExplainerScreenProps {
   onBack?: () => void;
   /** Tapped when the user accepts the explainer; parent advances to paywall. */
   onContinue: () => void;
+  /** Skip Pro entirely and enter the free app. */
+  onSkip?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -40,19 +42,19 @@ const TRIAL_TIMELINE: Array<{
   {
     icon: "lock-open-outline",
     marker: "Today",
-    title: "Full access to Fitfo Pro, completely free.",
-    body: "Add your payment method to unlock the app. You won't be charged a cent for the next 7 days.",
+    title: "Try Pro free for 7 days — totally optional.",
+    body: "Want imports, AI coaching, and unlimited history? Start a free trial. Skip it and Fitfo still works on the free plan.",
   },
   {
     icon: "notifications-outline",
     marker: "Day 5",
-    title: "We'll remind you before you're charged.",
+    title: "We'll remind you before any charge.",
     body: TRIAL_REMINDER,
   },
   {
     icon: "card-outline",
     marker: "Day 7",
-    title: "Trial ends. Subscription begins.",
+    title: "Only billed if you keep Pro.",
     body: `Cancel anytime in the first 7 days from ${MANAGE_SUBSCRIPTIONS_PATH} and you won't be charged.`,
   },
 ];
@@ -60,6 +62,7 @@ const TRIAL_TIMELINE: Array<{
 export function TrialExplainerScreen({
   onBack,
   onContinue,
+  onSkip,
   themeMode = "dark",
 }: TrialExplainerScreenProps) {
   const posthog = usePostHog();
@@ -116,13 +119,18 @@ export function TrialExplainerScreen({
         />
       </View>
 
-      <Text style={styles.eyebrow}>Fitfo Pro · Required</Text>
-      <Text style={styles.title}>7 days completely free.</Text>
+      <Text style={styles.eyebrow}>Fitfo Pro · Optional</Text>
+      <Text style={styles.title}>Free to use. Pro when you want more.</Text>
       <Text style={styles.body}>
-        Fitfo is a paid app. Try every feature completely free for 7 days.
-        Payment method required upfront so your access is uninterrupted when
-        the trial ends.
+        Log workouts, join your coach community, and use the app on the free
+        plan. Pro adds imports, AI coaching, and unlimited history — try it
+        free for 7 days, or skip and stay on free Fitfo.
       </Text>
+
+      <View style={styles.freePill}>
+        <Ionicons color={theme.colors.primary} name="checkmark-circle" size={13} />
+        <Text style={styles.freePillText}>No subscription required to use Fitfo</Text>
+      </View>
 
       <View style={styles.benefits}>
         {TRIAL_TIMELINE.map(({ icon, marker, title, body }) => (
@@ -151,9 +159,26 @@ export function TrialExplainerScreen({
           pressed ? styles.primaryButtonPressed : null,
         ]}
       >
-        <Text style={styles.primaryButtonText}>See plans</Text>
+        <Text style={styles.primaryButtonText}>See Pro plans</Text>
         <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
       </Pressable>
+
+      {onSkip ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Continue with free Fitfo"
+          onPress={() => {
+            posthog.capture("trial_explainer_skip_pro");
+            onSkip();
+          }}
+          style={({ pressed }) => [
+            styles.skipButton,
+            pressed ? styles.skipButtonPressed : null,
+          ]}
+        >
+          <Text style={styles.skipButtonText}>Continue with free Fitfo</Text>
+        </Pressable>
+      ) : null}
 
       <Text style={styles.finePrint}>
         {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${BILLED_THROUGH}. ${AUTO_RENEW_CLAUSE} Manage anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
@@ -261,6 +286,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
       maxWidth: 340,
     },
+    freePill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.30)"
+          : "rgba(71, 88, 240, 0.24)",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.10)"
+          : "rgba(71, 88, 240, 0.08)",
+    },
+    freePillText: {
+      color: theme.colors.textPrimary,
+      fontSize: 11.5,
+      fontFamily: "Satoshi-Black",
+      fontWeight: "900",
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
     benefits: {
       width: "100%",
       maxWidth: 360,
@@ -335,6 +385,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     primaryButtonText: {
       color: theme.colors.surface,
       fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    skipButton: {
+      alignSelf: "stretch",
+      maxWidth: 360,
+      minHeight: 48,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : "rgba(18, 25, 48, 0.04)",
+    },
+    skipButtonPressed: {
+      opacity: 0.75,
+    },
+    skipButtonText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },

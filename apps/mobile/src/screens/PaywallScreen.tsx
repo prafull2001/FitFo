@@ -626,11 +626,11 @@ export function PaywallScreen({
             style={styles.logo}
           />
         </View>
-        <Text style={styles.eyebrow}>Fitfo Pro</Text>
-        <Text style={styles.title}>{reason?.title ?? "Do more with Pro"}</Text>
+        <Text style={styles.eyebrow}>Fitfo Pro · Optional</Text>
+        <Text style={styles.title}>{reason?.title ?? "Power up when you want"}</Text>
         <Text style={styles.subtitle}>
           {reason?.subtitle ??
-            "Fitfo is free to use, always. Pro just unlocks the power features below."}
+            "Fitfo is free to use — logging, communities, and coaching access work without Pro. Upgrade for imports, AI coaching, and unlimited history."}
         </Text>
         <View style={styles.freePill}>
           <Ionicons
@@ -638,7 +638,7 @@ export function PaywallScreen({
             name="checkmark-circle"
             size={13}
           />
-          <Text style={styles.freePillText}>Free to use · Pro is optional</Text>
+          <Text style={styles.freePillText}>No subscription required to use Fitfo</Text>
         </View>
       </View>
 
@@ -970,7 +970,7 @@ export function PaywallScreen({
           ]}
         >
           <Text style={styles.continueFreeText}>
-            Not now, keep using Fitfo free
+            Continue with free Fitfo
           </Text>
         </Pressable>
       ) : null}

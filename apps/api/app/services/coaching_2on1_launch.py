@@ -250,10 +250,17 @@ def mark_store_click(token: str, store: str) -> Optional[Mapping[str, Any]]:
 # ---------------------------------------------------------------------------
 # Payment -> access code
 # ---------------------------------------------------------------------------
-def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
-    """Return the lead's community access code, minting one if needed."""
+def issue_access_code(lead: Mapping[str, Any], *, force_new: bool = False) -> Optional[str]:
+    """Return the lead's community access code, minting one if needed.
+
+    When ``force_new`` is true (manual SMS outreach), rotate to a fresh code
+    unless the lead already redeemed their current one.
+    """
     existing = (lead.get("community_access_code") or "").strip()
-    if existing:
+    redeemed = bool(lead.get("code_redeemed_at"))
+    if existing and not force_new:
+        return existing
+    if existing and force_new and redeemed:
         return existing
     lead_id = lead.get("id")
     if not lead_id:
@@ -291,7 +298,11 @@ def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
 
 def _select_presale_lead_by_id(supa, lead_id: str) -> Optional[Dict[str, Any]]:
     """Load a presale lead, tolerating older schemas missing access-code columns."""
-    for cols in ("id, name, phone, community_access_code", "id, name, phone"):
+    for cols in (
+        "id, name, phone, community_access_code, code_redeemed_at",
+        "id, name, phone, community_access_code",
+        "id, name, phone",
+    ):
         try:
             rows = (
                 supa.table(_TABLE)
@@ -314,9 +325,9 @@ def _select_presale_lead_by_id(supa, lead_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _access_code_result(lead: Mapping[str, Any]) -> Dict[str, Any]:
+def _access_code_result(lead: Mapping[str, Any], *, force_new: bool = False) -> Dict[str, Any]:
     """Build an access-code payload for a lead row that was already loaded."""
-    code = issue_access_code(lead)
+    code = issue_access_code(lead, force_new=force_new)
     if not code:
         _LOG.error(
             "launch: access code mint failed lead=%s name=%s — run migration 072?",
@@ -330,7 +341,11 @@ def _access_code_result(lead: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
+def issue_access_code_for_lead_id(
+    lead_id: str,
+    *,
+    force_new: bool = False,
+) -> Optional[Dict[str, Any]]:
     """Load a presale lead and return its community access code, minting if needed."""
     lead_id = (lead_id or "").strip()
     if not lead_id:
@@ -340,15 +355,23 @@ def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
     if not lead:
         _LOG.warning("launch: no presale lead for id=%s", lead_id)
         return None
-    return _access_code_result(lead)
+    return _access_code_result(lead, force_new=force_new)
 
 
-def issue_access_code_for_phone(phone: str) -> Optional[Dict[str, Any]]:
+def issue_access_code_for_phone(
+    phone: str,
+    *,
+    force_new: bool = False,
+) -> Optional[Dict[str, Any]]:
     """Find a presale lead by phone and return its access code, minting if needed."""
     phone = (phone or "").strip()
     if not phone:
         return None
-    for cols in ("id, name, phone, community_access_code", "id, name, phone"):
+    for cols in (
+        "id, name, phone, community_access_code, code_redeemed_at",
+        "id, name, phone, community_access_code",
+        "id, name, phone",
+    ):
         try:
             rows = query_presale_leads_by_phone(phone, cols, limit=1)
         except Exception:
@@ -360,7 +383,7 @@ def issue_access_code_for_phone(phone: str) -> Optional[Dict[str, Any]]:
             )
             continue
         if rows:
-            return _access_code_result(rows[0])
+            return _access_code_result(rows[0], force_new=force_new)
     _LOG.warning("launch: no presale lead for phone=%s", phone)
     return None
 

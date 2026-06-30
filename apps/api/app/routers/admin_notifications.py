@@ -234,7 +234,7 @@ def issue_2on1_presale_access_code(lead_id: str) -> dict[str, Any]:
     from app.services import coaching_2on1_launch as launch
 
     try:
-        result = launch.issue_access_code_for_lead_id(lead_id)
+        result = launch.issue_access_code_for_lead_id(lead_id, force_new=True)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not result:
@@ -262,7 +262,7 @@ def issue_2on1_presale_access_code_by_phone(
     from app.services import coaching_2on1_launch as launch
 
     try:
-        result = launch.issue_access_code_for_phone(body.phone)
+        result = launch.issue_access_code_for_phone(body.phone, force_new=True)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not result:

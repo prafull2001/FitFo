@@ -37,9 +37,9 @@ def _issue_access_code_or_http(*, lead_id: str | None = None, phone: str | None 
 
     try:
         if lead_id:
-            result = launch.issue_access_code_for_lead_id(lead_id)
+            result = launch.issue_access_code_for_lead_id(lead_id, force_new=True)
         elif phone:
-            result = launch.issue_access_code_for_phone(phone)
+            result = launch.issue_access_code_for_phone(phone, force_new=True)
         else:
             raise HTTPException(status_code=400, detail="Lead id or phone required")
     except SupabaseNotConfiguredError as exc:

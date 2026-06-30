@@ -222,7 +222,6 @@ function openLeadSms(
     phone: lead.phone,
     name: lead.name,
     leadId: lead.id,
-    existingAccessCode: lead.community_access_code,
     auth: "admin",
     adminChannel: "business",
     onNotice,

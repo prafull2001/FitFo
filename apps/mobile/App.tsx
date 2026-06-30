@@ -571,7 +571,8 @@ const UPGRADE_PROMPTS: Record<
 > = {
   generic: {
     title: "Unlock Fitfo Pro",
-    subtitle: "Your full performance OS — unlimited imports, AI coaching, and your complete history.",
+    subtitle:
+      "Pro is optional — free Fitfo still works. Upgrade for unlimited imports, AI coaching, and your full history.",
   },
   import_limit: {
     title: "You're out of free imports",
@@ -7160,7 +7161,7 @@ export default function App() {
             <View style={styles.loadingScreen}>
               <FitfoLoadingAnimation
                 caption="checking access"
-                label="Checking your FitFo Pro status"
+                label="Getting your account ready"
                 showBrandPrefix
                 size={splashLogoSize}
                 themeMode={themeMode}
@@ -7168,18 +7169,20 @@ export default function App() {
               {billingCheckShowBuyNow ? (
                 <View style={styles.billingCheckActions}>
                   <Text style={styles.billingCheckHint}>
-                    Taking longer than usual? Continue to subscribe.
+                    Taking longer than usual? Fitfo is free — skip Pro and jump in.
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Buy Fitfo Pro now"
-                    onPress={() => setBillingCheckGiveUp(true)}
+                    accessibilityLabel="Continue with free Fitfo"
+                    onPress={handleContinueFree}
                     style={({ pressed }) => [
                       styles.billingCheckBuyNowButton,
                       pressed ? styles.billingCheckBuyNowButtonPressed : null,
                     ]}
                   >
-                    <Text style={styles.billingCheckBuyNowText}>Buy now</Text>
+                    <Text style={styles.billingCheckBuyNowText}>
+                      Continue with free Fitfo
+                    </Text>
                     <Ionicons
                       color={theme.colors.surface}
                       name="arrow-forward"
@@ -7193,6 +7196,7 @@ export default function App() {
             !hasSeenTrialExplainer ? (
               <TrialExplainerScreen
                 onContinue={handleAcceptTrialExplainer}
+                onSkip={handleContinueFree}
                 themeMode={themeMode}
               />
             ) : (

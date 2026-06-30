@@ -693,7 +693,6 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
                 phone: lead.phone,
                 name: lead.name,
                 leadId: lead.id,
-                existingAccessCode: lead.community_access_code,
                 auth: "coach",
               }).finally(() => setTextBusy(false));
             }}

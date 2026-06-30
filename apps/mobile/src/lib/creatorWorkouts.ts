@@ -593,6 +593,63 @@ export function coachCheckoutUrl(handle: string | null | undefined): string | nu
   return clean ? `${WEB_BASE_URL}/${clean}/checkout` : null;
 }
 
+function absolutizePublicAssetUrl(url: string | null | undefined): string {
+  const trimmed = (url ?? "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${WEB_BASE_URL}${path}`;
+}
+
+const KNOWN_DUO_TEAM_PHOTOS = {
+  jacob: `${WEB_BASE_URL}/assets/team/jacob1.jpeg`,
+  nuno: `${WEB_BASE_URL}/assets/team/nuno1.jpeg`,
+} as const;
+
+function isJacobNunoCommunityName(name: string | null | undefined): boolean {
+  const lower = (name ?? "").toLowerCase();
+  return lower.includes("nuno") && lower.includes("jacob");
+}
+
+/** Ensure discover cards get two headshots for duo communities. */
+export function resolveDuoAvatarUrls(args: {
+  apiUrls?: string[] | null;
+  communityName?: string | null;
+  avatarUrl?: string | null;
+  handle?: string | null;
+}): string[] | null {
+  const urls = (args.apiUrls ?? [])
+    .map((url) => absolutizePublicAssetUrl(url))
+    .filter(Boolean);
+
+  if (isJacobNunoCommunityName(args.communityName)) {
+    const handleKey = (args.handle ?? "").replace(/^@/, "").toLowerCase();
+    const primary = absolutizePublicAssetUrl(args.avatarUrl);
+    const nunoUrl =
+      urls.find((url) => /nuno/i.test(url)) ||
+      (handleKey.includes("nuno") ? primary : "") ||
+      KNOWN_DUO_TEAM_PHOTOS.nuno;
+    const jacobUrl =
+      urls.find((url) => /jacob/i.test(url)) ||
+      (handleKey.includes("jacob") ? primary : "") ||
+      KNOWN_DUO_TEAM_PHOTOS.jacob;
+    if (nunoUrl && jacobUrl) {
+      return [nunoUrl, jacobUrl];
+    }
+  }
+
+  if (urls.length >= 2) {
+    return urls.slice(0, 2);
+  }
+
+  const primary = absolutizePublicAssetUrl(args.avatarUrl);
+  if (primary && urls.length === 1 && primary !== urls[0]) {
+    return [primary, urls[0]];
+  }
+
+  return null;
+}
+
 // ─── DB-backed catalog ──────────────────────────────────────────────────────
 // Maps the public /creator-workouts API response into the same
 // CreatorWorkoutCatalog shape the screens already consume, so the UI is
@@ -840,6 +897,13 @@ export function buildCatalogFromCoachingCoaches(
       coach.social_links,
     ]);
 
+    const communityName =
+        coach.community_name?.trim() ||
+        coach.brand_name?.trim() ||
+        coach.name?.trim() ||
+        handle ||
+        "Community";
+
     return {
       id: coach.id,
       name: coach.brand_name || coach.name || handle || "Coach",
@@ -862,13 +926,13 @@ export function buildCatalogFromCoachingCoaches(
       pricingModel: coach.pricing_model ?? null,
       offerIncludes: coach.offer_includes ?? [],
       memberCount: coach.member_count ?? null,
-      communityName:
-        coach.community_name?.trim() ||
-        coach.brand_name?.trim() ||
-        coach.name?.trim() ||
-        handle ||
-        "Community",
-      duoAvatarUrls: coach.duo_avatar_urls ?? null,
+      communityName,
+      duoAvatarUrls: resolveDuoAvatarUrls({
+        apiUrls: coach.duo_avatar_urls,
+        communityName,
+        avatarUrl,
+        handle,
+      }),
       workouts: [],
     } satisfies CreatorWorkoutCatalog;
   });

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View, Image } from "react-native";
+import { Pressable, StyleSheet, View, Image, type ImageSourcePropType } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -8,6 +8,18 @@ import { type CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
 import { coachDiscoverMetaLine } from "../../lib/coachDiscoverUtils";
 import { getTheme, type ThemeMode } from "../../theme";
 import { coachingCardBorder } from "./coachingTabStyles";
+
+const LOCAL_DUO_AVATAR_BY_PATH_SUFFIX: Record<string, ImageSourcePropType> = {
+  "/assets/team/nuno1.jpeg": require("../../../assets/team/nuno.png"),
+  "/assets/team/jacob1.jpeg": require("../../../assets/team/jacob.jpg"),
+};
+
+function duoAvatarSource(url: string): ImageSourcePropType {
+  const suffix = url.includes("/assets/team/")
+    ? url.slice(url.indexOf("/assets/team/"))
+    : url;
+  return LOCAL_DUO_AVATAR_BY_PATH_SUFFIX[suffix] ?? { uri: url };
+}
 
 function DuoCoachAvatars({
   urls,
@@ -25,7 +37,7 @@ function DuoCoachAvatars({
       {shown.map((url, index) => (
         <Image
           key={`${url}-${index}`}
-          source={{ uri: url }}
+          source={duoAvatarSource(url)}
           style={[styles.duoAvatar, index > 0 ? styles.duoAvatarOverlap : null]}
         />
       ))}

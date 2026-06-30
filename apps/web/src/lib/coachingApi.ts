@@ -902,17 +902,13 @@ async function issueLaunchAccessCodeByPhone(
   throw new Error(lastError);
 }
 
-/** Resolve an access code from cache, lead id, or phone — for manual Text outreach. */
+/** Resolve an access code from the API — for manual Text outreach (always mints fresh). */
 export async function resolveLaunchAccessCode(options: {
   leadId?: string | null;
   phone?: string | null;
-  existing?: string | null;
   auth?: "admin" | "coach";
   adminChannel?: "business" | "notifications";
 }): Promise<string> {
-  const trimmed = (options.existing || "").trim();
-  if (trimmed) return trimmed;
-
   const auth = options.auth ?? "admin";
   const adminChannel = options.adminChannel ?? "business";
   const errors: string[] = [];
@@ -943,10 +939,10 @@ export async function resolveLaunchAccessCode(options: {
 /** @deprecated Use resolveLaunchAccessCode */
 export async function issueLaunchAccessCode(
   leadId: string,
-  existing?: string | null,
+  _existing?: string | null,
   auth: "admin" | "coach" = "admin",
 ): Promise<string> {
-  return resolveLaunchAccessCode({ leadId, existing, auth });
+  return resolveLaunchAccessCode({ leadId, auth });
 }
 
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────

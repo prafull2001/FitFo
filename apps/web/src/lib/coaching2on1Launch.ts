@@ -116,12 +116,11 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Open Messages with a launch outreach text, minting an access code when needed. */
+/** Open Messages with a launch outreach text, minting a fresh access code each time. */
 export async function openLaunchLeadSms(options: {
   phone: string | null | undefined;
   name: string | null | undefined;
   leadId?: string | null;
-  existingAccessCode?: string | null;
   auth?: "admin" | "coach";
   adminChannel?: "business" | "notifications";
   onNotice?: (message: string) => void;
@@ -131,7 +130,6 @@ export async function openLaunchLeadSms(options: {
     phone,
     name,
     leadId,
-    existingAccessCode,
     auth = "admin",
     adminChannel = "business",
     onNotice,
@@ -143,7 +141,6 @@ export async function openLaunchLeadSms(options: {
     accessCode = await resolveLaunchAccessCode({
       leadId,
       phone,
-      existing: existingAccessCode,
       auth,
       adminChannel,
     });
@@ -164,7 +161,7 @@ export async function openLaunchLeadSms(options: {
   onNotice?.(
     copied
       ? `Message copied (${accessCode}). Paste into Messages if it didn't fill automatically.`
-      : `Messages opened — paste the text with code ${accessCode} if needed.`,
+      : `Messages opened. Paste the text with code ${accessCode} if needed.`,
   );
 }
 

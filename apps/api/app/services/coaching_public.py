@@ -187,6 +187,55 @@ def _static_duo_avatar(entry: Mapping[str, Any]) -> Optional[str]:
     return _TEAM_AVATAR_BY_FIRST_NAME.get(first)
 
 
+def _public_asset_url(path: str) -> str:
+    """Turn a site-relative asset path into an absolute URL for mobile clients."""
+    cleaned = (path or "").strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("http://") or cleaned.startswith("https://"):
+        return cleaned
+    base = (
+        os.getenv("COACHING_PUBLIC_WEB_URL")
+        or os.getenv("PUBLIC_WEB_URL")
+        or "https://www.fitfo.app"
+    ).rstrip("/")
+    if not cleaned.startswith("/"):
+        cleaned = f"/{cleaned}"
+    return f"{base}{cleaned}"
+
+
+def _resolve_duo_coach_photo_url(
+    entry: Mapping[str, Any],
+    *,
+    coaches_by_id: Mapping[str, Mapping[str, Any]],
+    onboarding_by_coach: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Best-effort photo for one coach in a duo snapshot."""
+    url = (entry.get("photoUrl") or "").strip()
+    cid = entry.get("coachId")
+    coach_row: Optional[Mapping[str, Any]] = None
+    if cid:
+        coach_row = coaches_by_id.get(str(cid))
+    if not url and coach_row:
+        ob = onboarding_by_coach.get(str(cid), {})
+        prof = _build_public_profile(dict(coach_row), ob)
+        url = (
+            (prof.get("profile_photo_url") or coach_row.get("photo_url") or "")
+            .strip()
+        )
+    if not url and coach_row:
+        handle = coach_row.get("handle")
+        if handle:
+            resolved = _static_duo_avatar({"handle": handle})
+            if resolved:
+                url = resolved
+    if not url:
+        resolved = _static_duo_avatar(entry)
+        if resolved:
+            url = resolved
+    return _public_asset_url(url) if url else ""
+
+
 def _hydrate_duo_photos(supa, coaches: list) -> None:
     """Backfill each linked coach's current photo onto a duo snapshot, in place.
 
@@ -874,17 +923,11 @@ def _duo_avatar_urls(
     for c in (own_duo.get("coaches") or []):
         if not isinstance(c, dict):
             continue
-        url = (c.get("photoUrl") or "").strip()
-        cid = c.get("coachId")
-        if not url and cid:
-            coach_row = coaches_by_id.get(str(cid))
-            if coach_row:
-                ob = onboarding_by_coach.get(str(cid), {})
-                prof = _build_public_profile(coach_row, ob)
-                url = (
-                    (prof.get("profile_photo_url") or coach_row.get("photo_url") or "")
-                    .strip()
-                )
+        url = _resolve_duo_coach_photo_url(
+            c,
+            coaches_by_id=coaches_by_id,
+            onboarding_by_coach=onboarding_by_coach,
+        )
         if url:
             urls.append(url)
     return urls if len(urls) >= 2 else None
@@ -976,6 +1019,10 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         # still lists as the owner solo (mirrors the storefront behaviour).
         own_duo = _visible_duo(coach.get("storefront_duo"), coach.get("id"))
         if _is_enabled_duo(own_duo):
+            try:
+                _hydrate_duo_photos(supa, own_duo.get("coaches") or [])
+            except Exception:
+                pass
             peer_ids = _duo_peer_ids(own_duo)
             if len(peer_ids) >= 2:
                 if peer_ids in seen_duo_keys:
