@@ -45,9 +45,15 @@ class AdapterTests(unittest.TestCase):
 
     def test_shoulder_pain_swaps_overhead_press(self):
         draft = adapter.adapt_template_to_client(self.template, _p(pain_flags=("shoulder",)))
+        # Collect all exercise ids and names from all weeks.
+        ex_ids = [ex["exercise_id"] for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
         names = [ex["name"].lower() for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
-        # Overhead/barbell pressing should be swapped to a shoulder-friendly variant.
-        self.assertFalse(any("overhead press" == n for n in names))
+        # Foundation Day C has "Seated Dumbbell Shoulder Press" (db_shoulder_press) in the
+        # vertical_push slot — shoulder pain should swap it to a shoulder-friendly variant.
+        self.assertFalse(any(eid == "db_shoulder_press" for eid in ex_ids),
+                         "db_shoulder_press should have been swapped out for shoulder pain")
+        self.assertFalse(any("seated dumbbell shoulder press" in n for n in names),
+                         "Seated Dumbbell Shoulder Press should not appear when shoulder pain is flagged")
         self.assertTrue(any("substituted" in s.lower() and "shoulder" in s.lower()
                             for s in draft.adaptation_summary))
 
@@ -61,6 +67,23 @@ class AdapterTests(unittest.TestCase):
         draft = adapter.adapt_template_to_client(self.template, _p(exercises_to_avoid=("barbell_squat",)))
         names = [ex["name"].lower() for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
         self.assertFalse(any("barbell back squat" in n for n in names))
+
+    def test_avoid_barbell_squat_does_not_remove_leg_press(self):
+        # Avoiding "barbell_squat" should displace only back_squat (exercise_id="back_squat"),
+        # not Leg Press or Hack Squat which are different exercises in the squat group.
+        draft = adapter.adapt_template_to_client(self.template, _p(exercises_to_avoid=("barbell_squat",)))
+        ex_ids = [ex["exercise_id"] for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
+        names = [ex["name"].lower() for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
+        # Leg Press must survive in the plan (it was not avoided).
+        self.assertIn("leg_press", ex_ids,
+                      "Leg Press should remain in the plan when only barbell_squat is avoided")
+        # No bogus self-substitution summary lines.
+        self.assertFalse(
+            any("leg press" in s.lower() and "leg press" in s.lower()
+                and s.lower().count("leg press") >= 2
+                for s in draft.adaptation_summary),
+            "Should not record 'substituted leg press for leg press' in adaptation summary",
+        )
 
     def test_no_machines_substitutes_machine_movements(self):
         draft = adapter.adapt_template_to_client(

@@ -39,17 +39,18 @@ SUBSTITUTIONS: dict[str, dict[str, list[str]]] = {
     },
 }
 
-# Exercises a client explicitly avoids -> substitution group fallback by catalog id.
-_AVOID_TO_GROUP = {
-    "barbell_squat": "squat",
-    "deadlift_rdl": "hinge",
-    "bench_press": "horizontal_push",
-    "overhead_press": "vertical_push",
-    "pullups": "vertical_pull",
-    "lunges_bulgarian_split_squats": "lunge",
-    "leg_press": "squat",
-    "hack_squat": "squat",
-    "dips": "triceps",
+# Exercises a client explicitly avoids -> specific catalog exercise id(s) that should be displaced.
+# Only exercises whose exercise_id is in this set will be substituted for a given avoid token.
+_AVOID_TO_IDS: dict[str, frozenset[str]] = {
+    "barbell_squat":               frozenset({"back_squat"}),
+    "deadlift_rdl":                frozenset({"romanian_deadlift", "deadlift"}),
+    "bench_press":                 frozenset({"bb_bench_press"}),
+    "overhead_press":              frozenset({"overhead_press"}),
+    "pullups":                     frozenset({"pull_up"}),
+    "lunges_bulgarian_split_squats": frozenset({"bulgarian_split_squat", "walking_lunge"}),
+    "leg_press":                   frozenset({"leg_press"}),
+    "hack_squat":                  frozenset({"hack_squat"}),
+    "dips":                        frozenset({"tricep_dip", "chest_dip"}),
 }
 
 # Equipment-class fallbacks when a machine/cable exercise can't run.
@@ -127,7 +128,7 @@ def _week_label_and_intensity(week: int, length: int, deload_week: Optional[int]
     return "Build", "Last set to failure; add reps each session."
 
 
-def _generic_group_sub(group: str) -> Optional[cat.ExerciseEntry]:
+def _generic_group_sub(group: str, exclude: frozenset[str] = frozenset()) -> Optional[cat.ExerciseEntry]:
     fallback: dict[str, list[str]] = {
         "squat": ["leg_press", "goblet_squat"],
         "hinge": ["romanian_deadlift", "back_extension"],
@@ -138,7 +139,8 @@ def _generic_group_sub(group: str) -> Optional[cat.ExerciseEntry]:
         "triceps": ["tricep_pushdown", "overhead_tricep_extension"],
         "biceps": ["db_curl", "barbell_curl"],
     }
-    return _first_resolvable(fallback.get(group, []))
+    candidates = [cid for cid in fallback.get(group, []) if cid not in exclude]
+    return _first_resolvable(candidates)
 
 
 def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
@@ -147,25 +149,20 @@ def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
     chosen_name = ex.exercise_name
     swapped = False
 
-    # 1) explicit avoids — check if this exercise's id or substitution_group is in the avoid list
+    # 1) explicit avoids — only displace the specific exercise id(s) the client named
     for avoid in profile.exercises_to_avoid:
-        # Match by catalog id (the avoid entry IS a catalog id)
-        if chosen_id == avoid:
-            group = _AVOID_TO_GROUP.get(avoid) or ex.substitution_group
-            sub = _generic_group_sub(group)
-            if sub is not None:
+        avoided_ids = _AVOID_TO_IDS.get(avoid, frozenset())
+        if chosen_id in avoided_ids:
+            # Substitute within the exercise's substitution group, excluding both the
+            # avoided id and the current id so we never self-substitute.
+            exclude = avoided_ids | {chosen_id}
+            sub = _generic_group_sub(ex.substitution_group, exclude)
+            if sub is not None and sub.id != chosen_id:
                 summary.append(f"Substituted '{chosen_name}' for '{sub.name}' (you asked to avoid {avoid}).")
                 chosen_id, chosen_name, swapped = sub.id, sub.name, True
-                break
-        # Also match by substitution_group via the avoid-to-group map
-        elif not swapped:
-            group = _AVOID_TO_GROUP.get(avoid)
-            if group and group == ex.substitution_group:
-                sub = _generic_group_sub(group)
-                if sub is not None:
-                    summary.append(f"Substituted '{chosen_name}' for '{sub.name}' (you asked to avoid {avoid}).")
-                    chosen_id, chosen_name, swapped = sub.id, sub.name, True
-                    break
+            else:
+                warnings.append(f"Could not find a suitable substitute for '{chosen_name}' (avoid {avoid}); left in place for coach review.")
+            break
 
     # 2) pain flags — swap if the exercise's substitution_group is flagged
     if not swapped:
@@ -173,7 +170,7 @@ def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
             group_map = SUBSTITUTIONS.get(flag, {})
             if ex.substitution_group in group_map:
                 sub = _first_resolvable(group_map[ex.substitution_group])
-                if sub is not None:
+                if sub is not None and sub.id != chosen_id:
                     summary.append(
                         f"Substituted '{chosen_name}' for '{sub.name}' to protect your {flag}."
                     )
@@ -332,7 +329,7 @@ def adapt_template_to_client(
                 "weekday": weekday,
                 "label": bp["day_name"],
                 "muscles": bp["muscles"],
-                "sets": int(str(primary["sets"]).split("-")[0] or 3),
+                "sets": int(str(primary["sets"]).split("-")[0] or "3"),
                 "reps": primary["reps"],
                 "duration": template.session_length_minutes,
                 "exercises": ex_rows,   # structured dicts (Task 5 plan-builder handles these)
