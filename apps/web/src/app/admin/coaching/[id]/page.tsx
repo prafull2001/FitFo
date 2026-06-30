@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { Camera } from "lucide-react";
 
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import {
   COACHES_API_BASE,
   CoachDetailPanel,
@@ -143,24 +144,19 @@ export default function AdminCoachDetailPage() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,90,20,0.07),transparent_50%)]" />
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
-        <header className="border-b border-border-soft pb-8">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1
-                className="text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                {loading ? "Loading coach…" : label}
-              </h1>
-              {coach ? (
-                <p className="mt-2 text-sm text-text-secondary">
-                  {coach.email ?? "—"}
-                  {coach.handle ? ` · @${coach.handle}` : ""}
-                </p>
-              ) : null}
-            </div>
-            {coach ? (
-              <div className="flex flex-wrap gap-2">
+        <AdminPageHeader
+          title={loading ? "Loading coach…" : label}
+          description={
+            coach ? (
+              <>
+                {coach.email ?? "—"}
+                {coach.handle ? ` · @${coach.handle}` : ""}
+              </>
+            ) : undefined
+          }
+          actions={
+            coach ? (
+              <>
                 <button
                   type="button"
                   onClick={() => {
@@ -187,10 +183,11 @@ export default function AdminCoachDetailPage() {
                 >
                   {deleting ? "Deleting…" : "Delete"}
                 </button>
-              </div>
-            ) : null}
-          </div>
-          <nav className="mt-5 flex flex-wrap gap-4 text-sm">
+              </>
+            ) : undefined
+          }
+        >
+          <nav className="mt-3 flex flex-wrap gap-4 text-sm">
             <Link
               href="/admin/coaching"
               className="font-medium text-text-muted transition hover:text-text-primary"
@@ -204,7 +201,7 @@ export default function AdminCoachDetailPage() {
               Admin dashboard
             </Link>
           </nav>
-        </header>
+        </AdminPageHeader>
 
         {(error || success) && (
           <div
@@ -258,7 +255,13 @@ export default function AdminCoachDetailPage() {
                 </div>
               </div>
               <CoachDetailPanel detail={detail} />
-              {coach ? <CoachPresalePanel coachId={coach.id} /> : null}
+              {coach ? (
+                <CoachPresalePanel
+                  coachId={coach.id}
+                  coachHandle={coach.handle}
+                  coachName={coach.brand_name ?? coach.name}
+                />
+              ) : null}
               {coach ? <CoachDuoPanel coach={coach} /> : null}
             </>
           ) : (

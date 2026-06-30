@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services import coaching_public, supabase_db
+from app.services import coaching_public, supabase_db, twilio_sms
 from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
@@ -655,5 +655,69 @@ def list_presale_leads(coach_id: str) -> Dict[str, Any]:
         "presale_enabled": bool(coach and coach[0].get("presale_enabled")),
         "total": len(rows),
         "notified": sum(1 for r in rows if r.get("notified_at")),
+        "pending": sum(1 for r in rows if not r.get("notified_at")),
+        "sms_configured": twilio_sms.sms_configured(),
         "leads": rows,
     }
+
+
+class CoachPresaleBlastRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1200)
+    only_pending: bool = Field(default=True)
+    dry_run: bool = Field(default=True)
+    limit: Optional[int] = Field(default=None, ge=1, le=50_000)
+
+
+@router.post("/coaches/{coach_id}/presale/blast")
+def send_coach_presale_blast(
+    coach_id: str,
+    body: CoachPresaleBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Text this coach's presale waitlist via Twilio. Preview with dry_run=true."""
+    from app.services import coaching_presale_blast as blast
+
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required.")
+
+    candidates = blast.count_candidates(
+        coach_id, only_pending=body.only_pending, limit=body.limit
+    )
+
+    if body.dry_run:
+        return blast.result_to_dict(
+            blast.PresaleBlastResult(
+                candidates=candidates,
+                sent=0,
+                failed=0,
+                dry_run=True,
+                queued=False,
+            )
+        )
+
+    if not twilio_sms.sms_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Twilio SMS is not configured. Set TWILIO_MESSAGING_SERVICE_SID "
+                "or TWILIO_SMS_FROM on the API."
+            ),
+        )
+
+    background_tasks.add_task(
+        blast.run_blast,
+        coach_id,
+        message=message,
+        only_pending=body.only_pending,
+        limit=body.limit,
+    )
+    return blast.result_to_dict(
+        blast.PresaleBlastResult(
+            candidates=candidates,
+            sent=0,
+            failed=0,
+            dry_run=False,
+            queued=True,
+        )
+    )

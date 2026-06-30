@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import {
   Creator,
   GOALS,
@@ -413,15 +414,11 @@ function LibraryPageInner() {
   const readyCount = workouts.filter((w) => w.processing_status === "ready").length;
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
-      <header className="mb-8">
-        <h1 className="font-display text-3xl font-bold">
-          Workout library{activeCreator ? ` · @${activeCreator.handle}` : ""}
-        </h1>
-        <p className="mt-2 text-text-secondary">
-          Paste creator video links — they scrape, parse into workouts, and land
-          here to review, tag, and approve.
-        </p>
+    <main className={`${ADMIN_PAGE_MAIN_CLASS.replace("max-w-[1600px]", "max-w-5xl")} min-h-screen`}>
+      <AdminPageHeader
+        title={`Workout library${activeCreator ? ` · @${activeCreator.handle}` : ""}`}
+        description="Paste creator video links — they scrape, parse into workouts, and land here to review, tag, and approve."
+      >
         <nav className="mt-3 flex gap-4 text-sm">
           <Link href="/admin/creators" className="font-medium text-primary hover:underline">
             ← Creators
@@ -432,7 +429,7 @@ function LibraryPageInner() {
             </Link>
           )}
         </nav>
-      </header>
+      </AdminPageHeader>
 
       {/* Edit creator (only when a single creator is in focus) */}
       {activeCreator && creatorEdit && (

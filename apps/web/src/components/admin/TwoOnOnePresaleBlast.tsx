@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
 
 const ADMIN_API = "/api/admin/notifications/2on1-presale";
+const BILLING_API = "/api/admin/notifications/2on1-presale/backfill-billing";
 
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
@@ -69,6 +70,23 @@ interface PresaleLead {
   launch_paid_at?: string | null;
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
+  card_saved_at?: string | null;
+}
+
+interface BillingBackfillResult {
+  dry_run: boolean;
+  queued?: boolean;
+  scanned: number;
+  created: number;
+  reactivated: number;
+  skipped: number;
+  failed: number;
+  expected_created?: number;
+  expected_reactivated?: number;
+  launch_at?: string;
+  trial_end?: number;
+  note?: string;
+  errors?: string[];
 }
 
 interface Audience {
@@ -214,6 +232,10 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlastResult | null>(null);
 
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [billingError, setBillingError] = useState<string | null>(null);
+  const [billingResult, setBillingResult] = useState<BillingBackfillResult | null>(null);
+
   const loadAudience = useCallback(async () => {
     setLoadingAudience(true);
     try {
@@ -322,6 +344,56 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const canSubmit = !busy && message.trim().length > 0;
   const seg = segmentEstimate(message);
 
+  const cardDownCount = useMemo(
+    () =>
+      filteredLeads.filter((l) => Boolean(l.card_saved_at) && !l.launch_paid_at).length,
+    [filteredLeads],
+  );
+
+  const runBillingBackfill = useCallback(
+    async (dryRun: boolean) => {
+      if (!dryRun) {
+        const ok = window.confirm(
+          `Schedule $100/mo billing for card-down leads who don't have an active trialing subscription yet?\n\n` +
+            `This runs in the background on the API. Preview first if you're unsure.`,
+        );
+        if (!ok) return;
+      }
+      setBillingBusy(true);
+      setBillingError(null);
+      setBillingResult(null);
+      try {
+        const res = await fetch(
+          `${BILLING_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
+          { method: "POST" },
+        );
+        const json = (await res.json()) as BillingBackfillResult & { detail?: string };
+        if (!res.ok) {
+          throw new Error(json.detail || `Request failed (${res.status}).`);
+        }
+        setBillingResult(json);
+      } catch (err) {
+        setBillingError(err instanceof Error ? err.message : "Billing backfill failed.");
+      } finally {
+        setBillingBusy(false);
+      }
+    },
+    [],
+  );
+
+  const formatLaunchAt = (raw?: string) => {
+    if (!raw) return "launch date";
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  };
+
   return (
     <section
       className={
@@ -366,8 +438,135 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             value={filteredLeads.filter((l) => l.launch_paid_at).length}
             loading={loadingAudience}
           />
+          <AudienceStat
+            label="Card down"
+            value={cardDownCount}
+            loading={loadingAudience}
+            highlight={cardDownCount > 0}
+          />
         </div>
       </div>
+
+      {!isCoach ? (
+        <div className="mt-5 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-300">
+                Stripe billing
+              </p>
+              <h3 className="mt-1 text-lg font-bold text-text-primary">Schedule launch billing</h3>
+              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+                Card-down leads from before the auto-bill fix need trialing subscriptions
+                recreated in Stripe. Preview counts first, then schedule — runs in the
+                background (no curl).
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-2xl font-bold text-indigo-300">{cardDownCount}</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                card on file · unpaid
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={() => void runBillingBackfill(true)}
+              className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {billingBusy ? "Working…" : "Preview billing"}
+            </button>
+            <button
+              type="button"
+              disabled={billingBusy || cardDownCount === 0}
+              onClick={() => void runBillingBackfill(false)}
+              className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {billingBusy ? "Working…" : "Schedule billing"}
+            </button>
+          </div>
+
+          {cardDownCount === 0 ? (
+            <p className="mt-3 text-xs text-text-muted">
+              No unpaid card-down leads in this view — nothing to schedule.
+            </p>
+          ) : null}
+
+          {billingError ? (
+            <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              {billingError}
+            </div>
+          ) : null}
+
+          {billingResult ? (
+            <div
+              className={`mt-4 rounded-xl border px-4 py-4 text-sm ${
+                billingResult.dry_run
+                  ? "border-border bg-surface-muted/60 text-text-secondary"
+                  : "border-indigo-500/30 bg-indigo-500/10 text-text-primary"
+              }`}
+            >
+              <p className="font-semibold text-text-primary">
+                {billingResult.dry_run
+                  ? "Preview — no Stripe changes"
+                  : "Queued ✓ — scheduling billing in the background"}
+              </p>
+              <ul className="mt-2 space-y-1">
+                <li>
+                  Scanned: <strong>{billingResult.scanned}</strong> card-down leads
+                </li>
+                {billingResult.dry_run ? (
+                  <>
+                    <li>
+                      Would create subs: <strong>{billingResult.created}</strong>
+                    </li>
+                    <li>
+                      Would reactivate subs: <strong>{billingResult.reactivated}</strong>
+                    </li>
+                  </>
+                ) : (
+                  <>
+                    <li>
+                      Expected new subs:{" "}
+                      <strong>{billingResult.expected_created ?? billingResult.created}</strong>
+                    </li>
+                    <li>
+                      Expected reactivations:{" "}
+                      <strong>
+                        {billingResult.expected_reactivated ?? billingResult.reactivated}
+                      </strong>
+                    </li>
+                  </>
+                )}
+                <li>
+                  Skipped: <strong>{billingResult.skipped}</strong>
+                  {billingResult.failed > 0 ? (
+                    <>
+                      {" "}
+                      · Failed: <strong className="text-red-400">{billingResult.failed}</strong>
+                    </>
+                  ) : null}
+                </li>
+                {billingResult.launch_at ? (
+                  <li>Launch target: {formatLaunchAt(billingResult.launch_at)}</li>
+                ) : null}
+              </ul>
+              {billingResult.note ? (
+                <p className="mt-2 text-xs text-text-muted">{billingResult.note}</p>
+              ) : null}
+              {billingResult.errors && billingResult.errors.length > 0 ? (
+                <ul className="mt-2 space-y-0.5 font-mono text-xs text-red-300">
+                  {billingResult.errors.slice(0, 5).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {sources.length > 1 && !isCoach ? (
         <div className="mt-4 flex flex-wrap items-center gap-2.5">

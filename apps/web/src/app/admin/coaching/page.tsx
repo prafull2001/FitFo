@@ -15,6 +15,7 @@ import {
   coachInitials,
   type CoachSummary,
 } from "@/components/admin/coachAdminShared";
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -289,29 +290,24 @@ export default function AdminCoachingPage() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,90,20,0.07),transparent_50%)]" />
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
-        <header className="border-b border-border-soft pb-8">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1
-                className="text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Coaches
-              </h1>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-secondary">
-                Create coaches and set their dashboard password. Coaches sign in at{" "}
-                <code className="rounded-md bg-surface-muted px-1.5 py-0.5 text-xs text-text-primary">
-                  /coaching/dashboard
-                </code>
-                .
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+        <AdminPageHeader
+          title="Coaches"
+          description={
+            <>
+              Create coaches and set their dashboard password. Coaches sign in at{" "}
+              <code className="rounded-md bg-surface-muted px-1.5 py-0.5 text-xs text-text-primary">
+                /coaching/dashboard
+              </code>
+              .
+            </>
+          }
+          actions={
+            <>
               <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
               <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
-            </div>
-          </div>
-        </header>
+            </>
+          }
+        />
 
         {(error || success) && (
           <div

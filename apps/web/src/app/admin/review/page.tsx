@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import {
   CHUNK_TYPES,
   ChunkType,
@@ -270,10 +271,8 @@ export default function AdminReviewPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
-      <header className="shrink-0 mb-6 border-b border-border-soft pb-5">
-        <h1 className="font-display text-3xl font-bold">Corpus review</h1>
-      </header>
+    <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
+      <AdminPageHeader title="Corpus review" />
 
       <section className="shrink-0 mb-6 rounded-2xl border border-border bg-surface p-5">
         <div className="mb-3 flex items-center justify-between gap-2">

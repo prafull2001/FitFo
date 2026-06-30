@@ -31,6 +31,9 @@ export function AdminSidebar() {
   };
 
   const navHrefs = ADMIN_NAV.map((item) => item.href);
+  const pageTitle =
+    ADMIN_NAV.find((item) => isActive(pathname, item.href, navHrefs))?.label ??
+    "Admin";
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-1 px-3">
@@ -92,8 +95,8 @@ export function AdminSidebar() {
         >
           <Menu size={20} />
         </button>
-        <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-          Fitfo admin
+        <span className="font-display text-lg font-bold text-text-primary">
+          {pageTitle}
         </span>
       </div>
 

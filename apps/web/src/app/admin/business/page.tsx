@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
+import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import { launchSmsHref, launchSmsMessage } from "@/lib/coaching2on1Launch";
 
 const API = "/api/admin/business";
@@ -373,26 +374,20 @@ export default function AdminBusinessPage() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-[1800px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-soft pb-8">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">Admin</p>
-          <h1
-            className="mt-1 text-3xl font-bold text-text-primary sm:text-4xl"
-            style={{ fontFamily: "var(--font-display)" }}
+    <main className={ADMIN_PAGE_MAIN_WIDE_CLASS}>
+      <AdminPageHeader
+        title="Business"
+        actions={
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
           >
-            Business
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        }
+      />
 
       {error ? (
         <div className="mt-6 rounded-lg border border-red-700/60 bg-red-950/40 p-4 text-sm text-red-300">
@@ -900,7 +895,7 @@ function DuoCreatorModal({
     creator.members && creator.members.length > 0
       ? creator.members
       : JN_FALLBACK_MEMBERS;
-  const coachesMissing = !creator.members?.length;
+  const coachesMissing = !members.some((m) => m.coach_id);
 
   return (
     <div
@@ -950,8 +945,14 @@ function DuoCreatorModal({
 
         {coachesMissing ? (
           <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            Coach dashboard accounts for Jacob &amp; Nuno aren&apos;t seeded yet — run migration{" "}
-            <code className="text-amber-100">073_seed_jacob_nuno_coaches.sql</code> to enable admin links.
+            Couldn&apos;t link one or both coach dashboard accounts. Confirm rows exist in{" "}
+            <code className="text-amber-100">coaching_coaches</code> with email{" "}
+            <code className="text-amber-100">jacob@fitfo.app</code> /{" "}
+            <code className="text-amber-100">nuno@fitfo.app</code> (or handles{" "}
+            <code className="text-amber-100">jacob</code>,{" "}
+            <code className="text-amber-100">nuno</code>,{" "}
+            <code className="text-amber-100">jacoboestreichercoaching</code>,{" "}
+            <code className="text-amber-100">nunoliftz</code>).
           </p>
         ) : null}
 

@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
+
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -429,21 +431,18 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <main className="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-8">
-        <h1
-          className="text-3xl font-bold text-text-primary sm:text-4xl"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Users
-        </h1>
-        <Link
-          href="/admin/cancellations"
-          className="cta-lift inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-2 ring-primary/40 transition hover:bg-primary-bright hover:shadow-primary/40"
-        >
-          View cancellations →
-        </Link>
-      </div>
+    <main className={ADMIN_PAGE_MAIN_CLASS}>
+      <AdminPageHeader
+        title="Users"
+        actions={
+          <Link
+            href="/admin/cancellations"
+            className="cta-lift inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-2 ring-primary/40 transition hover:bg-primary-bright hover:shadow-primary/40"
+          >
+            View cancellations →
+          </Link>
+        }
+      />
 
       <div className="mt-8 flex flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

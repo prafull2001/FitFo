@@ -9,9 +9,104 @@ from app.services.coaching_2on1_blast import list_leads as list_2on1_leads
 from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
 LEAD_MRR_CENTS = 10_000  # $100/mo per lead (launch offer)
-_JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno"})
 _JACOB_NUNO_SOURCE = "jacob-and-nuno"
 _JACOB_NUNO_DUO_ID = "duo:jacob-and-nuno"
+
+# Jacob & Nuno may exist under storefront handles (jacoboestreichercoaching) while
+# the launch seed uses short handles (jacob). Resolve by email first, then aliases.
+_JN_MEMBER_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "Jacob",
+        "jacob@fitfo.app",
+        ("jacob", "jacoboestreichercoaching", "jacoboestreichercoach"),
+    ),
+    ("Nuno", "nuno@fitfo.app", ("nuno", "nunoliftz")),
+)
+_JN_EMAILS = frozenset(email for _, email, _ in _JN_MEMBER_SPECS)
+_JN_HANDLES = frozenset(
+    h for _, _, handles in _JN_MEMBER_SPECS for h in handles
+)
+
+
+def _is_jn_coach(coach: Mapping[str, Any]) -> bool:
+    email = (coach.get("email") or "").strip().lower()
+    handle = (coach.get("handle") or "").strip().lower()
+    return email in _JN_EMAILS or handle in _JN_HANDLES
+
+
+def _member_stats(
+    coach_id: str,
+    *,
+    active_clients_by_coach: Mapping[str, int],
+    gross_by_coach: Mapping[str, int],
+    presale_by_coach: Mapping[str, int],
+) -> Dict[str, int]:
+    return {
+        "active_clients": active_clients_by_coach.get(coach_id, 0),
+        "gross_cents": gross_by_coach.get(coach_id, 0),
+        "presale_leads": presale_by_coach.get(coach_id, 0),
+    }
+
+
+def _build_jn_members(
+    coaches: List[Mapping[str, Any]],
+    *,
+    active_clients_by_coach: Mapping[str, int],
+    gross_by_coach: Mapping[str, int],
+    presale_by_coach: Mapping[str, int],
+) -> List[Dict[str, Any]]:
+    by_email = {
+        (c.get("email") or "").strip().lower(): c
+        for c in coaches
+        if (c.get("email") or "").strip()
+    }
+    by_handle = {
+        (c.get("handle") or "").strip().lower(): c
+        for c in coaches
+        if (c.get("handle") or "").strip()
+    }
+
+    members: List[Dict[str, Any]] = []
+    for display_name, email, handles in _JN_MEMBER_SPECS:
+        coach = by_email.get(email)
+        if not coach:
+            for handle in handles:
+                coach = by_handle.get(handle)
+                if coach:
+                    break
+
+        if coach:
+            cid = str(coach["id"])
+            members.append(
+                {
+                    "coach_id": cid,
+                    "name": coach.get("brand_name") or coach.get("name") or display_name,
+                    "handle": coach.get("handle"),
+                    "email": coach.get("email"),
+                    "photo_url": coach.get("photo_url"),
+                    **_member_stats(
+                        cid,
+                        active_clients_by_coach=active_clients_by_coach,
+                        gross_by_coach=gross_by_coach,
+                        presale_by_coach=presale_by_coach,
+                    ),
+                }
+            )
+            continue
+
+        members.append(
+            {
+                "coach_id": None,
+                "name": display_name,
+                "handle": handles[0],
+                "email": email,
+                "photo_url": None,
+                "active_clients": 0,
+                "gross_cents": 0,
+                "presale_leads": 0,
+            }
+        )
+    return members
 
 
 def _close_stage_2on1(row: Mapping[str, Any]) -> str:
@@ -329,7 +424,6 @@ def get_business_overview() -> Dict[str, Any]:
     two_on_one_by_source: Dict[str, Dict[str, int]] = defaultdict(
         lambda: {"total": 0, "paid": 0, "card_down": 0}
     )
-    jn_members: List[Dict[str, Any]] = []
     for row in two_on_one_rows:
         src = (row.get("source") or "").strip() or "unknown"
         two_on_one_by_source[src]["total"] += 1
@@ -349,30 +443,25 @@ def get_business_overview() -> Dict[str, Any]:
     }
     jn_open = jn_stats["total"] - jn_stats["paid"]
 
+    jn_members = _build_jn_members(
+        coaches,
+        active_clients_by_coach=active_clients_by_coach,
+        gross_by_coach=gross_by_coach,
+        presale_by_coach=presale_by_coach,
+    )
+    jn_coach_ids = {m["coach_id"] for m in jn_members if m.get("coach_id")}
+
     creators: List[Dict[str, Any]] = []
     for coach in coaches:
         cid = str(coach["id"])
-        handle = (coach.get("handle") or "").strip().lower()
+        if cid in jn_coach_ids or _is_jn_coach(coach):
+            continue
+
         pl = presale_by_coach.get(cid, 0)
         active_clients = active_clients_by_coach.get(cid, 0)
         gross = gross_by_coach.get(cid, 0)
         coach_paid = paid_by_coach.get(cid, 0)
         coach_card_down = card_down_by_coach.get(cid, 0)
-
-        if handle in _JACOB_NUNO_HANDLES:
-            jn_members.append(
-                {
-                    "coach_id": cid,
-                    "name": coach.get("brand_name") or coach.get("name"),
-                    "handle": coach.get("handle"),
-                    "email": coach.get("email"),
-                    "photo_url": coach.get("photo_url"),
-                    "active_clients": active_clients,
-                    "gross_cents": gross,
-                    "presale_leads": pl,
-                }
-            )
-            continue
 
         creators.append(
             {
@@ -395,7 +484,6 @@ def get_business_overview() -> Dict[str, Any]:
         )
 
     if jn_stats["total"] > 0 or jn_members:
-        jn_members.sort(key=lambda m: (m.get("handle") or ""))
         creators.insert(
             0,
             {
@@ -411,7 +499,11 @@ def get_business_overview() -> Dict[str, Any]:
                 "open": jn_open,
                 "active_clients": sum(m["active_clients"] for m in jn_members),
                 "gross_cents": sum(m["gross_cents"] for m in jn_members),
-                "transaction_count": sum(txn_count_by_coach.get(m["coach_id"], 0) for m in jn_members),
+                "transaction_count": sum(
+                    txn_count_by_coach.get(str(m["coach_id"]), 0)
+                    for m in jn_members
+                    if m.get("coach_id")
+                ),
                 "collected_mrr_cents": jn_stats["paid"] * LEAD_MRR_CENTS,
                 "pipeline_mrr_cents": jn_open * LEAD_MRR_CENTS,
                 "members": jn_members,

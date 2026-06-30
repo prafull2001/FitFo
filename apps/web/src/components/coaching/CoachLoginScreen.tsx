@@ -70,7 +70,7 @@ export function CoachLoginScreen({
 
       {/* Left — animated brand panel */}
       <section
-        className="relative flex min-h-[42vh] flex-col justify-between overflow-hidden px-8 py-10 lg:min-h-screen lg:px-14 lg:py-14"
+        className="relative flex min-h-[42vh] flex-col justify-center overflow-hidden px-8 py-10 lg:min-h-screen lg:px-14 lg:py-14"
         style={{
           background:
             "radial-gradient(ellipse 90% 70% at 20% 0%, rgba(255,90,20,.28) 0%, transparent 55%), radial-gradient(ellipse 60% 50% at 80% 100%, rgba(255,120,40,.12) 0%, transparent 50%), linear-gradient(165deg, #0a0608 0%, #050406 45%, #000 100%)",
@@ -112,13 +112,6 @@ export function CoachLoginScreen({
           style={{ background: "rgba(255,80,20,.18)" }}
         />
 
-        <div className="coach-fade-up relative z-10 flex items-center gap-3">
-          <Image src={SITE_LOGO_SRC} alt="" width={36} height={36} className="h-9 w-9" />
-          <span className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#ff8a4c]">
-            FitFo Coaching
-          </span>
-        </div>
-
         <div className="relative z-10 flex flex-1 flex-col justify-center py-10 lg:py-16">
           <div className="relative mx-auto w-full max-w-md">
             <div
@@ -130,44 +123,17 @@ export function CoachLoginScreen({
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-1/2 h-[min(300px,52vw)] w-[min(300px,52vw)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.06]"
             />
-            <div className="coach-fade-up relative text-center lg:text-left">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#ff8a4c]/90">
-                Coach command center
-              </p>
-              <h1
-                className="mt-4 text-[clamp(2rem,5vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.03em] text-white"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                Run your roster.
-                <br />
-                <span className="text-[#ffb088]">Close your leads.</span>
-              </h1>
-              <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-white/55">
-                Clients, messages, programs, and launch pipeline — one clean dashboard
-                built for coaches who move fast.
-              </p>
-            </div>
           </div>
         </div>
 
-        <div className="coach-fade-up relative z-10 flex flex-wrap gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-white/40">
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
-            Clients
-          </span>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
-            Leads
-          </span>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
-            Programs
-          </span>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
-            Messages
-          </span>
-        </div>
       </section>
 
       {/* Right — sign in */}
-      <section className="flex min-h-[58vh] items-center justify-center bg-[#070708] px-6 py-12 lg:min-h-screen lg:px-16">
+      <section className="flex min-h-[58vh] flex-col bg-[#070708] px-6 py-8 lg:min-h-screen lg:px-16 lg:py-10">
+        <div className="coach-fade-up flex justify-center pt-2 lg:pt-4">
+          <Image src={SITE_LOGO_SRC} alt="FitFo" width={40} height={40} className="h-10 w-10" />
+        </div>
+        <div className="flex flex-1 items-center justify-center py-8">
         <form
           onSubmit={onSubmit}
           className="coach-fade-up w-full max-w-[400px]"
@@ -235,6 +201,7 @@ export function CoachLoginScreen({
             )}
           </button>
         </form>
+        </div>
       </section>
     </main>
   );

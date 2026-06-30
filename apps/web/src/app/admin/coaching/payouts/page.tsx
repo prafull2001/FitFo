@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 
 import { coachAdminApi } from "@/components/admin/coachAdminShared";
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 
 interface PayoutCoach {
   coach_id: string;
@@ -135,15 +136,8 @@ export default function AdminPayoutsPage() {
   }, [load, markPaidTarget, payoutReference]);
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
-      <header className="border-b border-border-soft pb-8">
-        <h1
-          className="text-3xl font-bold text-text-primary sm:text-4xl"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Payouts
-        </h1>
-      </header>
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-10">
+      <AdminPageHeader title="Payouts" />
 
       {error ? <p className="mt-6 text-sm text-red-400">{error}</p> : null}
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import { AdminLoginGate } from "@/components/admin/AdminLoginGate";
 
 const API = "/api/admin/cancellations";
@@ -84,30 +85,26 @@ export default function CancellationsPage() {
   if (needsLogin) return <AdminLoginGate />;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border-soft pb-6">
-        <div>
-          <Link
-            href="/admin/users"
-            className="text-sm text-text-muted hover:text-text-primary"
+    <main className={ADMIN_PAGE_MAIN_CLASS.replace("max-w-[1600px]", "max-w-5xl")}>
+      <AdminPageHeader
+        title="Cancellations"
+        actions={
+          <button
+            onClick={() => void load()}
+            disabled={loading}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
           >
-            ← Users
-          </Link>
-          <h1
-            className="mt-2 text-3xl font-bold text-text-primary sm:text-4xl"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Cancellations
-          </h1>          
-        </div>
-        <button
-          onClick={() => void load()}
-          disabled={loading}
-          className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
+            {loading ? "Loading…" : "Refresh"}
+          </button>
+        }
+      >
+        <Link
+          href="/admin/users"
+          className="mt-2 inline-block text-sm text-text-muted hover:text-text-primary"
         >
-          {loading ? "Loading…" : "Refresh"}
-        </button>
-      </div>
+          ← Users
+        </Link>
+      </AdminPageHeader>
 
       {/* Why people cancel */}
       <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">

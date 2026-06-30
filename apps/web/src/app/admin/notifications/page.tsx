@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { TwoOnOnePresaleBlast } from "@/components/admin/TwoOnOnePresaleBlast";
+
 const NOTIFICATIONS_API = "/api/admin/notifications";
 
 interface Segment {
@@ -101,15 +104,11 @@ export default function AdminNotificationsPage() {
     segments.find((s) => s.key === (result?.segment ?? segment))?.label ?? segment;
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[1600px] flex-col px-4 py-6 sm:px-6 lg:px-10">
-      <header className="shrink-0 border-b border-border-soft pb-5">
-        <h1
-          className="text-2xl font-bold tracking-tight text-text-primary sm:text-[28px]"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Push notifications
-        </h1>
-      </header>
+    <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
+      <AdminPageHeader
+        title="Notifications"
+        description="Push broadcasts, 2:1 launch outreach, and presale billing."
+      />
 
       <section className="mt-6 rounded-2xl border border-border bg-surface/60 p-5 sm:p-6">
         <div>
@@ -278,6 +277,8 @@ export default function AdminNotificationsPage() {
           </div>
         ) : null}
       </section>
+
+      <TwoOnOnePresaleBlast />
     </main>
   );
 }

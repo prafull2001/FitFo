@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import { CreatorTypeBadge } from "@/components/admin/CreatorTypeBadge";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import {
@@ -132,30 +133,29 @@ export default function AdminCreatorsPage() {
   };
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl font-bold">Creators</h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Open a coach to run pipeline sync, enrich profiles, and manage workouts.
-          </p>
-          <nav className="mt-2 flex flex-wrap gap-x-4 text-sm">
-            <Link href="/admin/library" className="text-text-muted hover:text-text-primary">
-              Library
-            </Link>
-            <Link href="/admin/review" className="text-text-muted hover:text-text-primary">
-              Corpus review
-            </Link>
-          </nav>
-        </div>
-        <button
-          onClick={() => void refresh()}
-          disabled={loading}
-          className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
-        >
-          {loading ? "Loading…" : "Refresh"}
-        </button>
-      </header>
+    <main className={`${ADMIN_PAGE_MAIN_CLASS} min-h-screen w-full`}>
+      <AdminPageHeader
+        title="Creators"
+        description="Open a coach to run pipeline sync, enrich profiles, and manage workouts."
+        actions={
+          <button
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            {loading ? "Loading…" : "Refresh"}
+          </button>
+        }
+      >
+        <nav className="mt-2 flex flex-wrap gap-x-4 text-sm">
+          <Link href="/admin/library" className="text-text-muted hover:text-text-primary">
+            Library
+          </Link>
+          <Link href="/admin/review" className="text-text-muted hover:text-text-primary">
+            Corpus review
+          </Link>
+        </nav>
+      </AdminPageHeader>
 
       <section className="mb-6 rounded-2xl border border-border bg-surface p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -219,10 +219,10 @@ export default function AdminCreatorsPage() {
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {creators.map((creator) => (
-            <li key={creator.id}>
+            <li key={creator.id} className="h-full">
               <Link
                 href={`/admin/creators/${creator.id}/data-pipeline`}
-                className="group flex flex-col rounded-2xl border border-border bg-surface p-4 transition hover:border-primary/40 hover:bg-surface-muted/30"
+                className="group flex h-full flex-col rounded-2xl border border-border bg-surface p-4 transition hover:border-primary/40 hover:bg-surface-muted/30"
               >
                 <div className="flex items-start gap-3">
                   <CreatorAvatar creator={creator} />
@@ -233,7 +233,7 @@ export default function AdminCreatorsPage() {
                     <p className="truncate text-sm text-text-muted">
                       @{creator.handle}
                     </p>
-                    <div className="mt-1.5">
+                    <div className="mt-1.5 min-h-5.5">
                       <CreatorTypeBadge creator={creator} />
                     </div>
                   </div>
@@ -245,11 +245,14 @@ export default function AdminCreatorsPage() {
                   </span>
                 </div>
 
-                {creator.tagline ? (
-                  <p className="mt-3 line-clamp-2 text-sm text-text-secondary">
-                    {creator.tagline}
-                  </p>
-                ) : null}
+                <p
+                  className={`mt-3 line-clamp-2 min-h-11 text-sm leading-snug ${
+                    creator.tagline ? "text-text-secondary" : "text-transparent"
+                  }`}
+                  aria-hidden={!creator.tagline}
+                >
+                  {creator.tagline || "No tagline yet."}
+                </p>
               </Link>
             </li>
           ))}

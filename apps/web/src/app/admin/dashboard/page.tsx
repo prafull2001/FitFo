@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
+
 import Link from "next/link";
 
 import {
@@ -157,15 +159,8 @@ export default function AppHealthDashboardPage() {
   }
 
   return (
-    <main className="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="border-b border-border-soft pb-8">
-        <h1
-          className="text-3xl font-bold text-text-primary sm:text-4xl"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          App health
-        </h1>
-      </div>
+    <main className={ADMIN_PAGE_MAIN_CLASS}>
+      <AdminPageHeader title="App health" />
 
       <div className="mt-10 grid gap-8 lg:grid-cols-2">
         <EmbedPanel
