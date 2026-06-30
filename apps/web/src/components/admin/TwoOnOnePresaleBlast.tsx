@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 const API = "/api/admin/notifications/2on1-presale";
 
 const DEFAULT_MESSAGE =
-  "FitFo 2:1 Coaching is LIVE 🔥 Two coaches, one you. Claim your founding spot in the app: https://www.fitfo.app/app\n\nReply STOP to opt out.";
+  "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
 
 const MESSAGE_MAX = 1200;
 
@@ -28,13 +28,12 @@ function coachForLead(phone: string | null, name: string | null): string {
 
 /** Personalized opt-in text we drop into Messages for a single lead. */
 function optInMessage(phone: string | null, name: string | null): string {
-  const first = ((name || "").trim().split(/\s+/)[0] || "").trim();
-  const hi = first ? `Hey ${first}` : "Hey";
-  const coach = coachForLead(phone, name);
+  const first = ((name || "").trim().split(/\s+/)[0] || "").trim().toLowerCase();
+  const coach = coachForLead(phone, name).toLowerCase();
+  const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
-    `${hi}, ${coach} from FitFo. You reserved a spot for our launch. ` +
-    `We're setting up the first group now. Great to have you here! ` +
-    `Text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll get you in.`
+    `${opener}. you reserved a spot for our launch - we're setting up the first group now. ` +
+    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} when you're ready and we'll get you in.`
   );
 }
 
@@ -59,6 +58,7 @@ interface PresaleLead {
   texted_in_at?: string | null;
   last_inbound_at?: string | null;
   last_inbound_text?: string | null;
+  last_inbound_intent?: string | null;
   launch_opened_at?: string | null;
   ios_clicked_at?: string | null;
   android_clicked_at?: string | null;
@@ -584,17 +584,25 @@ function LaunchFunnelCell({ lead }: { lead: PresaleLead }) {
 function PipelineCell({ lead }: { lead: PresaleLead }) {
   const status = (lead.pipeline_status || "").trim();
   const meta = status ? PIPELINE_META[status] : undefined;
-  if (!meta) {
+  const intent = (lead.last_inbound_intent || "").trim();
+  if (!meta && !intent) {
     return <span className="text-xs text-text-muted">—</span>;
   }
   const preview = (lead.last_inbound_text || "").trim();
   return (
     <div className="flex flex-col gap-1">
-      <span
-        className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${meta.className}`}
-      >
-        {meta.label}
-      </span>
+      {meta ? (
+        <span
+          className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${meta.className}`}
+        >
+          {meta.label}
+        </span>
+      ) : null}
+      {intent ? (
+        <span className="inline-flex w-fit items-center rounded-full bg-surface-muted px-2 py-0.5 text-[10.5px] font-medium text-text-secondary">
+          {intent.replace(/_/g, " ")}
+        </span>
+      ) : null}
       {preview ? (
         <span
           className="max-w-[200px] truncate text-[11px] text-text-muted"

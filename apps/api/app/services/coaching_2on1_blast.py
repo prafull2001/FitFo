@@ -83,8 +83,8 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
         return _run(
             "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
-            "launch_opened_at, ios_clicked_at, android_clicked_at, launch_paid_at, "
-            "community_access_code, code_redeemed_at"
+            "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
+            "launch_paid_at, community_access_code, code_redeemed_at"
         )
     except Exception:
         _LOG.warning("2on1 list_leads: launch columns missing (072 pending?)")
@@ -92,7 +92,8 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     try:
         return _run(
             "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
-            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text"
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "last_inbound_intent"
         )
     except Exception:
         _LOG.warning("2on1 list_leads: inbound columns missing (migration pending?)")
@@ -129,7 +130,7 @@ def _personalize(message: str, name: Optional[str]) -> str:
     """Replace ``{name}`` with the lead's first name (falls back to 'there')."""
     if "{name}" not in message:
         return message
-    first = ((name or "").strip().split(" ") or [""])[0]
+    first = ((name or "").strip().split(" ") or [""])[0].lower()
     return message.replace("{name}", first or "there")
 
 

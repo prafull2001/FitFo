@@ -1467,12 +1467,12 @@ def send_2on1_presale_confirmation(*, phone: str, name: Optional[str] = None) ->
         _LOG.info("2on1-confirm: twilio not configured; skipping confirmation SMS")
         return False
 
-    first = (name or "").strip().split(" ")[0] if name else ""
-    greeting = f"Hey {first}, you're" if first else "You're"
+    first = (name or "").strip().split(" ")[0].lower() if name else ""
+    greeting = f"yo {first} you're" if first else "yo you're"
     body = (
-        f"{greeting} on the list for 2:1 Coaching with Jacob & Nuno. "
-        "We'll text you the moment doors open so you get first access and the "
-        "founding rate. Reply STOP to opt out."
+        f"{greeting} on the list for 2:1 with jacob & nuno. "
+        "we'll text you the moment doors open so you get first access and the "
+        "founding rate. reply STOP to opt out."
     )
     try:
         twilio_sms.send_sms(to=to, body=body)

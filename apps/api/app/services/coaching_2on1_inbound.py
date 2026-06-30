@@ -31,6 +31,14 @@ STATUS_READY = "ready"
 STATUS_PAID = "paid"
 STATUS_NEEDS_HELP = "needs_help"
 
+_PIPELINE_ORDER: dict[str, int] = {
+    "": 0,
+    STATUS_TEXTED_IN: 1,
+    STATUS_SENT_LINK: 2,
+    STATUS_READY: 3,
+    STATUS_PAID: 4,
+}
+
 # The opt-in keyword we ask people to text. Matching is loose (anywhere in the
 # message, case-insensitive) so "FITFO!", "fitfo" or "I'd like FITFO" all count.
 OPT_IN_KEYWORD = "FITFO"
@@ -46,6 +54,8 @@ class InboundResult:
     is_opt_in: bool
     first_contact: bool
     status: Optional[str]
+    message_id: Optional[str] = None
+    keyword_intent: Optional[str] = None
 
 
 def _now() -> str:
@@ -137,13 +147,50 @@ def is_opt_in(content: str) -> bool:
     return OPT_IN_KEYWORD.lower() in (content or "").lower()
 
 
-def record_inbound(*, from_number: str, content: str) -> InboundResult:
+def advance_pipeline(current: str, new: str) -> Optional[str]:
+    """Return ``new`` if the lead should move forward; None to keep ``current``."""
+    cur = (current or "").strip()
+    nxt = (new or "").strip()
+    if not nxt or cur == nxt:
+        return None
+    if nxt == STATUS_NEEDS_HELP:
+        return nxt if cur != STATUS_PAID else None
+    if cur == STATUS_NEEDS_HELP and nxt in (STATUS_READY, STATUS_SENT_LINK, STATUS_TEXTED_IN):
+        return nxt
+    if _PIPELINE_ORDER.get(nxt, 0) > _PIPELINE_ORDER.get(cur, 0):
+        return nxt
+    return None
+
+
+def patch_lead_pipeline(*, lead_ids: tuple[str, ...], pipeline_status: str) -> None:
+    """Best-effort pipeline stamp for one or more duplicate lead rows."""
+    if not lead_ids or not pipeline_status:
+        return
+    try:
+        supa = get_coaching_supabase()
+        for lead_id in lead_ids:
+            supa.table(_TABLE).update({"pipeline_status": pipeline_status}).eq(
+                "id", lead_id
+            ).execute()
+    except Exception:
+        _LOG.warning("2on1-inbound: patch pipeline failed", exc_info=True)
+
+
+def record_inbound(
+    *,
+    from_number: str,
+    content: str,
+    sendblue_handle: Optional[str] = None,
+) -> InboundResult:
     """Match the inbound to a lead and stamp pipeline status + last message.
 
     On first contact the lead moves to ``texted_in`` (or stays at a later stage
     if they're already further along). Always records the latest inbound text so
     the admin inbox can show it. Never raises.
     """
+    from app.services.coaching_2on1_classify import classify_keywords
+    from app.services.coaching_2on1_messages import log_message, stamp_lead_intent
+
     phone = (from_number or "").strip()
     opt_in = is_opt_in(content)
     leads = find_leads_by_phone(phone)
@@ -151,6 +198,14 @@ def record_inbound(*, from_number: str, content: str) -> InboundResult:
     if not leads:
         _LOG.info(
             "2on1-inbound: no matching lead phone=%s opt_in=%s", phone, opt_in
+        )
+        message_id = log_message(
+            phone=phone,
+            direction="inbound",
+            content=content,
+            intent="other" if content.strip() else None,
+            intent_source="keyword" if content.strip() else None,
+            sendblue_handle=sendblue_handle,
         )
         return InboundResult(
             matched=False,
@@ -161,6 +216,7 @@ def record_inbound(*, from_number: str, content: str) -> InboundResult:
             is_opt_in=opt_in,
             first_contact=False,
             status=None,
+            message_id=message_id,
         )
 
     if len(leads) > 1:
@@ -198,15 +254,41 @@ def record_inbound(*, from_number: str, content: str) -> InboundResult:
 
     primary = leads[0]  # most recent signup
     status = (primary.get("pipeline_status") or "").strip() or STATUS_TEXTED_IN
+    lead_ids = tuple(str(lead["id"]) for lead in leads)
+
+    keyword_intent, keyword_pipeline = classify_keywords(
+        content, is_opt_in=opt_in, current_status=status
+    )
+    if keyword_pipeline:
+        advanced = advance_pipeline(status, keyword_pipeline)
+        if advanced:
+            patch_lead_pipeline(lead_ids=lead_ids, pipeline_status=advanced)
+            status = advanced
+
+    message_id = log_message(
+        phone=phone,
+        direction="inbound",
+        content=content,
+        lead_id=str(primary["id"]),
+        pipeline_status=status,
+        intent=keyword_intent,
+        intent_source="keyword" if keyword_intent else None,
+        sendblue_handle=sendblue_handle,
+    )
+    if keyword_intent:
+        stamp_lead_intent(lead_ids=lead_ids, intent=keyword_intent)
+
     return InboundResult(
         matched=True,
         lead_id=str(primary["id"]),
-        lead_ids=tuple(str(lead["id"]) for lead in leads),
+        lead_ids=lead_ids,
         name=_unambiguous_first_name(leads),
         phone=phone,
         is_opt_in=opt_in,
         first_contact=first_contact,
         status=status,
+        message_id=message_id,
+        keyword_intent=keyword_intent,
     )
 
 
@@ -223,3 +305,8 @@ def mark_link_sent(lead_id: str) -> None:
         _LOG.warning(
             "2on1-inbound: mark_link_sent failed lead=%s", lead_id, exc_info=True
         )
+
+
+def mark_link_sent_many(lead_ids: tuple[str, ...]) -> None:
+    for lead_id in lead_ids:
+        mark_link_sent(lead_id)

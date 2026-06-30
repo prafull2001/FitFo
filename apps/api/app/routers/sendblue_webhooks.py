@@ -5,20 +5,18 @@ Sendblue line. Sendblue POSTs each inbound message here. We:
 
   1. Match the sender to a ``coaching_2on1_presale_leads`` row and stamp their
      pipeline status (``texted_in`` on first contact) + the message body.
-  2. On the FITFO opt-in keyword, auto-reply with the setup link via Sendblue
-     (replies within 24h of their text are unlimited on the AI Agent plan).
+  2. Log every inbound/outbound message to ``coaching_2on1_messages``.
+  3. Run keyword classification synchronously (fast); LLM + Sendblue tag sync
+     run in a background task so this handler always returns immediately.
+  4. On the FITFO opt-in keyword, auto-reply with the setup link via Sendblue.
 
 Set the receive webhook to this URL in your Sendblue dashboard / CLI:
 
-    sendblue webhooks set-receive https://api.fitfo.app/webhooks/sendblue
+    sendblue webhooks add https://api.fitfo.app/webhooks/sendblue --type receive
 
-Local/prod smoke test:
+Also point outbound messages (dashboard + API sends) at:
 
-    curl -X POST https://api.fitfo.app/webhooks/sendblue \
-      -H "Content-Type: application/json" \
-      -d '{"from_number":"+15551234567","content":"FITFO","service":"iMessage"}'
-
-Expected: HTTP 200  {"ok": true}
+    sendblue webhooks add https://api.fitfo.app/webhooks/sendblue --type outbound
 
 We always return 200 (even on malformed JSON / send failures) so Sendblue
 marks delivery successful and doesn't retry-storm.
@@ -33,10 +31,16 @@ from pathlib import Path
 from typing import Any, Optional
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, BackgroundTasks, Request
 
 from app.services import sendblue
-from app.services.coaching_2on1_inbound import mark_link_sent, record_inbound
+from app.services.coaching_2on1_classify import run_inbound_classification_bg
+from app.services.coaching_2on1_inbound import (
+    STATUS_SENT_LINK,
+    mark_link_sent_many,
+    record_inbound,
+)
+from app.services.coaching_2on1_messages import log_message
 
 _LOG = logging.getLogger(__name__)
 
@@ -47,7 +51,6 @@ def _env(name: str, default: str) -> str:
     value = (os.environ.get(name) or "").strip()
     if value:
         return value
-    # Fall back to .env (mirrors the other service modules) if not yet loaded.
     root = Path(__file__).resolve().parents[2]
     load_dotenv(root / ".env", override=False)
     return (os.environ.get(name) or "").strip() or default
@@ -58,12 +61,7 @@ def _setup_link() -> str:
 
 
 def _launch_link_for(from_number: str) -> str:
-    """Per-lead tracked launch link (fitfo.app/launch?u=HASH).
-
-    Mints/fetches the lead's launch token so the text drops them on their own
-    pay-first launch page (and stamps the open/click/paid funnel). Falls back to
-    the static setup link if we can't resolve a personal link.
-    """
+    """Per-lead tracked launch link (fitfo.app/launch?u=HASH)."""
     try:
         from app.services import coaching_2on1_launch as launch
 
@@ -76,22 +74,34 @@ def _launch_link_for(from_number: str) -> str:
     return _setup_link()
 
 
-def _autoreply_text(name: Optional[str], link: str) -> str:
-    first = ((name or "").strip().split(" ") or [""])[0].strip()
-    hi = f"You're in{', ' + first if first else ''}! "
+_COACHES = ("jacob", "nuno")
+
+
+def _coach_for_phone(phone: str) -> str:
+    h = 0
+    for ch in phone or "":
+        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+    return _COACHES[h % len(_COACHES)]
+
+
+def _autoreply_text(name: Optional[str], link: str, *, phone: str = "") -> str:
+    first = ((name or "").strip().split(" ") or [""])[0].strip().lower()
+    coach = _coach_for_phone(phone)
     template = _env("SENDBLUE_AUTOREPLY", "")
     if template:
-        # Allow {name} / {link} placeholders in a custom env-configured reply.
-        return template.replace("{name}", first or "there").replace("{link}", link)
+        return (
+            template.replace("{name}", first or "there")
+            .replace("{link}", link)
+            .replace("{coach}", coach)
+        )
+    opener = f"yo {first} its {coach}" if first else f"yo its {coach}"
     return (
-        f"{hi}Here's your link to lock your spot for the launch: "
-        f"{link} "
-        "Reply here if you have any questions and we'll get you sorted."
+        f"{opener}. here's your link to lock your spot: "
+        f"{link} text me back if you have any questions"
     )
 
 
 def _autoreply_enabled() -> bool:
-    # Default ON; flip SENDBLUE_AUTOREPLY_ENABLED=0 to make this observe-only.
     return _env("SENDBLUE_AUTOREPLY_ENABLED", "1") not in {"0", "false", "False"}
 
 
@@ -105,9 +115,60 @@ def _extract(payload: Any, *keys: str) -> Optional[str]:
     return None
 
 
+def _is_outbound(payload: Any) -> bool:
+    return isinstance(payload, dict) and payload.get("is_outbound") is True
+
+
+def _handle_outbound(payload: dict[str, Any]) -> None:
+    """Log outbound messages sent from the Sendblue dashboard or API."""
+    to_number = _extract(payload, "to_number", "number") or ""
+    content = _extract(payload, "content", "text", "body") or ""
+    handle = _extract(payload, "message_handle", "handle")
+    if not to_number or not content:
+        return
+
+    from app.services.coaching_2on1_inbound import find_leads_by_phone
+
+    leads = find_leads_by_phone(to_number)
+    lead_id = str(leads[0]["id"]) if leads else None
+    pipeline = (leads[0].get("pipeline_status") if leads else None) or None
+    log_message(
+        phone=to_number,
+        direction="outbound",
+        content=content,
+        lead_id=lead_id,
+        pipeline_status=str(pipeline) if pipeline else None,
+        sendblue_handle=handle,
+    )
+
+
+def _queue_classification(
+    background_tasks: BackgroundTasks,
+    *,
+    result: Any,
+    content: str,
+    pipeline_status: str,
+) -> None:
+    """LLM refinement + Sendblue contact sync — never blocks the webhook."""
+    if not content.strip():
+        return
+    background_tasks.add_task(
+        run_inbound_classification_bg,
+        message_id=result.message_id,
+        lead_ids=result.lead_ids,
+        phone=result.phone,
+        content=content,
+        current_status=pipeline_status,
+        keyword_intent=result.keyword_intent,
+        name=result.name,
+    )
+
+
 @router.post("/webhooks/sendblue")
-async def sendblue_webhook(request: Request) -> dict[str, bool]:
-    """Receive a Sendblue inbound message, capture status, auto-reply on opt-in."""
+async def sendblue_webhook(
+    request: Request, background_tasks: BackgroundTasks
+) -> dict[str, bool]:
+    """Receive Sendblue inbound/outbound messages."""
     raw_body = await request.body()
 
     payload: Any = None
@@ -120,34 +181,55 @@ async def sendblue_webhook(request: Request) -> dict[str, bool]:
             )
             return {"ok": True}
 
-    from_number = _extract(payload, "from_number", "number", "from")
-    content = _extract(payload, "content", "text", "body") or ""
-    # Sendblue posts several event types to the receive hook; only inbound
-    # messages carry a sender + content we act on. Ignore the rest quietly.
-    if not from_number:
-        _LOG.info("sendblue_webhook non-inbound payload=%s", payload)
+    if isinstance(payload, dict) and _is_outbound(payload):
+        _handle_outbound(payload)
         return {"ok": True}
 
-    result = record_inbound(from_number=from_number, content=content)
+    from_number = _extract(payload, "from_number", "number", "from")
+    content = _extract(payload, "content", "text", "body") or ""
+    handle = _extract(payload, "message_handle", "handle")
+    if not from_number:
+        _LOG.info("sendblue_webhook non-message payload=%s", payload)
+        return {"ok": True}
+
+    result = record_inbound(
+        from_number=from_number, content=content, sendblue_handle=handle
+    )
+    pipeline_status = result.status or ""
+
     _LOG.info(
-        "sendblue_webhook inbound from=%s opt_in=%s matched=%s first=%s status=%s",
+        "sendblue_webhook inbound from=%s opt_in=%s matched=%s first=%s status=%s intent=%s",
         from_number,
         result.is_opt_in,
         result.matched,
         result.first_contact,
-        result.status,
+        pipeline_status,
+        result.keyword_intent,
     )
 
-    # Auto-reply with the setup link when they texted the FITFO keyword (or on
-    # their first message even without the exact keyword, so no one is stranded).
     should_reply = _autoreply_enabled() and (result.is_opt_in or result.first_contact)
     if should_reply and sendblue.configured():
-        sent = sendblue.send_message(
-            to=from_number,
-            content=_autoreply_text(result.name, _launch_link_for(from_number)),
+        reply_body = _autoreply_text(
+            result.name, _launch_link_for(from_number), phone=from_number
         )
+        sent = sendblue.send_message(to=from_number, content=reply_body)
         if sent:
-            for lead_id in result.lead_ids:
-                mark_link_sent(lead_id)
+            mark_link_sent_many(result.lead_ids)
+            pipeline_status = STATUS_SENT_LINK
+            log_message(
+                phone=from_number,
+                direction="outbound",
+                content=reply_body,
+                lead_id=result.lead_id,
+                pipeline_status=pipeline_status,
+                sendblue_handle=_extract(sent, "message_handle", "handle") if isinstance(sent, dict) else None,
+            )
+
+    _queue_classification(
+        background_tasks,
+        result=result,
+        content=content,
+        pipeline_status=pipeline_status,
+    )
 
     return {"ok": True}

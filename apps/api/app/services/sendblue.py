@@ -21,6 +21,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Mapping, Optional
+from urllib.parse import quote
 
 import httpx
 from dotenv import load_dotenv
@@ -29,7 +30,9 @@ logger = logging.getLogger(__name__)
 
 _API_BASE = "https://api.sendblue.co"
 _SEND_MESSAGE_PATH = "/api/send-message"
+_CONTACTS_V2 = "/api/v2/contacts"
 _TIMEOUT_SECONDS = 15.0
+_FITFO_TAG_PREFIX = "fitfo-"
 
 
 def _load_env_if_missing() -> None:
@@ -122,3 +125,89 @@ def send_message(
     except Exception:
         logger.warning("sendblue.send_message error", exc_info=True)
     return None
+
+
+def _contacts_configured() -> bool:
+    return bool(_api_key() and _api_secret())
+
+
+def get_contact(phone: str) -> Optional[Mapping[str, Any]]:
+    """Fetch a Sendblue contact by phone. Returns None if missing or on failure."""
+    if not _contacts_configured():
+        return None
+    number = (phone or "").strip()
+    if len(number) < 7:
+        return None
+    try:
+        resp = httpx.get(
+            f"{_API_BASE}{_CONTACTS_V2}/{quote(number, safe='')}",
+            headers=_headers(),
+            timeout=_TIMEOUT_SECONDS,
+        )
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, dict) else None
+    except Exception:
+        logger.warning("sendblue.get_contact failed phone=%s", phone, exc_info=True)
+        return None
+
+
+def sync_lead_contact(
+    *,
+    phone: str,
+    pipeline: Optional[str] = None,
+    intent: Optional[str] = None,
+    name: Optional[str] = None,
+) -> None:
+    """Mirror FitFo pipeline + intent onto a Sendblue contact. Never raises."""
+    if not _contacts_configured():
+        return
+    number = (phone or "").strip()
+    if len(number) < 7:
+        return
+
+    existing = get_contact(number) or {}
+    prior_tags = [str(t) for t in (existing.get("tags") or []) if t]
+    kept = [t for t in prior_tags if not t.startswith(_FITFO_TAG_PREFIX)]
+    tags = list(kept)
+    if pipeline:
+        tags.append(f"{_FITFO_TAG_PREFIX}{pipeline}")
+    if intent:
+        tags.append(f"{_FITFO_TAG_PREFIX}intent-{intent}")
+
+    custom_variables: dict[str, str] = {}
+    if pipeline:
+        custom_variables["fitfo_pipeline"] = pipeline
+    if intent:
+        custom_variables["fitfo_intent"] = intent
+
+    payload: dict[str, Any] = {
+        "sendblue_number": get_number(),
+        "tags": tags,
+    }
+    if custom_variables:
+        payload["custom_variables"] = custom_variables
+    first = ((name or "").strip().split(" ") or [""])[0].strip()
+    if first and not (existing.get("first_name") or "").strip():
+        payload["first_name"] = first
+
+    try:
+        resp = httpx.put(
+            f"{_API_BASE}{_CONTACTS_V2}/{quote(number, safe='')}",
+            headers=_headers(),
+            json=payload,
+            timeout=_TIMEOUT_SECONDS,
+        )
+        if resp.status_code == 404:
+            create_payload = {"number": number, **payload, "update_if_exists": True}
+            resp = httpx.post(
+                f"{_API_BASE}{_CONTACTS_V2}",
+                headers=_headers(),
+                json=create_payload,
+                timeout=_TIMEOUT_SECONDS,
+            )
+        resp.raise_for_status()
+    except Exception:
+        logger.warning("sendblue.sync_lead_contact failed phone=%s", phone, exc_info=True)
