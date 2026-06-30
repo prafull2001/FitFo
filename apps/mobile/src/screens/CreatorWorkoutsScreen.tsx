@@ -59,6 +59,11 @@ interface CreatorWorkoutsScreenProps {
   variant?: "discover" | "coaching";
   /** Keeps a path for clients who are already working with a coach. */
   onOpenConnection?: () => void;
+  /** When true, hide the join-code CTA and show a shortcut into the member hub. */
+  isCommunityMember?: boolean;
+  /** Primary community label for the member shortcut card. */
+  memberCommunityName?: string | null;
+  onOpenCommunity?: () => void;
   themeMode?: ThemeMode;
   userId?: string | null;
   userAvatarUrl?: string | null;
@@ -499,6 +504,9 @@ export function CreatorWorkoutsScreen({
   availableEquipment = null,
   variant = "discover",
   onOpenConnection,
+  isCommunityMember = false,
+  memberCommunityName = null,
+  onOpenCommunity,
 }: CreatorWorkoutsScreenProps) {
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
@@ -720,7 +728,36 @@ export function CreatorWorkoutsScreen({
           themeMode={themeMode}
         />
 
-        {onOpenConnection ? (
+        {isCommunityMember && onOpenCommunity ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open your coaching community"
+            onPress={onOpenCommunity}
+            style={({ pressed }) => [pressed ? styles.pressed : null]}
+          >
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["#FF853D", "#FF6F22", "#E05612"]
+                  : ["#6B76F6", "#4758F0", "#3A48D6"]
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.connectionCard}
+            >
+              <View style={styles.connectionIcon}>
+                <Ionicons color="#FFFFFF" name="people" size={20} />
+              </View>
+              <View style={styles.connectionCopy}>
+                <Text style={styles.connectionTitle}>
+                  {memberCommunityName?.trim() || "Your community"}
+                </Text>
+                <Text style={styles.connectionBody}>Open your community hub</Text>
+              </View>
+              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
+            </LinearGradient>
+          </Pressable>
+        ) : onOpenConnection ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Enter a coaching access code"

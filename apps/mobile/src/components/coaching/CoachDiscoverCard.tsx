@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, Image } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -8,6 +8,30 @@ import { type CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
 import { coachDiscoverMetaLine } from "../../lib/coachDiscoverUtils";
 import { getTheme, type ThemeMode } from "../../theme";
 import { coachingCardBorder } from "./coachingTabStyles";
+
+function DuoCoachAvatars({
+  urls,
+  styles,
+}: {
+  urls: string[];
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const shown = urls.filter(Boolean).slice(0, 2);
+  if (shown.length < 2) {
+    return null;
+  }
+  return (
+    <View style={styles.duoAvatarWrap}>
+      {shown.map((url, index) => (
+        <Image
+          key={`${url}-${index}`}
+          source={{ uri: url }}
+          style={[styles.duoAvatar, index > 0 ? styles.duoAvatarOverlap : null]}
+        />
+      ))}
+    </View>
+  );
+}
 
 export function CoachDiscoverCard({
   creator,
@@ -35,12 +59,16 @@ export function CoachDiscoverCard({
       ]}
     >
       <View style={styles.avatarWrap}>
-        <CreatorAvatar
-          creator={creator}
-          style={styles.avatar}
-          resizeMode="cover"
-          allowBundledFallback={false}
-        />
+        {creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
+          <DuoCoachAvatars urls={creator.duoAvatarUrls} styles={styles} />
+        ) : (
+          <CreatorAvatar
+            creator={creator}
+            style={styles.avatar}
+            resizeMode="cover"
+            allowBundledFallback={false}
+          />
+        )}
       </View>
 
       <View style={styles.copy}>
@@ -164,6 +192,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     avatar: {
       width: "100%",
       height: "100%",
+    },
+    duoAvatarWrap: {
+      width: "100%",
+      height: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    duoAvatar: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      borderWidth: 2,
+      borderColor: theme.colors.surface,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    duoAvatarOverlap: {
+      marginLeft: -14,
     },
     copy: {
       flex: 1,

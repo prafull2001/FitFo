@@ -1489,6 +1489,7 @@ export interface CoachingCoachApi {
   offer_includes?: string[];
   member_count?: number | null;
   community_name?: string | null;
+  duo_avatar_urls?: string[] | null;
 }
 
 export interface CoachingCoachesResponse {
@@ -1638,8 +1639,21 @@ export interface CoachingHubEntitlement {
   testimonial?: CoachingHubTestimonial;
 }
 
+export interface CoachingHubCommunity {
+  id: string;
+  name: string | null;
+  coachId: string | null;
+  coach?: {
+    id: string;
+    name: string | null;
+    handle: string | null;
+    avatarUrl: string | null;
+  } | null;
+}
+
 export interface CoachingHubResponse {
   activeEntitlements: CoachingHubEntitlement[];
+  communities?: CoachingHubCommunity[];
 }
 
 /** One payload for the mobile Coach Hub. Empty list when the user has no access. */

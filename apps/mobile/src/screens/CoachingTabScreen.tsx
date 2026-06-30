@@ -83,7 +83,8 @@ export function CoachingTabScreen({
   const [hubImmersive, setHubImmersive] = useState(false);
 
   const hubEntitlements = hub?.activeEntitlements ?? [];
-  const hasHub = hubEntitlements.length > 0;
+  const hasHub =
+    hubEntitlements.length > 0 || (hub?.communities?.length ?? 0) > 0;
   const planDelivery = me.plan_delivery ?? null;
   const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
 
@@ -278,19 +279,31 @@ export function CoachingTabScreen({
     );
   };
 
-  const renderDiscover = () => (
-    <CreatorWorkoutsScreen
-      onOpenCreator={onOpenCoachProfile}
-      onOpenWorkout={onOpenWorkout}
-      onStartSession={onStartSession}
-      themeMode={themeMode}
-      userId={userId}
-      userAvatarUrl={userAvatarUrl}
-      userDisplayName={userDisplayName}
-      availableEquipment={availableEquipment}
-      variant="coaching"
-    />
-  );
+  const renderDiscover = () => {
+    const memberCommunityName =
+      hub?.communities?.[0]?.name?.trim() ||
+      hubEntitlements[0]?.coach?.name?.trim() ||
+      me.coach?.brand_name?.trim() ||
+      me.coach?.name?.trim() ||
+      null;
+
+    return (
+      <CreatorWorkoutsScreen
+        onOpenCreator={onOpenCoachProfile}
+        onOpenWorkout={onOpenWorkout}
+        onStartSession={onStartSession}
+        themeMode={themeMode}
+        userId={userId}
+        userAvatarUrl={userAvatarUrl}
+        userDisplayName={userDisplayName}
+        availableEquipment={availableEquipment}
+        variant="coaching"
+        isCommunityMember={hasHub}
+        memberCommunityName={memberCommunityName}
+        onOpenCommunity={() => onSectionChange("hub")}
+      />
+    );
+  };
 
   return (
     <View style={styles.container}>

@@ -46,6 +46,63 @@ def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
     }
 
 
+def _member_communities(profile_id: str) -> List[Dict[str, Any]]:
+    """Active in-app communities this profile belongs to (launch + coach groups)."""
+    supa = get_coaching_supabase()
+    try:
+        members = (
+            supa.table("coaching_community_members")
+            .select("community_id")
+            .eq("profile_id", profile_id)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    community_ids = [
+        str(row["community_id"])
+        for row in members
+        if isinstance(row, dict) and row.get("community_id")
+    ]
+    if not community_ids:
+        return []
+    try:
+        rows = (
+            supa.table("coaching_communities")
+            .select("id, name, coach_id")
+            .in_("id", community_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        coach_id = row.get("coach_id")
+        coach = coaching_entitlements._coach_public(str(coach_id)) if coach_id else None
+        out.append(
+            {
+                "id": str(row["id"]),
+                "name": row.get("name"),
+                "coachId": str(coach_id) if coach_id else None,
+                "coach": (
+                    {
+                        "id": coach.get("id"),
+                        "name": coach.get("name"),
+                        "handle": coach.get("handle"),
+                        "avatarUrl": coach.get("photo_url"),
+                    }
+                    if coach
+                    else None
+                ),
+            }
+        )
+    return out
+
+
 def _clients_by_id(client_ids: List[str]) -> Dict[str, Dict[str, Any]]:
     ids = [cid for cid in client_ids if cid]
     if not ids:
@@ -111,4 +168,4 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
             }
         )
 
-    return {"activeEntitlements": out}
+    return {"activeEntitlements": out, "communities": _member_communities(profile_id)}

@@ -852,6 +852,44 @@ _PRIMARY_RESULT_LABELS = {
 }
 
 
+def _duo_peer_ids(duo: Optional[Mapping[str, Any]]) -> frozenset[str]:
+    if not isinstance(duo, dict):
+        return frozenset()
+    return frozenset(
+        str(c.get("coachId"))
+        for c in (duo.get("coaches") or [])
+        if isinstance(c, dict) and c.get("coachId")
+    )
+
+
+def _duo_avatar_urls(
+    own_duo: Optional[Mapping[str, Any]],
+    *,
+    coaches_by_id: Mapping[str, Mapping[str, Any]],
+    onboarding_by_coach: Mapping[str, Mapping[str, Any]],
+) -> Optional[list[str]]:
+    if not _is_enabled_duo(own_duo):
+        return None
+    urls: list[str] = []
+    for c in (own_duo.get("coaches") or []):
+        if not isinstance(c, dict):
+            continue
+        url = (c.get("photoUrl") or "").strip()
+        cid = c.get("coachId")
+        if not url and cid:
+            coach_row = coaches_by_id.get(str(cid))
+            if coach_row:
+                ob = onboarding_by_coach.get(str(cid), {})
+                prof = _build_public_profile(coach_row, ob)
+                url = (
+                    (prof.get("profile_photo_url") or coach_row.get("photo_url") or "")
+                    .strip()
+                )
+        if url:
+            urls.append(url)
+    return urls if len(urls) >= 2 else None
+
+
 def list_public_coaches() -> list[Dict[str, Any]]:
     """All active, publicly-listable coaches from the Coaching admin.
 
@@ -907,6 +945,8 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         onboarding_by_coach = {}
 
     out: list[Dict[str, Any]] = []
+    seen_duo_keys: set[frozenset[str]] = set()
+    coaches_by_id = {str(c["id"]): c for c in coaches if c.get("id")}
     for coach in coaches:
         onboarding = onboarding_by_coach.get(coach["id"], {})
         profile = _build_public_profile(coach, onboarding)
@@ -935,11 +975,17 @@ def list_public_coaches() -> list[Dict[str, Any]]:
         # Only count accepted members so a community with all-pending invites
         # still lists as the owner solo (mirrors the storefront behaviour).
         own_duo = _visible_duo(coach.get("storefront_duo"), coach.get("id"))
-        partner_membership = (
-            None
-            if _is_enabled_duo(own_duo)
-            else community_membership_for(coach["id"])
-        )
+        if _is_enabled_duo(own_duo):
+            peer_ids = _duo_peer_ids(own_duo)
+            if len(peer_ids) >= 2:
+                if peer_ids in seen_duo_keys:
+                    continue
+                seen_duo_keys.add(peer_ids)
+            partner_membership = None
+        else:
+            partner_membership = community_membership_for(coach["id"])
+            if partner_membership:
+                continue
         community_name = community_display_name(
             profile=profile,
             coach=coach,
@@ -967,6 +1013,11 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "pricing_model": pricing_model,
                 "offer_includes": offer_includes,
                 "member_count": public_member_count(coach["id"]),
+                "duo_avatar_urls": _duo_avatar_urls(
+                    own_duo,
+                    coaches_by_id=coaches_by_id,
+                    onboarding_by_coach=onboarding_by_coach,
+                ),
             }
         )
     return out

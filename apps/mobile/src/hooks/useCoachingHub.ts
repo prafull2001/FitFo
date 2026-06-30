@@ -7,6 +7,7 @@ interface UseCoachingHubResult {
   loading: boolean;
   error: string | null;
   refetch: () => void;
+  refetchAsync: () => Promise<void>;
 }
 
 /**
@@ -25,6 +26,22 @@ export function useCoachingHub(accessToken: string | null): UseCoachingHubResult
   }, [hub]);
 
   const refetch = useCallback(() => setNonce((n) => n + 1), []);
+
+  const refetchAsync = useCallback(async () => {
+    if (!accessToken) {
+      setHub({ activeEntitlements: [], communities: [] });
+      return;
+    }
+    setError(null);
+    try {
+      const data = await getCoachingHub(accessToken);
+      setHub(data);
+    } catch (e: unknown) {
+      setError(e instanceof Error && e.message ? e.message : "Couldn't load your coaching.");
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -81,5 +98,5 @@ export function useCoachingHub(accessToken: string | null): UseCoachingHubResult
     };
   }, [accessToken]);
 
-  return { hub, loading, error, refetch };
+  return { hub, loading, error, refetch, refetchAsync };
 }

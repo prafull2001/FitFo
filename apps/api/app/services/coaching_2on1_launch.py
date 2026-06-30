@@ -574,12 +574,81 @@ def ensure_launch_community() -> Optional[Dict[str, Any]]:
         return None
 
 
+def _ensure_launch_client(
+    *,
+    profile_id: str,
+    coach_id: Optional[str],
+    lead: Mapping[str, Any],
+    email: Optional[str] = None,
+    name: Optional[str] = None,
+) -> Optional[str]:
+    """Ensure a coaching_clients row exists for a launch redeemer."""
+    if not coach_id:
+        return None
+    from app.services.coaching_client import get_client_by_profile
+
+    coach_id_str = str(coach_id)
+    existing = get_client_by_profile(profile_id, coach_id=coach_id_str)
+    if existing:
+        return str(existing["id"])
+
+    resolved_email = (email or "").strip().lower()
+    if not resolved_email:
+        resolved_email = (lead.get("email") or "").strip().lower()
+    if not resolved_email:
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            prof = get_profile_by_id(profile_id)
+            resolved_email = str((prof or {}).get("email") or "").strip().lower()
+        except Exception:
+            resolved_email = ""
+    if not resolved_email:
+        resolved_email = f"{profile_id}@app.fitfo"
+
+    display_name = (
+        (name or "").strip()
+        or (lead.get("name") or "").strip()
+        or "FitFo member"
+    )
+    supa = get_coaching_supabase()
+    try:
+        created = (
+            supa.table("coaching_clients")
+            .insert(
+                {
+                    "coach_id": coach_id_str,
+                    "profile_id": profile_id,
+                    "email": resolved_email,
+                    "name": display_name,
+                    "status": "active",
+                    "linked_at": _now(),
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            return str(created[0]["id"])
+    except Exception:
+        _LOG.warning(
+            "launch: client create failed profile=%s coach=%s",
+            profile_id,
+            coach_id_str,
+            exc_info=True,
+        )
+    existing = get_client_by_profile(profile_id, coach_id=coach_id_str)
+    return str(existing["id"]) if existing else None
+
+
 def _ensure_launch_entitlement(
     *,
     profile_id: str,
     coach_id: Optional[str],
     lead: Mapping[str, Any],
     email: Optional[str] = None,
+    client_id: Optional[str] = None,
 ) -> None:
     """Grant the launch member a Pro-bearing coaching entitlement.
 
@@ -656,6 +725,8 @@ def _ensure_launch_entitlement(
             "revoked_at": None,
             "updated_at": now,
         }
+        if client_id:
+            patch["client_id"] = client_id
         if subscription_id:
             patch["stripe_subscription_id"] = subscription_id
 
@@ -764,6 +835,14 @@ def redeem_code(
     community_id = community["community_id"]
     owner_coach_id = community.get("owner_coach_id")
 
+    client_id = _ensure_launch_client(
+        profile_id=profile_id,
+        coach_id=owner_coach_id,
+        lead=lead,
+        email=email,
+        name=name,
+    )
+
     # Pro lives on the coaching entitlement, so grant that first — it's the whole
     # point of redeeming. Community membership is the social layer on top.
     _ensure_launch_entitlement(
@@ -771,6 +850,7 @@ def redeem_code(
         coach_id=owner_coach_id,
         lead=lead,
         email=email,
+        client_id=client_id,
     )
 
     # Dedup membership by profile_id (members table has no unique on profile_id).

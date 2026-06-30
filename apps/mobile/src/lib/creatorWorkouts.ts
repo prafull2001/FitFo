@@ -44,6 +44,8 @@ export interface CreatorWorkoutCatalog {
   memberCount?: number | null;
   /** Public community / brand label for discover cards. */
   communityName?: string | null;
+  /** Side-by-side headshots for duo communities (e.g. Jacob & Nuno). */
+  duoAvatarUrls?: string[] | null;
   /** Admin creators library — featured coaches surface first in discover. */
   featured?: boolean;
   /** Admin creators library — lower values rank higher within featured tier. */
@@ -866,6 +868,7 @@ export function buildCatalogFromCoachingCoaches(
         coach.name?.trim() ||
         handle ||
         "Community",
+      duoAvatarUrls: coach.duo_avatar_urls ?? null,
       workouts: [],
     } satisfies CreatorWorkoutCatalog;
   });

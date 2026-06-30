@@ -1043,8 +1043,10 @@ export default function App() {
   const [coachingMeHydrated, setCoachingMeHydrated] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
   const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
-  const { hub: coachingHubPayload } = useCoachingHub(accessToken);
+  const { hub: coachingHubPayload, refetchAsync: refetchCoachingHubAsync } =
+    useCoachingHub(accessToken);
   const hasCoachingHub = (coachingHubPayload?.activeEntitlements?.length ?? 0) > 0;
+  const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
 
   const isCreatorCommunityMember = useCallback(
     (creator: CreatorWorkoutCatalog) => {
@@ -2478,12 +2480,15 @@ export default function App() {
           source: "onboarding",
           coach_name: coachName,
         });
-        void loadCoachingMe(accessToken);
+        await loadCoachingMe(accessToken);
+        await refetchCoachingHubAsync();
         await refreshProfileAfterClaim();
         if (currentUser?.id) {
           void clearCommunityJoinPending(currentUser.id);
         }
         setPendingCommunityJoin(false);
+        setIsCoachingConnectionVisible(false);
+        setIsCoachingDiscoveryVisible(false);
         setCoachingSection("hub");
         setActiveTab("coaching");
         setCoachProUnlock({ coachName });
@@ -2504,6 +2509,7 @@ export default function App() {
       isClaimingCommunity,
       loadCoachingMe,
       refreshProfileAfterClaim,
+      refetchCoachingHubAsync,
     ],
   );
 
@@ -6617,7 +6623,8 @@ export default function App() {
         );
       }
 
-      const isCoachingMember = Boolean(coachingMe?.linked) || hasCoachingHub;
+      const isCoachingMember =
+        Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
       const hubEntitlement = coachingHubPayload?.activeEntitlements?.[0];
       const coachingTabMe: CoachingClientMe = coachingMe?.linked
         ? coachingMe
