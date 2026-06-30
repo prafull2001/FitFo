@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from app.services.coaching_cohort import (
     _is_jacob_nuno_coach,
+    _launch_stats_for_leads,
     _merge_jacob_nuno_2on1_leads,
 )
 
@@ -86,6 +87,20 @@ class TestMergeJacobNunoLeads(unittest.TestCase):
                 )
         mock_list.assert_not_called()
         self.assertEqual(merged, [])
+
+
+class TestLaunchStats(unittest.TestCase):
+    def test_counts_joined_separately_from_signups(self) -> None:
+        stats = _launch_stats_for_leads(
+            [
+                {"kind": "2on1_presale", "code_redeemed_at": "2026-01-01"},
+                {"kind": "2on1_presale", "texted_in_at": "2026-01-02"},
+                {"kind": "presale"},
+            ]
+        )
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["joined"], 1)
+        self.assertEqual(stats["in_conversation"], 1)
 
 
 if __name__ == "__main__":

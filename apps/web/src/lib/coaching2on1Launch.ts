@@ -19,6 +19,7 @@ export interface LaunchLeadFields {
 export interface LaunchOverviewStats {
   total: number;
   paid: number;
+  joined: number;
   needs_help: number;
   need_first_text: number;
   in_conversation: number;

@@ -267,6 +267,9 @@ export function CoachOverviewPanel({
   const filteredLeads = useMemo(() => {
     const q = search.trim();
     const rows = presaleLeads.filter((l) => {
+      if (l.kind === "2on1_presale" && l.code_redeemed_at) {
+        return false;
+      }
       if (l.kind === "2on1_presale") {
         return matchesLaunchLeadSearch(l, q);
       }
@@ -292,6 +295,15 @@ export function CoachOverviewPanel({
       return `${clientLabel(client)} ${client.email ?? ""}`.toLowerCase().includes(q);
     });
   }, [enriched, search]);
+
+  const signupLeadCount = useMemo(
+    () =>
+      presaleLeads.filter(
+        (l) => l.kind === "2on1_presale" && !l.code_redeemed_at,
+      ).length,
+    [presaleLeads],
+  );
+  const joinedClientCount = launch?.joined ?? clients.length;
 
   const visibleLeads = filteredLeads;
   const visibleClients = filteredRows;
@@ -347,13 +359,19 @@ export function CoachOverviewPanel({
             <StatCard
               label="Signups"
               value={String(launch.total)}
-              sub="Jacob & Nuno presale list"
+              sub="Presale list · not in the app yet"
               footer={<Sparkline tone="primary" />}
+            />
+            <StatCard
+              label="Joined"
+              value={String(launch.joined ?? joinedClientCount)}
+              sub="Redeemed a JN- code in Fitfo"
+              footer={<Sparkline tone="emerald" />}
             />
             <StatCard
               label="In conversation"
               value={String(launch.in_conversation)}
-              sub="Texted in, not paid yet"
+              sub="Texted in, not joined yet"
               footer={<Sparkline tone="emerald" />}
             />
             <StatCard
@@ -465,7 +483,7 @@ export function CoachOverviewPanel({
           <table className="w-full min-w-[880px] text-left text-sm">
             <thead className="sticky top-0 z-10 bg-surface">
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                <th className="bg-surface px-5 py-5">Client</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Lead" : "Client"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Pipeline" : "Program"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Last message" : "Adherence"}</th>
                 <th className="bg-surface px-5 py-5">{launchMode ? "Signed up" : "Streak"}</th>
@@ -485,7 +503,9 @@ export function CoachOverviewPanel({
                   >
                     {activeCount === 0 && leadCount === 0
                       ? launchMode
-                        ? "No launch signups yet."
+                        ? signupLeadCount === 0 && joinedClientCount === 0
+                          ? "No signups yet."
+                          : "No matches for your search."
                         : "No active clients or leads yet."
                       : "No matches for your search."}
                   </td>
@@ -575,12 +595,19 @@ export function CoachOverviewPanel({
                         {formatCheckInTime(client.last_activity_at)}
                       </td>
                       <td className="px-5 py-5">
-                        <span
-                          className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
-                          {meta.label}
-                        </span>
+                        {launchMode ? (
+                          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                            Joined
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+                            {meta.label}
+                          </span>
+                        )}
                       </td>
                       {launchMode ? <td className="px-5 py-5" /> : null}
                     </tr>

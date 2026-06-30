@@ -520,6 +520,71 @@ def _get_or_create_coach(handle: str, name: str, email: str) -> Optional[str]:
         return None
 
 
+def launch_coach_ids() -> list[str]:
+    """Coach row ids for Jacob & Nuno (storefront handles included)."""
+    ids: list[str] = []
+    for spec in LAUNCH_COACHES:
+        cid = _find_coach_id(handle=spec["handle"], email=spec["email"])
+        if cid:
+            ids.append(str(cid))
+    return list(dict.fromkeys(ids))
+
+
+def sync_launch_client_for_all_coaches(
+    *,
+    profile_id: str,
+    lead: Mapping[str, Any],
+    email: Optional[str] = None,
+    name: Optional[str] = None,
+) -> Optional[str]:
+    """Link a redeemer to every launch coach roster. Returns the owner coach client id."""
+    community = ensure_launch_community()
+    owner_coach_id = str(community.get("owner_coach_id") or "") if community else ""
+    primary_client_id: Optional[str] = None
+    for coach_id in launch_coach_ids():
+        client_id = _ensure_launch_client(
+            profile_id=profile_id,
+            coach_id=coach_id,
+            lead=lead,
+            email=email,
+            name=name,
+        )
+        if coach_id == owner_coach_id and client_id:
+            primary_client_id = client_id
+    return primary_client_id
+
+
+def backfill_shared_launch_clients() -> None:
+    """Best-effort: every JN- redeemer appears on both coaches' rosters."""
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table(_TABLE)
+            .select("id, name, email, redeemed_profile_id, code_redeemed_at")
+            .not_.is_("code_redeemed_at", "null")
+            .not_.is_("redeemed_profile_id", "null")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _LOG.warning("launch: backfill shared clients query failed", exc_info=True)
+        return
+    for lead in rows:
+        profile_id = str(lead.get("redeemed_profile_id") or "").strip()
+        if not profile_id:
+            continue
+        try:
+            sync_launch_client_for_all_coaches(profile_id=profile_id, lead=lead)
+        except Exception:
+            _LOG.warning(
+                "launch: backfill client failed lead=%s profile=%s",
+                lead.get("id"),
+                profile_id,
+                exc_info=True,
+            )
+
+
 def ensure_launch_community() -> Optional[Dict[str, Any]]:
     """Idempotently create the Jacob & Nuno coaches + shared community.
 
@@ -861,9 +926,8 @@ def redeem_code(
     community_id = community["community_id"]
     owner_coach_id = community.get("owner_coach_id")
 
-    client_id = _ensure_launch_client(
+    client_id = sync_launch_client_for_all_coaches(
         profile_id=profile_id,
-        coach_id=owner_coach_id,
         lead=lead,
         email=email,
         name=name,

@@ -1300,11 +1300,13 @@ export interface CohortLead {
   android_clicked_at?: string | null;
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
+  redeemed_profile_id?: string | null;
 }
 
 export interface LaunchOverviewStats {
   total: number;
   paid: number;
+  joined: number;
   needs_help: number;
   need_first_text: number;
   in_conversation: number;

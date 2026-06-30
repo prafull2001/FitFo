@@ -204,14 +204,23 @@ export function CoachDashboard() {
 
   const filteredLeads = useMemo(() => {
     const list = overview?.leads ?? [];
-    if (!search.trim()) return list;
+    if (!search.trim()) {
+      return list.filter(
+        (l) => !(l.kind === "2on1_presale" && l.code_redeemed_at),
+      );
+    }
     const q = search.trim().toLowerCase();
-    return list.filter((l) =>
-      `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q),
-    );
+    return list.filter((l) => {
+      if (l.kind === "2on1_presale" && l.code_redeemed_at) return false;
+      return `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q);
+    });
   }, [overview?.leads, search]);
 
-  const rosterCount = (overview?.clients.length ?? 0) + (overview?.leads.length ?? 0);
+  const launchMode = Boolean(overview?.stats?.launch);
+  const clientCount = overview?.clients.length ?? 0;
+  const rosterCount = launchMode
+    ? clientCount
+    : clientCount + (overview?.leads.length ?? 0);
 
   const linkedProfileIds = useMemo(() => {
     const ids = new Set<string>();
