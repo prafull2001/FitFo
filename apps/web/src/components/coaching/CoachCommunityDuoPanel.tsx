@@ -9,8 +9,10 @@ import {
   fetchMyCommunityInvites,
   fetchMyStorefrontDuo,
   fetchPublicCoaches,
+  leaveCommunityMembership,
   saveMyStorefrontDuo,
   type CommunityInvite,
+  type CommunityMembership,
   type DuoCoachConfig,
   type PublicCoachListItem,
   type StorefrontDuoConfig,
@@ -50,9 +52,12 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [partnerOfName, setPartnerOfName] = useState<string | null>(null);
+  const [partnerOf, setPartnerOf] = useState<CommunityMembership | null>(null);
   const [invites, setInvites] = useState<CommunityInvite[]>([]);
   const [inviteBusy, setInviteBusy] = useState<string | null>(null);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+  /** After leaving a partner community, open the builder for their own page. */
+  const [startOwnPageAfterLeave, setStartOwnPageAfterLeave] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,26 +70,62 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       ]);
       setRoster(coaches.filter((c) => c.id !== coach.id));
       setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
-      if (mine.partnerOf) {
-        setPartnerOfName(
-          mine.partnerOf.owner_name || mine.partnerOf.owner_handle || "another coach",
-        );
-      } else {
-        setPartnerOfName(null);
-      }
+      setPartnerOf(mine.partnerOf ?? null);
       const duo = mine.duo;
       if (duo) {
+        setStartOwnPageAfterLeave(false);
         setEnabled(duo.enabled !== false);
         setLayout(duo.layout === "lead" ? "lead" : "equal");
         setTagline(duo.tagline ?? "");
         setPartners((duo.coaches ?? []).filter((c) => c.coachId !== coach.id));
+      } else if (startOwnPageAfterLeave) {
+        setEnabled(true);
+        setPartners([]);
+        setTagline("");
+      } else {
+        setEnabled(false);
+        setPartners([]);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load coaches.");
     } finally {
       setLoading(false);
     }
-  }, [coach.id]);
+  }, [coach.id, startOwnPageAfterLeave]);
+
+  const leavePartnerCommunity = useCallback(
+    async (opts?: { startOwnPage?: boolean }) => {
+      const ownerId = partnerOf?.owner_id;
+      if (!ownerId || membershipBusy) return;
+      const ownerLabel =
+        partnerOf?.owner_name || partnerOf?.owner_handle || "this coach";
+      const message = opts?.startOwnPage
+        ? `Leave ${ownerLabel}'s community and set up your own community page?`
+        : `Leave ${ownerLabel}'s community? You'll be removed from the shared page.`;
+      if (!window.confirm(message)) return;
+
+      setMembershipBusy(true);
+      setError(null);
+      try {
+        await leaveCommunityMembership(ownerId);
+        if (opts?.startOwnPage) {
+          setStartOwnPageAfterLeave(true);
+          setEnabled(true);
+          setPartners([]);
+          setTagline("");
+          setLayout("equal");
+        } else {
+          setStartOwnPageAfterLeave(false);
+        }
+        await load();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not leave community.");
+      } finally {
+        setMembershipBusy(false);
+      }
+    },
+    [load, membershipBusy, partnerOf],
+  );
 
   const respondToInvite = useCallback(
     async (ownerId: string, accept: boolean) => {
@@ -195,7 +236,9 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       : `${previewNames.slice(0, -1).join(", ")} & ${previewNames[previewNames.length - 1]}`;
 
   const hasPendingInvites = invites.length > 0;
-  const showPartnerOf = Boolean(partnerOfName) && !hasPendingInvites;
+  const partnerOfName =
+    partnerOf?.owner_name || partnerOf?.owner_handle || null;
+  const showPartnerOf = Boolean(partnerOf) && !hasPendingInvites && !startOwnPageAfterLeave;
 
   const invitesBlock =
     invites.length > 0 ? (
@@ -247,20 +290,69 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
       </section>
     ) : null;
 
-  // Pending invite → Accept/Decline. Accepted co-coach → read-only card.
+  // Pending invite → Accept/Decline. Accepted co-coach → read-only card with leave/switch.
   if (showPartnerOf) {
+    const ownerHandle = (partnerOf?.owner_handle || "").replace(/^@/, "");
     return (
       <div className="space-y-4">
         {invitesBlock}
         <section className="rounded-2xl border border-border-soft bg-surface p-6">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
-            <Users size={17} className="text-primary" />
-            Community / 2-on-1 page
-          </h2>
-          <p className="mt-1 text-sm text-text-muted">
-            You&apos;re a co-coach in <strong>{partnerOfName}</strong>&apos;s community.
-            They manage the shared page and you both see the same members and leads.
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-text-primary">
+                <Users size={17} className="text-primary" />
+                Community / 2-on-1 page
+              </h2>
+              <p className="mt-1 text-sm text-text-muted">
+                You&apos;re a co-coach in{" "}
+                <strong>{partnerOfName}</strong>&apos;s community. They manage
+                the shared page and you both see the same members and leads.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void leavePartnerCommunity({ startOwnPage: true })}
+              disabled={membershipBusy}
+              aria-pressed={false}
+              aria-label="Switch to my own community page"
+              title="Switch to my own community page"
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border-soft bg-surface-muted transition hover:border-border disabled:opacity-50"
+            >
+              <span className="absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow transition-all" />
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {ownerHandle ? (
+              <a
+                href={`/${ownerHandle}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-lg border border-border-soft px-3.5 py-1.5 text-sm font-medium text-text-secondary transition hover:bg-white/4"
+              >
+                View shared page
+              </a>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void leavePartnerCommunity({ startOwnPage: true })}
+              disabled={membershipBusy}
+              className="inline-flex items-center rounded-lg border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-sm font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
+            >
+              {membershipBusy ? "Switching…" : "Switch to my page"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void leavePartnerCommunity()}
+              disabled={membershipBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3.5 py-1.5 text-sm font-medium text-text-secondary transition hover:bg-white/4 disabled:opacity-50"
+            >
+              <X size={14} />
+              {membershipBusy ? "Leaving…" : "Leave community"}
+            </button>
+          </div>
+
+          {error ? <p className="mt-3 text-sm text-red-300">{error}</p> : null}
         </section>
       </div>
     );
@@ -293,6 +385,7 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
         <button
           type="button"
           onClick={() => {
+            setStartOwnPageAfterLeave(false);
             setEnabled((v) => !v);
             setSaved(false);
           }}

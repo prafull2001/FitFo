@@ -925,21 +925,33 @@ def _respond_to_duo_invite(
             status_code=400, detail=f"Could not update invite: {exc}"
         ) from exc
 
-    # On accept, fold the coach into the shared in-app community so both sides
-    # see the same members. Best-effort.
-    if accept and (duo.get("layout") or "equal") == "equal":
+    # Equal-layout communities share one in-app community. Sync membership on
+    # accept/leave/decline — best-effort, never block the invite response.
+    if (duo.get("layout") or "equal") == "equal":
         try:
             from app.services import coaching_community
 
-            coaching_community.ensure_shared_duo_community(
-                owner_id,
-                [coach_id],
-                name=duo.get("name") or None,
-                owner_name=owner.get("brand_name") or owner.get("name"),
-            )
+            if accept:
+                coaching_community.ensure_shared_duo_community(
+                    owner_id,
+                    [coach_id],
+                    name=duo.get("name") or None,
+                    owner_name=owner.get("brand_name") or owner.get("name"),
+                )
+            else:
+                community = coaching_community.ensure_default_community(
+                    owner_id,
+                    coach_name=owner.get("brand_name") or owner.get("name"),
+                    access_source="duo",
+                )
+                if community:
+                    coaching_community.deactivate_coach_member(
+                        str(community["id"]), coach_id
+                    )
         except Exception:  # noqa: BLE001
             _LOG.exception(
-                "shared duo community join failed owner=%s coach=%s",
+                "shared duo community %s failed owner=%s coach=%s",
+                "join" if accept else "leave",
                 owner_id,
                 coach_id,
             )
@@ -965,6 +977,19 @@ def decline_duo_invite(
     owner_id: str, coach: Dict[str, Any] = Depends(require_coach)
 ) -> Dict[str, Any]:
     """Decline a community invite — the coach stays off the shared page."""
+    try:
+        return _respond_to_duo_invite(owner_id, coach["id"], accept=False)
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/me/duo/memberships/{owner_id}/leave")
+def leave_duo_membership(
+    owner_id: str, coach: Dict[str, Any] = Depends(require_coach)
+) -> Dict[str, Any]:
+    """Leave a community the coach already joined as a co-coach."""
     try:
         return _respond_to_duo_invite(owner_id, coach["id"], accept=False)
     except HTTPException:

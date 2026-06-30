@@ -392,6 +392,14 @@ export async function declineCommunityInvite(ownerId: string): Promise<void> {
   });
 }
 
+/** Leave a community after accepting — removes the coach from the shared page. */
+export async function leaveCommunityMembership(ownerId: string): Promise<void> {
+  await request(`/me/duo/memberships/${encodeURIComponent(ownerId)}/leave`, {
+    method: "POST",
+    auth: "coach",
+  });
+}
+
 /** Capture a pre-launch interest signup (phone, no payment). */
 export async function joinPresale(input: {
   handle: string;
