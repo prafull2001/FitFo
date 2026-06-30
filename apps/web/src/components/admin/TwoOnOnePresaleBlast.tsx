@@ -888,6 +888,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             compactHeader={isCoach}
             collapsible={false}
             minimalCards={!isCoach}
+            isCoach={isCoach}
           />
         </div>
       ) : (
@@ -899,6 +900,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           compactHeader={isCoach}
           collapsible={false}
           minimalCards={!isCoach}
+          isCoach={isCoach}
         />
       )}
 
@@ -930,6 +932,7 @@ function PresaleLeadsTable({
   compactHeader = false,
   collapsible = false,
   minimalCards = false,
+  isCoach = false,
 }: {
   leads: PresaleLead[];
   scoped: boolean;
@@ -938,6 +941,7 @@ function PresaleLeadsTable({
   compactHeader?: boolean;
   collapsible?: boolean;
   minimalCards?: boolean;
+  isCoach?: boolean;
 }) {
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [search, setSearch] = useState("");
