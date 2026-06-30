@@ -99,7 +99,7 @@ def notify_coach_new_client(
         return
     name = (client_name or "").strip() or (client_email or "").strip() or "A new client"
     title = "New client joined"
-    body = f"{name} just joined your coaching."
+    body = f"{name} just joined — welcome DM sent automatically. Check intake when you're ready."
     create_notification(
         coach_id=coach_id,
         client_id=client_id,
@@ -206,7 +206,7 @@ def list_coach_notifications(coach_id: str, *, limit: int = 20) -> Dict[str, Any
         rows = (
             get_coaching_supabase()
             .table("coaching_notifications")
-            .select("id, kind, title, body, link_path, read_at, created_at")
+            .select("id, kind, title, body, link_path, client_id, read_at, created_at")
             .eq("coach_id", coach_id)
             .order("created_at", desc=True)
             .limit(max(1, min(limit, 50)))

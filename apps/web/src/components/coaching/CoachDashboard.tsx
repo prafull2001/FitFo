@@ -31,6 +31,8 @@ import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePr
 import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
+import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
+import { ClientIntakePanel } from "./ClientIntakePanel";
 
 import {
   CoachingApiError,
@@ -41,6 +43,7 @@ import {
   fetchCoachLiveChat,
   fetchCoachLiveSessions,
   fetchCohort,
+  sendAutoWelcome,
   fetchCurrentCoachLive,
   getCoachToken,
   deleteCoachLiveChat,
@@ -71,6 +74,7 @@ import {
   type CohortOverview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
+import { isClientNeedingWelcome } from "@/lib/coachPersonalWelcome";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
@@ -130,6 +134,7 @@ export function CoachDashboard() {
     setLoading(true);
     setError(null);
     try {
+      await sendAutoWelcome().catch(() => undefined);
       const data = await fetchCohort();
       setOverview(data);
       setAuthed(true);
@@ -403,6 +408,11 @@ export function CoachDashboard() {
                 setSelected(null);
                 setView("clients");
               }}
+              onOpenMessage={(clientId) => {
+                setMessageClientId(clientId);
+                setSelected(null);
+                setView("messages");
+              }}
             />
             <button
               type="button"
@@ -499,14 +509,18 @@ export function CoachDashboard() {
             ) : error ? (
               <p className="text-red-400">{error}</p>
             ) : !overview ? null : view === "overview" ? (
-              <CoachOverviewPanel
-                overview={overview}
-                stats={stats}
-                onPick={setSelected}
-                onViewAllClients={() => setView("clients")}
-              />
+              <div className="space-y-4">
+                <PersonalWelcomeCard clients={overview.clients} />
+                <CoachOverviewPanel
+                  overview={overview}
+                  stats={stats}
+                  onPick={setSelected}
+                  onViewAllClients={() => setView("clients")}
+                />
+              </div>
             ) : view === "clients" ? (
               <div className="space-y-4">
+                <PersonalWelcomeCard clients={overview.clients} />
                 <div className="flex justify-end sm:hidden">
                   <button
                     type="button"
@@ -575,6 +589,7 @@ export function CoachDashboard() {
           onAdded={() => void load()}
         />
       ) : null}
+
     </div>
   );
 }
@@ -596,10 +611,12 @@ function NotificationsBell({
   items,
   unread,
   onViewClients,
+  onOpenMessage,
 }: {
   items: CoachNotification[];
   unread: number;
   onViewClients: () => void;
+  onOpenMessage?: (clientId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [localUnread, setLocalUnread] = useState(unread);
@@ -659,7 +676,11 @@ function NotificationsBell({
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    if (n.kind === "new_client") onViewClients();
+                    if (n.kind === "new_client" && n.client_id && onOpenMessage) {
+                      onOpenMessage(n.client_id);
+                    } else if (n.kind === "new_client") {
+                      onViewClients();
+                    }
                   }}
                   className="flex w-full items-start gap-3 border-b border-border-soft/60 px-4 py-3 text-left transition last:border-0 hover:bg-surface-muted"
                 >
@@ -740,6 +761,7 @@ function ClientsTable({
             })}
             {clients.map((c) => {
               const unread = c.unread_message_count ?? 0;
+              const needsWelcome = isClientNeedingWelcome(c);
               return (
                 <tr
                   key={c.id}
@@ -780,6 +802,8 @@ function ClientsTable({
                           Reply
                         </button>
                       </div>
+                    ) : needsWelcome ? (
+                      <span className="text-xs font-medium text-text-muted">Queued</span>
                     ) : (
                       <span className="text-text-muted">—</span>
                     )}
@@ -801,9 +825,10 @@ function ClientsTable({
   );
 }
 
-type ProfileTab = "about" | "program" | "logs" | "checkins";
+type ProfileTab = "intake" | "about" | "program" | "logs" | "checkins";
 
 const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
+  { key: "intake", label: "Intake" },
   { key: "about", label: "About" },
   { key: "program", label: "Program" },
   { key: "logs", label: "Logs" },
@@ -856,7 +881,7 @@ function ClientProfileScreen({
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ProfileTab>("about");
+  const [tab, setTab] = useState<ProfileTab>("intake");
 
   useEffect(() => {
     let cancelled = false;
@@ -939,7 +964,15 @@ function ClientProfileScreen({
         ) : error ? (
           <p className="text-red-400">{error}</p>
         ) : data ? (
-          tab === "about" ? (
+          tab === "intake" ? (
+            <ClientIntakePanel
+              intake={data.intake ?? null}
+              mobile={data.mobile ?? null}
+              weight={data.weight}
+              weeklyCheckIns={data.weekly_check_ins}
+              progressPhotos={data.progress_photos}
+            />
+          ) : tab === "about" ? (
             <AboutTab data={data} />
           ) : tab === "program" ? (
             <ProgramTab data={data} onBuildProgram={onBuildProgram} />

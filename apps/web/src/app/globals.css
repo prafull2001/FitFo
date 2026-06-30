@@ -1073,3 +1073,10 @@ body {
     animation: none;
   }
 }
+
+/* Whop chat empty state — hidden; FitFo renders Satoshi copy in FitfoChatEmptyState. */
+.fitfo-whop-chat-host [data-empty-state="true"],
+.fitfo-whop-chat-host [class*="EmptyState"] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

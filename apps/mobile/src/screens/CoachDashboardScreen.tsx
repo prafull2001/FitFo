@@ -9,14 +9,30 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import {
+  buildPersonalWelcomeMessage,
+  isClientNeedingWelcome,
+  PERSONAL_WELCOME_HEADLINE,
+  PERSONAL_WELCOME_NOTE,
+} from "../lib/coachWelcome";
+import {
+  buildReengagementMessage,
+  getInactiveClients,
+  inactivityReasonLabel,
+  INACTIVE_HEADLINE,
+  INACTIVE_NOTE,
+  type InactiveClientSnapshot,
+} from "../lib/coachClientActivity";
 import { getTheme, type ThemeMode } from "../theme";
 import {
   CoachApiError,
   getCohort,
+  sendAutoWelcome,
   type CohortClient,
   type CohortLead,
   type CohortOverview,
@@ -28,6 +44,7 @@ interface CoachDashboardScreenProps {
   session: CoachSession;
   onSignOut: () => void;
   onOpenClient?: (client: CohortClient) => void;
+  onReengageClient?: (client: CohortClient, message: string) => void;
   themeMode?: ThemeMode;
 }
 
@@ -39,8 +56,8 @@ function leadSubtitle(lead: CohortLead): string {
   if (lead.launch_paid_at) return "Paid";
   if (lead.pipeline_status === "needs_help") return "Needs help";
   if (lead.kind === "2on1_presale") {
-    if (!lead.texted_in_at) return "Needs first text";
     if (lead.texted_in_at) return "In conversation";
+    return "Presale signup";
   }
   if (lead.status === "presale") return "Presale signup";
   return lead.phone?.trim() || lead.email?.trim() || "Signup";
@@ -53,6 +70,7 @@ export function CoachDashboardScreen({
   session,
   onSignOut,
   onOpenClient,
+  onReengageClient,
   themeMode = "dark",
 }: CoachDashboardScreenProps) {
   const theme = getTheme(themeMode);
@@ -71,6 +89,7 @@ export function CoachDashboardScreen({
       else setLoading(true);
       setError(null);
       try {
+        await sendAutoWelcome(session.token).catch(() => undefined);
         const data = await getCohort(session.token);
         setOverview(data);
       } catch (err) {
@@ -100,6 +119,31 @@ export function CoachDashboardScreen({
     () => launch?.total ?? overview?.stats?.leads?.total ?? leads.length,
     [launch?.total, overview?.stats?.leads?.total, leads.length],
   );
+
+  const needingWelcome = useMemo(
+    () => clients.filter(isClientNeedingWelcome),
+    [clients],
+  );
+
+  const displayNewClients = useMemo(
+    () =>
+      clients.filter((c) => {
+        if (!c.created_at) return false;
+        const created = new Date(c.created_at).getTime();
+        return Number.isFinite(created) && Date.now() - created < 14 * 86400000;
+      }),
+    [clients],
+  );
+
+  const inactiveClients = useMemo(() => getInactiveClients(clients), [clients]);
+
+  const inactiveByClientId = useMemo(() => {
+    const map = new Map<string, InactiveClientSnapshot>();
+    for (const row of inactiveClients) map.set(row.client.id, row);
+    return map;
+  }, [inactiveClients]);
+
+  const exampleWelcome = buildPersonalWelcomeMessage("bro");
 
   return (
     <View style={[styles.container, { paddingTop: 8 }]}>
@@ -134,6 +178,12 @@ export function CoachDashboardScreen({
             theme={theme}
           />
           <StatCard label="Clients" value={overview.stats.active_clients} theme={theme} />
+          <StatCard
+            label="At risk"
+            value={inactiveClients.length}
+            theme={theme}
+            warn={inactiveClients.length > 0}
+          />
         </View>
       ) : null}
 
@@ -161,6 +211,50 @@ export function CoachDashboardScreen({
           </View>
         ) : (
           <>
+            {displayNewClients.length > 0 ? (
+              <View style={styles.welcomeCard}>
+                <Text translate={false} style={styles.welcomeHeadline}>
+                  {PERSONAL_WELCOME_HEADLINE.toUpperCase()}
+                </Text>
+                <Text style={styles.welcomeNote}>{PERSONAL_WELCOME_NOTE}</Text>
+                <Text style={styles.welcomeExample}>&ldquo;{exampleWelcome}&rdquo;</Text>
+                <Text translate={false} style={styles.welcomeSub}>
+                  {needingWelcome.length > 0
+                    ? `Sending welcome to ${needingWelcome.length} new client${needingWelcome.length === 1 ? "" : "s"}…`
+                    : `${displayNewClients.length} recent client${displayNewClients.length === 1 ? "" : "s"} welcomed in chat`}
+                </Text>
+                {displayNewClients.slice(0, 5).map((client) => {
+                  const name = client.preferred_name || client.name || "Client";
+                  const welcomed = Boolean(client.coach_welcome_sent_at);
+                  return (
+                    <View key={client.id} style={styles.welcomeRow}>
+                      <Text numberOfLines={1} style={styles.welcomeName}>
+                        {name}
+                      </Text>
+                      <View style={styles.welcomeStatusPill}>
+                        <Ionicons
+                          color={welcomed ? theme.colors.primary : theme.colors.textMuted}
+                          name={welcomed ? "checkmark-circle" : "time-outline"}
+                          size={14}
+                        />
+                        <Text translate={false} style={styles.welcomeStatusText}>
+                          {welcomed ? "Welcomed" : "Queued"}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {inactiveClients.length > 0 && onReengageClient ? (
+              <InactiveClientsCard
+                items={inactiveClients}
+                onReengage={onReengageClient}
+                theme={theme}
+              />
+            ) : null}
+
             {channels.length > 0 ? (
               <View style={styles.section}>
                 <Text translate={false} style={styles.sectionLabel}>
@@ -201,14 +295,27 @@ export function CoachDashboardScreen({
                 <Text translate={false} style={styles.sectionLabel}>
                   CLIENTS ({clients.length})
                 </Text>
-                {clients.map((client) => (
+                {clients.map((client) => {
+                  const inactive = inactiveByClientId.get(client.id);
+                  return (
                   <ClientRow
                     key={client.id}
                     client={client}
+                    inactive={inactive}
                     onPress={onOpenClient ? () => onOpenClient(client) : undefined}
+                    onReengage={
+                      inactive && onReengageClient
+                        ? () =>
+                            onReengageClient(
+                              client,
+                              buildReengagementMessage(client, inactive.primaryReason),
+                            )
+                        : undefined
+                    }
                     theme={theme}
                   />
-                ))}
+                  );
+                })}
               </View>
             ) : null}
 
@@ -229,19 +336,105 @@ function StatCard({
   value,
   theme,
   accent,
+  warn,
 }: {
   label: string;
   value: number;
   theme: ReturnType<typeof getTheme>;
   accent?: boolean;
+  warn?: boolean;
 }) {
   const styles = createStyles(theme);
   return (
-    <View style={[styles.statCard, accent ? styles.statCardAccent : null]}>
-      <Text style={[styles.statValue, accent ? styles.statValueAccent : null]}>{value}</Text>
+    <View
+      style={[
+        styles.statCard,
+        accent ? styles.statCardAccent : null,
+        warn ? styles.statCardWarn : null,
+      ]}
+    >
+      <Text
+        style={[
+          styles.statValue,
+          accent ? styles.statValueAccent : null,
+          warn ? styles.statValueWarn : null,
+        ]}
+      >
+        {value}
+      </Text>
       <Text translate={false} style={styles.statLabel}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+function InactiveClientsCard({
+  items,
+  onReengage,
+  theme,
+}: {
+  items: InactiveClientSnapshot[];
+  onReengage: (client: CohortClient, message: string) => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <View style={styles.inactiveCard}>
+      <Text translate={false} style={styles.inactiveHeadline}>
+        {INACTIVE_HEADLINE.toUpperCase()}
+      </Text>
+      <Text style={styles.inactiveNote}>{INACTIVE_NOTE}</Text>
+      <Text translate={false} style={styles.inactiveSub}>
+        {items.length === 1
+          ? "1 client needs a nudge"
+          : `${items.length} clients need a nudge`}
+      </Text>
+
+      {items.slice(0, 8).map(({ client, reasons, primaryReason }) => {
+        const name = client.preferred_name || client.name || "Client";
+        const message = buildReengagementMessage(client, primaryReason);
+        const isReply = primaryReason === "waiting_on_you";
+        return (
+          <View key={client.id} style={styles.inactiveRow}>
+            <View style={styles.inactiveRowCopy}>
+              <Text numberOfLines={1} style={styles.inactiveName}>
+                {name}
+              </Text>
+              <View style={styles.reasonRow}>
+                {reasons.slice(0, 3).map((reason) => (
+                  <View key={reason} style={styles.reasonPill}>
+                    <Text translate={false} style={styles.reasonPillText}>
+                      {inactivityReasonLabel(reason)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+            <Pressable
+              onPress={() => onReengage(client, message)}
+              style={({ pressed }) => [
+                styles.inactiveBtn,
+                isReply ? styles.inactiveBtnReply : null,
+                pressed ? styles.welcomeBtnPressed : null,
+              ]}
+            >
+              <Ionicons
+                color={isReply ? theme.colors.textPrimary : "#000"}
+                name="chatbubble-outline"
+                size={14}
+              />
+              <Text
+                translate={false}
+                style={[styles.inactiveBtnText, isReply ? styles.inactiveBtnTextReply : null]}
+              >
+                {isReply ? "Open chat" : "Copy & message"}
+              </Text>
+            </Pressable>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -277,20 +470,28 @@ function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof g
 function ClientRow({
   client,
   onPress,
+  onReengage,
+  inactive,
   theme,
 }: {
   client: CohortClient;
   onPress?: () => void;
+  onReengage?: () => void;
+  inactive?: InactiveClientSnapshot;
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
   const name = client.preferred_name || client.name || "Unnamed client";
   const initial = name.trim().charAt(0).toUpperCase() || "?";
   const adherence = client.adherence?.workout_adherence_pct;
+  const inactiveLabel = inactive
+    ? inactive.reasons.slice(0, 2).map(inactivityReasonLabel).join(" · ")
+    : null;
   const subtitle =
-    adherence != null
+    inactiveLabel ||
+    (adherence != null
       ? `${Math.round(adherence)}% adherence`
-      : client.goal_statement || client.email || "No recent activity";
+      : client.goal_statement || client.email || "No recent activity");
 
   return (
     <Pressable
@@ -308,7 +509,7 @@ function ClientRow({
           </Text>
           {client.hit_yesterday ? <View style={styles.dot} /> : null}
         </View>
-        <Text numberOfLines={1} style={styles.rowSub}>
+        <Text numberOfLines={1} style={[styles.rowSub, inactive ? styles.rowSubWarn : null]}>
           {subtitle}
         </Text>
       </View>
@@ -316,6 +517,15 @@ function ClientRow({
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{client.unread_message_count}</Text>
         </View>
+      ) : onReengage ? (
+        <Pressable
+          onPress={onReengage}
+          style={({ pressed }) => [styles.inactivePill, pressed ? styles.welcomeBtnPressed : null]}
+        >
+          <Text translate={false} style={styles.inactivePillText}>
+            Nudge
+          </Text>
+        </Pressable>
       ) : null}
       {onPress ? (
         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
@@ -376,6 +586,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     statCardAccent: {
       borderColor: colors.primary,
     },
+    statCardWarn: {
+      borderColor: colors.error,
+    },
     statValue: {
       color: colors.textPrimary,
       fontFamily: F.black,
@@ -383,6 +596,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     statValueAccent: {
       color: colors.primary,
+    },
+    statValueWarn: {
+      color: colors.error,
     },
     statLabel: {
       color: colors.textMuted,
@@ -489,6 +705,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 12,
     },
+    rowSubWarn: {
+      color: colors.error,
+    },
     paidBadge: {
       backgroundColor: colors.primary,
       borderRadius: 4,
@@ -543,6 +762,193 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 13,
+    },
+    welcomeCard: {
+      backgroundColor: `${colors.primary}12`,
+      borderColor: `${colors.primary}40`,
+      borderRadius: 8,
+      borderWidth: 1,
+      gap: 8,
+      marginBottom: 18,
+      marginHorizontal: 20,
+      padding: 16,
+    },
+    welcomeHeadline: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.6,
+    },
+    welcomeNote: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    welcomeExample: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 6,
+      borderWidth: 1,
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    welcomeSub: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 11,
+      marginTop: 4,
+    },
+    welcomeRow: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 6,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "space-between",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    welcomeName: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    welcomeBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    welcomeBtnPressed: {
+      opacity: 0.85,
+    },
+    welcomeBtnText: {
+      color: "#000",
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    welcomeStatusPill: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: 4,
+    },
+    welcomeStatusText: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    inactivePill: {
+      borderColor: `${colors.error}55`,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    inactivePillText: {
+      color: colors.error,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    inactiveCard: {
+      backgroundColor: `${colors.error}10`,
+      borderColor: `${colors.error}35`,
+      borderRadius: 8,
+      borderWidth: 1,
+      gap: 8,
+      marginBottom: 18,
+      marginHorizontal: 20,
+      padding: 16,
+    },
+    inactiveHeadline: {
+      color: colors.error,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.6,
+    },
+    inactiveNote: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    inactiveSub: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 11,
+      marginTop: 2,
+    },
+    inactiveRow: {
+      alignItems: "flex-start",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 6,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "space-between",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    inactiveRowCopy: {
+      flex: 1,
+      gap: 6,
+      minWidth: 0,
+    },
+    inactiveName: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    reasonRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 4,
+    },
+    reasonPill: {
+      backgroundColor: `${colors.error}14`,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    reasonPillText: {
+      color: colors.error,
+      fontFamily: F.bold,
+      fontSize: 10,
+    },
+    inactiveBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 999,
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    inactiveBtnReply: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderWidth: 1,
+    },
+    inactiveBtnText: {
+      color: "#000",
+      fontFamily: F.bold,
+      fontSize: 10,
+    },
+    inactiveBtnTextReply: {
+      color: colors.textPrimary,
     },
   });
 }

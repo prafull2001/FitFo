@@ -62,6 +62,8 @@ export function buildWhopEmbeddedChatHtml(input: {
   const safeChannel = JSON.stringify(channelId);
   const safeEmpty = JSON.stringify(empty);
   const safeAppearance = JSON.stringify(appearance);
+  const titleColor = appearance === "dark" ? "#FFF8F5" : "#162867";
+  const bodyColor = appearance === "dark" ? "#C4B8B2" : "#6E7EA8";
 
   return `<!DOCTYPE html>
 <html>
@@ -84,9 +86,6 @@ export function buildWhopEmbeddedChatHtml(input: {
         font-style: normal;
         font-display: swap;
       }
-      html, body, #chat {
-        font-family: "Satoshi", ui-sans-serif, system-ui, -apple-system, sans-serif;
-      }
       html, body {
         margin: 0;
         padding: 0;
@@ -96,37 +95,60 @@ export function buildWhopEmbeddedChatHtml(input: {
         overflow: hidden;
         -webkit-font-smoothing: antialiased;
       }
+      #fitfo-empty {
+        align-items: center;
+        box-sizing: border-box;
+        display: flex;
+        inset: 0;
+        justify-content: center;
+        padding: 24px 28px 120px;
+        pointer-events: none;
+        position: absolute;
+        text-align: center;
+        z-index: 1;
+      }
+      #fitfo-empty h2 {
+        color: ${titleColor};
+        font-family: "Satoshi", ui-sans-serif, system-ui, sans-serif;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.2;
+        margin: 0;
+      }
+      #fitfo-empty p {
+        color: ${bodyColor};
+        font-family: "Satoshi", ui-sans-serif, system-ui, sans-serif;
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        line-height: 1.45;
+        margin: 10px 0 0;
+      }
       #chat {
         position: absolute;
         inset: 0;
         height: 100%;
         width: 100%;
-      }
-      #chat * {
-        font-family: inherit !important;
-      }
-      #chat [data-empty-state="true"] h1,
-      #chat [data-empty-state="true"] h2,
-      #chat [data-empty-state="true"] [class*="EmptyStateTitle"] {
-        font-weight: 700 !important;
-        letter-spacing: -0.03em !important;
-      }
-      #chat [data-empty-state="true"] p,
-      #chat [data-empty-state="true"] [class*="EmptyStateDescription"] {
-        font-weight: 500 !important;
-        opacity: 0.72 !important;
-        line-height: 1.45 !important;
-        letter-spacing: -0.01em !important;
+        z-index: 2;
       }
     </style>
     <script src="${WHOP_SCRIPT_URL}"></script>
   </head>
   <body>
+    <div id="fitfo-empty">
+      <div>
+        <h2 id="fitfo-empty-title"></h2>
+        <p id="fitfo-empty-body"></p>
+      </div>
+    </div>
     <div id="chat"></div>
     <script>
       var pendingTokens = {};
       var emptyState = ${safeEmpty};
       var appearanceMode = ${safeAppearance};
+      document.getElementById("fitfo-empty-title").textContent = emptyState.title;
+      document.getElementById("fitfo-empty-body").textContent = emptyState.description;
 
       window.__resolveWhopToken = function(requestId, token, error) {
         var pending = pendingTokens[requestId];
@@ -164,16 +186,12 @@ export function buildWhopEmbeddedChatHtml(input: {
                 accentColor: "orange",
                 grayColor: "auto",
               },
-              variables: {
-                "--font-family-default": "'Satoshi', ui-sans-serif, system-ui, sans-serif",
-              },
             },
           });
           var session = whopElements.createChatSession({ token: fetchWhopToken });
           var el = session.createElement("chat-element", {
             channelId: ${safeChannel},
             style: "${chatStyle}",
-            emptyState: emptyState,
             onReady: function () { post("ready"); },
             onEvent: function (event) {
               if (event && event.type === "error") {
@@ -182,40 +200,51 @@ export function buildWhopEmbeddedChatHtml(input: {
             },
           });
           el.mount("#chat");
-          var satoshi = "'Satoshi', ui-sans-serif, system-ui, -apple-system, sans-serif";
-          function applySatoshi(root) {
+          function hideWhopEmpty(root) {
             if (!root) return;
-            if (root.style) root.style.setProperty("font-family", satoshi, "important");
+            if (root instanceof Element) {
+              var el = root;
+              if (
+                el.getAttribute("data-empty-state") === "true" ||
+                Array.from(el.classList || []).some(function (c) { return c.indexOf("EmptyState") >= 0; })
+              ) {
+                el.style.visibility = "hidden";
+                el.style.pointerEvents = "none";
+              }
+            }
             var nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
             for (var i = 0; i < nodes.length; i++) {
-              nodes[i].style.setProperty("font-family", satoshi, "important");
-              if (nodes[i].shadowRoot) applySatoshi(nodes[i].shadowRoot);
+              hideWhopEmpty(nodes[i]);
+              if (nodes[i].shadowRoot) hideWhopEmpty(nodes[i].shadowRoot);
             }
-          }
-          function polishEmptyState() {
-            var root = document.getElementById("chat");
-            if (!root) return;
-            applySatoshi(root);
-            if (root.shadowRoot) applySatoshi(root.shadowRoot);
-            root.querySelectorAll("img, picture, svg").forEach(function (el) {
-              var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
-              if (box.height > 64 && box.width > 64) {
-                el.style.display = "none";
-              }
-            });
-            root.querySelectorAll("*").forEach(function (el) {
-              if (!el.textContent) return;
-              var text = el.textContent.trim().toLowerCase();
-              if (text.indexOf("what's pop") >= 0 || text.indexOf("whats pop") >= 0) {
-                el.textContent = emptyState.title;
-              }
-              if (text === "be the first to start the conversation") {
-                el.textContent = emptyState.description;
-              }
+            root.querySelectorAll?.("[data-empty-state='true']").forEach(function (node) {
+              node.style.visibility = "hidden";
+              node.style.pointerEvents = "none";
             });
           }
-          setTimeout(polishEmptyState, 500);
-          setTimeout(polishEmptyState, 1500);
+          function syncEmptyOverlay() {
+            var host = document.getElementById("chat");
+            var overlay = document.getElementById("fitfo-empty");
+            if (!host || !overlay) return;
+            hideWhopEmpty(host);
+            if (host.shadowRoot) hideWhopEmpty(host.shadowRoot);
+            var hasMessages = false;
+            var walk = function (scope) {
+              if (!scope || !scope.querySelectorAll) return;
+              scope.querySelectorAll("[data-message-id], [class*='Message'], [class*='message-row']").forEach(function () {
+                hasMessages = true;
+              });
+              scope.querySelectorAll("*").forEach(function (node) {
+                if (node.shadowRoot) walk(node.shadowRoot);
+              });
+            };
+            walk(host);
+            if (host.shadowRoot) walk(host.shadowRoot);
+            overlay.style.display = hasMessages ? "none" : "flex";
+          }
+          setTimeout(syncEmptyOverlay, 500);
+          setTimeout(syncEmptyOverlay, 1500);
+          setInterval(syncEmptyOverlay, 2000);
         } catch (e) {
           post("error", String(e));
         }

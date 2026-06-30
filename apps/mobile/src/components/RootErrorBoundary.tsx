@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
+import { F } from "../lib/fonts";
 
 interface RootErrorBoundaryProps {
   children: ReactNode;
@@ -66,12 +67,13 @@ const styles = StyleSheet.create({
   },
   title: {
     color: "#FFF8F5",
+    fontFamily: F.bold,
     fontSize: 22,
-    fontWeight: "700",
     textAlign: "center",
   },
   body: {
     color: "#C4B8B2",
+    fontFamily: F.medium,
     fontSize: 15,
     lineHeight: 22,
     textAlign: "center",
@@ -92,7 +94,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     color: "#151515",
+    fontFamily: F.bold,
     fontSize: 16,
-    fontWeight: "700",
   },
 });

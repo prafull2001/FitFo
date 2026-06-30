@@ -21,7 +21,8 @@ import {
   type CohortClient,
 } from "@/lib/coachingApi";
 import { ClientRosterPicker } from "./ClientRosterPicker";
-import { chatEmptyStateForRoom } from "@/lib/whopChatEmptyState";
+import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
+import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -81,8 +82,10 @@ export function CoachMessagesPanel({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
+  const chatHostRef = useRef<HTMLDivElement | null>(null);
 
   // Whop elements must initialize on the client only (touches window).
   useEffect(() => {
@@ -153,6 +156,29 @@ export function CoachMessagesPanel({
   ]);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
+
+  // Whop ships its own empty-state typography; hide it so our Satoshi overlay shows.
+  useEffect(() => {
+    const host = chatHostRef.current;
+    if (!host || !activeRoom?.whop_channel_id) return;
+
+    const scrub = () => {
+      hideWhopChatEmptyState(host);
+      setShowEmptyOverlay(!whopChatHasMessages(host));
+    };
+    scrub();
+    const obs = new MutationObserver(scrub);
+    obs.observe(host, { childList: true, subtree: true });
+    const timer = window.setInterval(scrub, 1200);
+    return () => {
+      obs.disconnect();
+      window.clearInterval(timer);
+    };
+  }, [activeRoom?.whop_channel_id]);
+
+  useEffect(() => {
+    setShowEmptyOverlay(true);
+  }, [activeRoom?.whop_channel_id]);
 
   const handleCreate = useCallback(
     async (name: string, roomType: CoachChatRoom["room_type"], clientIds: string[]) => {
@@ -279,27 +305,23 @@ export function CoachMessagesPanel({
         ) : null}
 
         {activeRoom?.whop_channel_id && elements ? (
-          <Elements
-            elements={elements}
-            appearance={{
-              theme: { appearance: "dark", accentColor: "orange", grayColor: "auto" },
-              variables: {
-                "--font-family-default":
-                  "var(--font-sans), Satoshi, ui-sans-serif, system-ui, sans-serif",
-              },
-            }}
-          >
-            <ChatSession token={getChatToken}>
-              <ChatElement
-                key={activeRoom.whop_channel_id}
-                options={{
-                  channelId: activeRoom.whop_channel_id,
-                  emptyState: chatEmptyStateForRoom(activeRoom),
-                }}
-                style={{ height: "100%", width: "100%" }}
-              />
-            </ChatSession>
-          </Elements>
+          <div className="relative min-h-0 flex-1">
+            {showEmptyOverlay ? <FitfoChatEmptyState room={activeRoom} /> : null}
+            <div ref={chatHostRef} className="fitfo-whop-chat-host relative z-[2] h-full min-h-0">
+              <Elements
+                elements={elements}
+                appearance={{ theme: { appearance: "dark", accentColor: "orange", grayColor: "auto" } }}
+              >
+                <ChatSession token={getChatToken}>
+                  <ChatElement
+                    key={activeRoom.whop_channel_id}
+                    options={{ channelId: activeRoom.whop_channel_id }}
+                    style={{ height: "100%", width: "100%" }}
+                  />
+                </ChatSession>
+              </Elements>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <MessageSquarePlus className="text-text-muted" size={28} />

@@ -86,6 +86,36 @@ def _weekly_check_ins_for_client(
     return merged[:limit]
 
 
+def _progress_photos_for_client(supa: Any, client_id: str, *, limit: int = 24) -> List[Dict[str, Any]]:
+    """Signed URLs for progress photos the client uploaded."""
+    from app.services.supabase_db import create_signed_download_url_for_path
+
+    rows = _safe_rows(
+        lambda: supa.table("coaching_progress_photos")
+        .select("id, taken_at, storage_path, angle, shareable")
+        .eq("client_id", client_id)
+        .order("taken_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        path = str(row.get("storage_path") or "").strip()
+        if not path:
+            continue
+        url = create_signed_download_url_for_path(bucket="progress-photos", path=path)
+        if not url:
+            continue
+        out.append(
+            {
+                "url": url,
+                "angle": row.get("angle"),
+                "taken_at": row.get("taken_at"),
+            }
+        )
+    return out
+
+
 def _weekly_check_ins_by_client(
     supa: Any, client_ids: List[str], *, limit_per_client: int = 12
 ) -> Dict[str, List[Dict[str, Any]]]:
@@ -138,7 +168,8 @@ def _weekly_check_ins_by_client(
 ROSTER_COLS = (
     "id, name, preferred_name, email, phone, status, is_founder, source, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
-    "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id"
+    "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id, "
+    "coach_welcome_sent_at"
 )
 
 # Secondary arrays the full hydrator returns — stubbed (stable shape) until ported.
@@ -682,6 +713,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         # Latest submitted coaching brief. `extra` holds the form's goal
         # timeframe, training days, nutrition preference, and additional note.
         "intake": intake_rows[0] if intake_rows else None,
+        "progress_photos": _progress_photos_for_client(supa, client_id),
         # The current program (from the latest cycle's program_id), including its
         # full week-by-week structure so the coach sees what the client is running.
         "program": _current_program(supa, cycles),

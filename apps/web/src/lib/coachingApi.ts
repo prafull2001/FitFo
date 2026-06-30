@@ -433,7 +433,7 @@ export type TwoOnOnePresaleStats = {
   full: boolean;
 };
 
-/** Live signup count for the 2:1 presale (e.g. 145 / 200). */
+/** Live signup count for the 2:1 presale (e.g. 351 / 360). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
   // Browser calls same-origin proxy — avoids cross-origin failures on the presale page.
   const url =
@@ -1131,6 +1131,7 @@ export interface CohortClient {
   status: string | null;
   tier: string | null;
   created_at: string | null;
+  coach_welcome_sent_at?: string | null;
   last_activity_at: string | null;
   hit_yesterday: boolean;
   workouts_this_week: number;
@@ -1276,6 +1277,7 @@ export interface CoachNotification {
   kind: string;
   title: string;
   body?: string | null;
+  client_id?: string | null;
   link_path?: string | null;
   read_at?: string | null;
   created_at?: string | null;
@@ -1379,6 +1381,8 @@ export interface ClientDeepDive {
   program?: CoachProgramSummary | null;
   /** Linked FitFo app account data (goals, training history, weight, lifts). */
   mobile?: ClientMobileProfile | null;
+  /** Progress photos the client shared (signed URLs for coach view). */
+  progress_photos?: { url: string; angle?: string | null; taken_at?: string | null }[];
 }
 
 export interface ClientIntakeResponse {
@@ -1399,6 +1403,14 @@ export interface ClientIntakeResponse {
     training_days?: string[] | null;
     food_restrictions?: string | null;
     extra_notes?: string | null;
+    days_per_week?: string | null;
+    session_length?: string | null;
+    pain_flags?: string[] | null;
+    pain_notes?: string | null;
+    avoid_exercises?: string[] | null;
+    weak_points?: string[] | null;
+    body_data?: { weight_lbs?: string | number | null; height_inches?: string | number | null; age?: string | number | null } | null;
+    [key: string]: unknown;
   } | null;
   completed_at?: string | null;
 }
@@ -1460,6 +1472,14 @@ export function fetchCohort(params?: { q?: string; limit?: number }): Promise<Co
   if (params?.limit) qs.set("limit", String(params.limit));
   const suffix = qs.toString() ? `?${qs}` : "";
   return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
+}
+
+/** Catch up auto-welcome DMs for recent clients still missing one. */
+export function sendAutoWelcome(): Promise<{ sent: number; client_ids: string[] }> {
+  return request<{ sent: number; client_ids: string[] }>("/me/auto-welcome", {
+    auth: "coach",
+    method: "POST",
+  });
 }
 
 export interface CoachLiveSession {

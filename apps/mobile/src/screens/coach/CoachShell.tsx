@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -9,6 +9,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
+import * as Clipboard from "expo-clipboard";
 
 import { getTheme, type ThemeMode } from "../../theme";
 import { clearCoachSession, type CoachChatRoom, type CoachSession, type CohortClient } from "../../lib/coachApi";
@@ -67,6 +68,19 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
 
+  const handleReengageClient = useCallback(async (client: CohortClient, message: string) => {
+    const isReplyOnly = client.unread_message_count > 0;
+    if (!isReplyOnly) {
+      try {
+        await Clipboard.setStringAsync(message);
+      } catch {
+        /* clipboard may be unavailable */
+      }
+    }
+    setTab("inbox");
+    setChatClient(client);
+  }, []);
+
   const handleSignOut = () => {
     void clearCoachSession();
     onSignOut();
@@ -112,6 +126,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
           <CoachDashboardScreen
             session={session}
             onOpenClient={setClient}
+            onReengageClient={handleReengageClient}
             onSignOut={handleSignOut}
             themeMode={themeMode}
           />

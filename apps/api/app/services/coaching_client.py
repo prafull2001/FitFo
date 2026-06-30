@@ -550,6 +550,14 @@ def attach_entitlement_to_profile(
         except Exception:  # noqa: BLE001 - never fail the link on a notify error
             pass
 
+        try:
+            from app.services import coaching_welcome
+
+            if client_id:
+                coaching_welcome.auto_welcome_client(str(coach_id), str(client_id))
+        except Exception:  # noqa: BLE001
+            pass
+
         # Give the new client access to the coach's community (group layer).
         try:
             from app.services import coaching_community
@@ -714,6 +722,19 @@ def create_client_for_coach(
                 status="active",
             )
     except Exception:  # noqa: BLE001 — never fail the add on side effects
+        pass
+
+    try:
+        from app.services import coaching_notifications, coaching_welcome
+
+        coaching_notifications.notify_coach_new_client(
+            coach_id=str(coach_id),
+            client_id=str(row["id"]),
+            client_name=row.get("name"),
+            client_email=row.get("email"),
+        )
+        coaching_welcome.auto_welcome_client(str(coach_id), str(row["id"]))
+    except Exception:  # noqa: BLE001
         pass
 
     return {

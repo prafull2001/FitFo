@@ -55,7 +55,7 @@ export function CoachChatScreen({
 }: CoachChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const composerBottomInset = Math.max(insets.bottom, 12);
+  const composerBottomInset = Math.max(insets.bottom + 16, 28);
   const s = createStyles(themeMode, composerBottomInset);
   const webViewRef = useRef<WebView>(null);
 
@@ -169,6 +169,7 @@ export function CoachChatScreen({
           <WebView
             key={`${channelId}-${nonce}`}
             ref={webViewRef}
+            hideKeyboardAccessoryView
             originWhitelist={["*"]}
             source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
             javaScriptEnabled
@@ -186,7 +187,7 @@ export function CoachChatScreen({
               if (
                 req.url.startsWith("http") &&
                 !req.url.includes("whop.com") &&
-                !req.url.startsWith(WHOP_BASE_URL)
+                !req.url.startsWith(WHOP_CHAT_BASE_URL)
               ) {
                 void Linking.openURL(req.url);
                 return false;

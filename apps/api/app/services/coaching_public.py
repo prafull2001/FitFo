@@ -1008,11 +1008,22 @@ def _2on1_presale_requires_card(source: Optional[str]) -> bool:
 
 
 def _count_2on1_presale_card_spots(supa: Any) -> int:
-    """Presale spots claimed — only leads with a saved card count toward the cap."""
+    """Leads with a saved card — used for billing/admin, not the public counter."""
     res = (
         supa.table("coaching_2on1_presale_leads")
         .select("id", count="exact")
         .not_.is_("card_saved_at", "null")
+        .limit(0)
+        .execute()
+    )
+    return res.count if res.count is not None else 0
+
+
+def _count_2on1_presale_spots(supa: Any) -> int:
+    """Presale spots claimed — every signup counts on the landing page counter."""
+    res = (
+        supa.table("coaching_2on1_presale_leads")
+        .select("id", count="exact")
         .limit(0)
         .execute()
     )
@@ -1067,9 +1078,9 @@ def _normalize_presale_phone(phone: str) -> str:
 
 
 def get_2on1_presale_stats() -> Dict[str, Any]:
-    """How many 2:1 presale spots are claimed (card on file) vs the tier cap."""
+    """How many 2:1 presale spots are claimed vs the current tier cap (auto-expands +20)."""
     supa = get_coaching_supabase()
-    count = _count_2on1_presale_card_spots(supa)
+    count = _count_2on1_presale_spots(supa)
     max_spots = effective_2on1_presale_max(count)
     return {
         "count": count,

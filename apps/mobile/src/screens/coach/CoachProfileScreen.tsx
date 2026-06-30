@@ -40,7 +40,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const footerBottomPad = Math.max(insets.bottom, 8) + 80;
+  const footerBottomPad = Math.max(insets.bottom, 8) + 92;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

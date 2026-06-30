@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text, TextInput } from "../../components/LocalizedText";
+import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
@@ -114,7 +115,7 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
     >
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) }]}>
+      <View style={[styles.header, { paddingTop: 8 }]}>
         <Pressable onPress={onBack} hitSlop={8} style={styles.back}>
           <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
         </Pressable>
@@ -174,8 +175,9 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
         </ScrollView>
       )}
 
-      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
         <TextInput
+          {...hiddenInputAccessoryProps()}
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
@@ -200,6 +202,7 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
           )}
         </Pressable>
       </View>
+      <HiddenInputAccessory />
     </KeyboardAvoidingView>
   );
 }

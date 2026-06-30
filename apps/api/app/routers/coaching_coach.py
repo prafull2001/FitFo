@@ -1212,6 +1212,17 @@ def mark_my_notifications_read(
     return {"ok": True}
 
 
+@router.post("/me/auto-welcome")
+def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Send personal welcome DMs for any recent clients still missing one."""
+    from app.services import coaching_welcome
+
+    try:
+        return coaching_welcome.send_pending_welcomes(str(coach["id"]))
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.api_route("/me-cohort", methods=["GET", "POST"])
 def me_cohort(
     coach: Dict[str, Any] = Depends(require_coach),

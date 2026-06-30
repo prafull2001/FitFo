@@ -69,13 +69,23 @@ export interface CohortClient {
   goal_statement: string | null;
   profile_id: string | null;
   created_at: string | null;
+  coach_welcome_sent_at?: string | null;
   workouts_this_week: number;
   last_activity_at: string | null;
   hit_yesterday: boolean;
   unread_message_count: number;
   pending_message_preview: string | null;
   private_chat_room_id: string | null;
-  adherence: { workout_adherence_pct?: number | null; days_checked_in?: number | null } | null;
+  weekly_check_ins?: {
+    submitted_at?: string | null;
+    week_start?: string | null;
+    week_start_date?: string | null;
+    weight_lbs?: number | null;
+    photo_urls?: string[] | null;
+    photo_url?: string | null;
+  }[];
+  review_flags?: { flag_kind: string; flag_reason: string | null; severity: number }[];
+  adherence: { workout_adherence_pct?: number | null; days_checked_in?: number | null; cycle_number?: number | null } | null;
   weight_today: { weight_lbs?: number | null; rolling_7day_lbs?: number | null } | null;
 }
 
@@ -134,6 +144,7 @@ export interface ClientDeepDive {
   client: Row;
   program: Row | null;
   intake: Row | null;
+  progress_photos?: { url: string; angle?: string | null; taken_at?: string | null }[];
   cycles: Row[];
   adherence: Row[];
   checkins: Row[];
@@ -238,6 +249,14 @@ export async function coachLogin(email: string, password: string): Promise<Coach
 /** The coach dashboard hydrator — coach + enriched client roster + stats. */
 export function getCohort(token: string): Promise<CohortOverview> {
   return coachRequest<CohortOverview>("/me-cohort", { token });
+}
+
+/** Catch up auto-welcome DMs for recent clients still missing one. */
+export function sendAutoWelcome(token: string): Promise<{ sent: number; client_ids: string[] }> {
+  return coachRequest<{ sent: number; client_ids: string[] }>("/me/auto-welcome", {
+    method: "POST",
+    token,
+  });
 }
 
 /** Single-client deep dive for the roster drill-down. */

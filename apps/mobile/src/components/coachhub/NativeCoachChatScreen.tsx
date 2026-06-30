@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text } from "../LocalizedText";
+import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../HiddenInputAccessory";
 import { F } from "../../lib/fonts";
 import {
   getCoachingChatMessages,
@@ -425,6 +426,7 @@ export function NativeCoachChatScreen({
             </Pressable>
           ) : null}
           <TextInput
+            {...hiddenInputAccessoryProps()}
             value={draft}
             onChangeText={setDraft}
             placeholder={allowUploads ? "Write a message or attach media…" : "Write a message…"}
@@ -457,6 +459,7 @@ export function NativeCoachChatScreen({
           <Text style={s.readOnlyText}>Read only — your coach posts here.</Text>
         </View>
       ) : null}
+      <HiddenInputAccessory />
     </KeyboardAvoidingView>
   );
 }
@@ -557,7 +560,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       paddingTop: 4,
       paddingBottom: 8,
     },
-    composerShell: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Math.max(bottomInset, 12), backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
+    composerShell: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Math.max(bottomInset + 16, 28), backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
     pendingMediaRow: {
       flexDirection: "row",
       alignItems: "center",

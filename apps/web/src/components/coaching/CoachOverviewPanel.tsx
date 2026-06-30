@@ -350,17 +350,6 @@ export function CoachOverviewPanel({
               footer={<Sparkline tone="primary" />}
             />
             <StatCard
-              label="Need first text"
-              value={String(launch.need_first_text)}
-              topRight={
-                launch.need_first_text > 0 ? (
-                  <span className="text-xs font-semibold text-amber-300">Action</span>
-                ) : null
-              }
-              sub="Haven't texted FITFO yet"
-              footer={<Sparkline tone="primary" />}
-            />
-            <StatCard
               label="In conversation"
               value={String(launch.in_conversation)}
               sub="Texted in, not paid yet"
@@ -628,7 +617,6 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
   const pipeline = (lead.pipeline_status || "").trim();
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
   const isPaid = Boolean(lead.launch_paid_at);
-  const needsFirstText = !lead.texted_in_at && !isPaid;
   const preview = (lead.last_inbound_text || "").trim();
   const sms = launchSmsHref(lead.phone, lead.name);
   const activityAt = lead.last_inbound_at || lead.texted_in_at || lead.created_at;
@@ -636,11 +624,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
   return (
     <tr
       className={`border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40 ${
-        pipeline === "needs_help"
-          ? "bg-amber-500/5"
-          : needsFirstText
-            ? "bg-primary/4"
-            : ""
+        pipeline === "needs_help" ? "bg-amber-500/5" : ""
       }`}
     >
       <td className="px-5 py-5">
@@ -665,8 +649,6 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           >
             {meta.label}
           </span>
-        ) : needsFirstText ? (
-          <span className="text-xs font-medium text-primary">Needs first text</span>
         ) : (
           <span className="text-text-muted">-</span>
         )}

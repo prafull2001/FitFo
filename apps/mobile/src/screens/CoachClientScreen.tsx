@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -10,6 +12,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
+import {
+  buildClientIntakeSummary,
+  collectIntakePhotos,
+} from "../lib/coachIntakeDisplay";
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -23,9 +29,10 @@ import {
 } from "../lib/coachApi";
 
 type Row = Record<string, unknown>;
-type Tab = "about" | "program" | "logs" | "checkins";
+type Tab = "intake" | "about" | "program" | "logs" | "checkins";
 
 const TABS: { key: Tab; label: string }[] = [
+  { key: "intake", label: "Intake" },
   { key: "about", label: "About" },
   { key: "program", label: "Program" },
   { key: "logs", label: "Logs" },
@@ -88,7 +95,7 @@ export function CoachClientScreen({
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("about");
+  const [tab, setTab] = useState<Tab>("intake");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -158,7 +165,9 @@ export function CoachClientScreen({
             </Pressable>
           </View>
         ) : data ? (
-          tab === "about" ? (
+          tab === "intake" ? (
+            <IntakeTab data={data} theme={theme} />
+          ) : tab === "about" ? (
             <AboutTab data={data} theme={theme} />
           ) : tab === "program" ? (
             <ProgramTab data={data} theme={theme} />
@@ -175,6 +184,104 @@ export function CoachClientScreen({
           )
         ) : null}
       </ScrollView>
+    </View>
+  );
+}
+
+// ── Intake ───────────────────────────────────────────────────────────────
+function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+  const styles = createStyles(theme);
+  const weightTrend = data.weight.map((row) => ({
+    weight_lbs: gnum(row, "weight_lbs"),
+  }));
+  const summary = buildClientIntakeSummary(data.intake, data.mobile, weightTrend);
+  const photos = collectIntakePhotos(data.weekly_check_ins, data.progress_photos);
+
+  if (!summary.hasIntake && photos.length === 0) {
+    return (
+      <View style={styles.tabBody}>
+        <Card theme={theme}>
+          <Text style={styles.emptyIntakeTitle}>No intake yet</Text>
+          <Text style={styles.emptyIntakeBody}>
+            When they fill out the brief, their goal, schedule, gym access, injuries, and starting
+            weight show up here.
+          </Text>
+        </Card>
+      </View>
+    );
+  }
+
+  const fields = [
+    { label: "Goal", value: summary.goal },
+    { label: "Training experience", value: summary.trainingExperience },
+    { label: "Days per week", value: summary.daysPerWeek },
+    { label: "Gym access", value: summary.gymAccess },
+    { label: "Current bodyweight", value: summary.currentBodyweight },
+    { label: "Session length", value: summary.sessionLength },
+    { label: "Available days", value: summary.trainingDays },
+  ].filter((field) => field.value);
+
+  return (
+    <View style={styles.tabBody}>
+      <Text translate={false} style={styles.intakeEyebrow}>
+        CLIENT INTAKE
+      </Text>
+      {summary.submittedAt ? (
+        <Text style={styles.intakeSubmitted}>
+          Submitted {relativeTime(summary.submittedAt)}
+        </Text>
+      ) : null}
+
+      {fields.map((field) => (
+        <Card key={field.label} title={field.label} theme={theme}>
+          <Text style={styles.intakeValue}>{field.value}</Text>
+        </Card>
+      ))}
+
+      {summary.mainStruggle ? (
+        <Card title="Main struggle" theme={theme}>
+          <Text style={styles.intakeValue}>{summary.mainStruggle}</Text>
+        </Card>
+      ) : null}
+
+      {summary.injuriesLimitations ? (
+        <Card title="Injuries / limitations" theme={theme}>
+          <Text style={styles.intakeValue}>{summary.injuriesLimitations}</Text>
+        </Card>
+      ) : null}
+
+      {summary.weakPoints.length > 0 ? (
+        <Card title="Weak points" theme={theme}>
+          <View style={styles.pillRow}>
+            {summary.weakPoints.map((point) => (
+              <View key={point} style={styles.pill}>
+                <Text style={styles.pillText}>{point}</Text>
+              </View>
+            ))}
+          </View>
+        </Card>
+      ) : null}
+
+      {photos.length > 0 ? (
+        <Card title="Photos & videos" theme={theme}>
+          <View style={styles.photoGrid}>
+            {photos.map((photo) => (
+              <Pressable
+                key={photo.url}
+                onPress={() => void Linking.openURL(photo.url)}
+                style={styles.photoTile}
+              >
+                <Image source={{ uri: photo.url }} style={styles.photoImage} />
+                <Text numberOfLines={1} style={styles.photoLabel}>
+                  {photo.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </Card>
+      ) : summary.hasIntake ? (
+        <Text style={styles.cardSub}>No starting photos or check-in media yet.</Text>
+      ) : null}
     </View>
   );
 }
@@ -570,5 +677,62 @@ function createStyles(theme: Theme) {
       paddingVertical: 10,
     },
     retryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    intakeEyebrow: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.8,
+      paddingHorizontal: 2,
+    },
+    intakeSubmitted: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginBottom: 4,
+      paddingHorizontal: 2,
+    },
+    intakeValue: {
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    emptyIntakeTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    emptyIntakeBody: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+      marginTop: 6,
+    },
+    pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    pill: {
+      backgroundColor: `${colors.primary}18`,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    pillText: { color: colors.primary, fontFamily: F.bold, fontSize: 11 },
+    photoGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    photoTile: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      overflow: "hidden",
+      width: "47%",
+    },
+    photoImage: { aspectRatio: 3 / 4, width: "100%" },
+    photoLabel: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 10,
+      paddingHorizontal: 6,
+      paddingVertical: 4,
+    },
   });
 }

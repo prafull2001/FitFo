@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { WebViewMessageEvent } from "react-native-webview";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../../components/LocalizedText";
@@ -35,7 +35,8 @@ export function CoachRoomChatScreen({
 }: CoachRoomChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const styles = createStyles(theme);
+  const composerBottomInset = Math.max(insets.bottom + 16, 28);
+  const styles = createStyles(theme, composerBottomInset);
   const webViewRef = useRef<WebView>(null);
 
   const channelId = room.whop_channel_id;
@@ -107,7 +108,7 @@ export function CoachRoomChatScreen({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) }]}>
+      <View style={[styles.header, { paddingTop: 8 }]}>
         <Pressable onPress={onBack} hitSlop={8} style={styles.back}>
           <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
         </Pressable>
@@ -137,6 +138,7 @@ export function CoachRoomChatScreen({
           <WebView
             key={`${channelId}-${nonce}`}
             ref={webViewRef}
+            hideKeyboardAccessoryView
             originWhitelist={["*"]}
             source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
             javaScriptEnabled
@@ -154,7 +156,7 @@ export function CoachRoomChatScreen({
               if (
                 req.url.startsWith("http") &&
                 !req.url.includes("whop.com") &&
-                !req.url.startsWith(WHOP_BASE_URL)
+                !req.url.startsWith(WHOP_CHAT_BASE_URL)
               ) {
                 void Linking.openURL(req.url);
                 return false;
@@ -168,7 +170,7 @@ export function CoachRoomChatScreen({
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: number) {
   const { colors } = theme;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
@@ -191,7 +193,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       justifyContent: "center",
       zIndex: 2,
     },
-    webWrap: { flex: 1 },
+    webWrap: { flex: 1, paddingBottom: composerBottomInset },
     web: { backgroundColor: colors.background, flex: 1 },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
     retry: {
