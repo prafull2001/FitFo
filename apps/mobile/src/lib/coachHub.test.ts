@@ -99,6 +99,12 @@ describe("planCardState", () => {
     });
   });
 
+  it("is building without a timer while pending coach review", () => {
+    expect(
+      planCardState({ status: "pending_review", kind: "revision", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
+    ).toEqual({ kind: "building", revision: true, expectedAt: null });
+  });
+
   it("is ready when a program exists even if delivery is still queued", () => {
     expect(
       planCardState({ status: "queued", kind: "initial" }, program(10, 4), 3, []),

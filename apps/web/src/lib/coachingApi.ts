@@ -1822,3 +1822,61 @@ export function generateProgram(input: ProgramGenerateInput): Promise<GeneratedP
     body: input,
   });
 }
+
+export interface PlanReviewCard {
+  job_id: string;
+  client_id: string;
+  client_name: string;
+  program_id: string;
+  program_name: string;
+  weeks: number;
+  workouts: number;
+  exercises: number;
+  match_reasons: string[];
+  adaptation_summary: string[];
+  warnings: string[];
+  needs_human_review: boolean;
+  created_at: string | null;
+}
+
+export interface PlanReviewDetail {
+  job_id: string;
+  client_id: string;
+  client_name: string;
+  status: string;
+  program: { id: string; name: string; description: string | null; weeks: ProgramWeek[] };
+  nutrition_markdown: string | null;
+  match_info: Record<string, unknown>;
+}
+
+export function listPlanReviews(): Promise<{ reviews: PlanReviewCard[] }> {
+  return request<{ reviews: PlanReviewCard[] }>("/me/plan-reviews", { auth: "coach" });
+}
+
+export function fetchPlanReview(jobId: string): Promise<PlanReviewDetail> {
+  return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, { auth: "coach" });
+}
+
+export function savePlanReview(
+  jobId: string,
+  patch: { name?: string; description?: string; weeks?: ProgramWeek[] },
+): Promise<PlanReviewDetail> {
+  return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
+    auth: "coach", method: "PATCH", body: patch,
+  });
+}
+
+export function approvePlanReview(jobId: string): Promise<{ status: string }> {
+  return request<{ status: string }>(`/me/plan-reviews/${encodeURIComponent(jobId)}/approve`, {
+    auth: "coach", method: "POST",
+  });
+}
+
+export function regeneratePlanReview(
+  jobId: string,
+  overrides?: Record<string, unknown>,
+): Promise<PlanReviewDetail> {
+  return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
+    auth: "coach", method: "POST", body: { overrides },
+  });
+}

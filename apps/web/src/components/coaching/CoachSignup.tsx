@@ -130,7 +130,7 @@ export function CoachSignup() {
       setPhase("wizard");
     } catch (e) {
       // Lost admin session → bounce to the gate (page re-checks the cookie).
-      if (e instanceof CoachingApiError && e.code === "unauthorized") {
+      if (e instanceof CoachingApiError && e.code === "unauthorized" && e.status === 401) {
         router.refresh();
         return;
       }

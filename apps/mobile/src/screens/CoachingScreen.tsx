@@ -308,6 +308,7 @@ export function CoachingScreen({
 
           {planDelivery ? (
             <PlanDeliveryCard
+              coachName={coachName}
               changeBusy={changeBusy}
               changeError={changeError}
               changeFormOpen={changeFormOpen}
@@ -445,6 +446,7 @@ export function CoachingScreen({
 }
 
 function PlanDeliveryCard({
+  coachName,
   changeBusy,
   changeError,
   changeFormOpen,
@@ -458,6 +460,7 @@ function PlanDeliveryCard({
   styles,
   theme,
 }: {
+  coachName: string;
   changeBusy: boolean;
   changeError: string | null;
   changeFormOpen: boolean;
@@ -471,7 +474,8 @@ function PlanDeliveryCard({
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
-  const waiting = plan.status === "queued" || plan.status === "generating";
+  const pendingReview = plan.status === "pending_review";
+  const waiting = pendingReview || plan.status === "queued" || plan.status === "generating";
   const nutrition = plan.nutrition_plan;
   const ready = Boolean(plan.nutrition_markdown);
 
@@ -487,13 +491,21 @@ function PlanDeliveryCard({
         </View>
         <View style={styles.planHeaderCopy}>
           <Text style={styles.planEyebrow}>
-            {waiting ? (plan.kind === "revision" ? "PLAN UPDATE REQUESTED" : "PLAN IN PROGRESS") : "YOUR COACHING PLAN"}
+            {waiting
+              ? pendingReview
+                ? "PLAN IN REVIEW"
+                : plan.kind === "revision"
+                  ? "PLAN UPDATE REQUESTED"
+                  : "PLAN IN PROGRESS"
+              : "YOUR COACHING PLAN"}
           </Text>
           <Text style={styles.planTitle}>
             {waiting
-              ? plan.kind === "revision"
-                ? "We’re updating your plan"
-                : "We’re building your plan"
+              ? pendingReview
+                ? "Your coach is finalizing your plan"
+                : plan.kind === "revision"
+                  ? "We’re updating your plan"
+                  : "We’re building your plan"
               : "Workouts + nutrition are ready"}
           </Text>
         </View>
@@ -501,10 +513,16 @@ function PlanDeliveryCard({
 
       {waiting ? (
         <>
-          <Text style={styles.planBody}>
-            Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
-            Our usual turnaround is 24–48 hours from your brief.
-          </Text>
+          {pendingReview ? (
+            <Text style={styles.planBody}>
+              {`${coachName || "Your coach"} is reviewing your program. You'll get a notification the moment it's ready.`}
+            </Text>
+          ) : (
+            <Text style={styles.planBody}>
+              Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
+              Our usual turnaround is 24–48 hours from your brief.
+            </Text>
+          )}
           <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
             <Ionicons color={theme.colors.primary} name="refresh" size={16} />
             <Text style={styles.planSecondaryBtnText}>Check status</Text>

@@ -215,8 +215,7 @@ def schedule_program(
         client = coaching_client.get_client_by_profile(profile_id)
         if not client:
             raise PermissionError("not_linked")
-        program = coaching_programs.list_client_programs(client["id"])
-        active = next((p for p in program if p.get("status") == "active"), program[0] if program else None)
+        active = coaching_programs._active_program(client["id"])
         if not active:
             raise LookupError("no_program")
         coach_name = _coach_display_name(client.get("coach_id"))

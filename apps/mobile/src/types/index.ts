@@ -225,7 +225,7 @@ export interface CoachingProgram {
 }
 export interface CoachingPlanDelivery {
   id?: string | null;
-  status: "queued" | "generating" | "ready" | "failed" | string;
+  status: "queued" | "generating" | "pending_review" | "ready" | "failed" | string;
   kind?: "initial" | "revision" | string | null;
   deliver_at?: string | null;
   delivered_at?: string | null;

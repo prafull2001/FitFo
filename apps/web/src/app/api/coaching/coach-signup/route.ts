@@ -8,6 +8,9 @@ function env(name: string): string {
   return process.env[name]?.trim() ?? "";
 }
 
+/** Must match the API's `coach_signup_code()` fallback in coaching_public.py. */
+const DEFAULT_COACH_SIGNUP_ACCESS_CODE = "fitfo-coach-launch";
+
 /**
  * Admin-gated proxy for coach account creation.
  *
@@ -44,7 +47,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       handle: handle.trim(),
-      access_code: env("COACH_SIGNUP_ACCESS_CODE"),
+      access_code: env("COACH_SIGNUP_ACCESS_CODE") || DEFAULT_COACH_SIGNUP_ACCESS_CODE,
     }),
   });
 

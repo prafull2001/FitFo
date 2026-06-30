@@ -151,6 +151,36 @@ def notify_coach_workout_completed(
         )
 
 
+def notify_coach_plan_needs_review(
+    *,
+    coach_id: str,
+    client_id: str,
+    client_name: str,
+) -> None:
+    """A generated plan is waiting for the coach to review/edit/approve."""
+    if not coach_id:
+        return
+    name = (client_name or "").strip() or "A client"
+    title = "New plan ready to review"
+    body = f"{name}'s plan was generated. Review and send it from Programs."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="plan_needs_review",
+        title=title,
+        body=body,
+        link_path="/coaching/dashboard?view=programs",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={"type": "coaching_plan_needs_review", "client_id": client_id},
+        )
+
+
 def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their scheduled program and nutrition plan are ready."""
     title = "Your coaching plan is ready"
