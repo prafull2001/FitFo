@@ -284,6 +284,7 @@ export interface CoachingIntakeSubmission {
   food_restrictions?: string;
   injuries?: string;
   extra_notes?: string;
+  extra?: Record<string, unknown>;
 }
 
 import type { ChatCitation } from "../lib/chat";
