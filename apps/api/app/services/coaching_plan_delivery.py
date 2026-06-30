@@ -725,6 +725,7 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
     ).execute()
 
     scheduled_items = program_payload["scheduled_workouts"]
+    total_weeks = len(program_payload["weeks"]) or PROGRAM_WEEKS
     dates = _next_scheduled_dates(
         now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), len(scheduled_items)
     )
@@ -735,9 +736,9 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
             scheduled_for=scheduled_for.isoformat(),
             scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
             title=str(plan["title"]),
-            description=f"Week {item['week']} of {PROGRAM_WEEKS} · {item['label']}",
+            description=f"Week {item['week']} of {total_weeks} · {item['label']}",
             meta_left=f"{len(item['exercises'])} exercises",
-            meta_right=f"Week {item['week']} of {PROGRAM_WEEKS}",
+            meta_right=f"Week {item['week']} of {total_weeks}",
             badge_label="Coaching Plan",
             workout_plan=plan,
             coaching_plan_job_id=str(job["id"]),

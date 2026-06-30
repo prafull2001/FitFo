@@ -91,6 +91,25 @@ class AdapterTests(unittest.TestCase):
         # Adductor machine / leg press should be swapped or warned, never left as machine-only.
         self.assertTrue(draft.warnings or draft.adaptation_summary)
 
+    def test_dual_tagged_cable_machine_exercises_substituted_or_warned(self):
+        # lat_pulldown and seated_cable_row have equipment=("cable","machine") and are BOTH
+        # machine and cable — exercises that previously escaped the old single-tag check.
+        # A profile with only barbell+dumbbell (no machine, no cable) must either receive a
+        # non-cable/machine substitute or a warning for each such slot; never a silent keep.
+        profile = _p(equipment=("barbell", "dumbbell"))
+        draft = adapter.adapt_template_to_client(self.template, profile)
+        all_exercise_ids = {ex["exercise_id"] for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]}
+        all_names = {ex["name"].lower() for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]}
+        gym_only_kept = {"lat_pulldown", "seated_cable_row"} & all_exercise_ids
+        # Any gym-only exercise kept in place must have a corresponding warning.
+        for eid in gym_only_kept:
+            name_lower = next((ex["name"].lower() for w in draft.weeks for wo in w["workouts"]
+                               for ex in wo["exercises"] if ex.get("exercise_id") == eid), eid)
+            self.assertTrue(
+                any(name_lower in w.lower() or eid.replace("_", " ") in w.lower() for w in draft.warnings),
+                f"'{eid}' kept for a barbell/dumbbell-only client but no warning was recorded",
+            )
+
     def test_deload_week_present_when_template_has_one(self):
         ul = lib.get_template("upper_lower_hypertrophy")
         draft = adapter.adapt_template_to_client(ul, _p(experience_level="one_to_three_years", days_per_week=4))

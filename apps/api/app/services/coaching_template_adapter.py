@@ -179,15 +179,12 @@ def _adapt_exercise(ex: lib.TemplateExercise, profile: ClientTrainingProfile,
 
     # 3) equipment availability — swap machine/cable-only exercises when equipment unavailable
     entry = _resolve(chosen_id, chosen_name)
-    needs_machine = (
+    gym_only = (
         entry is not None and bool(entry.equipment)
-        and all(eq in {"machine"} for eq in entry.equipment)
+        and all(eq in {"machine", "cable"} for eq in entry.equipment)
     )
-    needs_cable = (
-        entry is not None and bool(entry.equipment)
-        and all(eq in {"cable"} for eq in entry.equipment)
-    )
-    if (needs_machine and not _has_machines(profile)) or (needs_cable and not _has_cables(profile)):
+    lacks_gym = not _has_machines(profile) and not _has_cables(profile)
+    if gym_only and lacks_gym:
         sub = _first_resolvable(_NO_MACHINE_SUBS.get(chosen_id or "", []))
         if sub is not None:
             summary.append(f"Substituted '{chosen_name}' for '{sub.name}' (no machine/cable available).")
