@@ -18,7 +18,11 @@ def recommend_next_week_progressions(workout_logs: Sequence[Mapping[str, Any]]) 
         eid = log.get("exercise_id")
         if not eid:
             continue
-        if int(log.get("missed_target_sessions") or 0) >= 2:
+        missed = int(log.get("missed_target_sessions") or 0)
+        if missed >= 3:
+            recs.append({"exercise_id": eid, "action": "reduce_load",
+                         "reason": "Stalled three+ sessions; drop the load slightly and rebuild."})
+        elif missed >= 2:
             recs.append({"exercise_id": eid, "action": "hold",
                          "reason": "Missed the target two sessions in a row; repeat the weight."})
         elif log.get("rep_range_top_hit") and log.get("all_sets_clean"):
@@ -37,7 +41,7 @@ def detect_flags(checkin: Optional[Mapping[str, Any]]) -> list[str]:
     for part in checkin.get("pain_this_week") or []:
         if part and part != "none":
             flags.append(f"pain:{part} — pause aggravating movement, substitute, review if sharp/worsening.")
-    if str(checkin.get("workout_completion")) == "missed_2_plus":
+    if str(checkin.get("workout_completion")) in {"missed_2_plus", "skipped_most"}:
         flags.append("adherence:low — simplify next week before adding volume.")
     return flags
 
