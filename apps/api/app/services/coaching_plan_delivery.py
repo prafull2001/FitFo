@@ -35,6 +35,7 @@ MAX_DELIVERY_HOURS = 48
 DEFAULT_SCHEDULE_TIME_MINUTES = 7 * 60
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_NUTRITION_MODEL = "gpt-4.1-mini"
+_REVIEW_FLAG_DEFAULT = "1"
 
 _DAY_NUMBERS = {
     "mon": 0,
@@ -664,12 +665,86 @@ def _scheduled_workout_plan(item: Mapping[str, Any], goal: str) -> Dict[str, Any
     }
 
 
+def _create_scheduled_calendar(
+    job: Mapping[str, Any],
+    snapshot: Mapping[str, Any],
+    scheduled_items: List[Dict[str, Any]],
+    sessions_per_week: int,
+    total_weeks: int,
+    *,
+    now: datetime,
+) -> None:
+    """Write a job's scheduled workouts onto the member calendar (idempotent:
+    cancels this automation's future sessions first)."""
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    public_db = supabase_db.get_supabase()
+    public_db.table("scheduled_workouts").update({"status": "cancelled"}).eq(
+        "user_id", job["profile_id"]
+    ).eq("status", "scheduled").not_.is_("coaching_plan_job_id", "null").gte(
+        "scheduled_for", now.date().isoformat()
+    ).execute()
+
+    dates = _next_scheduled_dates(
+        now.date(), _training_days(snapshot, sessions_per_week), len(scheduled_items)
+    )
+    for item, scheduled_for in zip(scheduled_items, dates):
+        plan = _scheduled_workout_plan(item, str(intake.get("primary_goal") or "training"))
+        supabase_db.create_scheduled_workout(
+            str(job["profile_id"]),
+            scheduled_for=scheduled_for.isoformat(),
+            scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
+            title=str(plan["title"]),
+            description=f"Week {item['week']} of {total_weeks} · {item['label']}",
+            meta_left=f"{len(item['exercises'])} exercises",
+            meta_right=f"Week {item['week']} of {total_weeks}",
+            badge_label="Coaching Plan",
+            workout_plan=plan,
+            coaching_plan_job_id=str(job["id"]),
+        )
+
+
+def _scheduled_items_from_weeks(weeks: list) -> List[Dict[str, Any]]:
+    """Flatten edited program weeks into the scheduled-item shape
+    _create_scheduled_calendar / _scheduled_workout_plan expect."""
+    items: List[Dict[str, Any]] = []
+    for wi, week in enumerate(weeks or [], start=1):
+        if not isinstance(week, dict):
+            continue
+        week_num = int(week.get("week") or wi)
+        for di, day in enumerate(week.get("workouts") or [], start=1):
+            if not isinstance(day, dict):
+                continue
+            exercises = [e for e in (day.get("exercises") or []) if isinstance(e, dict) and e.get("name")]
+            if not exercises:
+                continue
+            first = exercises[0]
+            items.append(
+                {
+                    "week": week_num,
+                    "day": int(day.get("day") or di),
+                    "weekday": None,
+                    "label": str(day.get("name") or f"Day {di}"),
+                    "muscles": [],
+                    "sets": first.get("sets") or "3",
+                    "reps": first.get("reps") or "8-12",
+                    "duration": 60,
+                    "exercises": exercises,
+                    "note": "",
+                }
+            )
+    return items
+
+
 _TEMPLATE_FIRST_DEFAULT = "0"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
 def _use_template_first() -> bool:
     return os.environ.get("USE_TEMPLATE_FIRST_PROGRAMS", _TEMPLATE_FIRST_DEFAULT).strip().lower() in _TRUTHY
+
+
+def _require_review() -> bool:
+    return os.environ.get("REQUIRE_COACH_PLAN_REVIEW", _REVIEW_FLAG_DEFAULT).strip().lower() in _TRUTHY
 
 
 def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
@@ -710,7 +785,6 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
             match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
     else:
         program_payload = build_ten_week_program(snapshot)
-    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
     start = _next_scheduled_dates(now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), 1)[0]
     program = coaching_programs.create_program(
         str(job["coach_id"]),
@@ -721,35 +795,16 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         start_date=start.isoformat(),
         metadata=program_payload["metadata"],
     )
-
-    # Preserve completed workouts but cancel only future sessions previously
-    # created by this automation before a revision writes the new calendar.
-    public_db = supabase_db.get_supabase()
-    public_db.table("scheduled_workouts").update({"status": "cancelled"}).eq(
-        "user_id", job["profile_id"]
-    ).eq("status", "scheduled").not_.is_("coaching_plan_job_id", "null").gte(
-        "scheduled_for", now.date().isoformat()
-    ).execute()
-
     scheduled_items = program_payload["scheduled_workouts"]
     total_weeks = len(program_payload["weeks"]) or PROGRAM_WEEKS
-    dates = _next_scheduled_dates(
-        now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), len(scheduled_items)
+    _create_scheduled_calendar(
+        job,
+        snapshot,
+        scheduled_items,
+        program_payload["sessions_per_week"],
+        total_weeks,
+        now=now,
     )
-    for item, scheduled_for in zip(scheduled_items, dates):
-        plan = _scheduled_workout_plan(item, str(intake.get("primary_goal") or "training"))
-        supabase_db.create_scheduled_workout(
-            str(job["profile_id"]),
-            scheduled_for=scheduled_for.isoformat(),
-            scheduled_time_minutes=DEFAULT_SCHEDULE_TIME_MINUTES,
-            title=str(plan["title"]),
-            description=f"Week {item['week']} of {total_weeks} · {item['label']}",
-            meta_left=f"{len(item['exercises'])} exercises",
-            meta_right=f"Week {item['week']} of {total_weeks}",
-            badge_label="Coaching Plan",
-            workout_plan=plan,
-            coaching_plan_job_id=str(job["id"]),
-        )
 
     nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
     update: Dict[str, Any] = {
@@ -775,6 +830,163 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001 - plan delivery must not depend on a push token
         pass
     return finished
+
+
+def _insert_draft_program(job: Mapping[str, Any], payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """Insert a draft coaching_programs row WITHOUT materializing the calendar
+    or superseding pending jobs (unlike coaching_programs.create_program)."""
+    row = {
+        "coach_id": str(job["coach_id"]),
+        "client_id": str(job["client_id"]),
+        "name": payload["name"],
+        "description": payload.get("description"),
+        "weeks": payload["weeks"],
+        "is_template": False,
+        "status": "draft",
+        "metadata": payload.get("metadata") or {},
+        "assigned_at": "now()",
+    }
+    res = get_coaching_supabase().table("coaching_programs").insert(row).execute()
+    if not res.data:
+        raise RuntimeError("Failed to create draft program")
+    return res.data[0]
+
+
+def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
+    """Generate the program + nutrition as a DRAFT awaiting coach review.
+    Does NOT write the client calendar and does NOT push the client."""
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    match_info: Dict[str, Any] = {}
+    if _use_template_first():
+        try:
+            program_payload, match_info = build_template_first_program(snapshot)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("template-first build failed in draft; using legacy")
+            program_payload = build_ten_week_program(snapshot)
+            match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
+    else:
+        program_payload = build_ten_week_program(snapshot)
+
+    draft = _insert_draft_program(job, program_payload)
+    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+
+    update: Dict[str, Any] = {
+        "status": "pending_review",
+        "program_id": draft["id"],
+        "nutrition_plan": nutrition_targets,
+        "nutrition_markdown": nutrition_markdown,
+        "error_message": None,
+        "input_snapshot": {**snapshot, "template_match": match_info} if match_info else snapshot,
+    }
+    result = get_coaching_supabase().table("coaching_plan_jobs").update(update).eq(
+        "id", job["id"]
+    ).execute()
+    finished = result.data[0] if result.data else {**job, **update}
+
+    try:
+        from app.services import coaching_notifications
+
+        client = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("name, preferred_name, email")
+            .eq("id", job["client_id"])
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        client_name = ""
+        if client:
+            c = client[0]
+            client_name = (c.get("preferred_name") or c.get("name") or c.get("email") or "").strip()
+        coaching_notifications.notify_coach_plan_needs_review(
+            coach_id=str(job["coach_id"]), client_id=str(job["client_id"]), client_name=client_name
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return finished
+
+
+def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Coach approval: materialize the calendar from the (edited) draft program,
+    activate it, and push the client. Idempotent-guarded on status."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    rows = supa.table("coaching_plan_jobs").select("*").eq("id", job_id).limit(1).execute().data or []
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if str(job.get("coach_id")) != str(coach_id):
+        raise PermissionError("not_your_job")
+    if job.get("status") != "pending_review":
+        raise ValueError(f"job_not_pending_review:{job.get('status')}")
+
+    program = coaching_programs.get_program(str(job["program_id"]))
+    if not program:
+        raise LookupError("draft_program_not_found")
+
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    weeks = program.get("weeks") or []
+    scheduled_items = _scheduled_items_from_weeks(weeks)
+    total_weeks = len(weeks) or PROGRAM_WEEKS
+    sessions_per_week = max(
+        1,
+        len(
+            {
+                i["day"]
+                for i in scheduled_items
+                if i.get("week") == (scheduled_items[0]["week"] if scheduled_items else 1)
+            }
+        )
+        or 3,
+    )
+
+    _create_scheduled_calendar(job, snapshot, scheduled_items, sessions_per_week, total_weeks, now=current)
+
+    start = _next_scheduled_dates(current.date(), _training_days(snapshot, sessions_per_week), 1)[0]
+    coaching_programs.update_program(
+        str(job["program_id"]), {"status": "active", "start_date": start.isoformat()}
+    )
+
+    update = {
+        "status": "ready",
+        "delivered_at": current.isoformat(),
+        "reviewed_at": current.isoformat(),
+        "approved_by": coach_id,
+        "error_message": None,
+    }
+    result = supa.table("coaching_plan_jobs").update(update).eq("id", job_id).execute()
+    finished = result.data[0] if result.data else {**job, **update}
+
+    try:
+        from app.services import coaching_notifications
+
+        coaching_notifications.notify_client_plan_ready(
+            profile_id=str(job["profile_id"]), client_id=str(job["client_id"])
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return finished
+
+
+def regenerate_plan_draft(
+    job_id: str, *, overrides: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """Archive the current draft and re-run generation, staying in pending_review."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    rows = supa.table("coaching_plan_jobs").select("*").eq("id", job_id).limit(1).execute().data or []
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if job.get("status") != "pending_review":
+        raise ValueError(f"job_not_pending_review:{job.get('status')}")
+    if job.get("program_id"):
+        supa.table("coaching_programs").update({"status": "archived"}).eq("id", job["program_id"]).execute()
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    merged = {**snapshot, **(overrides or {})} if overrides else snapshot
+    return generate_plan_draft({**job, "input_snapshot": merged}, now=current)
 
 
 def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) -> int:
@@ -806,7 +1018,11 @@ def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) ->
         if not claimed:
             continue
         try:
-            _apply_job({**job, **claimed[0]}, now=current)
+            claimed_job = {**job, **claimed[0]}
+            if _require_review():
+                generate_plan_draft(claimed_job, now=current)
+            else:
+                _apply_job(claimed_job, now=current)
             completed += 1
         except Exception as exc:  # noqa: BLE001 - keep the queue moving
             _LOG.exception("automated coaching plan failed job=%s", job.get("id"))
@@ -871,14 +1087,26 @@ def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
 
 
 def supersede_pending_plan_jobs(client_id: str) -> None:
-    """Coach-assigned programs replace stale automated intake delivery jobs."""
-    get_coaching_supabase().table("coaching_plan_jobs").update(
-        {
-            "status": "failed",
-            "error_message": "superseded_by_coach_program",
-            "delivered_at": _now().isoformat(),
-        }
-    ).eq("client_id", client_id).in_("status", ["queued", "generating"]).execute()
+    """Coach-assigned programs replace stale automated jobs (queued/generating/pending_review)."""
+    try:
+        supa = get_coaching_supabase()
+        stale = (
+            supa.table("coaching_plan_jobs")
+            .select("id, program_id, status")
+            .eq("client_id", client_id)
+            .in_("status", ["queued", "generating", "pending_review"])
+            .execute()
+            .data
+            or []
+        )
+        for job in stale:
+            if job.get("program_id"):
+                supa.table("coaching_programs").update({"status": "archived"}).eq("id", job["program_id"]).execute()
+        supa.table("coaching_plan_jobs").update(
+            {"status": "failed", "error_message": "superseded_by_coach_program", "delivered_at": _now().isoformat()}
+        ).eq("client_id", client_id).in_("status", ["queued", "generating", "pending_review"]).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("supersede pending jobs skipped (%s): %s", client_id, exc)
 
 
 def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
@@ -902,7 +1130,7 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
         return None
     ready = next((row for row in rows if row.get("status") == "ready"), None)
     pending = next(
-        (row for row in rows if row.get("status") in {"queued", "generating"}), None
+        (row for row in rows if row.get("status") in {"queued", "generating", "pending_review"}), None
     )
     active_program = coaching_programs._active_program(client_id)
     has_program = bool(active_program and (active_program.get("weeks") or []))
