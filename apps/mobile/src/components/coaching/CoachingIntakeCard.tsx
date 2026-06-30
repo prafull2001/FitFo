@@ -806,8 +806,8 @@ export function CoachingIntakeCard({
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>BRIEF RECEIVED</Text>
           <Text style={styles.completeTitle}>Your plan is being prepared</Text>
-          <Text style={styles.completeBody}>
-            {coachName} has your answers. Your workouts and nutrition plan usually arrive within 24–48 hours.
+            <Text style={styles.completeBody}>
+            {coachName} has your answers. Your coach will review your program and send it when it&apos;s ready.
           </Text>
         </View>
       </LinearGradient>

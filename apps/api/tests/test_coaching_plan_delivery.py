@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
 
 from app.services.coaching_plan_delivery import (
-    MAX_DELIVERY_HOURS,
-    MIN_DELIVERY_HOURS,
-    _delivery_at,
     _nutrition_fallback,
     build_ten_week_program,
 )
@@ -44,14 +40,6 @@ class AutomatedCoachingPlanTests(unittest.TestCase):
         self.assertEqual(program["weeks"][0]["workouts"][0]["name"], "Full Body")
         self.assertEqual(program["weeks"][3]["label"], "Deload")
         self.assertIn("Keep knee movements pain-free", program["weeks"][0]["workouts"][0]["exercises"][1]["notes"])
-
-    def test_delivery_window_stays_within_the_promised_range(self):
-        now = datetime(2026, 6, 24, 12, tzinfo=timezone.utc)
-        earliest = _delivery_at(now, MIN_DELIVERY_HOURS)
-        latest = _delivery_at(now, MAX_DELIVERY_HOURS)
-
-        self.assertEqual((earliest - now).total_seconds(), MIN_DELIVERY_HOURS * 3600)
-        self.assertEqual((latest - now).total_seconds(), MAX_DELIVERY_HOURS * 3600)
 
     def test_fallback_diet_respects_the_client_context(self):
         targets, markdown = _nutrition_fallback(SNAPSHOT)

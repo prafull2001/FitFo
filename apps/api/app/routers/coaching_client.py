@@ -248,8 +248,7 @@ def submit_intake(
             profile_id,
             body.model_dump(exclude_none=True),
         )
-        if coaching_plan_delivery._require_review():
-            background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
+        background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
         return result
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
@@ -270,8 +269,7 @@ def request_plan_change(
         job = coaching_plan_delivery.request_plan_change(
             profile_id, request=body.request.strip()
         )
-        if coaching_plan_delivery._require_review():
-            background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
+        background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
         return {"ok": True, "status": job.get("status"), "deliver_at": job.get("deliver_at")}
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")

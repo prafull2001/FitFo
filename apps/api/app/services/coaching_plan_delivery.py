@@ -12,7 +12,6 @@ import asyncio
 import json
 import logging
 import os
-import random
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
@@ -30,8 +29,6 @@ from app.services.coaching_db import get_coaching_supabase
 _LOG = logging.getLogger(__name__)
 
 PROGRAM_WEEKS = 10
-MIN_DELIVERY_HOURS = 24
-MAX_DELIVERY_HOURS = 48
 DEFAULT_SCHEDULE_TIME_MINUTES = 7 * 60
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_NUTRITION_MODEL = "gpt-4.1-mini"
@@ -275,13 +272,6 @@ def build_context_snapshot(
     }
 
 
-def _delivery_at(now: datetime, random_hours: Optional[float] = None) -> datetime:
-    hours = random_hours
-    if hours is None:
-        hours = random.SystemRandom().uniform(MIN_DELIVERY_HOURS, MAX_DELIVERY_HOURS)
-    return now + timedelta(hours=max(MIN_DELIVERY_HOURS, min(MAX_DELIVERY_HOURS, hours)))
-
-
 def queue_plan(
     *,
     profile_id: str,
@@ -291,7 +281,6 @@ def queue_plan(
     change_request: Optional[str] = None,
     revision_of_job_id: Optional[str] = None,
     now: Optional[datetime] = None,
-    random_hours: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Persist a job before returning to the client. Delivery is never inline."""
     current = _now(now)
@@ -302,14 +291,6 @@ def queue_plan(
         # It belongs in the model/template context as well as the durable job
         # field; otherwise a revision would be indistinguishable from a retry.
         snapshot["plan_change_request"] = change_request.strip()
-    # When coach review is required the draft must be generated immediately so
-    # the coach can approve it — the old 24–48h client-facing delay only applied
-    # to auto-send plans.
-    deliver_at = (
-        current.isoformat()
-        if _require_review()
-        else _delivery_at(current, random_hours).isoformat()
-    )
     payload: Dict[str, Any] = {
         "client_id": client["id"],
         "coach_id": client["coach_id"],
@@ -317,7 +298,7 @@ def queue_plan(
         "intake_id": intake.get("id"),
         "kind": kind,
         "status": "queued",
-        "deliver_at": deliver_at,
+        "deliver_at": current.isoformat(),
         "input_snapshot": snapshot,
     }
     if change_request:

@@ -519,8 +519,7 @@ function PlanDeliveryCard({
             </Text>
           ) : (
             <Text style={styles.planBody}>
-              Your workouts will be scheduled in FitFo and your nutrition plan will be ready here.
-              Our usual turnaround is 24–48 hours from your brief.
+              Your coach is building your program from your brief. You&apos;ll get a notification when it&apos;s ready.
             </Text>
           )}
           <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>

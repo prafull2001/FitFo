@@ -92,7 +92,7 @@ describe("planCardState", () => {
   it("is building while the delivery is queued or generating without a program", () => {
     expect(
       planCardState({ status: "queued", kind: "initial", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
-    ).toEqual({ kind: "building", revision: false, expectedAt: "2026-06-25T18:00:00Z" });
+    ).toEqual({ kind: "building", revision: false, expectedAt: null });
     expect(planCardState({ status: "generating", kind: "revision" }, null, null)).toMatchObject({
       kind: "building",
       revision: true,
