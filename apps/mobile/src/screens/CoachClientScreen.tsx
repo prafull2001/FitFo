@@ -587,7 +587,7 @@ function createStyles(theme: Theme) {
     },
     avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22 },
     headerCopy: { flex: 1, gap: 3 },
-    name: { color: colors.textPrimary, fontFamily: F.display, fontSize: 24, letterSpacing: -0.5 },
+    name: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 24, letterSpacing: -0.5 },
     headerSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
     tabs: {
       borderBottomColor: colors.borderSoft,

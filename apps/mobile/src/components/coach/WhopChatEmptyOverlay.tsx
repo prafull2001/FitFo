@@ -59,7 +59,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, bottomInset: number) {
     },
     title: {
       color: colors.textPrimary,
-      fontFamily: F.display,
+      fontFamily: F.bold,
       fontSize: 22,
       letterSpacing: -0.4,
       lineHeight: 28,

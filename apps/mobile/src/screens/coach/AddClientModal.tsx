@@ -167,7 +167,7 @@ function createStyles(theme: Theme) {
       width: 40,
     },
     headerRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-    title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 22, letterSpacing: -0.4 },
+    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22, letterSpacing: -0.4 },
     field: { gap: 6 },
     fieldLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.3 },
     input: {

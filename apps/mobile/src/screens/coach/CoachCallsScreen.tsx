@@ -187,10 +187,10 @@ function createStyles(theme: Theme) {
   const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { gap: 4, paddingHorizontal: 22, paddingTop: 12 },
-    title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
-    sub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 14 },
-    scroll: { paddingHorizontal: 16, paddingTop: 18 },
+    header: { gap: 4, paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
+    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
+    sub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 15, lineHeight: 22 },
+    scroll: { paddingHorizontal: 20, paddingTop: 8 },
     centered: { alignItems: "center", paddingTop: 56 },
     card: {
       backgroundColor: colors.surface,

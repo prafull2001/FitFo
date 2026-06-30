@@ -108,8 +108,6 @@ export function CoachDashboardScreen({
     void load("initial");
   }, [load]);
 
-  const coachName =
-    overview?.coach?.name || session.profile?.name || session.profile?.handle || "Coach";
   const clients = overview?.clients ?? [];
   const leads = overview?.leads ?? [];
   const launch = overview?.stats?.launch;
@@ -149,7 +147,7 @@ export function CoachDashboardScreen({
     <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>{coachName}</Text>
+          <Text style={styles.title}>Overview</Text>
         </View>
         <View style={styles.headerActions}>
           <Pressable onPress={() => setShowAdd(true)} hitSlop={8} style={styles.signOut}>
@@ -555,7 +553,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     title: {
       color: colors.textPrimary,
-      fontFamily: F.display,
+      fontFamily: F.bold,
       fontSize: 26,
       letterSpacing: -0.5,
     },

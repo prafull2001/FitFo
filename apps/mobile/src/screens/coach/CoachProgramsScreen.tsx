@@ -361,7 +361,7 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
         ) : null}
 
         {step === "start" && !showScratch ? (
-          <>
+          <View style={styles.startStack}>
             <PlanReviewSection
               loading={reviewsLoading}
               onRegenerate={(jobId) => {
@@ -378,17 +378,19 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
               onRetry={() => void loadLibrary()}
               theme={theme}
             />
-            <Pressable
-              onPress={() => {
-                resetFlow();
-                setShowScratch(true);
-              }}
-              style={({ pressed }) => [styles.scratchBtn, pressed ? styles.pressed : null]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
-              <Text style={styles.scratchBtnText}>Build from scratch</Text>
-            </Pressable>
-          </>
+            <View style={styles.scratchBtnWrap}>
+              <Pressable
+                onPress={() => {
+                  resetFlow();
+                  setShowScratch(true);
+                }}
+                style={({ pressed }) => [styles.scratchBtn, pressed ? styles.pressed : null]}
+              >
+                <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
+                <Text style={styles.scratchBtnText}>Build from scratch</Text>
+              </Pressable>
+            </View>
+          </View>
         ) : null}
 
         {step === "start" && showScratch ? (
@@ -525,12 +527,14 @@ function PlanReviewSection({
   const styles = createStyles(theme);
   return (
     <View style={styles.sectionBlock}>
-      <Text style={styles.sectionTitle}>Needs review</Text>
-      <Text style={styles.sectionSub}>
-        AI-generated plans for your clients. Review and edit each one before sending.
-      </Text>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Needs review</Text>
+        <Text style={styles.sectionSub}>
+          AI-generated plans for your clients. Review and edit each one before sending.
+        </Text>
+      </View>
       {loading && reviews.length === 0 ? (
-        <View style={styles.card}>
+        <View style={[styles.card, styles.emptyCard]}>
           <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.mutedText}>Loading review queue…</Text>
         </View>
@@ -580,12 +584,14 @@ function ProgramLibrarySection({
 
   return (
     <View style={[styles.sectionBlock, styles.libraryBlock]}>
-      <Text style={styles.sectionTitle}>Your programs</Text>
-      <Text style={styles.sectionSub}>
-        Programs you have created for your community and individual clients.
-      </Text>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Your programs</Text>
+        <Text style={styles.sectionSub}>
+          Programs you have created for your community and individual clients.
+        </Text>
+      </View>
       {loading && !library ? (
-        <View style={styles.card}>
+        <View style={[styles.card, styles.emptyCard]}>
           <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.mutedText}>Loading your programs…</Text>
         </View>
@@ -598,7 +604,7 @@ function ProgramLibrarySection({
         </View>
       ) : !hasPrograms ? (
         <View style={styles.card}>
-          <Text style={styles.mutedText}>No programs yet. Build your first one above and it will show up here.</Text>
+          <Text style={styles.mutedText}>No programs yet. Build your first one below and it will show up here.</Text>
         </View>
       ) : (
         <>
@@ -1432,25 +1438,45 @@ function createStyles(theme: Theme) {
   const { colors } = theme;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { paddingBottom: 20, paddingHorizontal: 22, paddingTop: 12 },
-    title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
-    scroll: { gap: 16, paddingHorizontal: 16, paddingTop: 4 },
-    sectionBlock: { gap: 10 },
-    libraryBlock: { borderTopColor: colors.borderSoft, borderTopWidth: 1, marginTop: 8, paddingTop: 20 },
-    sectionTitle: { color: colors.textPrimary, fontFamily: F.display, fontSize: 22, letterSpacing: -0.3 },
-    sectionSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
-    heroTitle: { color: colors.textPrimary, fontFamily: F.display, fontSize: 26, letterSpacing: -0.4 },
+    header: { paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
+    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
+    scroll: { gap: 0, paddingHorizontal: 20, paddingTop: 8 },
+    startStack: { gap: 28 },
+    sectionBlock: { gap: 12 },
+    sectionHeader: { gap: 4 },
+    libraryBlock: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      marginTop: 4,
+      paddingTop: 28,
+    },
+    sectionTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 20,
+      letterSpacing: -0.35,
+      lineHeight: 26,
+    },
+    sectionSub: {
+      color: colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 22,
+    },
+    heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.4 },
     heroSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
     card: {
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 16,
-      borderWidth: 1,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       gap: 10,
-      padding: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 18,
     },
-    cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
-    mutedText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15, letterSpacing: -0.2 },
+    mutedText: { color: colors.textMuted, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
+    emptyCard: { alignItems: "center", gap: 10 },
     errorBanner: {
       backgroundColor: colors.errorSoft,
       borderColor: colors.error,
@@ -1459,18 +1485,22 @@ function createStyles(theme: Theme) {
       padding: 12,
     },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
+    scratchBtnWrap: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingTop: 20,
+    },
     scratchBtn: {
       alignItems: "center",
       borderColor: colors.borderSoft,
-      borderRadius: 13,
-      borderWidth: 1,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
-      marginTop: 8,
       paddingVertical: 14,
     },
-    scratchBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    scratchBtnText: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 15, letterSpacing: -0.2 },
     stepper: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 4 },
     stepperItem: { alignItems: "center", flexDirection: "row", gap: 6 },
     stepDot: {
@@ -1675,7 +1705,7 @@ function createStyles(theme: Theme) {
     warnText: { color: colors.warning, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
     draftTitleInput: {
       color: colors.textPrimary,
-      fontFamily: F.display,
+      fontFamily: F.bold,
       fontSize: 28,
       letterSpacing: -0.5,
       paddingVertical: 4,

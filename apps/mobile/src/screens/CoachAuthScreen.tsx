@@ -183,7 +183,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     title: {
       color: colors.textPrimary,
-      fontFamily: F.display,
+      fontFamily: F.bold,
       fontSize: 40,
       letterSpacing: -1,
       lineHeight: 42,

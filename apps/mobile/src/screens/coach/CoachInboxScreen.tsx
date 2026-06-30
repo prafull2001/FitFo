@@ -253,10 +253,10 @@ function createStyles(theme: Theme) {
   const { colors } = theme;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { gap: 4, paddingHorizontal: 22, paddingTop: 12 },
-    title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
-    titleCount: { color: colors.primary, fontFamily: F.display, fontSize: 22 },
-    scroll: { gap: 12, paddingHorizontal: 16, paddingTop: 16 },
+    header: { gap: 4, paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
+    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
+    titleCount: { color: colors.primary, fontFamily: F.bold, fontSize: 20 },
+    scroll: { gap: 12, paddingHorizontal: 20, paddingTop: 8 },
     section: { gap: 8 },
     sectionLabel: {
       color: colors.textMuted,
