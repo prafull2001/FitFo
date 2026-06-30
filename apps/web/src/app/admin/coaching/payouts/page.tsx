@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { X } from "lucide-react";
 
 import { coachAdminApi } from "@/components/admin/coachAdminShared";
 
@@ -72,6 +73,8 @@ export default function AdminPayoutsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyCoach, setBusyCoach] = useState<string | null>(null);
+  const [markPaidTarget, setMarkPaidTarget] = useState<PayoutCoach | null>(null);
+  const [payoutReference, setPayoutReference] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,31 +102,37 @@ export default function AdminPayoutsPage() {
     void load();
   }, [load]);
 
-  const markPaid = useCallback(
-    async (coach: PayoutCoach) => {
-      if (
-        !window.confirm(
-          `Mark ${money(coach.net_unpaid_cents, coach.currency)} to ${coach.coach_name} as paid out? This records that FitFo has settled these transactions.`,
-        )
-      ) {
-        return;
-      }
-      const reference = window.prompt("Payout reference (optional — e.g. wire/PayPal id):") ?? undefined;
-      setBusyCoach(coach.coach_id);
-      try {
-        await coachAdminApi(`/api/admin/coaching/payouts/${coach.coach_id}/mark-paid`, {
-          method: "POST",
-          body: JSON.stringify({ reference }),
-        });
-        await load();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not mark paid.");
-      } finally {
-        setBusyCoach(null);
-      }
-    },
-    [load],
-  );
+  const openMarkPaid = useCallback((coach: PayoutCoach) => {
+    setPayoutReference("");
+    setMarkPaidTarget(coach);
+  }, []);
+
+  const closeMarkPaid = useCallback(() => {
+    if (busyCoach) return;
+    setMarkPaidTarget(null);
+    setPayoutReference("");
+  }, [busyCoach]);
+
+  const confirmMarkPaid = useCallback(async () => {
+    if (!markPaidTarget) return;
+    const coach = markPaidTarget;
+    setBusyCoach(coach.coach_id);
+    try {
+      await coachAdminApi(`/api/admin/coaching/payouts/${coach.coach_id}/mark-paid`, {
+        method: "POST",
+        body: JSON.stringify({
+          reference: payoutReference.trim() || undefined,
+        }),
+      });
+      setMarkPaidTarget(null);
+      setPayoutReference("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not mark paid.");
+    } finally {
+      setBusyCoach(null);
+    }
+  }, [load, markPaidTarget, payoutReference]);
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
@@ -195,7 +204,7 @@ export default function AdminPayoutsPage() {
                   <td className="px-4 py-3 text-right">
                     <button
                       disabled={c.net_unpaid_cents <= 0 || busyCoach === c.coach_id}
-                      onClick={() => void markPaid(c)}
+                      onClick={() => openMarkPaid(c)}
                       className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
                     >
                       {busyCoach === c.coach_id ? "…" : "Mark paid"}
@@ -270,6 +279,116 @@ export default function AdminPayoutsPage() {
               ) : null}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {markPaidTarget ? (
+        <MarkPaidModal
+          coach={markPaidTarget}
+          reference={payoutReference}
+          onReferenceChange={setPayoutReference}
+          onClose={closeMarkPaid}
+          onConfirm={() => void confirmMarkPaid()}
+          submitting={busyCoach === markPaidTarget.coach_id}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function MarkPaidModal({
+  coach,
+  reference,
+  onReferenceChange,
+  onClose,
+  onConfirm,
+  submitting,
+}: {
+  coach: PayoutCoach;
+  reference: string;
+  onReferenceChange: (value: string) => void;
+  onClose: () => void;
+  onConfirm: () => void;
+  submitting: boolean;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-labelledby="mark-paid-title"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+              Mark paid out
+            </p>
+            <h3 id="mark-paid-title" className="mt-1 text-lg font-bold text-text-primary">
+              {coach.coach_name}
+            </h3>
+            {coach.handle ? (
+              <p className="text-sm text-text-muted">@{coach.handle.replace(/^@/, "")}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-lg border border-border-soft p-1.5 text-text-muted hover:text-text-primary disabled:opacity-50"
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-border-soft bg-surface-muted/50 p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Settling
+          </p>
+          <p className="mt-1 text-3xl font-bold text-text-primary">
+            {money(coach.net_unpaid_cents, coach.currency)}
+          </p>
+          <p className="mt-1 text-xs text-text-secondary">
+            {coach.transactions} transaction{coach.transactions === 1 ? "" : "s"} · records that
+            FitFo paid this creator
+          </p>
+        </div>
+
+        <label className="mt-4 block">
+          <span className="text-xs font-medium text-text-secondary">
+            Payout reference <span className="text-text-muted">(optional)</span>
+          </span>
+          <input
+            value={reference}
+            onChange={(e) => onReferenceChange(e.target.value)}
+            placeholder="Wire id, PayPal batch, etc."
+            disabled={submitting}
+            className="mt-1.5 h-11 w-full rounded-lg border border-border bg-surface-muted px-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright disabled:opacity-50"
+          />
+        </label>
+
+        <div className="mt-5 flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="flex-1 rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={submitting}
+            className="cta-lift flex-1 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black shadow-lg shadow-primary/20 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting ? "Saving…" : "Confirm payout"}
+          </button>
         </div>
       </div>
     </div>

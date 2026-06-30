@@ -160,16 +160,6 @@ function coachIdsForCreator(creator: BusinessCreator): string[] {
   return [creator.id];
 }
 
-function stripeRef(txn: BusinessTransaction): string | null {
-  return (
-    txn.stripe_payment_intent_id ||
-    txn.stripe_invoice_id ||
-    txn.stripe_checkout_session_id ||
-    txn.stripe_subscription_id ||
-    null
-  );
-}
-
 function mrrPerMonth(cents: number): string {
   return `${Math.round((cents || 0) / 100)}/mo`;
 }
@@ -287,7 +277,6 @@ export default function AdminBusinessPage() {
         t.kind,
         t.status,
         t.payout_reference,
-        stripeRef(t),
       ]
         .filter(Boolean)
         .join(" ")
@@ -497,7 +486,7 @@ export default function AdminBusinessPage() {
                   <input
                     value={txnSearch}
                     onChange={(e) => setTxnSearch(e.target.value)}
-                    placeholder="Search buyer, creator, Stripe ref…"
+                    placeholder="Search buyer or creator…"
                     className="w-full bg-transparent text-sm outline-none placeholder:text-text-muted"
                   />
                 </div>
@@ -505,7 +494,7 @@ export default function AdminBusinessPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1200px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                     <th className="px-5 py-3">Date</th>
@@ -514,23 +503,19 @@ export default function AdminBusinessPage() {
                     <th className="px-5 py-3">Type</th>
                     <th className="px-5 py-3 text-right">Gross</th>
                     <th className="px-5 py-3 text-right">Platform</th>
-                    <th className="px-5 py-3 text-right">Stripe</th>
                     <th className="px-5 py-3 text-right">Coach net</th>
                     <th className="px-5 py-3">Payout</th>
-                    <th className="px-5 py-3">Stripe ref</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-5 py-12 text-center text-text-muted">
+                      <td colSpan={8} className="px-5 py-12 text-center text-text-muted">
                         No transactions match.
                       </td>
                     </tr>
                   ) : (
-                    visibleTransactions.map((t) => {
-                      const ref = stripeRef(t);
-                      return (
+                    visibleTransactions.map((t) => (
                         <tr key={t.id} className="border-b border-border-soft/60 last:border-0">
                           <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(t.created_at)}</td>
                           <td className="px-5 py-3">
@@ -567,11 +552,6 @@ export default function AdminBusinessPage() {
                           <td className="px-5 py-3 text-right text-text-muted">
                             -{money(t.platform_fee_cents, t.currency)}
                           </td>
-                          <td className="px-5 py-3 text-right text-text-muted">
-                            {t.stripe_fee_cents == null
-                              ? "-"
-                              : `-${money(t.stripe_fee_cents, t.currency)}`}
-                          </td>
                           <td className="px-5 py-3 text-right font-medium text-text-primary">
                             {money(t.net_cents, t.currency)}
                           </td>
@@ -586,14 +566,8 @@ export default function AdminBusinessPage() {
                               <span className="text-red-400">{t.status}</span>
                             )}
                           </td>
-                          <td className="max-w-[140px] px-5 py-3">
-                            <p className="truncate font-mono text-[10px] text-text-muted" title={ref || undefined}>
-                              {ref || "-"}
-                            </p>
-                          </td>
                         </tr>
-                      );
-                    })
+                      ))
                   )}
                 </tbody>
               </table>

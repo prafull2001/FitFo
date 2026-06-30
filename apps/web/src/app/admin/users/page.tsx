@@ -126,6 +126,7 @@ interface DetailUser extends AdminUser {
 }
 
 type SortField =
+  | "top"
   | "signed_up"
   | "last_active"
   | "workouts"
@@ -133,7 +134,6 @@ type SortField =
   | "subscription"
   | "instagram";
 type SortDirection = "asc" | "desc";
-type TernaryFilter = "any" | "yes" | "no";
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -145,6 +145,19 @@ function formatDate(iso: string | null | undefined): string {
     month: "short",
     day: "numeric",
     year: "numeric",
+  });
+}
+
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "-";
+  const now = new Date();
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "2-digit" }),
   });
 }
 
@@ -212,12 +225,6 @@ function defaultDirection(field: SortField): SortDirection {
   return field === "instagram" || field === "subscription" ? "asc" : "desc";
 }
 
-function filterToQuery(value: TernaryFilter): string | null {
-  if (value === "yes") return "true";
-  if (value === "no") return "false";
-  return null;
-}
-
 function copyTextWithSelection(text: string): boolean {
   const textArea = document.createElement("textarea");
   textArea.value = text;
@@ -283,11 +290,8 @@ export default function AdminUsersPage() {
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sort, setSort] = useState<SortField>("signed_up");
+  const [sort, setSort] = useState<SortField>("top");
   const [direction, setDirection] = useState<SortDirection>("desc");
-  const [subscriptionStatus, setSubscriptionStatus] = useState("");
-  const [hasInstagram, setHasInstagram] = useState<TernaryFilter>("any");
-  const [hasWorkouts, setHasWorkouts] = useState<TernaryFilter>("any");
   const [loading, setLoading] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -316,13 +320,6 @@ export default function AdminUsersPage() {
         direction,
       });
       if (debouncedSearch) params.set("search", debouncedSearch);
-      if (subscriptionStatus) {
-        params.set("subscription_status", subscriptionStatus);
-      }
-      const instagramFilter = filterToQuery(hasInstagram);
-      const workoutsFilter = filterToQuery(hasWorkouts);
-      if (instagramFilter) params.set("has_instagram", instagramFilter);
-      if (workoutsFilter) params.set("has_workouts", workoutsFilter);
 
       const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
         cache: "no-store",
@@ -345,15 +342,7 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [
-    debouncedSearch,
-    direction,
-    hasInstagram,
-    hasWorkouts,
-    page,
-    sort,
-    subscriptionStatus,
-  ]);
+  }, [debouncedSearch, direction, page, sort]);
 
   useEffect(() => {
     void fetchUsers();
@@ -361,14 +350,7 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     setPage(0);
-  }, [
-    debouncedSearch,
-    direction,
-    hasInstagram,
-    hasWorkouts,
-    sort,
-    subscriptionStatus,
-  ]);
+  }, [debouncedSearch, direction, sort]);
 
   const fetchDetail = useCallback(async (userId: string) => {
     setDetailLoading(true);
@@ -471,57 +453,20 @@ export default function AdminUsersPage() {
         </Link>
       </div>
 
-      <div className="mt-8 grid gap-3 lg:grid-cols-[minmax(280px,1fr)_auto] lg:items-end">
-        <div className="grid gap-3 md:grid-cols-[minmax(240px,420px)_repeat(3,minmax(140px,180px))]">
-          <label className="block">
-            <span className="sr-only">Search users</span>
-            <input
-              type="text"
-              placeholder="Search name, phone, email, username, Instagram..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
-            />
-          </label>
-          <SelectFilter
-            label="Status"
-            value={subscriptionStatus}
-            onChange={setSubscriptionStatus}
-            options={[
-              ["", "All statuses"],
-              ["active", "Active"],
-              ["trialing", "Trialing"],
-              ["cancelled", "Cancelled"],
-              ["expired", "Expired"],
-              ["creator_pass", "Creator pass"],
-              ["free_access", "Free access"],
-              ["unknown", "Unknown"],
-            ]}
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <label className="block w-full sm:max-w-xl">
+          <span className="sr-only">Search users</span>
+          <input
+            type="text"
+            placeholder="Search name, phone, email, username, Instagram..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
           />
-          <SelectFilter
-            label="Instagram"
-            value={hasInstagram}
-            onChange={(value) => setHasInstagram(value as TernaryFilter)}
-            options={[
-              ["any", "Any Instagram"],
-              ["yes", "Has Instagram"],
-              ["no", "No Instagram"],
-            ]}
-          />
-          <SelectFilter
-            label="Workouts"
-            value={hasWorkouts}
-            onChange={(value) => setHasWorkouts(value as TernaryFilter)}
-            options={[
-              ["any", "Any workouts"],
-              ["yes", "Has workouts"],
-              ["no", "No workouts"],
-            ]}
-          />
-        </div>
-        <p className="text-sm text-text-muted lg:text-right">
+        </label>
+        <p className="text-sm text-text-muted sm:text-right">
           {loading ? "Loading..." : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
-          {debouncedSearch ? ` matching "${debouncedSearch}"` : ""}
+          {debouncedSearch ? ` matching "${debouncedSearch}"` : " · top users first"}
         </p>
       </div>
 
@@ -537,22 +482,32 @@ export default function AdminUsersPage() {
         </div>
       ) : null}
 
-      <div className="mt-6 overflow-x-auto rounded-lg border border-border bg-surface">
-        <table className="w-full min-w-[1180px] text-left text-sm">
+      <div className="mt-6 overflow-hidden rounded-lg border border-border bg-surface">
+        <table className="w-full table-fixed text-left text-xs">
+          <colgroup>
+            <col className="w-[19%]" />
+            <col className="w-[17%]" />
+            <col className="w-[12%]" />
+            <col className="w-[10%]" />
+            <col className="w-[7%]" />
+            <col className="w-[8%]" />
+            <col className="w-[9%]" />
+            <col className="w-[9%]" />
+          </colgroup>
           <thead>
-            <tr className="border-b border-border-soft bg-surface-muted/60 text-xs uppercase tracking-[0.14em] text-text-muted">
-              <th className="px-4 py-3 font-semibold">User</th>
-              <th className="px-4 py-3 font-semibold">Contact</th>
-              <th className="px-4 py-3 font-semibold">
+            <tr className="border-b border-border-soft bg-surface-muted/60 text-[10px] uppercase tracking-wide text-text-muted">
+              <th className="px-2 py-2 font-semibold">User</th>
+              <th className="px-2 py-2 font-semibold">Contact</th>
+              <th className="px-2 py-2 font-semibold">
                 <SortButton
                   field="instagram"
-                  label="Instagram"
+                  label="IG"
                   sort={sort}
                   direction={direction}
                   onSort={handleSort}
                 />
               </th>
-              <th className="px-4 py-3 font-semibold">
+              <th className="px-2 py-2 font-semibold">
                 <SortButton
                   field="subscription"
                   label="Status"
@@ -561,39 +516,39 @@ export default function AdminUsersPage() {
                   onSort={handleSort}
                 />
               </th>
-              <th className="px-4 py-3 text-right font-semibold">
+              <th className="px-2 py-2 text-right font-semibold">
                 <SortButton
                   field="workouts"
-                  label="Workouts"
+                  label="Wk"
                   sort={sort}
                   direction={direction}
                   onSort={handleSort}
                   align="right"
                 />
               </th>
-              <th className="px-4 py-3 text-right font-semibold">
+              <th className="px-2 py-2 text-right font-semibold">
                 <SortButton
                   field="imports"
-                  label="Imports"
+                  label="Imp"
                   sort={sort}
                   direction={direction}
                   onSort={handleSort}
                   align="right"
                 />
               </th>
-              <th className="px-4 py-3 font-semibold">
+              <th className="px-2 py-2 font-semibold">
                 <SortButton
                   field="signed_up"
-                  label="Signed up"
+                  label="Joined"
                   sort={sort}
                   direction={direction}
                   onSort={handleSort}
                 />
               </th>
-              <th className="px-4 py-3 font-semibold">
+              <th className="px-2 py-2 font-semibold">
                 <SortButton
                   field="last_active"
-                  label="Last active"
+                  label="Active"
                   sort={sort}
                   direction={direction}
                   onSort={handleSort}
@@ -733,35 +688,6 @@ function AdminLoginPanel({ onAuthenticated }: { onAuthenticated: () => void }) {
 
 // ── Table Controls ───────────────────────────────────────────────────────
 
-function SelectFilter({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: [string, string][];
-}) {
-  return (
-    <label className="block">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-11 w-full rounded-lg border border-border bg-surface-muted px-3 text-sm text-text-primary outline-none focus:border-primary-bright"
-      >
-        {options.map(([optionValue, optionLabel]) => (
-          <option key={optionValue} value={optionValue}>
-            {optionLabel}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function SortButton({
   field,
   label,
@@ -783,7 +709,7 @@ function SortButton({
     <button
       type="button"
       onClick={() => onSort(field)}
-      className={`inline-flex w-full items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:text-text-primary ${
+      className={`inline-flex w-full items-center gap-0.5 text-[10px] font-semibold uppercase tracking-wide transition-colors hover:text-text-primary ${
         align === "right" ? "justify-end" : "justify-start"
       } ${active ? "text-primary-soft-text" : "text-text-muted"}`}
     >
@@ -824,17 +750,17 @@ function UserRow({
         onClick={onClick}
         className={`cursor-pointer border-b border-border-soft transition-colors hover:bg-surface-muted/50 ${isExpanded ? "bg-surface-muted/40" : ""}`}
       >
-        <td className="px-4 py-3">
-          <div className="flex items-center gap-3">
+        <td className="px-2 py-2">
+          <div className="flex items-center gap-2">
             {p.avatar_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={p.avatar_url}
                 alt=""
-                className="h-8 w-8 rounded-full object-cover"
+                className="h-7 w-7 shrink-0 rounded-full object-cover"
               />
             ) : (
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
                 {(p.full_name || p.username || "?")[0]?.toUpperCase()}
               </div>
             )}
@@ -843,19 +769,24 @@ function UserRow({
                 {displayName(p)}
               </p>
               {p.username ? (
-                <p className="truncate text-xs text-text-muted">@{p.username}</p>
+                <p className="truncate text-[10px] text-text-muted">@{p.username}</p>
               ) : null}
             </div>
           </div>
         </td>
-        <td className="px-4 py-3">
-          <p className="truncate text-text-primary">{p.phone || "-"}</p>
-          <p className="truncate text-xs text-text-muted">{p.email || "-"}</p>
+        <td className="px-2 py-2">
+          <p className="truncate text-text-primary">{p.phone || p.email || "-"}</p>
+          {p.phone && p.email ? (
+            <p className="truncate text-[10px] text-text-muted">{p.email}</p>
+          ) : null}
         </td>
-        <td className="px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className={p.instagram_handle ? "text-text-primary" : "text-text-muted"}>
-              {instagram}
+        <td className="px-2 py-2">
+          <div className="flex min-w-0 items-center gap-1">
+            <span
+              className={`truncate ${p.instagram_handle ? "text-text-primary" : "text-text-muted"}`}
+              title={instagram}
+            >
+              {p.instagram_handle ? `@${p.instagram_handle}` : "-"}
             </span>
             {u.outreach.instagram_dm_url ? (
               <a
@@ -868,40 +799,39 @@ function UserRow({
                     stopPropagation: true,
                   })
                 }
-                className="rounded-full border border-border-soft px-2 py-0.5 text-xs font-semibold text-primary transition-colors hover:border-primary/40"
+                className="shrink-0 rounded-full border border-border-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary transition-colors hover:border-primary/40"
               >
                 DM
               </a>
             ) : null}
           </div>
         </td>
-        <td className="px-4 py-3">
+        <td className="px-2 py-2">
           <span
-            className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] ${subStatusColor(status)}`}
+            className={`inline-flex max-w-full truncate rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${subStatusColor(status)}`}
+            title={status.replace(/_/g, " ")}
           >
             {status.replace(/_/g, " ")}
           </span>
         </td>
-        <td className="px-4 py-3 text-right tabular-nums text-text-primary">
+        <td className="px-2 py-2 text-right tabular-nums text-text-primary">
           {u.activity.workout_count}
         </td>
-        <td className="px-4 py-3 text-right tabular-nums text-text-primary">
+        <td className="px-2 py-2 text-right tabular-nums text-text-primary">
           {u.activity.import_count}
-          <span className="ml-1 text-xs text-text-muted">
-            / {u.activity.saved_count}
-          </span>
+          <span className="text-[10px] text-text-muted">/{u.activity.saved_count}</span>
         </td>
-        <td className="px-4 py-3 text-text-secondary">
-          {formatDate(p.created_at)}
+        <td className="whitespace-nowrap px-2 py-2 text-text-secondary">
+          {formatShortDate(p.created_at)}
         </td>
-        <td className="px-4 py-3 text-text-secondary">
-          {formatDate(u.activity.last_active_at)}
+        <td className="whitespace-nowrap px-2 py-2 text-text-secondary">
+          {formatShortDate(u.activity.last_active_at)}
         </td>
       </tr>
 
       {isExpanded ? (
         <tr className="border-b border-border-soft">
-          <td colSpan={8} className="bg-surface-muted/30 px-6 py-6">
+          <td colSpan={8} className="bg-surface-muted/30 px-4 py-5">
             {detailLoading ? (
               <p className="text-sm text-text-muted">Loading details...</p>
             ) : detail ? (

@@ -98,11 +98,7 @@ export default function CancellationsPage() {
             style={{ fontFamily: "var(--font-display)" }}
           >
             Cancellations
-          </h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Coaching cancellation requests + pricing-interview answers from{" "}
-            <code className="rounded bg-surface-muted px-1">/coaching/cancel</code>.
-          </p>
+          </h1>          
         </div>
         <button
           onClick={() => void load()}

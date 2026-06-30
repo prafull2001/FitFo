@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { X } from "lucide-react";
 
 import {
   CHUNK_TYPES,
@@ -74,6 +75,7 @@ export default function AdminReviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionPendingId, setActionPendingId] = useState<string | null>(null);
   const [bulkRunning, setBulkRunning] = useState<"approve" | "reject" | null>(null);
+  const [bulkConfirm, setBulkConfirm] = useState<"approve" | "reject" | null>(null);
 
   // Ingest panel — coach-first
   const [coaches, setCoaches] = useState<CoachCreator[]>([]);
@@ -208,25 +210,16 @@ export default function AdminReviewPage() {
     }
   };
 
-  const submitBulk = async (action: "approve" | "reject") => {
+  const runBulk = async (action: "approve" | "reject") => {
     if (chunks.length === 0 || bulkRunning) return;
-    const verb = action === "approve" ? "approve" : "reject";
-    if (
-      !window.confirm(
-        `${verb[0].toUpperCase()}${verb.slice(1)} all ${chunks.length} visible chunks?`,
-      )
-    ) {
-      return;
-    }
     setBulkRunning(action);
+    setBulkConfirm(null);
     setError(null);
     try {
       const ids = chunks.map((c) => c.id);
       const result = await bulkReviewChunks({ action, ids });
       setChunks([]);
       setEditsById({});
-      // Surface the count via the existing error/info channel (cheap and
-      // doesn't require a new banner component.
       setError(null);
       console.info(`bulk ${action}: ${result.updated} updated`);
     } catch (exc) {
@@ -420,14 +413,14 @@ export default function AdminReviewPage() {
           </span>
           <div className="ml-auto flex flex-wrap gap-2">
             <button
-              onClick={() => submitBulk("approve")}
+              onClick={() => setBulkConfirm("approve")}
               disabled={bulkRunning !== null}
               className="cta-lift rounded-lg bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-500 disabled:opacity-50"
             >
               {bulkRunning === "approve" ? "Approving…" : `Approve all ${chunks.length}`}
             </button>
             <button
-              onClick={() => submitBulk("reject")}
+              onClick={() => setBulkConfirm("reject")}
               disabled={bulkRunning !== null}
               className="rounded-lg bg-red-700/80 px-4 py-1.5 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
             >
@@ -606,6 +599,116 @@ export default function AdminReviewPage() {
         })}
         </ul>
       </div>
+
+      {bulkConfirm ? (
+        <BulkChunksModal
+          action={bulkConfirm}
+          count={chunks.length}
+          statusFilter={statusFilter}
+          submitting={bulkRunning === bulkConfirm}
+          onClose={() => {
+            if (bulkRunning) return;
+            setBulkConfirm(null);
+          }}
+          onConfirm={() => void runBulk(bulkConfirm)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+function BulkChunksModal({
+  action,
+  count,
+  statusFilter,
+  submitting,
+  onClose,
+  onConfirm,
+}: {
+  action: "approve" | "reject";
+  count: number;
+  statusFilter: StatusFilter;
+  submitting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const isApprove = action === "approve";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-labelledby="bulk-chunks-title"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p
+              className={`text-xs font-semibold uppercase tracking-[0.14em] ${
+                isApprove ? "text-emerald-400" : "text-red-400"
+              }`}
+            >
+              Bulk {isApprove ? "approve" : "reject"}
+            </p>
+            <h3 id="bulk-chunks-title" className="mt-1 text-lg font-bold text-text-primary">
+              {isApprove ? "Approve" : "Reject"} all {count} chunks?
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-lg border border-border-soft p-1.5 text-text-muted hover:text-text-primary disabled:opacity-50"
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-border-soft bg-surface-muted/50 p-4 text-sm text-text-secondary">
+          <p>
+            This applies to every chunk currently visible with status{" "}
+            <span className="font-semibold text-text-primary">{statusFilter}</span>.
+          </p>
+          {!isApprove ? (
+            <p className="mt-2 text-red-300">Rejected chunks won&apos;t be used in the knowledge base.</p>
+          ) : null}
+        </div>
+
+        <div className="mt-5 flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="flex-1 rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={submitting}
+            className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow disabled:cursor-not-allowed disabled:opacity-50 ${
+              isApprove
+                ? "bg-emerald-600 hover:bg-emerald-500"
+                : "bg-red-700 hover:bg-red-600"
+            }`}
+          >
+            {submitting
+              ? isApprove
+                ? "Approving…"
+                : "Rejecting…"
+              : isApprove
+                ? `Approve ${count}`
+                : `Reject ${count}`}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -32,6 +32,7 @@ PROFILE_SELECT = (
 )
 
 SortField = Literal[
+    "top",
     "signed_up",
     "last_active",
     "workouts",
@@ -563,6 +564,16 @@ def _hydrate_users(
 def _sort_value(user: dict[str, Any], sort: SortField) -> Any:
     profile = user["profile"]
     activity = user["activity"]
+    if sort == "top":
+        last = _parse_dt(activity.get("last_active_at")) or datetime.min.replace(
+            tzinfo=timezone.utc
+        )
+        return (
+            int(activity.get("workout_count") or 0),
+            int(activity.get("import_count") or 0),
+            int(activity.get("saved_count") or 0),
+            last,
+        )
     if sort == "signed_up":
         return _parse_dt(profile.get("created_at")) or datetime.min.replace(
             tzinfo=timezone.utc
@@ -623,7 +634,7 @@ def list_users(
     search: str = Query("", max_length=200),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    sort: SortField = Query("signed_up"),
+    sort: SortField = Query("top"),
     direction: SortDirection = Query("desc"),
     subscription_status: str = Query("", max_length=200),
     has_instagram: Optional[bool] = Query(default=None),
