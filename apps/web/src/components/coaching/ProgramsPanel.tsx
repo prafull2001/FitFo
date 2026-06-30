@@ -15,17 +15,23 @@ import {
 } from "lucide-react";
 
 import {
+  approvePlanReview,
   assignTemplateBulk,
   createProgram,
+  fetchPlanReview,
   fetchClientDeepDive,
   fetchProgramLibrary,
   generateProgram,
+  listPlanReviews,
+  regeneratePlanReview,
+  savePlanReview,
   type BulkAssignResult,
   type ClientDeepDive,
   type CoachProgram,
   type CoachProgramLibrary,
   type CohortClient,
   type GeneratedProgram,
+  type PlanReviewCard,
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
@@ -311,6 +317,10 @@ export function ProgramsPanel({
   const [library, setLibrary] = useState<CoachProgramLibrary | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+  const [showScratch, setShowScratch] = useState(false);
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -327,6 +337,22 @@ export function ProgramsPanel({
 
   useEffect(() => {
     void loadLibrary();
+  }, []);
+
+  const loadReviews = async () => {
+    setReviewsLoading(true);
+    try {
+      const data = await listPlanReviews();
+      setReviews(data.reviews);
+    } catch {
+      // Non-fatal: queue stays empty if this request fails.
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadReviews();
   }, []);
 
   const communitySize = clients.length;
@@ -388,6 +414,7 @@ export function ProgramsPanel({
     setGenerating(true);
     setError(null);
     setGenWarnings([]);
+    setReviewingJobId(null);
     try {
       const result = await generateProgram({
         goal: brief.goal,
@@ -413,6 +440,66 @@ export function ProgramsPanel({
       setError(e instanceof Error ? e.message : "Couldn't generate the program. Try again.");
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const openReview = async (jobId: string) => {
+    setError(null);
+    try {
+      const detail = await fetchPlanReview(jobId);
+      setReviewingJobId(jobId);
+      setShowScratch(false);
+      setProgramTarget("client");
+      setSelectedClientId(detail.client_id);
+      setDraft({
+        id: detail.program.id,
+        name: detail.program.name,
+        description: detail.program.description ?? "",
+        weeks: programToWeeks({ weeks: detail.program.weeks }),
+      });
+      setGenWarnings([]);
+      setActiveWeek(0);
+      setStep("build");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't open the plan.");
+    }
+  };
+
+  const approveReview = async () => {
+    if (!reviewingJobId || saving) return;
+    if (!draft.name.trim()) {
+      setError("Give the program a name.");
+      setStep("build");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await savePlanReview(reviewingJobId, {
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        weeks: draftToWeeks(draft),
+      });
+      await approvePlanReview(reviewingJobId);
+      setBulkResult(null);
+      setStep("done");
+      setReviewingJobId(null);
+      void loadReviews();
+      void loadLibrary();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't approve the plan.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const regenerateReview = async (jobId: string) => {
+    setError(null);
+    try {
+      await regeneratePlanReview(jobId);
+      void loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
     }
   };
 
@@ -465,6 +552,8 @@ export function ProgramsPanel({
   };
 
   const resetFlow = () => {
+    setShowScratch(false);
+    setReviewingJobId(null);
     setBrief(emptyBrief());
     setDraft({ id: null, name: "", description: "", weeks: [] });
     setGenWarnings([]);
@@ -494,7 +583,7 @@ export function ProgramsPanel({
 
   return (
     <div className="w-full space-y-6">
-      {step !== "done" ? <Stepper step={step} /> : null}
+      {step !== "done" && !(step === "start" && !showScratch) ? <Stepper step={step} /> : null}
 
       {error ? (
         <div className="flex items-center gap-3 rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -503,7 +592,34 @@ export function ProgramsPanel({
         </div>
       ) : null}
 
-      {step === "start" ? (
+      {step === "start" && !showScratch ? (
+        <div className="space-y-8">
+          <PlanReviewQueue
+            reviews={reviews}
+            loading={reviewsLoading}
+            onReview={(jobId) => void openReview(jobId)}
+            onRegenerate={(jobId) => void regenerateReview(jobId)}
+          />
+          <ProgramLibrarySection
+            error={libraryError}
+            library={library}
+            loading={libraryLoading}
+            onRetry={() => void loadLibrary()}
+          />
+          <div className="flex justify-center border-t border-border-soft pt-6">
+            <button
+              type="button"
+              onClick={() => {
+                resetFlow();
+                setShowScratch(true);
+              }}
+              className={ghostBtn}
+            >
+              <Plus size={16} /> Build from scratch
+            </button>
+          </div>
+        </div>
+      ) : step === "start" ? (
         <LaunchBriefStep
           brief={brief}
           setBrief={setBrief}
@@ -525,7 +641,13 @@ export function ProgramsPanel({
           setActiveWeek={setActiveWeek}
           mutate={mutate}
           warnings={genWarnings}
-          onBack={() => setStep("start")}
+          onBack={() => {
+            if (reviewingJobId) {
+              setReviewingJobId(null);
+              setShowScratch(false);
+            }
+            setStep("start");
+          }}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -540,9 +662,13 @@ export function ProgramsPanel({
           draft={draft}
           totals={totals}
           saving={saving}
-          publishLabel={publishLabel}
+          publishLabel={
+            reviewingJobId
+              ? `Approve & send to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
+              : publishLabel
+          }
           onBack={() => setStep("build")}
-          onPublish={() => void publish()}
+          onPublish={() => (reviewingJobId ? void approveReview() : void publish())}
         />
       ) : (
         <DoneStep
@@ -555,7 +681,7 @@ export function ProgramsPanel({
         />
       )}
 
-      {step !== "done" ? (
+      {step !== "done" && !(step === "start" && !showScratch) ? (
         <ProgramLibrarySection
           error={libraryError}
           library={library}
@@ -564,6 +690,81 @@ export function ProgramsPanel({
         />
       ) : null}
     </div>
+  );
+}
+
+function PlanReviewQueue({
+  reviews,
+  loading,
+  onReview,
+  onRegenerate,
+}: {
+  reviews: PlanReviewCard[];
+  loading: boolean;
+  onReview: (jobId: string) => void;
+  onRegenerate: (jobId: string) => void;
+}) {
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2
+          className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Needs review
+        </h2>
+        <p className="mt-1 text-sm text-text-muted">
+          AI-generated plans for your clients. Review and edit each one before sending.
+        </p>
+      </div>
+
+      {loading && reviews.length === 0 ? (
+        <div className={`${panelCard} flex items-center gap-3 text-sm text-text-muted`}>
+          <Loader2 size={18} className="animate-spin text-primary" />
+          Loading review queue...
+        </div>
+      ) : reviews.length === 0 ? (
+        <div className={`${panelCard} text-sm text-text-muted`}>
+          No plans waiting for review right now.
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          {reviews.map((review) => (
+            <div
+              key={review.job_id}
+              className={`${panelCard} flex flex-wrap items-center justify-between gap-4`}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-text-primary">
+                  {review.client_name}
+                  {review.needs_human_review ? (
+                    <span className="ml-2 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                      Needs attention
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 text-[13px] text-text-muted">
+                  {review.program_name} · {review.weeks} weeks · {review.workouts} workouts
+                </p>
+                {review.adaptation_summary.slice(0, 2).map((item, i) => (
+                  <p key={`${review.job_id}-${i}`} className="mt-1 text-[12.5px] text-text-secondary">
+                    - {item}
+                  </p>
+                ))}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" onClick={() => onRegenerate(review.job_id)} className={ghostBtn}>
+                  Regenerate
+                </button>
+                <button type="button" onClick={() => onReview(review.job_id)} className={primaryBtn}>
+                  Review & edit
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -772,9 +973,9 @@ function formatProgramCreatedAt(iso?: string | null): string | null {
 
 function Stepper({ step }: { step: Step }) {
   const steps: { key: Step; label: string }[] = [
-    { key: "start", label: "Build" },
-    { key: "build", label: "Review" },
-    { key: "review", label: "Launch" },
+    { key: "start", label: "Brief" },
+    { key: "build", label: "Edit" },
+    { key: "review", label: "Send" },
   ];
   const order: Step[] = ["start", "build", "review", "done"];
   const idx = order.indexOf(step);
@@ -849,10 +1050,7 @@ function ProgramClientModal({
   }, [clients, query]);
 
   useEffect(() => {
-    if (!open) {
-      setQuery("");
-      return;
-    }
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
