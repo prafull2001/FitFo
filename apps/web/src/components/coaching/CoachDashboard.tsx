@@ -757,14 +757,14 @@ function ClientsTable({
 
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      <div className="max-h-[calc(100vh-12rem)] overflow-auto">
+      <div className="max-h-[calc(100vh-8rem)] overflow-auto">
         <table className="w-full text-left text-sm">
-          <thead className="text-text-muted">
+          <thead className="sticky top-0 z-10 bg-surface text-text-muted">
             <tr className="border-b border-border-soft">
-              <th className="px-5 py-3 font-medium">Client</th>
-              <th className="px-5 py-3 font-medium">Last active</th>
-              <th className="px-5 py-3 font-medium">Workouts/wk</th>
-              <th className="px-5 py-3 font-medium">Messages</th>
+              <th className="bg-surface px-5 py-4 font-medium">Client</th>
+              <th className="bg-surface px-5 py-4 font-medium">Last active</th>
+              <th className="bg-surface px-5 py-4 font-medium">Workouts/wk</th>
+              <th className="bg-surface px-5 py-4 font-medium">Messages</th>
             </tr>
           </thead>
           <tbody>
@@ -775,17 +775,17 @@ function ClientsTable({
                   key={`lead-${l.id}`}
                   className="border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/40"
                 >
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-5">
                     <span className="font-medium text-text-primary">{name}</span>
                     {l.phone ? (
                       <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
                     ) : null}
                   </td>
-                  <td className="px-5 py-3 text-text-secondary">
+                  <td className="px-5 py-5 text-text-secondary">
                     {relativeTime(l.created_at)}
                   </td>
-                  <td className="px-5 py-3 text-text-muted">—</td>
-                  <td className="px-5 py-3 text-text-muted">—</td>
+                  <td className="px-5 py-5 text-text-muted">—</td>
+                  <td className="px-5 py-5 text-text-muted">—</td>
                 </tr>
               );
             })}
@@ -797,17 +797,17 @@ function ClientsTable({
                   onClick={() => onPick(c)}
                   className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
                 >
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-5">
                     <span className="font-medium text-text-primary">{clientLabel(c)}</span>
                     {c.hit_yesterday ? (
                       <span className="ml-2 text-xs text-primary">● active</span>
                     ) : null}
                   </td>
-                  <td className="px-5 py-3 text-text-secondary">
+                  <td className="px-5 py-5 text-text-secondary">
                     {relativeTime(c.last_activity_at)}
                   </td>
-                  <td className="px-5 py-3 text-text-secondary">{c.workouts_this_week}</td>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-5 text-text-secondary">{c.workouts_this_week}</td>
+                  <td className="px-5 py-5">
                     {unread > 0 ? (
                       <div className="flex max-w-xs items-center gap-2">
                         <span className="min-w-0 flex-1">

@@ -471,17 +471,19 @@ export function CoachOverviewPanel({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="max-h-[calc(100vh-10rem)] overflow-auto">
           <table className="w-full min-w-[880px] text-left text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-surface">
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                <th className="px-5 py-3">Client</th>
-                <th className="px-5 py-3">{launchMode ? "Pipeline" : "Program"}</th>
-                <th className="px-5 py-3">{launchMode ? "Last message" : "Adherence"}</th>
-                <th className="px-5 py-3">{launchMode ? "Signed up" : "Streak"}</th>
-                <th className="px-5 py-3">{launchMode ? "Last activity" : "Last check-in"}</th>
-                <th className="px-5 py-3">Status</th>
-                {launchMode ? <th className="px-5 py-3 text-right">Text</th> : null}
+                <th className="bg-surface px-5 py-5">Client</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Pipeline" : "Program"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Last message" : "Adherence"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Signed up" : "Streak"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Last activity" : "Last check-in"}</th>
+                <th className="bg-surface px-5 py-5">Status</th>
+                {launchMode ? (
+                  <th className="bg-surface px-5 py-5 text-right">Text</th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -512,7 +514,7 @@ export function CoachOverviewPanel({
                         key={`lead-${lead.id}`}
                         className="border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40"
                       >
-                        <td className="px-5 py-4">
+                        <td className="px-5 py-5">
                           <div className="flex items-center gap-3">
                             <div
                               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColor(name)}`}
@@ -529,13 +531,13 @@ export function CoachOverviewPanel({
                             </div>
                           </div>
                         </td>
-                        <td className="px-5 py-4 text-text-secondary">Presale</td>
-                        <td className="px-5 py-4 text-text-muted">-</td>
-                        <td className="px-5 py-4 text-text-muted">-</td>
-                        <td className="px-5 py-4 text-text-secondary">
+                        <td className="px-5 py-5 text-text-secondary">Presale</td>
+                        <td className="px-5 py-5 text-text-muted">-</td>
+                        <td className="px-5 py-5 text-text-muted">-</td>
+                        <td className="px-5 py-5 text-text-secondary">
                           {formatCheckInTime(lead.created_at)}
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="px-5 py-5">
                           <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
                             <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
                             Lead
@@ -554,7 +556,7 @@ export function CoachOverviewPanel({
                       onClick={() => onPick(client)}
                       className="cursor-pointer border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/60"
                     >
-                      <td className="px-5 py-4">
+                      <td className="px-5 py-5">
                         <div className="flex items-center gap-3">
                           <div
                             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColor(name)}`}
@@ -564,8 +566,8 @@ export function CoachOverviewPanel({
                           <span className="font-medium text-text-primary">{name}</span>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-text-secondary">{programLabel(client)}</td>
-                      <td className="px-5 py-4">
+                      <td className="px-5 py-5 text-text-secondary">{programLabel(client)}</td>
+                      <td className="px-5 py-5">
                         <div className="flex min-w-[120px] items-center gap-3">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
                             <div
@@ -578,11 +580,11 @@ export function CoachOverviewPanel({
                           </span>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-text-secondary">{streakLabel(client)}</td>
-                      <td className="px-5 py-4 text-text-secondary">
+                      <td className="px-5 py-5 text-text-secondary">{streakLabel(client)}</td>
+                      <td className="px-5 py-5 text-text-secondary">
                         {formatCheckInTime(client.last_activity_at)}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-5 py-5">
                         <span
                           className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
                         >
@@ -590,7 +592,7 @@ export function CoachOverviewPanel({
                           {meta.label}
                         </span>
                       </td>
-                      {launchMode ? <td className="px-5 py-4" /> : null}
+                      {launchMode ? <td className="px-5 py-5" /> : null}
                     </tr>
                   );
                 })}
@@ -641,7 +643,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
             : ""
       }`}
     >
-      <td className="px-5 py-4">
+      <td className="px-5 py-5">
         <div className="flex items-center gap-3">
           <div
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColor(name)}`}
@@ -656,7 +658,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           </div>
         </div>
       </td>
-      <td className="px-5 py-4">
+      <td className="px-5 py-5">
         {meta ? (
           <span
             className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
@@ -669,7 +671,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           <span className="text-text-muted">-</span>
         )}
       </td>
-      <td className="max-w-[200px] px-5 py-4">
+      <td className="max-w-[200px] px-5 py-5">
         {preview ? (
           <span className="line-clamp-2 text-xs text-text-secondary" title={preview}>
             {preview}
@@ -678,11 +680,11 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           <span className="text-text-muted">-</span>
         )}
       </td>
-      <td className="px-5 py-4 text-xs text-text-secondary">
+      <td className="px-5 py-5 text-xs text-text-secondary">
         {formatCheckInTime(lead.created_at)}
       </td>
-      <td className="px-5 py-4 text-xs text-text-secondary">{formatLaunchRelative(activityAt)}</td>
-      <td className="px-5 py-4">
+      <td className="px-5 py-5 text-xs text-text-secondary">{formatLaunchRelative(activityAt)}</td>
+      <td className="px-5 py-5">
         <div className="flex flex-wrap gap-1.5">
           {isPaid ? (
             <span className="inline-flex rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
@@ -696,7 +698,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           ) : null}
         </div>
       </td>
-      <td className="px-5 py-4 text-right">
+      <td className="px-5 py-5 text-right">
         {sms ? (
           <a
             href={sms}
