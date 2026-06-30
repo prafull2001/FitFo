@@ -746,6 +746,24 @@ def get_my_2on1_launch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
         raise HTTPException(status_code=500, detail=f"Failed to load launch leads: {exc}") from exc
 
 
+@router.post("/me/2on1-launch/leads/{lead_id}/access-code")
+def issue_my_2on1_launch_access_code(
+    lead_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint (or return) a presale lead's community access code for coach SMS outreach."""
+    _require_jacob_nuno_coach(coach)
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.issue_access_code_for_lead_id(lead_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return result
+
+
 @router.get("/me/presale")
 def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """Pre-launch interest signups for the signed-in coach (newest first) + counts.

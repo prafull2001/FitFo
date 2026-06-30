@@ -15,7 +15,7 @@ export type DuoCoach = {
   role?: string;
   /** One-line of what they bring to the community. */
   specialty?: string;
-  /** Public path or absolute URL, e.g. "/assets/team/nuno.png". */
+  /** Public path or absolute URL, e.g. "/assets/team/nuno1.jpeg". */
   photoUrl?: string;
   /** Optional override link; defaults to the IG profile from `handle`. */
   href?: string;
@@ -24,6 +24,47 @@ export type DuoCoach = {
   /** Invite status for a linked partner; only "accepted" partners are shown. */
   status?: "pending" | "accepted" | "declined";
 };
+
+/** Static team headshots when the duo snapshot has no photoUrl yet. */
+const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
+  jacob: "/assets/team/jacob1.jpeg",
+  jacoboestreichercoaching: "/assets/team/jacob1.jpeg",
+  nuno: "/assets/team/nuno1.jpeg",
+  nunoliftz: "/assets/team/nuno1.jpeg",
+};
+
+const TEAM_AVATAR_BY_FIRST_NAME: Record<string, string> = {
+  jacob: "/assets/team/jacob1.jpeg",
+  nuno: "/assets/team/nuno1.jpeg",
+};
+
+/** Resolve a coach's hero photo — snapshot url, then known team assets. */
+export function resolveDuoCoachPhotoUrl(coach: DuoCoach): string | undefined {
+  const url = coach.photoUrl?.trim();
+  if (url) return url;
+  const handle = coach.handle?.replace(/^@/, "").trim().toLowerCase();
+  if (handle && TEAM_AVATAR_BY_HANDLE[handle]) return TEAM_AVATAR_BY_HANDLE[handle];
+  const first = coach.name?.trim().split(/\s+/)[0]?.toLowerCase();
+  if (first && TEAM_AVATAR_BY_FIRST_NAME[first]) return TEAM_AVATAR_BY_FIRST_NAME[first];
+  return undefined;
+}
+
+/** Hero avatars for the brand panel from a duo config. */
+export function duoPhotosFor(
+  duo: CoachingDuo,
+): { name: string; photoUrl?: string }[] {
+  return duo.coaches.map((c) => ({
+    name: c.name,
+    photoUrl: resolveDuoCoachPhotoUrl(c),
+  }));
+}
+
+function enrichCoachPhotos(coaches: DuoCoach[]): DuoCoach[] {
+  return coaches.map((c) => ({
+    ...c,
+    photoUrl: resolveDuoCoachPhotoUrl(c),
+  }));
+}
 
 export type CoachingDuo = {
   /** Dashboard-built duos carry an on/off flag; hardcoded ones are always on. */
@@ -61,14 +102,14 @@ export const COACHING_DUOS: Record<string, CoachingDuo> = {
         handle: "@nunoliftz",
         role: "Training",
         specialty: "Programming & progression",
-        photoUrl: "/assets/team/nuno.png",
+        photoUrl: "/assets/team/nuno1.jpeg",
       },
       {
         name: "Jacob",
         handle: "@jacoboestreichercoaching",
         role: "Nutrition",
         specialty: "Nutrition & accountability",
-        photoUrl: "/assets/team/jacob.jpg",
+        photoUrl: "/assets/team/jacob1.jpeg",
       },
     ],
   },
@@ -104,7 +145,8 @@ export function coachingDuoFor(
 ): CoachingDuo | null {
   const key = (handle || "").replace(/^@/, "").toLowerCase();
   const duo = COACHING_DUOS[key];
-  return duo && duo.coaches.length >= 2 ? duo : null;
+  if (!duo || duo.coaches.length < 2) return null;
+  return { ...duo, coaches: enrichCoachPhotos(duo.coaches) };
 }
 
 /**
@@ -139,5 +181,5 @@ export function normalizeStoredDuo(
   // valid duo); "equal" lists everyone side by side (needs 2).
   const minNeeded = raw.layout === "lead" ? 1 : 2;
   if (coaches.length < minNeeded) return null;
-  return { ...raw, coaches };
+  return { ...raw, coaches: enrichCoachPhotos(coaches) };
 }

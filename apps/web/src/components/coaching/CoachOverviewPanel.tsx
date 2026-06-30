@@ -10,6 +10,7 @@ import {
   launchLeadPriority,
   launchSmsHref,
   matchesLaunchLeadSearch,
+  openLaunchLeadSms,
 } from "@/lib/coaching2on1Launch";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
@@ -618,8 +619,9 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
   const isPaid = Boolean(lead.launch_paid_at);
   const preview = (lead.last_inbound_text || "").trim();
-  const sms = launchSmsHref(lead.phone, lead.name);
+  const canText = Boolean(launchSmsHref(lead.phone, lead.name));
   const activityAt = lead.last_inbound_at || lead.texted_in_at || lead.created_at;
+  const [textBusy, setTextBusy] = useState(false);
 
   return (
     <tr
@@ -681,13 +683,24 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
         </div>
       </td>
       <td className="px-5 py-5 text-right">
-        {sms ? (
-          <a
-            href={sms}
-            className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20"
+        {canText ? (
+          <button
+            type="button"
+            disabled={textBusy}
+            onClick={() => {
+              setTextBusy(true);
+              void openLaunchLeadSms({
+                phone: lead.phone,
+                name: lead.name,
+                leadId: lead.id,
+                existingAccessCode: lead.community_access_code,
+                auth: "coach",
+              }).finally(() => setTextBusy(false));
+            }}
+            className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
           >
-            Text
-          </a>
+            {textBusy ? "…" : "Text"}
+          </button>
         ) : (
           <span className="text-text-muted">-</span>
         )}

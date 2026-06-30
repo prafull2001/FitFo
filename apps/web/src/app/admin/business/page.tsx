@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
-import { launchSmsHref, launchSmsMessage } from "@/lib/coaching2on1Launch";
+import { launchSmsHref, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
 
 const API = "/api/admin/business";
 
@@ -105,6 +105,7 @@ interface BusinessLead {
   last_inbound_intent: string | null;
   launch_opened_at: string | null;
   launch_paid_at: string | null;
+  community_access_code?: string | null;
   close_stage: string;
   is_paid: boolean;
   pipeline_mrr_cents: number;
@@ -208,46 +209,23 @@ function leadLabel(l: BusinessLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const textArea = document.createElement("textarea");
-    textArea.value = text;
-    textArea.setAttribute("readonly", "");
-    textArea.style.position = "fixed";
-    textArea.style.left = "-9999px";
-    document.body.appendChild(textArea);
-    textArea.focus();
-    textArea.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      document.body.removeChild(textArea);
-    }
-  }
-}
-
 function openLeadSms(
-  event: React.MouseEvent<HTMLAnchorElement>,
-  phone: string | null,
-  name: string | null,
+  event: React.MouseEvent<HTMLButtonElement>,
+  lead: BusinessLead,
   onNotice: (message: string) => void,
+  onError: (message: string) => void,
 ): void {
   event.preventDefault();
-  const href = launchSmsHref(phone, name);
-  if (!href) return;
+  if (!launchSmsHref(lead.phone, lead.name)) return;
 
-  void copyText(launchSmsMessage(phone, name)).then((copied) => {
-    window.location.href = href;
-    onNotice(
-      copied
-        ? "Message copied. Paste it into Messages if it didn't fill automatically."
-        : "Messages opened. Paste the outreach text manually if needed.",
-    );
+  void openLaunchLeadSms({
+    phone: lead.phone,
+    name: lead.name,
+    leadId: lead.kind === "2on1" ? lead.id : undefined,
+    existingAccessCode: lead.community_access_code,
+    auth: "admin",
+    onNotice,
+    onError,
   });
 }
 
@@ -262,6 +240,7 @@ export default function AdminBusinessPage() {
   const [creatorFilter, setCreatorFilter] = useState<string | null>(null);
   const [txnSearch, setTxnSearch] = useState("");
   const [textNotice, setTextNotice] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -398,6 +377,12 @@ export default function AdminBusinessPage() {
       {textNotice ? (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-primary/30 bg-surface-raised px-4 py-3 text-sm font-medium text-text-primary shadow-2xl">
           {textNotice}
+        </div>
+      ) : null}
+
+      {textError ? (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-red-700/60 bg-red-950/40 px-4 py-3 text-sm text-red-300 shadow-2xl">
+          {textError}
         </div>
       ) : null}
 
@@ -751,7 +736,6 @@ export default function AdminBusinessPage() {
                     label: lead.close_stage,
                     className: "bg-surface-muted text-text-secondary border-border-soft",
                   };
-                  const sms = launchSmsHref(lead.phone, lead.name);
                   const lastActivity =
                     lead.last_inbound_at ||
                     lead.texted_in_at ||
@@ -810,19 +794,29 @@ export default function AdminBusinessPage() {
                         )}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        {sms ? (
-                          <a
-                            href={sms}
+                        {launchSmsHref(lead.phone, lead.name) ? (
+                          <button
+                            type="button"
                             onClick={(event) =>
-                              openLeadSms(event, lead.phone, lead.name, (message) => {
-                                setTextNotice(message);
-                                window.setTimeout(() => setTextNotice(null), 5000);
-                              })
+                              openLeadSms(
+                                event,
+                                lead,
+                                (message) => {
+                                  setTextError(null);
+                                  setTextNotice(message);
+                                  window.setTimeout(() => setTextNotice(null), 5000);
+                                },
+                                (message) => {
+                                  setTextNotice(null);
+                                  setTextError(message);
+                                  window.setTimeout(() => setTextError(null), 6000);
+                                },
+                              )
                             }
                             className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
                           >
                             Text
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-text-muted">-</span>
                         )}

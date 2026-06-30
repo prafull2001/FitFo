@@ -1,5 +1,7 @@
 /** Shared Jacob & Nuno 2:1 launch helpers for the coach overview. */
 
+import { issueLaunchAccessCode } from "@/lib/coachingApi";
+
 export interface LaunchLeadFields {
   name?: string | null;
   phone?: string | null;
@@ -56,20 +58,110 @@ function optInMessage(phone: string | null | undefined, name: string | null | un
   );
 }
 
+function accessCodeMessage(
+  phone: string | null | undefined,
+  name: string | null | undefined,
+  accessCode: string,
+): string {
+  const first = ((name || "").trim().split(/\s+/)[0] || "").trim().toLowerCase();
+  const coach = coachForLead(phone, name).toLowerCase();
+  const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
+  return (
+    `${opener}. your access code is ${accessCode}.\n\n` +
+    `download the fitfo app, create an account, and enter that code to join jacob & nuno. lmk if you need help`
+  );
+}
+
 export function launchSmsMessage(
   phone: string | null | undefined,
   name: string | null | undefined,
+  accessCode?: string | null,
 ): string {
+  const code = (accessCode || "").trim();
+  if (code) return accessCodeMessage(phone, name, code);
   return optInMessage(phone, name);
 }
 
 export function launchSmsHref(
   phone: string | null | undefined,
   name: string | null | undefined,
+  accessCode?: string | null,
 ): string | null {
   const to = (phone || "").replace(/[^\d+]/g, "");
   if (to.replace(/\D/g, "").length < 7) return null;
-  return `sms:${to}?&body=${encodeURIComponent(optInMessage(phone, name))}`;
+  return `sms:${to}?&body=${encodeURIComponent(launchSmsMessage(phone, name, accessCode))}`;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fall through */
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const textArea = document.createElement("textarea");
+  textArea.value = text;
+  textArea.style.position = "fixed";
+  textArea.style.left = "-9999px";
+  document.body.appendChild(textArea);
+  textArea.focus();
+  textArea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textArea);
+  }
+}
+
+/** Open Messages with a launch outreach text, minting an access code when needed. */
+export async function openLaunchLeadSms(options: {
+  phone: string | null | undefined;
+  name: string | null | undefined;
+  leadId?: string | null;
+  existingAccessCode?: string | null;
+  auth?: "admin" | "coach";
+  onNotice?: (message: string) => void;
+  onError?: (message: string) => void;
+}): Promise<void> {
+  const {
+    phone,
+    name,
+    leadId,
+    existingAccessCode,
+    auth = "admin",
+    onNotice,
+    onError,
+  } = options;
+
+  let accessCode = (existingAccessCode || "").trim() || undefined;
+  if (leadId) {
+    try {
+      accessCode = await issueLaunchAccessCode(leadId, accessCode, auth);
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "Could not get access code");
+      return;
+    }
+  }
+
+  const href = launchSmsHref(phone, name, accessCode);
+  if (!href) {
+    onError?.("No valid phone number");
+    return;
+  }
+
+  const body = launchSmsMessage(phone, name, accessCode);
+  const copied = await copyText(body);
+  window.location.href = href;
+  onNotice?.(
+    copied
+      ? "Message copied. Paste it into Messages if it didn't fill automatically."
+      : "Messages opened. Paste the outreach text manually if needed.",
+  );
 }
 
 export function launchLeadPriority(lead: LaunchLeadFields): number {

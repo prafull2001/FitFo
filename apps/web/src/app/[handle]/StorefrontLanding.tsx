@@ -234,6 +234,16 @@ export function StorefrontLanding({
                 </li>
               ))}
             </ol>
+            <p className="mt-5 text-[12px] leading-relaxed text-text-muted">
+              If you don&apos;t get a code, email{" "}
+              <a
+                href="mailto:support@fitfo.app"
+                className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+              >
+                support@fitfo.app
+              </a>
+              .
+            </p>
           </div>
         </div>
       </CoachRightPanel>

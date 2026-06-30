@@ -288,6 +288,34 @@ def issue_access_code(lead: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
+def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
+    """Load a presale lead and return its community access code, minting if needed."""
+    lead_id = (lead_id or "").strip()
+    if not lead_id:
+        return None
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table(_TABLE)
+            .select("id, name, phone, community_access_code")
+            .eq("id", lead_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _LOG.warning("launch: access code lookup failed lead=%s", lead_id, exc_info=True)
+        return None
+    if not rows:
+        return None
+    lead = rows[0]
+    code = issue_access_code(lead)
+    if not code:
+        return None
+    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
+
+
 def record_launch_paid(
     *,
     phone: str,

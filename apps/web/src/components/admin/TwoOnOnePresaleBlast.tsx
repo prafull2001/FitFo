@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
+import { launchSmsHref, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 
@@ -44,27 +45,6 @@ function coachForLead(phone: string | null, name: string | null): string {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   return COACHES[hash % COACHES.length];
-}
-
-/** Personalized opt-in text we drop into Messages for a single lead. */
-function optInMessage(phone: string | null, name: string | null): string {
-  const first = ((name || "").trim().split(/\s+/)[0] || "").trim().toLowerCase();
-  const coach = coachForLead(phone, name).toLowerCase();
-  const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
-  return (
-    `${opener}. you reserved a spot for our launch - we're setting up the first group now.\n\n` +
-    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} when you're ready and we'll get you in.`
-  );
-}
-
-/**
- * Build an `sms:` link that opens Messages addressed to the lead with the
- * opt-in body prefilled. The `?&body=` form works on both macOS and iOS.
- */
-function smsHref(phone: string | null, name: string | null): string | null {
-  const to = (phone || "").replace(/[^\d+]/g, "");
-  if (to.replace(/\D/g, "").length < 7) return null;
-  return `sms:${to}?&body=${encodeURIComponent(optInMessage(phone, name))}`;
 }
 
 interface PresaleLead {
@@ -1081,7 +1061,7 @@ function PresaleLeadsTable({
           ) : (
             <ul className="mt-3 space-y-1.5">
               {visibleLeads.map((lead) => (
-                <LeadCard key={lead.id} lead={lead} minimal={minimalCards} />
+                <LeadCard key={lead.id} lead={lead} minimal={minimalCards} isCoach={isCoach} />
               ))}
             </ul>
           )}
@@ -1091,7 +1071,15 @@ function PresaleLeadsTable({
   );
 }
 
-function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: boolean }) {
+function LeadCard({
+  lead,
+  minimal = false,
+  isCoach = false,
+}: {
+  lead: PresaleLead;
+  minimal?: boolean;
+  isCoach?: boolean;
+}) {
   const name = lead.name?.trim() || "Unknown";
   const first = firstName(lead.name) || "lead";
   const coach = coachForLead(lead.phone, lead.name).toLowerCase();
@@ -1117,7 +1105,15 @@ function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: bool
           </div>
           <LeadContactLine lead={lead} />
         </div>
-        <TextLeadButton phone={lead.phone} name={lead.name} prominent={needsAction} compact />
+        <TextLeadButton
+          leadId={lead.id}
+          phone={lead.phone}
+          name={lead.name}
+          accessCode={lead.community_access_code}
+          auth={isCoach ? "coach" : "admin"}
+          prominent={needsAction}
+          compact
+        />
       </li>
     );
   }
@@ -1187,7 +1183,14 @@ function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: bool
         </div>
 
         <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-          <TextLeadButton phone={lead.phone} name={lead.name} prominent={needsAction} />
+          <TextLeadButton
+            leadId={lead.id}
+            phone={lead.phone}
+            name={lead.name}
+            accessCode={lead.community_access_code}
+            auth={isCoach ? "coach" : "admin"}
+            prominent={needsAction}
+          />
           {lead.notified_at ? (
             <span className="text-center text-[10px] text-text-muted sm:text-right">
               blast sent {formatRelative(lead.notified_at)}
@@ -1295,36 +1298,62 @@ function LaunchFunnelStrip({ lead }: { lead: PresaleLead }) {
 }
 
 function TextLeadButton({
+  leadId,
   phone,
   name,
+  accessCode,
+  auth = "admin",
   prominent = false,
   compact = false,
 }: {
+  leadId: string;
   phone: string | null;
   name: string | null;
+  accessCode?: string | null;
+  auth?: "admin" | "coach";
   prominent?: boolean;
   compact?: boolean;
 }) {
-  const href = smsHref(phone, name);
+  const canText = Boolean(launchSmsHref(phone, name));
   const first = firstName(name) || "lead";
-  if (!href) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!canText) {
     return <span className="text-xs text-text-muted">No phone</span>;
   }
+
   return (
-    <a
-      href={href}
-      className={`inline-flex items-center justify-center rounded-lg font-semibold transition-opacity hover:opacity-90 ${
-        compact
-          ? `px-2.5 py-1 text-xs ${prominent ? "bg-primary text-black" : "border border-border-soft text-text-secondary"}`
-          : `gap-1.5 rounded-full px-4 py-2 text-xs ${
-              prominent
-                ? "bg-primary text-white shadow-sm shadow-primary/20"
-                : "border border-border-soft bg-surface-muted text-text-primary hover:border-primary/40"
-            }`
-      }`}
-      title={`Open Messages to ${name?.trim() || phone} with the opt-in text prefilled`}
-    >
-      Text {first}
-    </a>
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void openLaunchLeadSms({
+            phone,
+            name,
+            leadId,
+            existingAccessCode: accessCode,
+            auth,
+            onError: (message) => setError(message),
+          }).finally(() => setBusy(false));
+        }}
+        className={`inline-flex items-center justify-center rounded-lg font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 ${
+          compact
+            ? `px-2.5 py-1 text-xs ${prominent ? "bg-primary text-black" : "border border-border-soft text-text-secondary"}`
+            : `gap-1.5 rounded-full px-4 py-2 text-xs ${
+                prominent
+                  ? "bg-primary text-white shadow-sm shadow-primary/20"
+                  : "border border-border-soft bg-surface-muted text-text-primary hover:border-primary/40"
+              }`
+        }`}
+        title={`Open Messages to ${name?.trim() || phone} with access code prefilled`}
+      >
+        {busy ? "…" : `Text ${first}`}
+      </button>
+      {error ? <span className="max-w-[160px] text-right text-[10px] text-red-300">{error}</span> : null}
+    </div>
   );
 }

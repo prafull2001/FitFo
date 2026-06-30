@@ -812,6 +812,39 @@ export function fetch2on1LaunchLeads(): Promise<LaunchCommandCenterAudience> {
   return request<LaunchCommandCenterAudience>("/me/2on1-launch", { auth: "coach" });
 }
 
+/** Mint or return a presale lead's community access code (for manual SMS). */
+export async function issueLaunchAccessCode(
+  leadId: string,
+  existing?: string | null,
+  auth: "admin" | "coach" = "admin",
+): Promise<string> {
+  const trimmed = (existing || "").trim();
+  if (trimmed) return trimmed;
+
+  if (auth === "coach") {
+    const data = await request<{ access_code: string }>(
+      `/me/2on1-launch/leads/${encodeURIComponent(leadId)}/access-code`,
+      { auth: "coach", method: "POST" },
+    );
+    const code = (data.access_code || "").trim();
+    if (!code) throw new Error("No access code returned");
+    return code;
+  }
+
+  const res = await fetch(
+    `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/access-code`,
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
+    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  }
+  const data = (await res.json()) as { access_code?: string };
+  const code = (data.access_code || "").trim();
+  if (!code) throw new Error("No access code returned");
+  return code;
+}
+
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
 
 export interface CoachOnboarding {
