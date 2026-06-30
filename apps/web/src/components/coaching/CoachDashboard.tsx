@@ -20,6 +20,7 @@ import {
   Menu,
   MessageSquare,
   Pencil,
+  Rocket,
   Search,
   UserRound,
   Users,
@@ -30,6 +31,7 @@ import {
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel } from "./CoachCommunityDuoPanel";
+import { TwoOnOnePresaleBlast } from "@/components/admin/TwoOnOnePresaleBlast";
 
 import {
   CoachingApiError,
@@ -80,7 +82,7 @@ import { Field, TagInput, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "launch" | "settings";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -311,9 +313,12 @@ export function CoachDashboard() {
   const coach = overview?.coach;
   const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
   const stats = overview?.stats;
+  const coachHandle = ((coach?.handle as string) || "").replace(/^@/, "").trim().toLowerCase();
+  const showLaunchTab = coachHandle === "jacob" || coachHandle === "nuno";
 
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
+    ...(showLaunchTab ? [{ key: "launch" as const, label: "Launch", icon: Rocket }] : []),
     { key: "clients", label: "Clients", icon: Users, count: rosterCount },
     { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "messages", label: "Messages", icon: MessageSquare },
@@ -323,6 +328,7 @@ export function CoachDashboard() {
 
   const navLabels: Record<View, string> = {
     overview: "Overview",
+    launch: "Launch",
     clients: "Clients",
     programs: "Programs",
     messages: "Messages",
@@ -581,6 +587,8 @@ export function CoachDashboard() {
                 initialClientId={messageClientId}
                 onInitialClientHandled={() => setMessageClientId(null)}
               />
+            ) : view === "launch" ? (
+              <TwoOnOnePresaleBlast mode="coach" />
             ) : view === "calls" ? (
               <CoachCallsPanel />
             ) : (

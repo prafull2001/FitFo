@@ -772,6 +772,42 @@ export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+/** Jacob & Nuno 2:1 launch presale row (Sendblue pipeline + launch funnel). */
+export interface LaunchPresaleLead {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  email?: string | null;
+  source: string | null;
+  notified_at: string | null;
+  created_at: string | null;
+  pipeline_status?: string | null;
+  texted_in_at?: string | null;
+  last_inbound_at?: string | null;
+  last_inbound_text?: string | null;
+  last_inbound_intent?: string | null;
+  launch_opened_at?: string | null;
+  ios_clicked_at?: string | null;
+  android_clicked_at?: string | null;
+  launch_paid_at?: string | null;
+  community_access_code?: string | null;
+  code_redeemed_at?: string | null;
+}
+
+export interface LaunchCommandCenterAudience {
+  total: number;
+  pending: number;
+  notified: number;
+  sendblue_configured?: boolean;
+  sendblue_number?: string | null;
+  leads: LaunchPresaleLead[];
+}
+
+/** Jacob & Nuno launch command center (coach dashboard). */
+export function fetch2on1LaunchLeads(): Promise<LaunchCommandCenterAudience> {
+  return request<LaunchCommandCenterAudience>("/me/2on1-launch", { auth: "coach" });
+}
+
 // ─── Coach onboarding (first-run wizard) ────────────────────────────────
 
 export interface CoachOnboarding {

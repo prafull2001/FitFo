@@ -93,12 +93,7 @@ export function trackLandingPageOpened(
 
 /** Contact captured before checkout (phone and/or email). */
 export function trackEmailPhoneCaptured(
-  props: CreatorContext & {
-    page?: LaunchPage | string;
-    source?: string;
-    has_email?: boolean;
-    has_phone?: boolean;
-  } = {},
+  props: CreatorContext & Record<string, unknown> = {},
 ): void {
   capture("email_phone_captured", props);
   capture("presale_phone_submitted", props);
@@ -114,11 +109,7 @@ export function trackCheckoutStarted(
 
 /** $0 card hold or successful payment (presale reserve or paid checkout). */
 export function trackCardHoldPaymentCompleted(
-  props: CreatorContext & {
-    page?: LaunchPage | string;
-    source?: string;
-    flow?: "card_hold" | "paid";
-  } = {},
+  props: CreatorContext & Record<string, unknown> = {},
 ): void {
   capture("card_hold_payment_completed", props);
   if (props.flow === "paid") {
@@ -129,13 +120,13 @@ export function trackCardHoldPaymentCompleted(
 }
 
 export function trackIosClicked(
-  props: CreatorContext & { page?: string; source?: string } = {},
+  props: CreatorContext & Record<string, unknown> = {},
 ): void {
   capture("ios_clicked", props);
 }
 
 export function trackAndroidClicked(
-  props: CreatorContext & { page?: string; source?: string } = {},
+  props: CreatorContext & Record<string, unknown> = {},
 ): void {
   capture("android_clicked", props);
 }

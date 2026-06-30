@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { TwoOnOnePresaleBlast } from "@/components/admin/TwoOnOnePresaleBlast";
-
 const NOTIFICATIONS_API = "/api/admin/notifications";
 
 interface Segment {
@@ -280,8 +278,6 @@ export default function AdminNotificationsPage() {
           </div>
         ) : null}
       </section>
-
-      <TwoOnOnePresaleBlast />
     </main>
   );
 }

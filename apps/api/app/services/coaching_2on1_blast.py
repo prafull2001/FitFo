@@ -62,6 +62,49 @@ def get_audience() -> PresaleBlastAudience:
     return PresaleBlastAudience(total=total, pending=total - notified, notified=notified)
 
 
+def get_audience_for_source(source: str) -> PresaleBlastAudience:
+    """Audience scoped to one offer slug (e.g. jacob-and-nuno)."""
+    rows = _fetch_leads(only_pending=False, limit=None, source=source)
+    total = len(rows)
+    notified = sum(1 for r in rows if r.get("notified_at"))
+    return PresaleBlastAudience(total=total, pending=total - notified, notified=notified)
+
+
+def list_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
+    """Presale signups for one offer, newest first."""
+    return _run_leads_for_source(source, limit=limit)
+
+
+def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
+    supa = get_coaching_supabase()
+
+    def _run(columns: str) -> List[Mapping[str, Any]]:
+        query = supa.table(_TABLE).select(columns).eq("source", source).order("created_at", desc=True)
+        if limit:
+            query = query.limit(limit)
+        return query.execute().data or []
+
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
+            "launch_paid_at, community_access_code, code_redeemed_at"
+        )
+    except Exception:
+        _LOG.warning("2on1 list_leads_for_source: launch columns missing (072 pending?)")
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "last_inbound_intent"
+        )
+    except Exception:
+        return _run(
+            "id, name, phone, email, source, notified_at, card_saved_at, created_at"
+        )
+
+
 def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     """Every presale signup with the columns the admin table renders.
 

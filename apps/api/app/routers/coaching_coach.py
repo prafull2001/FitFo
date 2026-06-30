@@ -618,6 +618,46 @@ def set_me_password(
         raise HTTPException(status_code=400, detail=f"Could not set password: {exc}") from exc
 
 
+_JACOB_NUNO_SOURCE = "jacob-and-nuno"
+_LAUNCH_COACH_HANDLES = frozenset({"jacob", "nuno"})
+
+
+def _require_jacob_nuno_coach(coach: Dict[str, Any]) -> None:
+    handle = (coach.get("handle") or "").strip().lower()
+    if handle not in _LAUNCH_COACH_HANDLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Launch command center is only available for Jacob & Nuno.",
+        )
+
+
+@router.get("/me/2on1-launch")
+def get_my_2on1_launch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Jacob & Nuno launch funnel — presale signups + Sendblue pipeline for the coach dashboard."""
+    _require_jacob_nuno_coach(coach)
+    from app.services import sendblue
+    from app.services.coaching_2on1_blast import (
+        audience_to_dict,
+        get_audience_for_source,
+        list_leads_for_source,
+    )
+
+    try:
+        audience = get_audience_for_source(_JACOB_NUNO_SOURCE)
+        return {
+            **audience_to_dict(audience),
+            "sendblue_configured": sendblue.configured(),
+            "sendblue_number": sendblue.get_number() or None,
+            "leads": list_leads_for_source(_JACOB_NUNO_SOURCE),
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load launch leads: {exc}") from exc
+
+
 @router.get("/me/presale")
 def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """Pre-launch interest signups for the signed-in coach (newest first) + counts.

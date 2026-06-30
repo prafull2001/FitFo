@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 
-const API = "/api/admin/notifications/2on1-presale";
+import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
+
+const ADMIN_API = "/api/admin/notifications/2on1-presale";
 
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
@@ -51,6 +54,7 @@ interface PresaleLead {
   id: string;
   name: string | null;
   phone: string | null;
+  email?: string | null;
   source: string | null;
   notified_at: string | null;
   created_at: string | null;
@@ -180,7 +184,26 @@ function segmentEstimate(text: string): { encoding: string; segments: number } {
   return { encoding: "Unicode", segments };
 }
 
-export function TwoOnOnePresaleBlast() {
+function matchesLeadSearch(lead: PresaleLead, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [
+    lead.name,
+    lead.phone,
+    lead.email,
+    lead.last_inbound_text,
+    lead.last_inbound_intent,
+    lead.pipeline_status,
+    lead.community_access_code,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q);
+}
+
+export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coach" }) {
+  const isCoach = mode === "coach";
   const [audience, setAudience] = useState<Audience | null>(null);
   const [loadingAudience, setLoadingAudience] = useState(true);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
@@ -194,21 +217,29 @@ export function TwoOnOnePresaleBlast() {
   const loadAudience = useCallback(async () => {
     setLoadingAudience(true);
     try {
-      const res = await fetch(API, { cache: "no-store" });
-      if (!res.ok) {
-        throw new Error(
-          res.status === 401
-            ? "Admin login required."
-            : `Failed to load audience (${res.status}).`,
-        );
+      if (isCoach) {
+        const data = await fetch2on1LaunchLeads();
+        setAudience({
+          ...data,
+          sms_configured: false,
+        });
+      } else {
+        const res = await fetch(ADMIN_API, { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(
+            res.status === 401
+              ? "Admin login required."
+              : `Failed to load audience (${res.status}).`,
+          );
+        }
+        setAudience((await res.json()) as Audience);
       }
-      setAudience((await res.json()) as Audience);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load audience.");
     } finally {
       setLoadingAudience(false);
     }
-  }, []);
+  }, [isCoach]);
 
   useEffect(() => {
     void loadAudience();
@@ -227,9 +258,12 @@ export function TwoOnOnePresaleBlast() {
   }, [leads]);
 
   const filteredLeads = useMemo(() => {
-    if (sourceFilter === "all") return leads;
-    return leads.filter((l) => ((l.source || "").trim() || "unknown") === sourceFilter);
-  }, [leads, sourceFilter]);
+    let rows = leads;
+    if (!isCoach && sourceFilter !== "all") {
+      rows = rows.filter((l) => ((l.source || "").trim() || "unknown") === sourceFilter);
+    }
+    return rows;
+  }, [leads, sourceFilter, isCoach]);
 
   // Counts scoped to the chosen offer, so the stats + send target line up.
   const scoped = useMemo(() => {
@@ -260,7 +294,7 @@ export function TwoOnOnePresaleBlast() {
       setError(null);
       setResult(null);
       try {
-        const res = await fetch(API, {
+        const res = await fetch(ADMIN_API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -289,21 +323,28 @@ export function TwoOnOnePresaleBlast() {
   const seg = segmentEstimate(message);
 
   return (
-    <section className="mt-10 rounded-2xl border border-border bg-surface/60 p-5 sm:p-6">
+    <section
+      className={
+        isCoach
+          ? "space-y-6"
+          : "mt-10 rounded-2xl border border-border bg-surface/60 p-5 sm:p-6"
+      }
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-            Twilio SMS
+            {isCoach ? "Jacob & Nuno" : "Twilio SMS"}
           </p>
           <h2
             className="mt-1 text-2xl font-bold text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            2:1 Coaching presale blast
+            {isCoach ? "Launch command center" : "2:1 Coaching presale blast"}
           </h2>
           <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-            Text the 2:1 presale list that the program is live in the FitFo app.
-            Sends via Twilio. Preview never delivers.
+            {isCoach
+              ? "Text each signup, track FITFO replies, and follow the launch funnel."
+              : "Text the 2:1 presale list that the program is live in the FitFo app. Sends via Twilio. Preview never delivers."}
           </p>
         </div>
 
@@ -328,7 +369,7 @@ export function TwoOnOnePresaleBlast() {
         </div>
       </div>
 
-      {sources.length > 1 ? (
+      {sources.length > 1 && !isCoach ? (
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
             Offer
@@ -392,7 +433,7 @@ export function TwoOnOnePresaleBlast() {
         </div>
       ) : null}
 
-      {audience && !audience.sms_configured ? (
+      {audience && !audience.sms_configured && !isCoach ? (
         <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
           Twilio SMS isn&apos;t configured yet. Set{" "}
           <code className="font-mono text-xs">TWILIO_MESSAGING_SERVICE_SID</code> or{" "}
@@ -400,57 +441,61 @@ export function TwoOnOnePresaleBlast() {
         </div>
       ) : null}
 
-      <div className="mt-5">
-        <div className="flex items-baseline justify-between">
-          <label htmlFor="blast-message" className="block text-sm font-semibold text-text-primary">
-            Message
+      {!isCoach ? (
+        <>
+          <div className="mt-5">
+            <div className="flex items-baseline justify-between">
+              <label htmlFor="blast-message" className="block text-sm font-semibold text-text-primary">
+                Message
+              </label>
+              <span className="text-xs text-text-muted">
+                {message.length}/{MESSAGE_MAX} · ~{seg.segments} SMS ({seg.encoding})
+              </span>
+            </div>
+            <textarea
+              id="blast-message"
+              value={message}
+              maxLength={MESSAGE_MAX}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={5}
+              className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+            />
+            <p className="mt-1.5 text-xs text-text-muted">
+              Tip: use <code className="font-mono">{"{name}"}</code> to insert each
+              person&apos;s first name. Keep an opt-out line (e.g. &ldquo;Reply STOP&rdquo;) for compliance.
+            </p>
+          </div>
+
+          <label className="mt-4 flex w-fit cursor-pointer items-center gap-2.5 text-sm text-text-secondary">
+            <input
+              type="checkbox"
+              checked={onlyPending}
+              onChange={(e) => setOnlyPending(e.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            Only people not texted yet
           </label>
-          <span className="text-xs text-text-muted">
-            {message.length}/{MESSAGE_MAX} · ~{seg.segments} SMS ({seg.encoding})
-          </span>
-        </div>
-        <textarea
-          id="blast-message"
-          value={message}
-          maxLength={MESSAGE_MAX}
-          onChange={(e) => setMessage(e.target.value)}
-          rows={5}
-          className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-        />
-        <p className="mt-1.5 text-xs text-text-muted">
-          Tip: use <code className="font-mono">{"{name}"}</code> to insert each
-          person&apos;s first name. Keep an opt-out line (e.g. &ldquo;Reply STOP&rdquo;) for compliance.
-        </p>
-      </div>
 
-      <label className="mt-4 flex w-fit cursor-pointer items-center gap-2.5 text-sm text-text-secondary">
-        <input
-          type="checkbox"
-          checked={onlyPending}
-          onChange={(e) => setOnlyPending(e.target.checked)}
-          className="h-4 w-4 accent-primary"
-        />
-        Only people not texted yet
-      </label>
-
-      <div className="mt-5 flex flex-wrap gap-3">
-        <button
-          type="button"
-          disabled={!canSubmit}
-          onClick={() => submit(true)}
-          className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {busy ? "Working…" : "Preview audience"}
-        </button>
-        <button
-          type="button"
-          disabled={!canSubmit || (audience ? !audience.sms_configured : false)}
-          onClick={() => submit(false)}
-          className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {busy ? "Working…" : "Send SMS now"}
-        </button>
-      </div>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={!canSubmit}
+              onClick={() => submit(true)}
+              className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Working…" : "Preview audience"}
+            </button>
+            <button
+              type="button"
+              disabled={!canSubmit || (audience ? !audience.sms_configured : false)}
+              onClick={() => submit(false)}
+              className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Working…" : "Send SMS now"}
+            </button>
+          </div>
+        </>
+      ) : null}
 
       {error ? (
         <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
@@ -458,7 +503,7 @@ export function TwoOnOnePresaleBlast() {
         </div>
       ) : null}
 
-      {result ? (
+      {result && !isCoach ? (
         <div
           className={`mt-4 rounded-xl border px-4 py-4 text-sm ${
             result.dry_run
@@ -491,6 +536,7 @@ export function TwoOnOnePresaleBlast() {
         scoped={sourceFilter !== "all"}
         loading={loadingAudience}
         onRefresh={loadAudience}
+        compactHeader={isCoach}
       />
     </section>
   );
@@ -501,13 +547,16 @@ function PresaleLeadsTable({
   scoped,
   loading,
   onRefresh,
+  compactHeader = false,
 }: {
   leads: PresaleLead[];
   scoped: boolean;
   loading: boolean;
   onRefresh: () => void;
+  compactHeader?: boolean;
 }) {
   const [filter, setFilter] = useState<LeadFilter>("all");
+  const [search, setSearch] = useState("");
 
   const counts = useMemo(() => {
     let needText = 0;
@@ -524,7 +573,9 @@ function PresaleLeadsTable({
   }, [leads]);
 
   const visibleLeads = useMemo(() => {
+    const q = search.trim();
     return leads
+      .filter((l) => matchesLeadSearch(l, q))
       .filter((l) => matchesFilter(l, filter))
       .sort((a, b) => {
         const p = leadPriority(a) - leadPriority(b);
@@ -533,7 +584,7 @@ function PresaleLeadsTable({
           new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
         );
       });
-  }, [leads, filter]);
+  }, [leads, filter, search]);
 
   const filters: { id: LeadFilter; label: string; count: number; accent?: boolean }[] = [
     { id: "all", label: "All", count: counts.all },
@@ -544,53 +595,77 @@ function PresaleLeadsTable({
   ];
 
   return (
-    <div className="mt-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3
-            className="text-lg font-bold text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Launch command center
-          </h3>
-          <p className="mt-0.5 text-xs text-text-muted">
-            {scoped ? "Signups for this offer" : "All signups"} · text each lead, then they reply FITFO
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
-        >
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        {filters.map((f) => (
+    <div className={compactHeader ? "mt-2" : "mt-8"}>
+      {!compactHeader ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3
+              className="text-lg font-bold text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Launch command center
+            </h3>
+            <p className="mt-0.5 text-xs text-text-muted">
+              {scoped ? "Signups for this offer" : "All signups"} · text each lead, then they reply FITFO
+            </p>
+          </div>
           <button
-            key={f.id}
             type="button"
-            onClick={() => setFilter(f.id)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              filter === f.id
-                ? "border-primary/50 bg-primary/15 text-primary"
-                : f.accent
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:border-amber-500/60"
-                  : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
-            }`}
+            onClick={onRefresh}
+            disabled={loading}
+            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
           >
-            {f.label}
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                filter === f.id ? "bg-primary/20" : "bg-surface/80 text-text-muted"
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
+          >
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                filter === f.id
+                  ? "border-primary/50 bg-primary/15 text-primary"
+                  : f.accent
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:border-amber-500/60"
+                    : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
               }`}
             >
-              {f.count}
-            </span>
-          </button>
-        ))}
+              {f.label}
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                  filter === f.id ? "bg-primary/20" : "bg-surface/80 text-text-muted"
+                }`}
+              >
+                {f.count}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="flex w-full items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-xs">
+          <Search size={15} className="shrink-0 text-text-muted" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, phone, message…"
+            className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+          />
+        </div>
       </div>
 
       {loading && leads.length === 0 ? (
@@ -604,11 +679,13 @@ function PresaleLeadsTable({
         </div>
       ) : visibleLeads.length === 0 ? (
         <p className="mt-6 rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
-          {filter === "all"
-            ? scoped
-              ? "No signups for this offer yet."
-              : "No signups yet."
-            : "No leads in this bucket."}
+          {search.trim()
+            ? "No leads match your search."
+            : filter === "all"
+              ? scoped
+                ? "No signups for this offer yet."
+                : "No signups yet."
+              : "No leads in this bucket."}
         </p>
       ) : (
         <ul className="mt-4 space-y-2.5">
