@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
+    admin_business,
     admin_corpus,
     admin_library,
     admin_notifications,
@@ -130,6 +131,7 @@ app.include_router(admin_corpus.router)
 app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
 app.include_router(admin_users.router)
+app.include_router(admin_business.router)
 app.include_router(admin_notifications.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)

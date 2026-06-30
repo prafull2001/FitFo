@@ -4,6 +4,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Search } from "lucide-react";
 
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
+import {
+  LAUNCH_PIPELINE_META,
+  formatLaunchRelative,
+  launchLeadPriority,
+  launchSmsHref,
+  matchesLaunchLeadSearch,
+} from "@/lib/coaching2on1Launch";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
 
@@ -235,6 +242,8 @@ export function CoachOverviewPanel({
 
   const clients = overview.clients;
   const presaleLeads = overview.leads ?? [];
+  const launch = stats?.launch;
+  const launchMode = Boolean(launch);
   const leadCount = presaleLeads.length;
   const activeClients = useMemo(
     () => clients.filter((c) => c.status === "active"),
@@ -255,11 +264,23 @@ export function CoachOverviewPanel({
   );
 
   const filteredLeads = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return presaleLeads;
-    return presaleLeads.filter((l) =>
-      `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q),
-    );
+    const q = search.trim();
+    const rows = presaleLeads.filter((l) => {
+      if (l.kind === "2on1_presale") {
+        return matchesLaunchLeadSearch(l, q);
+      }
+      const ql = q.toLowerCase();
+      if (!ql) return true;
+      return `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(ql);
+    });
+    return [...rows].sort((a, b) => {
+      if (a.kind === "2on1_presale" && b.kind === "2on1_presale") {
+        return launchLeadPriority(a) - launchLeadPriority(b);
+      }
+      return (
+        new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
+    });
   }, [presaleLeads, search]);
 
   const filteredRows = useMemo(() => {
@@ -287,7 +308,7 @@ export function CoachOverviewPanel({
     coachingPriceCents != null
       ? coachingPriceCents * (totalClients + leadCount)
       : stats?.projected_sales_cents ?? null;
-  const projectedClientCount = totalClients + leadCount;
+  const projectedClientCount = launchMode ? launch!.total : totalClients + leadCount;
   const annualRevCents =
     projectedSalesCents != null ? projectedSalesCents * 12 : null;
 
@@ -299,12 +320,77 @@ export function CoachOverviewPanel({
             className="text-[32px] font-bold tracking-[-0.6px] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Overview
+            {launchMode ? "Launch overview" : "Overview"}
           </h2>
+          {launchMode ? (
+            <p className="mt-1 text-sm text-text-secondary">
+              Jacob & Nuno 2:1 signups · shared between both coaches
+            </p>
+          ) : null}
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {launch?.sendblue_configured === false ? (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+          Sendblue isn&apos;t configured on the API yet — inbound FITFO replies won&apos;t update
+          pipeline status until{" "}
+          <code className="font-mono text-xs">SENDBLUE_API_KEY</code> is set.
+        </div>
+      ) : null}
+
+      <section
+        className={`grid gap-4 ${launchMode ? "sm:grid-cols-2 xl:grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-4"}`}
+      >
+        {launchMode && launch ? (
+          <>
+            <StatCard
+              label="Signups"
+              value={String(launch.total)}
+              sub="Jacob & Nuno presale list"
+              footer={<Sparkline tone="primary" />}
+            />
+            <StatCard
+              label="Need first text"
+              value={String(launch.need_first_text)}
+              topRight={
+                launch.need_first_text > 0 ? (
+                  <span className="text-xs font-semibold text-amber-300">Action</span>
+                ) : null
+              }
+              sub="Haven't texted FITFO yet"
+              footer={<Sparkline tone="primary" />}
+            />
+            <StatCard
+              label="In conversation"
+              value={String(launch.in_conversation)}
+              sub="Texted in, not paid yet"
+              footer={<Sparkline tone="emerald" />}
+            />
+            <StatCard
+              label="Paid"
+              value={String(launch.paid)}
+              sub={
+                launch.needs_help > 0
+                  ? `${launch.needs_help} need${launch.needs_help === 1 ? "s" : ""} help`
+                  : "Launch members"
+              }
+              footer={<Sparkline tone="emerald" />}
+            />
+            <StatCard
+              label="Collected MRR"
+              value={formatMoney(launch.collected_mrr_cents)}
+              sub={`${formatMoney(coachingPriceCents ?? 10_000)} / mo × ${launch.paid} paid`}
+              footer={<Sparkline tone="emerald" />}
+            />
+            <StatCard
+              label="Projected MRR"
+              value={formatMoney(launch.projected_mrr_cents)}
+              sub={`${formatMoney(coachingPriceCents ?? 10_000)} / mo × ${launch.total} signups`}
+              footer={<Sparkline tone="primary" />}
+            />
+          </>
+        ) : (
+          <>
         <StatCard
           label="Active clients"
           value={String(activeCount)}
@@ -368,6 +454,8 @@ export function CoachOverviewPanel({
           }
           footer={<Sparkline tone="primary" />}
         />
+          </>
+        )}
       </section>
 
       <section className="overflow-hidden rounded-[24px] border border-border-soft bg-surface">
@@ -377,7 +465,7 @@ export function CoachOverviewPanel({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search clients & leads"
+              placeholder={launchMode ? "Search name, phone, message, status…" : "Search clients & leads"}
               className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
             />
           </div>
@@ -388,25 +476,36 @@ export function CoachOverviewPanel({
             <thead>
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
                 <th className="px-5 py-3">Client</th>
-                <th className="px-5 py-3">Program</th>
-                <th className="px-5 py-3">Adherence</th>
-                <th className="px-5 py-3">Streak</th>
-                <th className="px-5 py-3">Last check-in</th>
+                <th className="px-5 py-3">{launchMode ? "Pipeline" : "Program"}</th>
+                <th className="px-5 py-3">{launchMode ? "Last message" : "Adherence"}</th>
+                <th className="px-5 py-3">{launchMode ? "Signed up" : "Streak"}</th>
+                <th className="px-5 py-3">{launchMode ? "Last activity" : "Last check-in"}</th>
                 <th className="px-5 py-3">Status</th>
+                {launchMode ? <th className="px-5 py-3 text-right">Text</th> : null}
               </tr>
             </thead>
             <tbody>
               {rosterCount === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-text-muted">
+                  <td
+                    colSpan={launchMode ? 7 : 6}
+                    className="px-5 py-10 text-center text-text-muted"
+                  >
                     {activeCount === 0 && leadCount === 0
-                      ? "No active clients or leads yet."
+                      ? launchMode
+                        ? "No launch signups yet."
+                        : "No active clients or leads yet."
                       : "No matches for your search."}
                   </td>
                 </tr>
               ) : (
                 <>
                   {visibleLeads.map((lead) => {
+                    if (lead.kind === "2on1_presale") {
+                      return (
+                        <LaunchLeadRow key={`lead-${lead.id}`} lead={lead} />
+                      );
+                    }
                     const name = leadLabel(lead);
                     return (
                       <tr
@@ -491,6 +590,7 @@ export function CoachOverviewPanel({
                           {meta.label}
                         </span>
                       </td>
+                      {launchMode ? <td className="px-5 py-4" /> : null}
                     </tr>
                   );
                 })}
@@ -518,6 +618,97 @@ export function CoachOverviewPanel({
         </div>
       </section>
     </div>
+  );
+}
+
+function LaunchLeadRow({ lead }: { lead: CohortLead }) {
+  const name = leadLabel(lead);
+  const pipeline = (lead.pipeline_status || "").trim();
+  const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
+  const isPaid = Boolean(lead.launch_paid_at);
+  const needsFirstText = !lead.texted_in_at && !isPaid;
+  const preview = (lead.last_inbound_text || "").trim();
+  const sms = launchSmsHref(lead.phone, lead.name);
+  const activityAt = lead.last_inbound_at || lead.texted_in_at || lead.created_at;
+
+  return (
+    <tr
+      className={`border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40 ${
+        pipeline === "needs_help"
+          ? "bg-amber-500/5"
+          : needsFirstText
+            ? "bg-primary/4"
+            : ""
+      }`}
+    >
+      <td className="px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColor(name)}`}
+          >
+            {clientInitials(name)}
+          </div>
+          <div className="min-w-0">
+            <span className="font-medium text-text-primary">{name}</span>
+            {lead.phone ? (
+              <span className="mt-0.5 block text-xs text-text-muted">{lead.phone}</span>
+            ) : null}
+          </div>
+        </div>
+      </td>
+      <td className="px-5 py-4">
+        {meta ? (
+          <span
+            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
+          >
+            {meta.label}
+          </span>
+        ) : needsFirstText ? (
+          <span className="text-xs font-medium text-primary">Needs first text</span>
+        ) : (
+          <span className="text-text-muted">—</span>
+        )}
+      </td>
+      <td className="max-w-[200px] px-5 py-4">
+        {preview ? (
+          <span className="line-clamp-2 text-xs text-text-secondary" title={preview}>
+            {preview}
+          </span>
+        ) : (
+          <span className="text-text-muted">—</span>
+        )}
+      </td>
+      <td className="px-5 py-4 text-xs text-text-secondary">
+        {formatCheckInTime(lead.created_at)}
+      </td>
+      <td className="px-5 py-4 text-xs text-text-secondary">{formatLaunchRelative(activityAt)}</td>
+      <td className="px-5 py-4">
+        <div className="flex flex-wrap gap-1.5">
+          {isPaid ? (
+            <span className="inline-flex rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              Paid
+            </span>
+          ) : null}
+          {lead.last_inbound_intent ? (
+            <span className="inline-flex rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[10px] font-medium text-text-muted">
+              {lead.last_inbound_intent}
+            </span>
+          ) : null}
+        </div>
+      </td>
+      <td className="px-5 py-4 text-right">
+        {sms ? (
+          <a
+            href={sms}
+            className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary/20"
+          >
+            Text
+          </a>
+        ) : (
+          <span className="text-text-muted">—</span>
+        )}
+      </td>
+    </tr>
   );
 }
 

@@ -1,5 +1,6 @@
 import {
   Bell,
+  Briefcase,
   Clapperboard,
   DollarSign,
   Dumbbell,
@@ -21,6 +22,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/users",
     icon: Users,
     description: "Search accounts, subscriptions, and activity.",
+  },
+  {
+    label: "Business",
+    href: "/admin/business",
+    icon: Briefcase,
+    description: "GMV, ARR pipeline, and every lead to close across creators.",
   },
   {
     label: "Coaching",

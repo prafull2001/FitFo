@@ -20,6 +20,10 @@ from app.services import coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
+_JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno"})
+_JACOB_NUNO_2ON1_SOURCE = "jacob-and-nuno"
+_JACOB_NUNO_LAUNCH_PRICE_CENTS = 10_000  # $100/mo launch offer
+
 _HUB_CHECKIN_COLS = (
     "id, client_id, coach_id, profile_id, weight, notes, photo_urls, "
     "week_start_date, submitted_at, created_at"
@@ -167,6 +171,59 @@ def _safe_rows(build) -> List[Dict[str, Any]]:
         return list(res.data or [])
     except Exception:
         return []
+
+
+def _merge_jacob_nuno_2on1_leads(
+    coach: Dict[str, Any], leads: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Jacob & Nuno share one 2:1 presale list — surface it on each coach's overview."""
+    handle = (coach.get("handle") or "").strip().lower()
+    if handle not in _JACOB_NUNO_HANDLES:
+        return leads
+
+    from app.services.coaching_2on1_blast import list_leads_for_source
+
+    existing_ids = {l.get("id") for l in leads}
+    existing_phones = {(l.get("phone") or "").strip() for l in leads if l.get("phone")}
+
+    for row in list_leads_for_source(_JACOB_NUNO_2ON1_SOURCE):
+        if row.get("id") in existing_ids:
+            continue
+        phone = (row.get("phone") or "").strip()
+        if phone and phone in existing_phones:
+            continue
+        leads.append(
+            {
+                **row,
+                "kind": "2on1_presale",
+                "status": "paid" if row.get("launch_paid_at") else "presale",
+            }
+        )
+
+    leads.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    return leads
+
+
+def _launch_stats_for_leads(leads: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Funnel counts for Jacob & Nuno 2:1 launch rows on the coach overview."""
+    rows = [l for l in leads if l.get("kind") == "2on1_presale"]
+    paid = sum(1 for l in rows if l.get("launch_paid_at"))
+    needs_help = sum(1 for l in rows if l.get("pipeline_status") == "needs_help")
+    need_first_text = sum(
+        1 for l in rows if not l.get("texted_in_at") and not l.get("launch_paid_at")
+    )
+    in_conversation = sum(
+        1 for l in rows if l.get("texted_in_at") and not l.get("launch_paid_at")
+    )
+    return {
+        "total": len(rows),
+        "paid": paid,
+        "needs_help": needs_help,
+        "need_first_text": need_first_text,
+        "in_conversation": in_conversation,
+        "collected_mrr_cents": paid * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
+        "projected_mrr_cents": len(rows) * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
+    }
 
 
 def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
@@ -402,6 +459,7 @@ def get_cohort_overview(
     ):
         if row.get("id") not in {l.get("id") for l in leads}:
             leads.append({**row, "kind": "pipeline"})
+    leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)
     now_iso = datetime.now(timezone.utc).isoformat()
     upcoming_sessions = _safe_rows(
         lambda: supa.table("coaching_sessions")
@@ -440,6 +498,21 @@ def get_cohort_overview(
     onboarding = onboarding_rows[0] if onboarding_rows else {}
     offers = coaching_public._load_offers(supa, coach["id"])
     coaching_price_cents, _ = coaching_public._resolve_coaching_price(offers, onboarding)
+    coach_handle = (coach_full.get("handle") or "").strip().lower()
+    launch_stats: Optional[Dict[str, Any]] = None
+    if coach_handle in _JACOB_NUNO_HANDLES:
+        if not coaching_price_cents:
+            coaching_price_cents = _JACOB_NUNO_LAUNCH_PRICE_CENTS
+        launch_stats = _launch_stats_for_leads(leads)
+        try:
+            from app.services import sendblue
+
+            launch_stats["sendblue_configured"] = sendblue.configured()
+            launch_stats["sendblue_number"] = sendblue.get_number() or None
+        except Exception:
+            launch_stats["sendblue_configured"] = False
+            launch_stats["sendblue_number"] = None
+
     client_count = len(clients) + len(leads)
     projected_sales_cents = coaching_price_cents * client_count
 
@@ -472,6 +545,7 @@ def get_cohort_overview(
             "pending_programs": 0,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,
+            **({"launch": launch_stats} if launch_stats else {}),
         },
         "analytics": analytics,
     }

@@ -1145,12 +1145,35 @@ export interface CohortLead {
   id: string;
   name: string | null;
   phone?: string | null;
-  email: string | null;
+  email?: string | null;
   source: string | null;
   status?: string | null;
-  kind?: "presale" | "pipeline" | string;
+  kind?: "presale" | "pipeline" | "2on1_presale" | string;
   notified_at?: string | null;
   created_at: string | null;
+  pipeline_status?: string | null;
+  texted_in_at?: string | null;
+  last_inbound_at?: string | null;
+  last_inbound_text?: string | null;
+  last_inbound_intent?: string | null;
+  launch_paid_at?: string | null;
+  launch_opened_at?: string | null;
+  ios_clicked_at?: string | null;
+  android_clicked_at?: string | null;
+  community_access_code?: string | null;
+  code_redeemed_at?: string | null;
+}
+
+export interface LaunchOverviewStats {
+  total: number;
+  paid: number;
+  needs_help: number;
+  need_first_text: number;
+  in_conversation: number;
+  collected_mrr_cents: number;
+  projected_mrr_cents: number;
+  sendblue_configured?: boolean;
+  sendblue_number?: string | null;
 }
 
 export interface CohortStats {
@@ -1162,6 +1185,7 @@ export interface CohortStats {
   pending_programs: number;
   coaching_price_cents?: number;
   projected_sales_cents?: number;
+  launch?: LaunchOverviewStats;
 }
 
 export interface CoachAnalyticsPerson {
