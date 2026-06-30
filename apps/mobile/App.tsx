@@ -128,6 +128,7 @@ import type { MeasurementUnitSystem } from "./src/lib/measurementUnits";
 import {
   ApiError,
   appleSignIn,
+  googleSignIn,
   checkAccountStatus,
   completeCoachingWorkout,
   createBodyWeightEntry,
@@ -192,6 +193,7 @@ import { hasBillingBypassForUser } from "./src/lib/billingBypass";
 import { buildRevenueCatSyncSubscriptionSnapshot, REVENUECAT_PRODUCT_IDS } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { signInWithApple } from "./src/lib/appleAuth";
+import { signInWithGoogle } from "./src/lib/googleAuth";
 import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   buildCustomProgramScheduledWorkouts,
@@ -534,7 +536,13 @@ function buildScheduleAgainTargetFromRoutine(
   };
 }
 
-type AuthSubmitMode = "login" | "signup" | "otp" | "apple" | "bootstrap";
+type AuthSubmitMode =
+  | "login"
+  | "signup"
+  | "otp"
+  | "apple"
+  | "google"
+  | "bootstrap";
 
 interface ScheduledConfirmationState {
   title: string;
@@ -5471,6 +5479,45 @@ export default function App() {
     }
   }, [finalizeAuthSession]);
 
+  const handleGoogleSignIn = useCallback(async () => {
+    setAuthSubmittingMode("google");
+    setAuthError(null);
+    setAuthNotice(null);
+
+    try {
+      const credential = await signInWithGoogle();
+      if (!credential) {
+        // User dismissed the Google sheet — silent no-op.
+        return;
+      }
+
+      const response = await googleSignIn({
+        id_token: credential.idToken,
+      });
+
+      const profile = await finalizeAuthSession(
+        response.profile,
+        response.access_token,
+      );
+      posthog.identify(profile.id, {
+        $set: { name: profile.full_name, phone: profile.phone },
+        $set_once: {
+          first_sign_in_date: new Date().toISOString(),
+          signed_up_at: profile.created_at ?? new Date().toISOString(),
+        },
+      });
+      posthog.capture("google_sign_in_completed", { user_id: profile.id });
+    } catch (error) {
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : "Unable to sign in with Google right now.",
+      );
+    } finally {
+      setAuthSubmittingMode(null);
+    }
+  }, [finalizeAuthSession]);
+
   const handleLogin = useCallback(
     async (phone: string) => {
       setAuthSubmittingMode("login");
@@ -7097,6 +7144,7 @@ export default function App() {
               initialProposedUsername={onboardingReviewUsername}
               initialUsernameAvailable={Boolean(onboardingReviewUsername)}
               isAppleSubmitting={authSubmittingMode === "apple"}
+              isGoogleSubmitting={authSubmittingMode === "google"}
               isSubmitting={
                 authMode === "signup"
                   ? authSubmittingMode === "signup"
@@ -7104,6 +7152,7 @@ export default function App() {
               }
               notice={authNotice}
               onAppleSignIn={handleAppleSignIn}
+              onGoogleSignIn={handleGoogleSignIn}
               onChangeIndex={setAuthLandingIndex}
               onCompleteReview={handleCompleteOnboardingReview}
               onCreateAccount={handleCreateAccount}
@@ -7371,6 +7420,7 @@ export default function App() {
             initialFullName={authPrefillFullName}
             initialPhoneNumber={authPrefillPhone}
             isAppleSubmitting={authSubmittingMode === "apple"}
+            isGoogleSubmitting={authSubmittingMode === "google"}
             isSubmitting={
               authMode === "signup"
                 ? authSubmittingMode === "signup"
@@ -7378,6 +7428,7 @@ export default function App() {
             }
             notice={authNotice}
             onAppleSignIn={handleAppleSignIn}
+            onGoogleSignIn={handleGoogleSignIn}
             onChangeIndex={setAuthLandingIndex}
             onCreateAccount={handleCreateAccount}
             onLogin={handleLogin}

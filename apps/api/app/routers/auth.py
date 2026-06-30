@@ -14,6 +14,8 @@ from app.schemas.auth import (
     AccountStatusResponse,
     AppleSignInRequest,
     AppleSignInResponse,
+    GoogleSignInRequest,
+    GoogleSignInResponse,
     DeleteAccountResponse,
     MeResponse,
     PatchProfileRequest,
@@ -32,7 +34,13 @@ from app.schemas.auth import (
     VerifyOtpRequest,
     VerifyOtpResponse,
 )
-from app.services import apple_auth, jwt_auth, supabase_db, twilio_verify
+from app.services import (
+    apple_auth,
+    google_auth,
+    jwt_auth,
+    supabase_db,
+    twilio_verify,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -502,6 +510,83 @@ def apple_sign_in(body: AppleSignInRequest) -> AppleSignInResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to sign in with Apple: {exc}"
+        ) from exc
+
+
+@router.post("/google", response_model=GoogleSignInResponse)
+def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
+    """
+    Verify a Google ID token, upsert the profile keyed by Google's stable `sub`
+    claim, and return our own access token — exactly like /auth/apple. Links to
+    an existing account when the verified Google email already has a profile.
+    """
+    try:
+        payload = google_auth.verify_identity_token(body.id_token)
+    except google_auth.GoogleAuthConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except google_auth.GoogleAuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    google_user_id = str(payload.get("sub") or "").strip()
+    if not google_user_id:
+        raise HTTPException(
+            status_code=400, detail="Google identity token is missing a subject."
+        )
+
+    raw_email = payload.get("email")
+    email = raw_email.strip() if isinstance(raw_email, str) and raw_email.strip() else None
+    # Google sends email_verified as a bool, occasionally as the string "true".
+    email_verified = payload.get("email_verified") in (True, "true")
+    raw_name = payload.get("name")
+    full_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+
+    try:
+        profile = supabase_db.get_profile_by_google_user_id(google_user_id)
+        if profile is not None:
+            message = "Welcome back."
+        else:
+            # Link to an existing account when the verified email already exists,
+            # otherwise create a fresh Google-only profile.
+            linked = None
+            if email and email_verified:
+                existing = supabase_db.get_profile_by_email(email)
+                if existing is not None:
+                    linked = supabase_db.attach_google_user_id(
+                        str(existing["id"]), google_user_id=google_user_id
+                    )
+            if linked is not None:
+                profile = linked
+                message = "Welcome back."
+            else:
+                profile = supabase_db.create_profile_with_google(
+                    google_user_id=google_user_id,
+                    full_name=full_name,
+                    email=email if email_verified else None,
+                )
+                message = "Account created."
+
+        access_token = jwt_auth.create_access_token(
+            subject=str(profile["id"]),
+            phone=str(profile.get("phone") or ""),
+        )
+        return GoogleSignInResponse(
+            ok=True,
+            verified=True,
+            access_token=access_token,
+            token_type="bearer",
+            profile=embed_fitfo_pro_bypass(profile),
+            message=message,
+        )
+    except HTTPException:
+        raise
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to sign in with Google: {exc}"
         ) from exc
 
 

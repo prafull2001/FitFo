@@ -1422,6 +1422,79 @@ def get_profile_by_apple_user_id(apple_user_id: str) -> Optional[Dict[str, Any]]
     return _attach_profile_onboarding(result.data[0])
 
 
+def get_profile_by_google_user_id(google_user_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select(PROFILE_SELECT_FIELDS)
+        .eq("google_user_id", google_user_id)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
+def get_profile_by_email(email: str) -> Optional[Dict[str, Any]]:
+    """Look up a profile by email — used to link a Google sign-in to an
+    existing phone/Apple account that shares the same verified address."""
+    clean = (email or "").strip()
+    if not clean:
+        return None
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select(PROFILE_SELECT_FIELDS)
+        .eq("email", clean)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
+def create_profile_with_google(
+    *,
+    google_user_id: str,
+    full_name: Optional[str] = None,
+    email: Optional[str] = None,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    clean_name = (full_name or "").strip() or "Fitfo User"
+    clean_email = (email or "").strip() or None
+    payload: Dict[str, Any] = {
+        "full_name": clean_name,
+        "google_user_id": google_user_id.strip(),
+    }
+    if clean_email:
+        payload["email"] = clean_email
+    result = supa.table("profiles").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (profiles via google) returned no data")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def attach_google_user_id(
+    profile_id: str,
+    *,
+    google_user_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Stamp google_user_id onto an existing profile (account linking). Leaves
+    the user's existing name/email untouched."""
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"google_user_id": google_user_id.strip()})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
 def create_profile_with_apple(
     *,
     apple_user_id: str,

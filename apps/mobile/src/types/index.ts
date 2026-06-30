@@ -345,6 +345,19 @@ export interface AppleSignInResponse {
   message: string;
 }
 
+export interface GoogleSignInRequest {
+  id_token: string;
+}
+
+export interface GoogleSignInResponse {
+  ok: boolean;
+  verified: boolean;
+  access_token: string;
+  token_type: "bearer";
+  profile: UserProfile;
+  message: string;
+}
+
 export interface MeResponse {
   ok: boolean;
   profile: UserProfile;

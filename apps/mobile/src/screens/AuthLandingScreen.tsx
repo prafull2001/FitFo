@@ -36,6 +36,8 @@ import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { GOOGLE_SIGN_IN_ENABLED } from "../lib/googleAuth";
 import { checkUsernameAvailability } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
@@ -155,9 +157,11 @@ interface AuthLandingScreenProps {
   initialProposedUsername?: string | null;
   initialUsernameAvailable?: boolean;
   isAppleSubmitting?: boolean;
+  isGoogleSubmitting?: boolean;
   isSubmitting?: boolean;
   notice?: string | null;
   onAppleSignIn: () => void;
+  onGoogleSignIn?: () => void;
   onChangeIndex: (index: number) => void;
   onCompleteReview?: () => void;
   onCreateAccount: (fullName: string, phone: string) => void;
@@ -271,9 +275,11 @@ export function AuthLandingScreen({
   initialProposedUsername,
   initialUsernameAvailable = false,
   isAppleSubmitting = false,
+  isGoogleSubmitting = false,
   isSubmitting = false,
   notice,
   onAppleSignIn,
+  onGoogleSignIn,
   onChangeIndex,
   onCompleteReview,
   onCreateAccount,
@@ -1068,13 +1074,30 @@ export function AuthLandingScreen({
               )}
 
               <View style={styles.authCard}>
-                {!(isReviewMode && !isReviewAuthSlide) && isAppleAvailable ? (
+                {!(isReviewMode && !isReviewAuthSlide) &&
+                (isAppleAvailable ||
+                  (GOOGLE_SIGN_IN_ENABLED && Boolean(onGoogleSignIn))) ? (
                   <>
-                    <AppleSignInButton
-                      disabled={isSubmitting || isAppleSubmitting}
-                      onPress={onAppleSignIn}
-                      themeMode={themeMode}
-                    />
+                    <View style={styles.socialRow}>
+                      {isAppleAvailable ? (
+                        <View style={styles.socialSlot}>
+                          <AppleSignInButton
+                            disabled={isSubmitting || isAppleSubmitting}
+                            onPress={onAppleSignIn}
+                            themeMode={themeMode}
+                          />
+                        </View>
+                      ) : null}
+                      {GOOGLE_SIGN_IN_ENABLED && onGoogleSignIn ? (
+                        <View style={styles.socialSlot}>
+                          <GoogleSignInButton
+                            disabled={isSubmitting || isGoogleSubmitting}
+                            onPress={onGoogleSignIn}
+                            themeMode={themeMode}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
                     <View style={styles.orRow}>
                       <View style={styles.orLine} />
                       <Text style={styles.orText}>or</Text>
@@ -3958,6 +3981,15 @@ function createAuthStyles(colors: AuthColors) {
     gap: 16,
     marginTop: 20,
     padding: 22,
+  },
+  socialRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+    width: "100%",
+  },
+  socialSlot: {
+    flex: 1,
   },
   orRow: {
     alignItems: "center",
