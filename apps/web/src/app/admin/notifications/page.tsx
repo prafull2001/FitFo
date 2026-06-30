@@ -105,176 +105,98 @@ export default function AdminNotificationsPage() {
 
   return (
     <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
-      <AdminPageHeader
-        title="Notifications"
-        description="Push broadcasts, 2:1 launch outreach, and presale billing."
-      />
+      <AdminPageHeader title="Notifications" />
 
-      <section className="mt-6 rounded-2xl border border-border bg-surface/60 p-5 sm:p-6">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-            Push
-          </p>
-          <h2
-            className="mt-1 text-2xl font-bold text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            Custom broadcast
-          </h2>
-          <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-            Send a one-off push to a segment. Preview counts the audience without
-            delivering.
-          </p>
-        </div>
+      <section className="mt-6 space-y-4">
+        <h2 className="font-display text-xl font-bold text-text-primary sm:text-2xl">
+          Push broadcast
+        </h2>
 
         <form
-          className="mt-5 flex flex-col gap-5"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             submit(false);
           }}
         >
-          <div>
-            <label
-              htmlFor="segment"
-              className="block text-sm font-semibold text-text-primary"
-            >
-              Audience
-            </label>
-            <select
-              id="segment"
-              value={segment}
-              disabled={loadingSegments || segments.length === 0}
-              onChange={(e) => setSegment(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-60"
-            >
-              {loadingSegments ? (
-                <option>Loading…</option>
-              ) : (
-                segments.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
+          <select
+            id="segment"
+            value={segment}
+            disabled={loadingSegments || segments.length === 0}
+            onChange={(e) => setSegment(e.target.value)}
+            aria-label="Audience"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-60"
+          >
+            {loadingSegments ? (
+              <option>Loading…</option>
+            ) : (
+              segments.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))
+            )}
+          </select>
 
-          <div>
-            <div className="flex items-baseline justify-between">
-              <label
-                htmlFor="title"
-                className="block text-sm font-semibold text-text-primary"
-              >
-                Title
-              </label>
-              <span className="text-xs text-text-muted">
-                {title.length}/{TITLE_MAX}
-              </span>
-            </div>
-            <input
-              id="title"
-              type="text"
-              value={title}
-              maxLength={TITLE_MAX}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="FitFo just got better ⚡"
-              className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </div>
+          <input
+            id="title"
+            type="text"
+            value={title}
+            maxLength={TITLE_MAX}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+          />
 
-          <div>
-            <div className="flex items-baseline justify-between">
-              <label
-                htmlFor="body"
-                className="block text-sm font-semibold text-text-primary"
-              >
-                Message
-              </label>
-              <span className="text-xs text-text-muted">
-                {body.length}/{BODY_MAX}
-              </span>
-            </div>
-            <textarea
-              id="body"
-              value={body}
-              maxLength={BODY_MAX}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Open the app to see what's new."
-              rows={4}
-              className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </div>
+          <textarea
+            id="body"
+            value={body}
+            maxLength={BODY_MAX}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Message"
+            rows={3}
+            className="w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+          />
 
-          <div>
-            <label
-              htmlFor="deepLink"
-              className="block text-sm font-semibold text-text-primary"
-            >
-              Deep link <span className="font-normal text-text-muted">(optional)</span>
-            </label>
-            <input
-              id="deepLink"
-              type="text"
-              value={deepLink}
-              onChange={(e) => setDeepLink(e.target.value)}
-              placeholder="fitfo://workouts"
-              className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </div>
+          <input
+            id="deepLink"
+            type="text"
+            value={deepLink}
+            onChange={(e) => setDeepLink(e.target.value)}
+            placeholder="Deep link (optional)"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+          />
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-text-muted">
+              {title.length}/{TITLE_MAX} · {body.length}/{BODY_MAX}
+            </span>
             <button
               type="button"
               disabled={!canSubmit}
               onClick={() => submit(true)}
-              className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
             >
-              {busy ? "Working…" : "Preview audience"}
+              {busy ? "…" : "Preview"}
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
             >
-              {busy ? "Working…" : "Send now"}
+              {busy ? "…" : "Send"}
             </button>
           </div>
         </form>
 
-        {error ? (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-            {error}
-          </div>
-        ) : null}
+        {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
         {result ? (
-          <div
-            className={`mt-4 rounded-xl border px-4 py-4 text-sm ${
-              result.dry_run
-                ? "border-border bg-surface-muted/60 text-text-secondary"
-                : "border-primary/30 bg-primary/10 text-text-primary"
-            }`}
-          >
-            <p className="font-semibold text-text-primary">
-              {result.dry_run
-                ? "Preview — nothing was sent"
-                : "Queued ✓ — sending in the background"}
-            </p>
-            <ul className="mt-2 space-y-1">
-              <li>Audience: {segmentLabel}</li>
-              <li>
-                {result.dry_run ? "Would deliver to" : "Sending to"}:{" "}
-                <strong>{result.candidates.toLocaleString()}</strong> users
-              </li>
-              {!result.dry_run ? (
-                <li className="text-text-muted">
-                  Delivery runs server-side; check API logs for completion. Log
-                  kind: {result.kind}
-                </li>
-              ) : null}
-            </ul>
-          </div>
+          <p className="text-sm text-text-secondary">
+            {result.dry_run
+              ? `Preview: ${result.candidates.toLocaleString()} users (${segmentLabel})`
+              : `Queued — sending to ${result.candidates.toLocaleString()} users`}
+          </p>
         ) : null}
       </section>
 

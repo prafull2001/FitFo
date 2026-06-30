@@ -295,6 +295,13 @@ import {
 } from "./src/lib/notifications";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
+import { CoachAuthScreen } from "./src/screens/CoachAuthScreen";
+import { CoachDashboardScreen } from "./src/screens/CoachDashboardScreen";
+import {
+  clearCoachSession,
+  getStoredCoachSession,
+  type CoachSession,
+} from "./src/lib/coachApi";
 import { RecoveryMapScreen } from "./src/screens/RecoveryMapScreen";
 import { LogsScreen } from "./src/screens/LogsScreen";
 import { OtpVerificationScreen } from "./src/screens/OtpVerificationScreen";
@@ -740,6 +747,10 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
+  // Coaches sign in on a separate track from athletes (email/password -> coach
+  // token), so their session lives in its own state alongside the auth flow.
+  const [coachAuthVisible, setCoachAuthVisible] = useState(false);
+  const [coachSession, setCoachSession] = useState<CoachSession | null>(null);
   const [authLandingIndex, setAuthLandingIndex] = useState(0);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);

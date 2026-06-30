@@ -13,6 +13,16 @@ const DEFAULT_MESSAGE =
 
 const MESSAGE_MAX = 1200;
 
+async function parseApiResponse<T>(res: Response): Promise<T & { detail?: string }> {
+  const text = await res.text();
+  if (!text) return {} as T & { detail?: string };
+  try {
+    return JSON.parse(text) as T & { detail?: string };
+  } catch {
+    throw new Error(text.slice(0, 120) || `Request failed (${res.status}).`);
+  }
+}
+
 // Sendblue inbound line. Manual texts drive opt-in; once people text FITFO here,
 // Sendblue (inbound-first) handles setup/support without burning outbound limits.
 const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
@@ -367,7 +377,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           `${BILLING_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
           { method: "POST" },
         );
-        const json = (await res.json()) as BillingBackfillResult & { detail?: string };
+        const json = await parseApiResponse<BillingBackfillResult>(res);
         if (!res.ok) {
           throw new Error(json.detail || `Request failed (${res.status}).`);
         }
@@ -381,353 +391,135 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     [],
   );
 
-  const formatLaunchAt = (raw?: string) => {
-    if (!raw) return "launch date";
-    const d = new Date(raw);
-    if (Number.isNaN(d.getTime())) return raw;
-    return d.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  };
+  const needTextCount = filteredLeads.filter(
+    (l) => !l.texted_in_at && !l.launch_paid_at,
+  ).length;
+  const inConvoCount = filteredLeads.filter(
+    (l) => l.texted_in_at && !l.launch_paid_at,
+  ).length;
+  const paidCount = filteredLeads.filter((l) => l.launch_paid_at).length;
 
   return (
-    <section
-      className={
-        isCoach
-          ? "space-y-6"
-          : "mt-10 rounded-2xl border border-border bg-surface/60 p-5 sm:p-6"
-      }
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-            {isCoach ? "Jacob & Nuno" : "Twilio SMS"}
+    <section className={isCoach ? "space-y-6" : "mt-8 space-y-5"}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="font-display text-xl font-bold text-text-primary sm:text-2xl">
+          {isCoach ? "Launch command center" : "2:1 presale"}
+        </h2>
+        {!loadingAudience ? (
+          <p className="text-sm text-text-muted">
+            <span className="font-semibold text-text-primary">{scoped.total}</span> signups ·{" "}
+            <span className="font-semibold text-primary">{needTextCount}</span> need text ·{" "}
+            {inConvoCount} active · {paidCount} paid ·{" "}
+            <span className="font-semibold text-indigo-300">{cardDownCount}</span> card down
           </p>
-          <h2
-            className="mt-1 text-2xl font-bold text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {isCoach ? "Launch command center" : "2:1 Coaching presale blast"}
-          </h2>
-          <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-            {isCoach
-              ? "Text each signup, track FITFO replies, and follow the launch funnel."
-              : "Text the 2:1 presale list that the program is live in the FitFo app. Sends via Twilio. Preview never delivers."}
-          </p>
-        </div>
-
-        <div className="flex gap-3">
-          <AudienceStat label="Signups" value={scoped.total} loading={loadingAudience} />
-          <AudienceStat
-            label="Need first text"
-            value={filteredLeads.filter((l) => !l.texted_in_at && !l.launch_paid_at).length}
-            loading={loadingAudience}
-            highlight
-          />
-          <AudienceStat
-            label="In conversation"
-            value={filteredLeads.filter((l) => l.texted_in_at && !l.launch_paid_at).length}
-            loading={loadingAudience}
-          />
-          <AudienceStat
-            label="Paid"
-            value={filteredLeads.filter((l) => l.launch_paid_at).length}
-            loading={loadingAudience}
-          />
-          <AudienceStat
-            label="Card down"
-            value={cardDownCount}
-            loading={loadingAudience}
-            highlight={cardDownCount > 0}
-          />
-        </div>
+        ) : (
+          <p className="text-sm text-text-muted">Loading…</p>
+        )}
       </div>
 
       {!isCoach ? (
-        <div className="mt-5 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-300">
-                Stripe billing
-              </p>
-              <h3 className="mt-1 text-lg font-bold text-text-primary">Schedule launch billing</h3>
-              <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-                Card-down leads from before the auto-bill fix need trialing subscriptions
-                recreated in Stripe. Preview counts first, then schedule — runs in the
-                background (no curl).
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-2xl font-bold text-indigo-300">{cardDownCount}</p>
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-                card on file · unpaid
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={billingBusy || cardDownCount === 0}
-              onClick={() => void runBillingBackfill(true)}
-              className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {billingBusy ? "Working…" : "Preview billing"}
-            </button>
-            <button
-              type="button"
-              disabled={billingBusy || cardDownCount === 0}
-              onClick={() => void runBillingBackfill(false)}
-              className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {billingBusy ? "Working…" : "Schedule billing"}
-            </button>
-          </div>
-
-          {cardDownCount === 0 ? (
-            <p className="mt-3 text-xs text-text-muted">
-              No unpaid card-down leads in this view — nothing to schedule.
-            </p>
-          ) : null}
-
+        <div className="flex flex-wrap items-center gap-2 border-y border-border-soft py-3">
+          <span className="text-sm text-text-secondary">Billing</span>
+          <button
+            type="button"
+            disabled={billingBusy || cardDownCount === 0}
+            onClick={() => void runBillingBackfill(true)}
+            className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
+          >
+            {billingBusy ? "…" : "Preview"}
+          </button>
+          <button
+            type="button"
+            disabled={billingBusy || cardDownCount === 0}
+            onClick={() => void runBillingBackfill(false)}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+          >
+            {billingBusy ? "…" : "Schedule billing"}
+          </button>
           {billingError ? (
-            <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {billingError}
-            </div>
-          ) : null}
-
-          {billingResult ? (
-            <div
-              className={`mt-4 rounded-xl border px-4 py-4 text-sm ${
-                billingResult.dry_run
-                  ? "border-border bg-surface-muted/60 text-text-secondary"
-                  : "border-indigo-500/30 bg-indigo-500/10 text-text-primary"
-              }`}
-            >
-              <p className="font-semibold text-text-primary">
-                {billingResult.dry_run
-                  ? "Preview — no Stripe changes"
-                  : "Queued ✓ — scheduling billing in the background"}
-              </p>
-              <ul className="mt-2 space-y-1">
-                <li>
-                  Scanned: <strong>{billingResult.scanned}</strong> card-down leads
-                </li>
-                {billingResult.dry_run ? (
-                  <>
-                    <li>
-                      Would create subs: <strong>{billingResult.created}</strong>
-                    </li>
-                    <li>
-                      Would reactivate subs: <strong>{billingResult.reactivated}</strong>
-                    </li>
-                  </>
-                ) : (
-                  <>
-                    <li>
-                      Expected new subs:{" "}
-                      <strong>{billingResult.expected_created ?? billingResult.created}</strong>
-                    </li>
-                    <li>
-                      Expected reactivations:{" "}
-                      <strong>
-                        {billingResult.expected_reactivated ?? billingResult.reactivated}
-                      </strong>
-                    </li>
-                  </>
-                )}
-                <li>
-                  Skipped: <strong>{billingResult.skipped}</strong>
-                  {billingResult.failed > 0 ? (
-                    <>
-                      {" "}
-                      · Failed: <strong className="text-red-400">{billingResult.failed}</strong>
-                    </>
-                  ) : null}
-                </li>
-                {billingResult.launch_at ? (
-                  <li>Launch target: {formatLaunchAt(billingResult.launch_at)}</li>
-                ) : null}
-              </ul>
-              {billingResult.note ? (
-                <p className="mt-2 text-xs text-text-muted">{billingResult.note}</p>
-              ) : null}
-              {billingResult.errors && billingResult.errors.length > 0 ? (
-                <ul className="mt-2 space-y-0.5 font-mono text-xs text-red-300">
-                  {billingResult.errors.slice(0, 5).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
+            <span className="text-xs text-red-400">{billingError}</span>
+          ) : billingResult ? (
+            <span className="text-xs text-text-muted">
+              {billingResult.dry_run
+                ? `Would fix ${billingResult.created + billingResult.reactivated} subs`
+                : "Queued — running in background"}
+            </span>
           ) : null}
         </div>
       ) : null}
 
       {sources.length > 1 && !isCoach ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Offer
-          </span>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            aria-label="Offer to view and send to"
-            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-sm font-semibold text-text-primary outline-none transition-colors hover:border-primary/40 focus:border-primary/50"
-          >
-            <option value="all">All offers ({leads.length})</option>
-            {sources.map(([src, count]) => (
-              <option key={src} value={src}>
-                {formatSource(src === "unknown" ? null : src)} ({count})
-              </option>
-            ))}
-          </select>
-          <span className="text-xs text-text-muted">
-            Stats &amp; sending below are scoped to this offer.
-          </span>
-        </div>
-      ) : null}
-
-      {sourceFilter === "unknown" ? (
-        <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
-          These signups have no offer tag, so they can&apos;t be sent to on their own.
-          A real send here goes to everyone. (They predate per-offer tagging.)
-        </div>
-      ) : null}
-
-      {audience ? (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
-            audience.sendblue_configured
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-              : "border-border bg-surface-muted/60 text-text-secondary"
-          }`}
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value)}
+          aria-label="Offer filter"
+          className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none"
         >
-          {audience.sendblue_configured ? (
-            <span>
-              Sendblue inbound command center is live
-              {audience.sendblue_number ? (
-                <>
-                  {" "}
-                  on <span className="font-mono">{formatPhone(audience.sendblue_number)}</span>
-                </>
-              ) : null}
-              . When a lead texts <strong>FITFO</strong>, they auto-get the setup
-              link and their pipeline status updates below.
-            </span>
-          ) : (
-            <span>
-              Sendblue isn&apos;t configured on the API yet. Set{" "}
-              <code className="font-mono text-xs">SENDBLUE_API_KEY</code>,{" "}
-              <code className="font-mono text-xs">SENDBLUE_API_SECRET</code>, and{" "}
-              <code className="font-mono text-xs">SENDBLUE_NUMBER</code>, then point
-              Sendblue&apos;s receive webhook at{" "}
-              <code className="font-mono text-xs">/webhooks/sendblue</code>.
-            </span>
-          )}
-        </div>
+          <option value="all">All offers ({leads.length})</option>
+          {sources.map(([src, count]) => (
+            <option key={src} value={src}>
+              {formatSource(src === "unknown" ? null : src)} ({count})
+            </option>
+          ))}
+        </select>
       ) : null}
 
       {audience && !audience.sms_configured && !isCoach ? (
-        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-          Twilio SMS isn&apos;t configured yet. Set{" "}
-          <code className="font-mono text-xs">TWILIO_MESSAGING_SERVICE_SID</code> or{" "}
-          <code className="font-mono text-xs">TWILIO_SMS_FROM</code> on the API to enable sending.
-        </div>
+        <p className="text-xs text-amber-300">Twilio not configured on API.</p>
       ) : null}
 
       {!isCoach ? (
         <>
-          <div className="mt-5">
-            <div className="flex items-baseline justify-between">
-              <label htmlFor="blast-message" className="block text-sm font-semibold text-text-primary">
-                Message
-              </label>
-              <span className="text-xs text-text-muted">
-                {message.length}/{MESSAGE_MAX} · ~{seg.segments} SMS ({seg.encoding})
-              </span>
-            </div>
-            <textarea
-              id="blast-message"
-              value={message}
-              maxLength={MESSAGE_MAX}
-              onChange={(e) => setMessage(e.target.value)}
-              rows={5}
-              className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-            <p className="mt-1.5 text-xs text-text-muted">
-              Tip: use <code className="font-mono">{"{name}"}</code> to insert each
-              person&apos;s first name. Keep an opt-out line (e.g. &ldquo;Reply STOP&rdquo;) for compliance.
-            </p>
-          </div>
-
-          <label className="mt-4 flex w-fit cursor-pointer items-center gap-2.5 text-sm text-text-secondary">
-            <input
-              type="checkbox"
-              checked={onlyPending}
-              onChange={(e) => setOnlyPending(e.target.checked)}
-              className="h-4 w-4 accent-primary"
-            />
-            Only people not texted yet
-          </label>
-
-          <div className="mt-5 flex flex-wrap gap-3">
+          <textarea
+            id="blast-message"
+            value={message}
+            maxLength={MESSAGE_MAX}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={4}
+            placeholder="SMS blast message…"
+            className="w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={onlyPending}
+                onChange={(e) => setOnlyPending(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Unsent only
+            </label>
+            <span className="text-xs text-text-muted">
+              {message.length}/{MESSAGE_MAX} · ~{seg.segments} SMS
+            </span>
             <button
               type="button"
               disabled={!canSubmit}
               onClick={() => submit(true)}
-              className="rounded-full border border-border-soft bg-surface-muted px-5 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
             >
-              {busy ? "Working…" : "Preview audience"}
+              {busy ? "…" : "Preview"}
             </button>
             <button
               type="button"
               disabled={!canSubmit || (audience ? !audience.sms_configured : false)}
               onClick={() => submit(false)}
-              className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
             >
-              {busy ? "Working…" : "Send SMS now"}
+              {busy ? "…" : "Send SMS"}
             </button>
           </div>
         </>
       ) : null}
 
-      {error ? (
-        <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-          {error}
-        </div>
-      ) : null}
+      {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
       {result && !isCoach ? (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-4 text-sm ${
-            result.dry_run
-              ? "border-border bg-surface-muted/60 text-text-secondary"
-              : "border-primary/30 bg-primary/10 text-text-primary"
-          }`}
-        >
-          <p className="font-semibold text-text-primary">
-            {result.dry_run
-              ? "Preview — nothing was sent"
-              : "Queued ✓ — texting in the background"}
-          </p>
-          <ul className="mt-2 space-y-1">
-            <li>
-              {result.dry_run ? "Would text" : "Texting"}:{" "}
-              <strong>{result.candidates.toLocaleString()}</strong> signups
-            </li>
-            {!result.dry_run ? (
-              <li className="text-text-muted">
-                Delivery runs server-side; refresh to see the texted count update.
-                Check API logs for per-message failures.
-              </li>
-            ) : null}
-          </ul>
-        </div>
+        <p className="text-sm text-text-secondary">
+          {result.dry_run
+            ? `Preview: would text ${result.candidates} people`
+            : `Queued — texting ${result.candidates} people`}
+        </p>
       ) : null}
 
       <PresaleLeadsTable
@@ -736,6 +528,8 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         loading={loadingAudience}
         onRefresh={loadAudience}
         compactHeader={isCoach}
+        collapsible={!isCoach}
+        minimalCards={!isCoach}
       />
     </section>
   );
@@ -747,15 +541,20 @@ function PresaleLeadsTable({
   loading,
   onRefresh,
   compactHeader = false,
+  collapsible = false,
+  minimalCards = false,
 }: {
   leads: PresaleLead[];
   scoped: boolean;
   loading: boolean;
   onRefresh: () => void;
   compactHeader?: boolean;
+  collapsible?: boolean;
+  minimalCards?: boolean;
 }) {
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState(!collapsible);
 
   const counts = useMemo(() => {
     let needText = 0;
@@ -794,110 +593,98 @@ function PresaleLeadsTable({
   ];
 
   return (
-    <div className={compactHeader ? "mt-2" : "mt-8"}>
-      {!compactHeader ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3
-              className="text-lg font-bold text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Launch command center
-            </h3>
-            <p className="mt-0.5 text-xs text-text-muted">
-              {scoped ? "Signups for this offer" : "All signups"} · text each lead, then they reply FITFO
-            </p>
-          </div>
+    <div className={compactHeader ? "mt-2" : "mt-6 border-t border-border-soft pt-5"}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {collapsible ? (
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
+            onClick={() => setExpanded((v) => !v)}
+            className="font-display text-sm font-semibold text-text-primary"
           >
-            {loading ? "Refreshing…" : "Refresh"}
+            Leads ({counts.all}) {expanded ? "▾" : "▸"}
           </button>
-        </div>
-      ) : (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="rounded-full border border-border-soft bg-surface-muted px-3.5 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-50"
-          >
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-      )}
-
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
-          {filters.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilter(f.id)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                filter === f.id
-                  ? "border-primary/50 bg-primary/15 text-primary"
-                  : f.accent
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:border-amber-500/60"
-                    : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
-              }`}
-            >
-              {f.label}
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                  filter === f.id ? "bg-primary/20" : "bg-surface/80 text-text-muted"
-                }`}
-              >
-                {f.count}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="flex w-full items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-xs">
-          <Search size={15} className="shrink-0 text-text-muted" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, phone, message…"
-            className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
-          />
-        </div>
+        ) : !compactHeader ? (
+          <h3 className="font-display text-sm font-semibold text-text-primary">
+            Leads
+          </h3>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          className="text-xs text-text-muted hover:text-text-primary disabled:opacity-40"
+        >
+          {loading ? "…" : "Refresh"}
+        </button>
       </div>
 
-      {loading && leads.length === 0 ? (
-        <div className="mt-6 space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-24 animate-pulse rounded-2xl border border-border bg-surface-muted/40"
-            />
-          ))}
-        </div>
-      ) : visibleLeads.length === 0 ? (
-        <p className="mt-6 rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
-          {search.trim()
-            ? "No leads match your search."
-            : filter === "all"
-              ? scoped
-                ? "No signups for this offer yet."
-                : "No signups yet."
-              : "No leads in this bucket."}
-        </p>
-      ) : (
-        <ul className="mt-4 space-y-2.5">
-          {visibleLeads.map((lead) => (
-            <LeadCard key={lead.id} lead={lead} />
-          ))}
-        </ul>
-      )}
+      {expanded ? (
+        <>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {filters.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilter(f.id)}
+                  className={`rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+                    filter === f.id
+                      ? "bg-primary/15 text-primary"
+                      : f.accent
+                        ? "text-amber-300 hover:bg-amber-500/10"
+                        : "text-text-muted hover:text-text-secondary"
+                  }`}
+                >
+                  {f.label} {f.count}
+                </button>
+              ))}
+            </div>
+            <div className="flex w-full items-center gap-2 rounded-lg border border-border-soft bg-surface-muted px-2.5 py-1.5 sm:max-w-xs">
+              <Search size={14} className="shrink-0 text-text-muted" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search…"
+                className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+              />
+            </div>
+          </div>
+
+          {loading && leads.length === 0 ? (
+            <div className="mt-4 space-y-2">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-12 animate-pulse rounded-lg border border-border bg-surface-muted/40"
+                />
+              ))}
+            </div>
+          ) : visibleLeads.length === 0 ? (
+            <p className="mt-4 text-center text-sm text-text-muted">
+              {search.trim()
+                ? "No matches."
+                : filter === "all"
+                  ? scoped
+                    ? "No signups for this offer."
+                    : "No signups yet."
+                  : "Empty."}
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-1.5">
+              {visibleLeads.map((lead) => (
+                <LeadCard key={lead.id} lead={lead} minimal={minimalCards} />
+              ))}
+            </ul>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
 
-function LeadCard({ lead }: { lead: PresaleLead }) {
+function LeadCard({ lead, minimal = false }: { lead: PresaleLead; minimal?: boolean }) {
   const name = lead.name?.trim() || "Unknown";
   const first = firstName(lead.name) || "lead";
   const coach = coachForLead(lead.phone, lead.name).toLowerCase();
@@ -908,6 +695,24 @@ function LeadCard({ lead }: { lead: PresaleLead }) {
   const needsAction =
     !lead.texted_in_at && !lead.launch_paid_at && pipeline !== "needs_help";
   const isPaid = Boolean(lead.launch_paid_at);
+
+  if (minimal) {
+    const status = isPaid
+      ? "Paid"
+      : meta?.label ?? (needsAction ? "Need text" : "—");
+    return (
+      <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-soft px-3 py-2 text-sm">
+        <div className="min-w-0">
+          <span className="font-medium text-text-primary">{name}</span>
+          <span className="ml-2 font-mono text-xs text-text-muted">
+            {formatPhone(lead.phone)}
+          </span>
+          <span className="ml-2 text-xs text-text-muted">{status}</span>
+        </div>
+        <TextLeadButton phone={lead.phone} name={lead.name} prominent={needsAction} compact />
+      </li>
+    );
+  }
 
   return (
     <li
@@ -1088,10 +893,12 @@ function TextLeadButton({
   phone,
   name,
   prominent = false,
+  compact = false,
 }: {
   phone: string | null;
   name: string | null;
   prominent?: boolean;
+  compact?: boolean;
 }) {
   const href = smsHref(phone, name);
   const first = firstName(name) || "lead";
@@ -1101,44 +908,18 @@ function TextLeadButton({
   return (
     <a
       href={href}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-90 ${
-        prominent
-          ? "bg-primary text-white shadow-sm shadow-primary/20"
-          : "border border-border-soft bg-surface-muted text-text-primary hover:border-primary/40"
+      className={`inline-flex items-center justify-center rounded-lg font-semibold transition-opacity hover:opacity-90 ${
+        compact
+          ? `px-2.5 py-1 text-xs ${prominent ? "bg-primary text-black" : "border border-border-soft text-text-secondary"}`
+          : `gap-1.5 rounded-full px-4 py-2 text-xs ${
+              prominent
+                ? "bg-primary text-white shadow-sm shadow-primary/20"
+                : "border border-border-soft bg-surface-muted text-text-primary hover:border-primary/40"
+            }`
       }`}
       title={`Open Messages to ${name?.trim() || phone} with the opt-in text prefilled`}
     >
       Text {first}
     </a>
-  );
-}
-
-function AudienceStat({
-  label,
-  value,
-  loading,
-  highlight,
-}: {
-  label: string;
-  value?: number;
-  loading: boolean;
-  highlight?: boolean;
-}) {
-  return (
-    <div
-      className={`min-w-20 rounded-xl border px-3 py-2 text-center ${
-        highlight ? "border-primary/30 bg-primary/10" : "border-border-soft bg-surface-muted"
-      }`}
-    >
-      <p
-        className={`text-xl font-bold ${highlight ? "text-primary" : "text-text-primary"}`}
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        {loading ? "…" : (value ?? 0).toLocaleString()}
-      </p>
-      <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-muted">
-        {label}
-      </p>
-    </div>
   );
 }

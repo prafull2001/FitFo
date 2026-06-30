@@ -170,6 +170,8 @@ interface AuthLandingScreenProps {
    * still serves as a fallback if the claim races with another user.
    */
   onProposedUsernameChange?: (username: string | null) => void;
+  /** Coaches sign in through their own flow, separate from athlete onboarding. */
+  onSelectCoach?: () => void;
   onSelectMode: (mode: Exclude<AuthMode, "otp">) => void;
   onThemeModeChange?: (mode: ThemeMode) => void;
   /**
@@ -278,6 +280,7 @@ export function AuthLandingScreen({
   onLogin,
   onOnboardingPayloadChange,
   onProposedUsernameChange,
+  onSelectCoach,
   onSelectMode,
   onThemeModeChange,
   onUnitSystemChange,
@@ -781,8 +784,17 @@ export function AuthLandingScreen({
                 compactWelcome ? styles.bottomStackCompact : null,
               ]}
             >
-              <PrimaryButton label="Begin" onPress={handleGetStarted} />
-              <SecondaryButton label="Log in" onPress={() => onSelectMode("login")} />
+              <View style={styles.welcomeCtaRow}>
+                <PrimaryButton label="Begin" onPress={handleGetStarted} />
+                <SecondaryButton
+                  label="Log in"
+                  onPress={() => onSelectMode("login")}
+                  style={styles.welcomeCtaCol}
+                />
+              </View>
+              {onSelectCoach ? (
+                <CoachButton onPress={onSelectCoach} />
+              ) : null}
               <Text style={styles.welcomeLegal}>
                 By continuing you agree to the{" "}
                 <Text
@@ -1397,20 +1409,38 @@ function PrimaryButton({
 function SecondaryButton({
   label,
   onPress,
+  style,
 }: {
   label: string;
   onPress: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { colors, styles } = useAuthTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.secondaryButton, style, pressed && styles.pressed]}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
       <Text style={styles.secondaryButtonText}>{label}</Text>
       <Ionicons color={colors.text} name="log-in-outline" size={18} />
+    </Pressable>
+  );
+}
+
+/** The coach entry point — deliberately quiet so it reads as a separate track. */
+function CoachButton({ onPress }: { onPress: () => void }) {
+  const { colors, styles } = useAuthTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.coachButton, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel="Coach sign in"
+    >
+      <Ionicons color={colors.textSecondary} name="clipboard-outline" size={16} />
+      <Text style={styles.coachButtonText}>I’m a coach</Text>
     </Pressable>
   );
 }
@@ -1933,6 +1963,27 @@ function createAuthStyles(colors: AuthColors) {
   },
   bottomStackCompact: {
     gap: 6,
+  },
+  welcomeCtaRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  welcomeCtaCol: {
+    flex: 1,
+  },
+  coachButton: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  coachButtonText: {
+    color: colors.textSecondary,
+    fontFamily: F.bold,
+    fontSize: 14,
+    letterSpacing: 0.2,
   },
   themeModalRoot: {
     flex: 1,
