@@ -35,12 +35,10 @@ interface HubPlanScreenProps {
   }) => void;
   onScheduleWeek?: () => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
-  onDownloadNutrition?: () => void;
 }
 
 /**
- * The hub plan detail: this week's training sessions plus the delivered
- * nutrition plan. Reached from the "View plan" / "Today's session" CTAs.
+ * The hub plan detail: this week's training sessions.
  */
 export function HubPlanScreen({
   themeMode,
@@ -57,7 +55,6 @@ export function HubPlanScreen({
   onScheduleWeek,
   onCompleteWorkout,
   onRequestPlanChanges,
-  onDownloadNutrition,
 }: HubPlanScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -132,8 +129,6 @@ export function HubPlanScreen({
     }
   };
 
-  const nutrition = planDelivery?.nutrition_plan;
-  const nutritionMarkdown = planDelivery?.nutrition_markdown?.trim();
   const changePending = Boolean(planDelivery?.change_pending);
 
   return (
@@ -270,51 +265,25 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {nutritionMarkdown ? (
+        {onRequestPlanChanges ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
-              <Text style={s.eyebrow}>Nutrition</Text>
-              <Text style={s.sectionTitle}>Your nutrition plan</Text>
+              <Text style={s.eyebrow}>Plan feedback</Text>
+              <Text style={s.sectionTitle}>Request changes</Text>
             </View>
-
             {changePending ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
                 <Text style={s.pendingText}>Update requested</Text>
               </View>
             ) : null}
-
-            {nutrition ? (
-              <View style={s.macroGrid}>
-                <Macro themeMode={themeMode} label="Calories" value={nutrition.calories ? `${nutrition.calories}` : "—"} />
-                <Macro themeMode={themeMode} label="Protein" value={nutrition.protein_g ? `${nutrition.protein_g}g` : "—"} />
-                <Macro themeMode={themeMode} label="Carbs" value={nutrition.carbs_g ? `${nutrition.carbs_g}g` : "—"} />
-                <Macro themeMode={themeMode} label="Fat" value={nutrition.fat_g ? `${nutrition.fat_g}g` : "—"} />
-              </View>
-            ) : null}
-
-            <Text numberOfLines={8} style={s.preview}>
-              {nutritionMarkdown}
-            </Text>
-
-            <View style={s.actionRow}>
-              {onDownloadNutrition ? (
-                <Pressable accessibilityRole="button" onPress={onDownloadNutrition} style={s.primaryBtn}>
-                  <Ionicons name="download-outline" size={17} color={c.surface} />
-                  <Text style={s.primaryBtnText}>Download diet plan</Text>
-                </Pressable>
-              ) : null}
-              {onRequestPlanChanges ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setChangeOpen((o) => !o)}
-                  style={s.ghostBtn}
-                >
-                  <Text style={s.ghostBtnText}>{changeOpen ? "Cancel" : "Request changes"}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setChangeOpen((o) => !o)}
+              style={s.ghostBtn}
+            >
+              <Text style={s.ghostBtnText}>{changeOpen ? "Cancel" : "Request changes"}</Text>
+            </Pressable>
             {changeOpen ? (
               <View style={s.changeForm}>
                 <Text style={s.changeLabel}>What would you like changed?</Text>
@@ -322,7 +291,7 @@ export function HubPlanScreen({
                   multiline
                   value={changeNote}
                   onChangeText={setChangeNote}
-                  placeholder="More training days, food preferences, an exercise to avoid…"
+                  placeholder="More training days, an exercise to avoid…"
                   placeholderTextColor={c.textMuted}
                   style={s.changeInput}
                   textAlignVertical="top"
@@ -345,8 +314,6 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        ) : null}
-
         {weekLocked ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
@@ -365,22 +332,12 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {!thisWeek && !nutritionMarkdown ? (
+        {!thisWeek && !weekLocked ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
           </View>
         ) : null}
       </ScrollView>
-    </View>
-  );
-}
-
-function Macro({ themeMode, label, value }: { themeMode: ThemeMode; label: string; value: string }) {
-  const s = createStyles(themeMode);
-  return (
-    <View style={s.macroCell}>
-      <Text style={s.macroValue}>{value}</Text>
-      <Text style={s.macroLabel}>{label}</Text>
     </View>
   );
 }

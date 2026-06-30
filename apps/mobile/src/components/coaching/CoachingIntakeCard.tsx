@@ -447,11 +447,6 @@ export function CoachingIntakeCard({
         return "Choose the equipment you can reliably use.";
       }
     }
-    if (step === 5) {
-      if (!form.nutritionSupport) {
-        return "Let your coach know what kind of nutrition support you want.";
-      }
-    }
     return null;
   };
 
@@ -499,8 +494,7 @@ export function CoachingIntakeCard({
         training_days: form.trainingDays,
         time_per_session: minutes,
         equipment: form.equipment,
-        nutrition_support: form.nutritionSupport,
-        food_restrictions: form.foodRestrictions.trim() || undefined,
+        nutrition_support: "no_nutrition_guidance",
         injuries: form.painNotes.trim() || undefined,
         extra_notes: form.extraNotes.trim() || undefined,
         extra: {
@@ -517,8 +511,6 @@ export function CoachingIntakeCard({
           weak_points: form.weakPoints.length ? form.weakPoints : undefined,
           cardio_preference: form.cardioPreference || undefined,
           current_steps: form.currentSteps || undefined,
-          nutrition_phase: form.nutritionPhase || undefined,
-          tracking_willingness: form.trackingWillingness.length ? form.trackingWillingness : undefined,
         },
       });
       setLocallyCompleted(true);
@@ -748,36 +740,6 @@ export function CoachingIntakeCard({
           selected={form.currentSteps}
           styles={styles}
         />
-        <Text style={styles.question}>Do you want nutrition support too?</Text>
-        <ChoiceGrid
-          choices={NUTRITION}
-          onChange={(value) => updateForm("nutritionSupport", value as string)}
-          selected={form.nutritionSupport}
-          styles={styles}
-        />
-        <Text style={styles.question}>What phase are you in?</Text>
-        <ChoiceGrid
-          choices={NUTRITION_PHASE}
-          onChange={(value) => updateForm("nutritionPhase", value as string)}
-          selected={form.nutritionPhase}
-          styles={styles}
-        />
-        <Text style={styles.question}>What are you willing to track?</Text>
-        <ChoiceGrid
-          choices={TRACKING_WILLINGNESS}
-          multiselect
-          onChange={(value) => updateForm("trackingWillingness", value as string[])}
-          selected={form.trackingWillingness}
-          styles={styles}
-        />
-        <Field
-          label="Allergies, restrictions, or foods you avoid"
-          multiline
-          onChangeText={(value) => updateForm("foodRestrictions", value)}
-          placeholder="Optional — e.g. vegetarian, lactose intolerant, no seafood."
-          styles={styles}
-          value={form.foodRestrictions}
-        />
         <Field
           label="Anything else your coach should know?"
           multiline
@@ -843,7 +805,7 @@ export function CoachingIntakeCard({
         <Text style={styles.cardEyebrow}>YOUR COACHING BRIEF</Text>
         <Text style={styles.intakeTitle}>Tell {coachName.split(" ")[0] || "your coach"} what you need</Text>
         <Text style={styles.intakeBody}>
-          Your goals, schedule, nutrition support, and the details that make your plan yours.
+          Your goals, schedule, and the details that make your plan yours.
         </Text>
         <View style={styles.intakeFooter}>
           <Text style={styles.intakeMeta}>6 quick sections · about 5 min</Text>

@@ -53,7 +53,6 @@ interface CoachHubProps {
   }) => void;
   onScheduleCoachingProgramWeek?: () => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
-  onDownloadNutrition?: () => void;
 }
 
 type SubView =
@@ -81,7 +80,6 @@ export function CoachHub({
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
   onRequestPlanChanges,
-  onDownloadNutrition,
 }: CoachHubProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -442,7 +440,6 @@ export function CoachHub({
           onScheduleWeek={onScheduleCoachingProgramWeek}
           onCompleteWorkout={onCompleteWorkout}
           onRequestPlanChanges={onRequestPlanChanges}
-          onDownloadNutrition={onDownloadNutrition}
         />
       </HubQuickAccessModal>
     </>
