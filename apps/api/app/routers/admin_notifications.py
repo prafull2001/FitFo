@@ -239,6 +239,11 @@ def issue_2on1_presale_access_code(lead_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not result:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if not result.get("access_code"):
+        raise HTTPException(
+            status_code=500,
+            detail="Could not mint access code — run coaching 2:1 launch migrations",
+        )
     return result
 
 
@@ -262,6 +267,11 @@ def issue_2on1_presale_access_code_by_phone(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not result:
         raise HTTPException(status_code=404, detail="Lead not found for that phone")
+    if not result.get("access_code"):
+        raise HTTPException(
+            status_code=500,
+            detail="Could not mint access code — run coaching 2:1 launch migrations",
+        )
     return result
 
 

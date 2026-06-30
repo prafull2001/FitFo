@@ -325,11 +325,20 @@ def _select_presale_lead_by_id(supa, lead_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _access_code_result(lead: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def _access_code_result(lead: Mapping[str, Any]) -> Dict[str, Any]:
+    """Build an access-code payload for a lead row that was already loaded."""
     code = issue_access_code(lead)
     if not code:
-        return None
-    return {"lead_id": str(lead["id"]), "access_code": code, "name": lead.get("name")}
+        _LOG.error(
+            "launch: access code mint failed lead=%s name=%s — run migration 072?",
+            lead.get("id"),
+            lead.get("name"),
+        )
+    return {
+        "lead_id": str(lead["id"]),
+        "access_code": code or "",
+        "name": lead.get("name"),
+    }
 
 
 def issue_access_code_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:

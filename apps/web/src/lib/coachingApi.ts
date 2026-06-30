@@ -933,7 +933,11 @@ export async function resolveLaunchAccessCode(options: {
     }
   }
 
-  throw new Error(errors[0] || "Could not get access code");
+  throw new Error(
+    errors.find((message) => !/lead not found/i.test(message)) ||
+      errors[0] ||
+      "Could not get access code",
+  );
 }
 
 /** @deprecated Use resolveLaunchAccessCode */
