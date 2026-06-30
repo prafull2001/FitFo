@@ -45,8 +45,9 @@ def list_client_programs(client_id: str) -> List[Dict[str, Any]]:
 
 
 def _active_program(client_id: str) -> Optional[Dict[str, Any]]:
-    """The client's current assigned plan (active first, else most recent)."""
-    programs = list_client_programs(client_id)
+    """The client's current assigned plan (active first, else most recent
+    non-draft). Draft plans awaiting coach review are never surfaced."""
+    programs = [p for p in list_client_programs(client_id) if p.get("status") != "draft"]
     return next((p for p in programs if p.get("status") == "active"), programs[0] if programs else None)
 
 

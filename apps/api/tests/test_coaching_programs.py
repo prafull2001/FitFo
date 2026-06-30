@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.coaching_auth import require_coach
+from app.services.coaching_programs import _active_program
 
 
 class _Result:
@@ -196,6 +197,28 @@ class CoachingProgramsTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         templates = resp.json()["templates"]
         self.assertEqual(templates[0]["id"], "global")
+
+    def test_active_program_ignores_draft_status(self):
+        with patch("app.services.coaching_programs.list_client_programs") as mock_programs:
+            mock_programs.return_value = [
+                {"id": "draft-newest", "status": "draft"},
+                {"id": "archived-older", "status": "archived"},
+            ]
+            selected = _active_program("client-1")
+            self.assertIsNotNone(selected)
+            self.assertEqual(selected["id"], "archived-older")
+
+            mock_programs.return_value = [
+                {"id": "active-current", "status": "active"},
+                {"id": "draft-other", "status": "draft"},
+            ]
+            selected = _active_program("client-1")
+            self.assertIsNotNone(selected)
+            self.assertEqual(selected["id"], "active-current")
+
+            mock_programs.return_value = [{"id": "draft-only", "status": "draft"}]
+            selected = _active_program("client-1")
+            self.assertIsNone(selected)
 
 
 if __name__ == "__main__":
