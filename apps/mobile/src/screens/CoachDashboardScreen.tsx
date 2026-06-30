@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -18,6 +18,7 @@ import {
   CoachApiError,
   getCohort,
   type CohortClient,
+  type CohortLead,
   type CohortOverview,
   type CoachSession,
 } from "../lib/coachApi";
@@ -25,16 +26,27 @@ import {
 interface CoachDashboardScreenProps {
   session: CoachSession;
   onSignOut: () => void;
-  /** Opens the single-client view. Omit until that surface is wired up. */
   onOpenClient?: (client: CohortClient) => void;
   themeMode?: ThemeMode;
 }
 
+function leadLabel(lead: CohortLead): string {
+  return lead.name?.trim() || lead.phone?.trim() || "Unknown";
+}
+
+function leadSubtitle(lead: CohortLead): string {
+  if (lead.launch_paid_at) return "Paid";
+  if (lead.pipeline_status === "needs_help") return "Needs help";
+  if (lead.kind === "2on1_presale") {
+    if (!lead.texted_in_at) return "Needs first text";
+    if (lead.texted_in_at) return "In conversation";
+  }
+  if (lead.status === "presale") return "Presale signup";
+  return lead.phone?.trim() || lead.email?.trim() || "Signup";
+}
+
 /**
- * The coach roster — the landing screen after sign-in and the first of the
- * v1 coach surfaces (roster -> single-client -> messaging). Hydrates from
- * `/coaching/me-cohort` with the stored coach token and lists the coach's
- * active clients; tapping a row opens the single-client view.
+ * Coach roster — clients plus community/presale signups from `/coaching/me-cohort`.
  */
 export function CoachDashboardScreen({
   session,
@@ -61,7 +73,7 @@ export function CoachDashboardScreen({
         setOverview(data);
       } catch (err) {
         setError(
-          err instanceof CoachApiError ? err.message : "Couldn’t load your roster.",
+          err instanceof CoachApiError ? err.message : "Couldn't load your roster.",
         );
       } finally {
         setLoading(false);
@@ -78,9 +90,17 @@ export function CoachDashboardScreen({
   const coachName =
     overview?.coach?.name || session.profile?.name || session.profile?.handle || "Coach";
   const clients = overview?.clients ?? [];
+  const leads = overview?.leads ?? [];
+  const launch = overview?.stats?.launch;
+  const channels = overview?.community_channels ?? [];
+
+  const signupCount = useMemo(
+    () => launch?.total ?? overview?.stats?.leads?.total ?? leads.length,
+    [launch?.total, overview?.stats?.leads?.total, leads.length],
+  );
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { paddingTop: Math.max(insets.top, 8) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text translate={false} style={styles.eyebrow}>
@@ -95,14 +115,18 @@ export function CoachDashboardScreen({
 
       {overview ? (
         <View style={styles.statsRow}>
+          <StatCard label="Signups" value={signupCount} theme={theme} accent />
+          <StatCard
+            label="Paid"
+            value={launch?.paid ?? clients.filter((c) => c.status === "active").length}
+            theme={theme}
+          />
           <StatCard label="Clients" value={overview.stats.active_clients} theme={theme} />
-          <StatCard label="Hit yday" value={overview.stats.hit_yesterday} theme={theme} />
-          <StatCard label="Unread" value={overview.stats.unread_messages} theme={theme} />
         </View>
       ) : null}
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 28 }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 20 }]}
         refreshControl={
           <RefreshControl
             onRefresh={() => void load("refresh")}
@@ -123,24 +147,65 @@ export function CoachDashboardScreen({
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
           </View>
-        ) : clients.length === 0 ? (
-          <View style={styles.centered}>
-            <Text style={styles.emptyText}>No clients yet.</Text>
-          </View>
         ) : (
-          <View style={styles.list}>
-            <Text translate={false} style={styles.sectionLabel}>
-              ROSTER
-            </Text>
-            {clients.map((client) => (
-              <ClientRow
-                key={client.id}
-                client={client}
-                onPress={onOpenClient ? () => onOpenClient(client) : undefined}
-                theme={theme}
-              />
-            ))}
-          </View>
+          <>
+            {channels.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  COMMUNITY
+                </Text>
+                {channels.map((ch) => (
+                  <View key={ch.id} style={styles.channelRow}>
+                    <Ionicons color={theme.colors.primary} name="people-outline" size={18} />
+                    <View style={styles.channelCopy}>
+                      <Text style={styles.channelName}>{ch.name}</Text>
+                      {ch.description ? (
+                        <Text numberOfLines={1} style={styles.channelSub}>
+                          {ch.description}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {leads.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  {launch ? "LAUNCH SIGNUPS" : "COMMUNITY SIGNUPS"} ({leads.length})
+                </Text>
+                {leads.slice(0, 50).map((lead) => (
+                  <LeadRow key={lead.id} lead={lead} theme={theme} />
+                ))}
+                {leads.length > 50 ? (
+                  <Text style={styles.moreText}>+{leads.length - 50} more signups</Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {clients.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  CLIENTS ({clients.length})
+                </Text>
+                {clients.map((client) => (
+                  <ClientRow
+                    key={client.id}
+                    client={client}
+                    onPress={onOpenClient ? () => onOpenClient(client) : undefined}
+                    theme={theme}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {clients.length === 0 && leads.length === 0 ? (
+              <View style={styles.centered}>
+                <Text style={styles.emptyText}>No signups or clients yet.</Text>
+              </View>
+            ) : null}
+          </>
         )}
       </ScrollView>
     </View>
@@ -151,18 +216,48 @@ function StatCard({
   label,
   value,
   theme,
+  accent,
 }: {
   label: string;
   value: number;
   theme: ReturnType<typeof getTheme>;
+  accent?: boolean;
 }) {
   const styles = createStyles(theme);
   return (
-    <View style={styles.statCard}>
-      <Text style={styles.statValue}>{value}</Text>
+    <View style={[styles.statCard, accent ? styles.statCardAccent : null]}>
+      <Text style={[styles.statValue, accent ? styles.statValueAccent : null]}>{value}</Text>
       <Text translate={false} style={styles.statLabel}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof getTheme> }) {
+  const styles = createStyles(theme);
+  const name = leadLabel(lead);
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
+  const paid = Boolean(lead.launch_paid_at);
+
+  return (
+    <View style={styles.row}>
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{initial}</Text>
+      </View>
+      <View style={styles.rowBody}>
+        <Text numberOfLines={1} style={styles.rowName}>
+          {name}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowSub}>
+          {leadSubtitle(lead)}
+        </Text>
+      </View>
+      {paid ? (
+        <View style={styles.paidBadge}>
+          <Text style={styles.paidBadgeText}>Paid</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -229,24 +324,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "flex-start",
       flexDirection: "row",
       justifyContent: "space-between",
-      paddingHorizontal: 22,
-      paddingTop: 12,
+      paddingHorizontal: 20,
+      paddingTop: 4,
     },
     headerText: {
       flex: 1,
-      gap: 4,
+      gap: 2,
     },
     eyebrow: {
       color: colors.textMuted,
       fontFamily: MONO,
-      fontSize: 11,
-      letterSpacing: 1,
+      fontSize: 10,
+      letterSpacing: 0.8,
     },
     title: {
       color: colors.textPrimary,
       fontFamily: F.display,
-      fontSize: 30,
-      letterSpacing: -0.6,
+      fontSize: 26,
+      letterSpacing: -0.5,
     },
     signOut: {
       padding: 4,
@@ -254,8 +349,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     statsRow: {
       flexDirection: "row",
       gap: 8,
-      paddingHorizontal: 22,
-      paddingTop: 16,
+      paddingHorizontal: 20,
+      paddingTop: 12,
     },
     statCard: {
       backgroundColor: colors.surface,
@@ -264,39 +359,71 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderWidth: 1,
       flex: 1,
       gap: 2,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+    },
+    statCardAccent: {
+      borderColor: colors.primary,
     },
     statValue: {
       color: colors.textPrimary,
       fontFamily: F.black,
-      fontSize: 22,
+      fontSize: 20,
+    },
+    statValueAccent: {
+      color: colors.primary,
     },
     statLabel: {
       color: colors.textMuted,
       fontFamily: MONO,
-      fontSize: 10,
-      letterSpacing: 0.6,
+      fontSize: 9,
+      letterSpacing: 0.5,
     },
     scroll: {
       flexGrow: 1,
-      paddingTop: 20,
+      paddingTop: 12,
     },
-    centered: {
-      alignItems: "center",
-      gap: 14,
-      paddingTop: 64,
-    },
-    list: {
-      gap: 8,
-      paddingHorizontal: 22,
+    section: {
+      gap: 6,
+      marginBottom: 18,
+      paddingHorizontal: 20,
     },
     sectionLabel: {
       color: colors.textMuted,
       fontFamily: MONO,
-      fontSize: 11,
-      letterSpacing: 1,
+      fontSize: 10,
+      letterSpacing: 0.8,
       marginBottom: 2,
+    },
+    channelRow: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    channelCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    channelName: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    channelSub: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+    },
+    centered: {
+      alignItems: "center",
+      gap: 12,
+      paddingTop: 40,
     },
     row: {
       alignItems: "center",
@@ -305,9 +432,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: 4,
       borderWidth: 1,
       flexDirection: "row",
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     rowPressed: {
       opacity: 0.85,
@@ -315,30 +442,30 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     avatar: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 20,
-      height: 40,
+      borderRadius: 18,
+      height: 36,
       justifyContent: "center",
-      width: 40,
+      width: 36,
     },
     avatarText: {
       color: colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 14,
     },
     rowBody: {
       flex: 1,
-      gap: 2,
+      gap: 1,
     },
     rowTop: {
       alignItems: "center",
       flexDirection: "row",
-      gap: 8,
+      gap: 6,
     },
     rowName: {
       color: colors.textPrimary,
       flexShrink: 1,
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 15,
     },
     dot: {
       backgroundColor: colors.success,
@@ -349,7 +476,18 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     rowSub: {
       color: colors.textSecondary,
       fontFamily: F.medium,
-      fontSize: 13,
+      fontSize: 12,
+    },
+    paidBadge: {
+      backgroundColor: colors.primary,
+      borderRadius: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    },
+    paidBadgeText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 10,
     },
     badge: {
       alignItems: "center",
@@ -365,28 +503,35 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 11,
     },
+    moreText: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      paddingTop: 4,
+      textAlign: "center",
+    },
     emptyText: {
       color: colors.textSecondary,
       fontFamily: F.medium,
-      fontSize: 15,
+      fontSize: 14,
     },
     errorText: {
       color: colors.error,
       fontFamily: F.medium,
-      fontSize: 15,
+      fontSize: 14,
       textAlign: "center",
     },
     retry: {
       borderColor: colors.borderSoft,
       borderRadius: 4,
       borderWidth: 1,
-      paddingHorizontal: 18,
-      paddingVertical: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
     },
     retryText: {
       color: colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
     },
   });
 }

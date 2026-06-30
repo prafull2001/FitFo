@@ -5320,8 +5320,14 @@ export default function App() {
 
         const storedSession = await getStoredAuthSession();
         if (!storedSession?.accessToken) {
+          // No athlete session — a coach may still be signed in on their own
+          // track. Restore it so they land back on their dashboard.
+          const storedCoach = await getStoredCoachSession();
           if (isMounted) {
             setCurrentUser(null);
+            if (storedCoach) {
+              setCoachSession(storedCoach);
+            }
           }
           return;
         }
@@ -7314,6 +7320,25 @@ export default function App() {
               />
             </>
           )
+        ) : coachSession ? (
+          <CoachDashboardScreen
+            session={coachSession}
+            onSignOut={() => {
+              setCoachSession(null);
+              setCoachAuthVisible(false);
+              void clearCoachSession();
+            }}
+            themeMode={themeMode}
+          />
+        ) : coachAuthVisible ? (
+          <CoachAuthScreen
+            onAuthed={(session) => {
+              setCoachAuthVisible(false);
+              setCoachSession(session);
+            }}
+            onBack={() => setCoachAuthVisible(false)}
+            themeMode={themeMode}
+          />
         ) : authMode === "otp" && pendingOtpChallenge ? (
           <OtpVerificationScreen
             error={authError}
@@ -7348,6 +7373,11 @@ export default function App() {
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
             onProposedUsernameChange={setProposedUsername}
             onUnitSystemChange={handleUnitSystemChange}
+            onSelectCoach={() => {
+              setAuthError(null);
+              setAuthNotice(null);
+              setCoachAuthVisible(true);
+            }}
             onSelectMode={(mode) => {
               setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
               setPendingOtpChallenge(null);

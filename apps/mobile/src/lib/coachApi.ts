@@ -79,13 +79,48 @@ export interface CohortClient {
 export interface CohortStats {
   active_clients: number;
   hit_yesterday: number;
-  checked_in_today: number;
+  checked_in_today?: number;
   unread_messages: number;
+  leads?: { total: number };
+  launch?: LaunchOverviewStats;
+}
+
+export interface LaunchOverviewStats {
+  total: number;
+  paid: number;
+  needs_help: number;
+  need_first_text: number;
+  in_conversation: number;
+}
+
+export interface CommunityChannel {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+}
+
+/** Presale / 2:1 signup surfaced on the coach roster (not a enrolled client yet). */
+export interface CohortLead {
+  id: string;
+  name: string | null;
+  phone?: string | null;
+  email?: string | null;
+  source?: string | null;
+  status?: string | null;
+  kind?: "presale" | "pipeline" | "2on1_presale" | string;
+  created_at?: string | null;
+  pipeline_status?: string | null;
+  texted_in_at?: string | null;
+  launch_paid_at?: string | null;
+  notified_at?: string | null;
 }
 
 export interface CohortOverview {
   coach: CoachProfile & Record<string, unknown>;
   clients: CohortClient[];
+  leads?: CohortLead[];
+  community_channels?: CommunityChannel[];
   stats: CohortStats;
 }
 

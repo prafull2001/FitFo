@@ -5,8 +5,11 @@ import { Search } from "lucide-react";
 
 import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
 
+import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
+
 const ADMIN_API = "/api/admin/notifications/2on1-presale";
 const BILLING_API = "/api/admin/notifications/2on1-presale/backfill-billing";
+const CHARGE_API = "/api/admin/notifications/2on1-presale/charge-launch";
 
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
@@ -87,12 +90,16 @@ interface BillingBackfillResult {
   dry_run: boolean;
   queued?: boolean;
   scanned: number;
-  created: number;
+  created?: number;
+  charged?: number;
   reactivated: number;
+  recreated?: number;
   skipped: number;
   failed: number;
   expected_created?: number;
   expected_reactivated?: number;
+  expected_charged?: number;
+  expected_recreated?: number;
   launch_at?: string;
   trial_end?: number;
   note?: string;
@@ -246,6 +253,17 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [billingError, setBillingError] = useState<string | null>(null);
   const [billingResult, setBillingResult] = useState<BillingBackfillResult | null>(null);
 
+  const [confirm, setConfirm] = useState<
+    | null
+    | {
+        title: string;
+        body: string;
+        confirmLabel: string;
+        variant?: "default" | "danger";
+        action: () => void | Promise<void>;
+      }
+  >(null);
+
   const loadAudience = useCallback(async () => {
     setLoadingAudience(true);
     try {
@@ -313,15 +331,8 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
       ? "all offers"
       : formatSource(sourceFilter === "unknown" ? null : sourceFilter);
 
-  const submit = useCallback(
+  const executeSubmit = useCallback(
     async (dryRun: boolean) => {
-      if (!dryRun) {
-        const target = onlyPending ? scoped.pending : scoped.total;
-        const ok = window.confirm(
-          `Send this SMS to ${target} signup${target === 1 ? "" : "s"} for ${offerLabel} now? This delivers immediately and cannot be undone.`,
-        );
-        if (!ok) return;
-      }
       setBusy(true);
       setError(null);
       setResult(null);
@@ -348,11 +359,68 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         setBusy(false);
       }
     },
-    [message, onlyPending, scoped, offerLabel, sendSource, loadAudience],
+    [message, onlyPending, sendSource, loadAudience],
   );
 
-  const canSubmit = !busy && message.trim().length > 0;
-  const seg = segmentEstimate(message);
+  const submit = useCallback(
+    (dryRun: boolean) => {
+      if (dryRun) {
+        void executeSubmit(true);
+        return;
+      }
+      const target = onlyPending ? scoped.pending : scoped.total;
+      setConfirm({
+        title: "Send SMS",
+        body: `Text ${target} signup${target === 1 ? "" : "s"} for ${offerLabel}? Sends immediately.`,
+        confirmLabel: "Send",
+        variant: "danger",
+        action: () => executeSubmit(false),
+      });
+    },
+    [executeSubmit, onlyPending, scoped, offerLabel],
+  );
+
+  const runBillingBackfill = useCallback(async (dryRun: boolean) => {
+    setBillingBusy(true);
+    setBillingError(null);
+    setBillingResult(null);
+    try {
+      const res = await fetch(
+        `${BILLING_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
+        { method: "POST" },
+      );
+      const json = await parseApiResponse<BillingBackfillResult>(res);
+      if (!res.ok) {
+        throw new Error(json.detail || `Request failed (${res.status}).`);
+      }
+      setBillingResult(json);
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : "Billing backfill failed.");
+    } finally {
+      setBillingBusy(false);
+    }
+  }, []);
+
+  const runChargeLaunch = useCallback(async (dryRun: boolean) => {
+    setBillingBusy(true);
+    setBillingError(null);
+    setBillingResult(null);
+    try {
+      const res = await fetch(
+        `${CHARGE_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
+        { method: "POST" },
+      );
+      const json = await parseApiResponse<BillingBackfillResult>(res);
+      if (!res.ok) {
+        throw new Error(json.detail || `Request failed (${res.status}).`);
+      }
+      setBillingResult(json);
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : "Launch charge failed.");
+    } finally {
+      setBillingBusy(false);
+    }
+  }, []);
 
   const cardDownCount = useMemo(
     () =>
@@ -360,36 +428,27 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     [filteredLeads],
   );
 
-  const runBillingBackfill = useCallback(
-    async (dryRun: boolean) => {
-      if (!dryRun) {
-        const ok = window.confirm(
-          `Schedule $100/mo billing for card-down leads who don't have an active trialing subscription yet?\n\n` +
-            `This runs in the background on the API. Preview first if you're unsure.`,
-        );
-        if (!ok) return;
-      }
-      setBillingBusy(true);
-      setBillingError(null);
-      setBillingResult(null);
-      try {
-        const res = await fetch(
-          `${BILLING_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
-          { method: "POST" },
-        );
-        const json = await parseApiResponse<BillingBackfillResult>(res);
-        if (!res.ok) {
-          throw new Error(json.detail || `Request failed (${res.status}).`);
-        }
-        setBillingResult(json);
-      } catch (err) {
-        setBillingError(err instanceof Error ? err.message : "Billing backfill failed.");
-      } finally {
-        setBillingBusy(false);
-      }
-    },
-    [],
-  );
+  const requestScheduleBilling = useCallback(() => {
+    setConfirm({
+      title: "Schedule billing",
+      body: `Create $100/mo trialing subs for ${cardDownCount} card-down lead${cardDownCount === 1 ? "" : "s"}. Charges on launch day — runs in the background.`,
+      confirmLabel: "Schedule",
+      action: () => runBillingBackfill(false),
+    });
+  }, [cardDownCount, runBillingBackfill]);
+
+  const requestChargeNow = useCallback(() => {
+    setConfirm({
+      title: "Charge $100 now",
+      body: `Invoice ${cardDownCount} unpaid card-down lead${cardDownCount === 1 ? "" : "s"} immediately. Clears "Cancels at trial end" subs like Nicholas — cannot undo.`,
+      confirmLabel: "Charge now",
+      variant: "danger",
+      action: () => runChargeLaunch(false),
+    });
+  }, [cardDownCount, runChargeLaunch]);
+
+  const canSubmit = !busy && message.trim().length > 0;
+  const seg = segmentEstimate(message);
 
   const needTextCount = filteredLeads.filter(
     (l) => !l.texted_in_at && !l.launch_paid_at,
@@ -400,9 +459,15 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const paidCount = filteredLeads.filter((l) => l.launch_paid_at).length;
 
   return (
-    <section className={isCoach ? "space-y-6" : "mt-8 space-y-5"}>
+    <section
+      className={
+        isCoach
+          ? "space-y-6"
+          : "mt-6 space-y-5 rounded-2xl border border-border bg-surface/60 p-4 sm:p-5"
+      }
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="font-display text-xl font-bold text-text-primary sm:text-2xl">
+        <h2 className="font-display text-lg font-bold text-text-primary sm:text-xl">
           {isCoach ? "Launch command center" : "2:1 presale"}
         </h2>
         {!loadingAudience ? (
@@ -426,23 +491,43 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             onClick={() => void runBillingBackfill(true)}
             className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
           >
-            {billingBusy ? "…" : "Preview"}
+            {billingBusy ? "…" : "Preview schedule"}
           </button>
           <button
             type="button"
             disabled={billingBusy || cardDownCount === 0}
-            onClick={() => void runBillingBackfill(false)}
+            onClick={requestScheduleBilling}
             className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
           >
             {billingBusy ? "…" : "Schedule billing"}
+          </button>
+          <button
+            type="button"
+            disabled={billingBusy || cardDownCount === 0}
+            onClick={() => void runChargeLaunch(true)}
+            className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-40"
+          >
+            {billingBusy ? "…" : "Preview charge"}
+          </button>
+          <button
+            type="button"
+            disabled={billingBusy || cardDownCount === 0}
+            onClick={requestChargeNow}
+            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+          >
+            {billingBusy ? "…" : "Charge now"}
           </button>
           {billingError ? (
             <span className="text-xs text-red-400">{billingError}</span>
           ) : billingResult ? (
             <span className="text-xs text-text-muted">
               {billingResult.dry_run
-                ? `Would fix ${billingResult.created + billingResult.reactivated} subs`
-                : "Queued — running in background"}
+                ? billingResult.charged != null
+                  ? `Would charge ${billingResult.charged} (${billingResult.reactivated} un-cancel)`
+                  : `Would fix ${(billingResult.created ?? 0) + billingResult.reactivated} subs`
+                : billingResult.charged != null || billingResult.expected_charged != null
+                  ? `Queued — charging ${billingResult.expected_charged ?? billingResult.charged} people`
+                  : "Queued — running in background"}
             </span>
           ) : null}
         </div>
@@ -531,6 +616,23 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         collapsible={!isCoach}
         minimalCards={!isCoach}
       />
+
+      <AdminConfirmModal
+        open={confirm !== null}
+        title={confirm?.title ?? ""}
+        confirmLabel={confirm?.confirmLabel ?? "Confirm"}
+        variant={confirm?.variant ?? "default"}
+        busy={busy || billingBusy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          if (!confirm) return;
+          const action = confirm.action;
+          setConfirm(null);
+          void action();
+        }}
+      >
+        {confirm?.body}
+      </AdminConfirmModal>
     </section>
   );
 }

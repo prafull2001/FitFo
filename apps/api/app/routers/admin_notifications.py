@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services.coaching_db import SupabaseNotConfiguredError
 from app.services import twilio_sms
 from app.services.app_update_campaign import (
     app_update_result_to_dict,
@@ -42,6 +44,7 @@ from app.services.winback_campaign import (
 )
 
 router = APIRouter(prefix="/admin/notifications", tags=["admin-notifications"])
+_LOG = logging.getLogger(__name__)
 
 
 class V2WinbackRequest(BaseModel):
@@ -364,3 +367,63 @@ def backfill_2on1_presale_billing(
         }
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured.") from exc
+    except Exception as exc:
+        _LOG.exception("2on1 presale billing backfill failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Billing backfill failed: {exc}",
+        ) from exc
+
+
+@router.post(
+    "/2on1-presale/charge-launch",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def charge_2on1_presale_launch(
+    background_tasks: BackgroundTasks,
+    limit: int = Query(default=200, ge=1, le=500),
+    dry_run: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Bill card-down presale leads now — end trials / recreate canceled subs."""
+    from app.services import coaching_public, stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe is not configured — launch charge cannot run.",
+        )
+    try:
+        if dry_run:
+            return coaching_public.charge_2on1_presale_launch_subscriptions(
+                limit=limit, dry_run=True
+            )
+
+        preview = coaching_public.charge_2on1_presale_launch_subscriptions(
+            limit=limit, dry_run=True
+        )
+        background_tasks.add_task(
+            coaching_public.charge_2on1_presale_launch_subscriptions,
+            limit=limit,
+            dry_run=False,
+        )
+        return {
+            "queued": True,
+            "dry_run": False,
+            "scanned": preview.get("scanned", 0),
+            "expected_charged": preview.get("charged", 0),
+            "expected_reactivated": preview.get("reactivated", 0),
+            "expected_recreated": preview.get("recreated", 0),
+            "note": "Charging in the background — check Stripe + API logs.",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured.") from exc
+    except Exception as exc:
+        _LOG.exception("2on1 presale launch charge failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Launch charge failed: {exc}",
+        ) from exc

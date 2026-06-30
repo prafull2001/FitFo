@@ -1486,6 +1486,181 @@ def _2on1_presale_subscription_metadata(lead: Mapping[str, Any]) -> Dict[str, st
     }
 
 
+def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, Any]]:
+    """Card-down presale leads with Stripe customer id, not yet paid.
+
+    Uses the same column fallbacks as ``coaching_2on1_blast.list_leads`` so a
+    partially migrated DB does not 500 the admin billing backfill.
+    """
+    supa = get_coaching_supabase()
+    cap = min(max(limit * 3, limit), 1500)
+
+    def _eligible(row: Mapping[str, Any]) -> bool:
+        if not row.get("card_saved_at"):
+            return False
+        if row.get("launch_paid_at"):
+            return False
+        return bool((row.get("stripe_customer_id") or "").strip())
+
+    column_sets = [
+        (
+            "id, phone, email, name, source, stripe_customer_id, "
+            "launch_subscription_id, launch_paid_at, card_saved_at"
+        ),
+        "id, phone, email, name, source, stripe_customer_id, launch_paid_at, card_saved_at",
+        "id, phone, email, name, source, stripe_customer_id, card_saved_at",
+    ]
+
+    for columns in column_sets:
+        try:
+            raw = (
+                supa.table("coaching_2on1_presale_leads")
+                .select(columns)
+                .not_.is_("card_saved_at", "null")
+                .limit(cap)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            _LOG.warning(
+                "2on1 billing backfill: query failed for columns=%s",
+                columns,
+                exc_info=True,
+            )
+            continue
+        rows = [r for r in raw if _eligible(r)][:limit]
+        if rows or raw:
+            return rows
+
+    try:
+        raw = (
+            supa.table("coaching_2on1_presale_leads")
+            .select(
+                "id, phone, email, name, source, stripe_customer_id, card_saved_at"
+            )
+            .order("card_saved_at", desc=True)
+            .limit(cap)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        raise ValueError(f"presale_billing_query_failed: {exc}") from exc
+
+    return [r for r in raw if _eligible(r)][:limit]
+
+
+def _subscription_scheduled_to_cancel(sub: Mapping[str, Any]) -> bool:
+    if sub.get("cancel_at_period_end"):
+        return True
+    cancel_at = sub.get("cancel_at")
+    return cancel_at not in (None, "", 0)
+
+
+def charge_2on1_presale_launch_subscriptions(
+    *, limit: int = 200, dry_run: bool = False
+) -> Dict[str, Any]:
+    """Bill card-down presale leads now — end trials or recreate canceled subs.
+
+    Targets leads like a trialing sub that shows "Cancels <date>" in Stripe:
+    clears the pending cancel, ends the trial, and invoices $100 immediately.
+    ``fulfill_2on1_presale_launch_charge`` marks the lead paid on
+    ``invoice.payment_succeeded``.
+    """
+    from app.services import stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    rows = _fetch_2on1_presale_billing_candidates(limit=limit)
+    charged = 0
+    reactivated = 0
+    recreated = 0
+    skipped = 0
+    failed = 0
+    errors: List[str] = []
+    supa = get_coaching_supabase()
+
+    for row in rows:
+        lead_id = str(row["id"])
+        customer_id = (row.get("stripe_customer_id") or "").strip()
+        if not customer_id:
+            skipped += 1
+            continue
+
+        sub_id = (row.get("launch_subscription_id") or "").strip()
+        metadata = _2on1_presale_subscription_metadata(row)
+
+        if sub_id:
+            sub = stripe_billing.retrieve_subscription(sub_id)
+            status = (sub or {}).get("status")
+
+            if status == "active":
+                skipped += 1
+                continue
+
+            if status == "trialing":
+                if dry_run:
+                    charged += 1
+                    if sub and _subscription_scheduled_to_cancel(sub):
+                        reactivated += 1
+                    continue
+                try:
+                    if sub and _subscription_scheduled_to_cancel(sub):
+                        stripe_billing.reactivate_subscription(sub_id)
+                        reactivated += 1
+                    stripe_billing.end_subscription_trial_now(sub_id)
+                    charged += 1
+                except Exception as exc:  # noqa: BLE001
+                    failed += 1
+                    errors.append(f"{lead_id}: charge trialing {sub_id}: {exc}")
+                continue
+
+            if not dry_run:
+                stripe_billing.cancel_immediate_subscription(sub_id)
+
+        if dry_run:
+            recreated += 1
+            charged += 1
+            continue
+
+        try:
+            new_sub_id = stripe_billing.create_2on1_presale_subscription(
+                customer_id=customer_id,
+                phone=metadata["phone"],
+                trial_end=None,
+                metadata=metadata,
+            )
+            supa.table("coaching_2on1_presale_leads").update(
+                {"launch_subscription_id": new_sub_id}
+            ).eq("id", lead_id).execute()
+            recreated += 1
+            charged += 1
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            errors.append(f"{lead_id}: create+charge sub: {exc}")
+            _LOG.warning(
+                "2on1 presale launch charge failed lead=%s", lead_id, exc_info=True
+            )
+
+    return {
+        "dry_run": dry_run,
+        "scanned": len(rows),
+        "charged": charged,
+        "reactivated": reactivated,
+        "recreated": recreated,
+        "skipped": skipped,
+        "failed": failed,
+        "errors": errors[:20],
+        "note": (
+            "Preview only — dry_run skips Stripe."
+            if dry_run
+            else "Stripe is invoicing now — leads flip to paid via webhook."
+        ),
+    }
+
+
 def backfill_2on1_presale_billing_subscriptions(
     *, limit: int = 200, dry_run: bool = False
 ) -> Dict[str, Any]:
@@ -1501,21 +1676,7 @@ def backfill_2on1_presale_billing_subscriptions(
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
 
-    supa = get_coaching_supabase()
-    rows = (
-        supa.table("coaching_2on1_presale_leads")
-        .select(
-            "id, phone, email, name, source, stripe_customer_id, "
-            "launch_subscription_id, launch_paid_at, card_saved_at"
-        )
-        .not_.is_("card_saved_at", "null")
-        .is_("launch_paid_at", "null")
-        .not_.is_("stripe_customer_id", "null")
-        .limit(limit)
-        .execute()
-        .data
-        or []
-    )
+    rows = _fetch_2on1_presale_billing_candidates(limit=limit)
 
     trial_end = _2on1_presale_trial_end()
 
@@ -1527,7 +1688,8 @@ def backfill_2on1_presale_billing_subscriptions(
             if not (row.get("stripe_customer_id") or "").strip():
                 skipped += 1
                 continue
-            if (row.get("launch_subscription_id") or "").strip():
+            sub_id = (row.get("launch_subscription_id") or "").strip()
+            if sub_id:
                 reactivate_candidates += 1
             else:
                 created += 1
@@ -1552,6 +1714,7 @@ def backfill_2on1_presale_billing_subscriptions(
     skipped = 0
     failed = 0
     errors: List[str] = []
+    supa = get_coaching_supabase()
 
     for row in rows:
         lead_id = str(row["id"])
@@ -1565,7 +1728,7 @@ def backfill_2on1_presale_billing_subscriptions(
             sub = stripe_billing.retrieve_subscription(sub_id)
             status = (sub or {}).get("status")
             if status == "trialing":
-                if sub.get("cancel_at_period_end"):
+                if sub and _subscription_scheduled_to_cancel(sub):
                     try:
                         stripe_billing.reactivate_subscription(sub_id)
                         reactivated += 1

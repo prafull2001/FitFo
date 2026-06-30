@@ -23,7 +23,7 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
-_JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno"})
+_JACOB_NUNO_HANDLES = frozenset({"jacob", "nuno", "jacoboestreichercoaching", "nunoliftz"})
 _JACOB_NUNO_EMAILS = frozenset({"jacob@fitfo.app", "nuno@fitfo.app"})
 _JACOB_NUNO_2ON1_SOURCE = "jacob-and-nuno"
 _JACOB_NUNO_LAUNCH_PRICE_CENTS = 10_000  # $100/mo launch offer

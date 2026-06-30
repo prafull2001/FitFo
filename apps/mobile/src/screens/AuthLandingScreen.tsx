@@ -739,10 +739,13 @@ export function AuthLandingScreen({
                   compactWelcome ? styles.welcomeHeadlineCompact : null,
                 ]}
               >
-                Join your{"\n"}creators’ communities
+                Join your creators’{"\n"}communities
                 <Text style={styles.welcomeAccent}>.</Text>
               </Text>
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
                 style={[
                   styles.welcomeSub,
                   compactWelcome ? styles.welcomeSubCompact : null,
@@ -1429,9 +1432,10 @@ function SecondaryButton({
   );
 }
 
-/** The coach entry point — deliberately quiet so it reads as a separate track. */
+/** Full-width coach entry — separate track from athlete onboarding. */
 function CoachButton({ onPress }: { onPress: () => void }) {
   const { colors, styles } = useAuthTheme();
+  const iconColor = colors.isDark ? "#0A0A0A" : colors.text;
   return (
     <Pressable
       onPress={onPress}
@@ -1439,7 +1443,7 @@ function CoachButton({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="Coach sign in"
     >
-      <Ionicons color={colors.textSecondary} name="clipboard-outline" size={16} />
+      <Ionicons color={iconColor} name="clipboard-outline" size={18} />
       <Text style={styles.coachButtonText}>I’m a coach</Text>
     </Pressable>
   );
@@ -1888,27 +1892,27 @@ function createAuthStyles(colors: AuthColors) {
   welcomeHeadline: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 40,
-    letterSpacing: -1.2,
-    lineHeight: 42,
+    fontSize: 32,
+    letterSpacing: -0.9,
+    lineHeight: 34,
     textAlign: "left",
     width: "100%",
   },
   welcomeHeadlineCompact: {
-    fontSize: 34,
-    letterSpacing: -1,
-    lineHeight: 36,
+    fontSize: 28,
+    letterSpacing: -0.8,
+    lineHeight: 30,
   },
   welcomeSub: {
     color: colors.textSecondary,
     fontFamily: F.medium,
-    fontSize: 15,
-    lineHeight: 22,
-    maxWidth: 340,
+    fontSize: 13,
+    lineHeight: 16,
+    width: "100%",
   },
   welcomeSubCompact: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 15,
   },
   specCard: {
     borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
@@ -1973,17 +1977,22 @@ function createAuthStyles(colors: AuthColors) {
   },
   coachButton: {
     alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.isDark ? "transparent" : colors.border,
+    borderRadius: 4,
+    borderWidth: colors.isDark ? 0 : 1,
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
     justifyContent: "center",
-    minHeight: 44,
+    minHeight: 50,
     paddingHorizontal: 16,
+    width: "100%",
   },
   coachButtonText: {
-    color: colors.textSecondary,
+    color: colors.isDark ? "#0A0A0A" : colors.text,
     fontFamily: F.bold,
-    fontSize: 14,
-    letterSpacing: 0.2,
+    fontSize: 15,
   },
   themeModalRoot: {
     flex: 1,
@@ -2032,9 +2041,12 @@ function createAuthStyles(colors: AuthColors) {
   welcomeLegal: {
     color: colors.textMuted,
     fontFamily: MONO,
-    fontSize: 10,
-    letterSpacing: 0.5,
+    fontSize: 8,
+    letterSpacing: 0.2,
+    lineHeight: 11,
     textAlign: "center",
+    paddingHorizontal: 12,
+    opacity: 0.85,
   },
   secondaryButton: {
     flexDirection: "row",

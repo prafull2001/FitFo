@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import os
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+_ADMIN_HEADERS = {"X-Admin-Token": "test-admin-token"}
+
+
+class _FakeResult:
+    def __init__(self, data):
+        self.data = data
+
+
+class _FakeQuery:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def select(self, *_a, **_k):
+        return self
+
+    def not_(self):
+        return self
+
+    def is_(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a, **_k):
+        return self
+
+    def order(self, *_a, **_k):
+        return self
+
+    def eq(self, *_a, **_k):
+        return self
+
+    def update(self, *_a, **_k):
+        return self
+
+    def execute(self):
+        return _FakeResult(self._rows)
+
+
+class _FakeSupabase:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def table(self, _name: str):
+        return _FakeQuery(self._rows)
+
+
+def test_charge_launch_dry_run_preview():
+    rows = [
+        {
+            "id": "lead-1",
+            "phone": "+15551234567",
+            "email": "n@test.com",
+            "name": "Nicholas",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_1",
+            "launch_subscription_id": "sub_trialing",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+    ]
+
+    trialing_sub = {
+        "status": "trialing",
+        "cancel_at_period_end": True,
+        "cancel_at": None,
+    }
+
+    with patch.dict(
+        os.environ,
+        {
+            "ADMIN_USERS_ENABLED": "1",
+            "ADMIN_API_TOKEN": "test-admin-token",
+            "COACHING_STRIPE_SECRET_KEY": "sk_test_x",
+        },
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=trialing_sub,
+    ):
+        client = TestClient(app)
+        res = client.post(
+            "/admin/notifications/2on1-presale/charge-launch?dry_run=true&limit=500",
+            headers=_ADMIN_HEADERS,
+        )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["dry_run"] is True
+    assert body["charged"] == 1
+    assert body["reactivated"] == 1
+
+
+def test_charge_launch_end_trial():
+    rows = [
+        {
+            "id": "lead-1",
+            "phone": "+15551234567",
+            "email": "n@test.com",
+            "name": "Nicholas",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_1",
+            "launch_subscription_id": "sub_trialing",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+    ]
+
+    trialing_sub = {
+        "status": "trialing",
+        "cancel_at_period_end": True,
+    }
+
+    with patch.dict(
+        os.environ,
+        {
+            "ADMIN_USERS_ENABLED": "1",
+            "ADMIN_API_TOKEN": "test-admin-token",
+            "COACHING_STRIPE_SECRET_KEY": "sk_test_x",
+        },
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=trialing_sub,
+    ), patch(
+        "app.services.stripe_billing.reactivate_subscription",
+        return_value={"id": "sub_trialing"},
+    ) as reactivate, patch(
+        "app.services.stripe_billing.end_subscription_trial_now",
+        return_value={"id": "sub_trialing"},
+    ) as end_trial:
+        from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
+
+        result = charge_2on1_presale_launch_subscriptions(limit=500, dry_run=False)
+
+    assert result["charged"] == 1
+    assert result["reactivated"] == 1
+    reactivate.assert_called_once_with("sub_trialing")
+    end_trial.assert_called_once_with("sub_trialing")

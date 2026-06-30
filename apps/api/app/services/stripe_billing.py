@@ -524,14 +524,18 @@ def create_2on1_presale_subscription(
     *,
     customer_id: str,
     phone: str,
-    trial_end: int,
+    trial_end: Optional[int] = None,
     metadata: Mapping[str, str],
 ) -> str:
-    """Create a $100/mo trialing subscription for a 2:1 presale lead."""
+    """Create a $100/mo subscription for a 2:1 presale lead.
+
+    Pass ``trial_end`` to defer the first charge (presale reserve). Omit it to
+    bill immediately (launch-day catch-up for stale/canceled subs).
+    """
     stripe = _stripe()
-    sub = stripe.Subscription.create(
-        customer=customer_id,
-        items=[
+    params: Dict[str, Any] = {
+        "customer": customer_id,
+        "items": [
             {
                 "price_data": {
                     "currency": "usd",
@@ -541,9 +545,11 @@ def create_2on1_presale_subscription(
                 }
             }
         ],
-        trial_end=int(trial_end),
-        metadata=dict(metadata),
-    )
+        "metadata": dict(metadata),
+    }
+    if trial_end is not None:
+        params["trial_end"] = int(trial_end)
+    sub = stripe.Subscription.create(**params)
     return str(sub.id)
 
 
@@ -590,15 +596,23 @@ def cancel_subscription(
 
 
 def reactivate_subscription(subscription_id: str) -> Dict[str, Any]:
-    """Undo a pending ``cancel_at_period_end`` so the subscription keeps renewing.
-
-    Only meaningful before the period ends (i.e. while still active). Raises on
-    Stripe errors.
-    """
+    """Undo a pending cancellation so the subscription can bill at trial/period end."""
     stripe = _stripe()
     return stripe.Subscription.modify(
         subscription_id,
         cancel_at_period_end=False,
+        cancel_at="",
+    )
+
+
+def end_subscription_trial_now(subscription_id: str) -> Dict[str, Any]:
+    """End a trialing subscription immediately — Stripe invoices the first $100."""
+    stripe = _stripe()
+    return stripe.Subscription.modify(
+        subscription_id,
+        trial_end="now",
+        cancel_at_period_end=False,
+        cancel_at="",
     )
 
 
