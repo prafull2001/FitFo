@@ -292,15 +292,6 @@ export default function AdminCoachingPage() {
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
         <AdminPageHeader
           title="Coaches"
-          description={
-            <>
-              Create coaches and set their dashboard password. Coaches sign in at{" "}
-              <code className="rounded-md bg-surface-muted px-1.5 py-0.5 text-xs text-text-primary">
-                /coaching/dashboard
-              </code>
-              .
-            </>
-          }
           actions={
             <>
               <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
@@ -321,7 +312,7 @@ export default function AdminCoachingPage() {
           </div>
         )}
 
-        <div className="mt-8 grid flex-1 gap-8 pb-10 lg:grid-cols-[minmax(300px,380px)_1fr] lg:items-start">
+        <div className="mt-8 grid gap-8 pb-10 lg:grid-cols-[minmax(300px,380px)_1fr] lg:items-start">
           <aside className="lg:sticky lg:top-8">
             <form
               onSubmit={createMode === "one" ? createCoach : createManyCoaches}
@@ -451,19 +442,14 @@ export default function AdminCoachingPage() {
             </form>
           </aside>
 
-          <section className="flex min-h-[min(60vh,720px)] flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
+          <section className="rounded-2xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft bg-surface-muted/50 px-5 py-4 sm:px-6">
-              <div>
-                <h2
-                  className="text-lg font-bold text-text-primary"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  All coaches
-                </h2>
-                <p className="mt-0.5 text-xs text-text-muted">
-                  Click a coach to open their full profile page.
-                </p>
-              </div>
+              <h2
+                className="text-lg font-bold text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                All coaches
+              </h2>
               <button
                 type="button"
                 onClick={() => void refresh()}
@@ -515,7 +501,7 @@ export default function AdminCoachingPage() {
               </div>
             ) : null}
 
-            <div className="flex-1 overflow-auto">
+            <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-surface text-text-muted">
                   <tr className="border-b border-border-soft">

@@ -265,3 +265,161 @@ export function addClient(
 ): Promise<Row> {
   return coachRequest<Row>("/clients", { method: "POST", token, body });
 }
+
+// ─── Profile ──────────────────────────────────────────────────────────────
+
+export interface CoachFullProfile extends CoachProfile {
+  bio?: string | null;
+  pitch?: string | null;
+  proof_line?: string | null;
+  instagram_url?: string | null;
+  tiktok_url?: string | null;
+  youtube_url?: string | null;
+  website_url?: string | null;
+  years_coaching?: number | null;
+  clients_helped?: number | null;
+  calls_enabled?: boolean | null;
+  calls_booking_url?: string | null;
+  calls_note?: string | null;
+}
+
+export interface CoachProfilePatch {
+  name?: string;
+  brand_name?: string;
+  handle?: string;
+  email?: string;
+  bio?: string;
+  pitch?: string;
+  proof_line?: string;
+  instagram_url?: string;
+  tiktok_url?: string;
+  youtube_url?: string;
+  website_url?: string;
+  years_coaching?: number;
+  clients_helped?: number;
+  calls_enabled?: boolean;
+  calls_booking_url?: string;
+  calls_note?: string;
+}
+
+/** The signed-in coach's editable profile. */
+export async function getMyProfile(token: string): Promise<CoachFullProfile> {
+  const res = await coachRequest<{ coach: CoachFullProfile }>("/me", { token });
+  return res.coach;
+}
+
+/** Patch the coach's profile; returns the updated record. */
+export async function updateMyProfile(
+  token: string,
+  patch: CoachProfilePatch,
+): Promise<CoachFullProfile> {
+  const res = await coachRequest<{ coach: CoachFullProfile }>("/me", {
+    method: "PATCH",
+    token,
+    body: patch,
+  });
+  return res.coach;
+}
+
+// ─── Programs ───────────────────────────────────────────────────────────────
+
+export interface ProgramSummary {
+  id: string;
+  name: string | null;
+  status?: string | null;
+  is_template?: boolean | null;
+  weeks?: Row[] | null;
+  client_id?: string | null;
+  description?: string | null;
+  created_at?: string | null;
+}
+
+export interface ProgramGenerateInput {
+  goal: string;
+  audience?: string;
+  experience_level?: string;
+  days_per_week?: number;
+  weeks?: number;
+  split?: string;
+  equipment?: string;
+  client_id?: string;
+}
+
+/** The coach's reusable program templates. */
+export async function getProgramLibrary(token: string): Promise<ProgramSummary[]> {
+  const res = await coachRequest<{ programs: ProgramSummary[] }>("/programs/library", { token });
+  return res.programs ?? [];
+}
+
+/** Programs assigned to a specific client. */
+export async function getClientPrograms(token: string, clientId: string): Promise<ProgramSummary[]> {
+  const res = await coachRequest<{ programs: ProgramSummary[] }>(
+    `/programs?client_id=${encodeURIComponent(clientId)}`,
+    { token },
+  );
+  return res.programs ?? [];
+}
+
+/** AI-generate a program from a launch brief. Returns the draft (name + weeks). */
+export function generateProgram(token: string, input: ProgramGenerateInput): Promise<ProgramSummary> {
+  return coachRequest<ProgramSummary>("/programs/generate", {
+    method: "POST",
+    token,
+    body: input,
+  });
+}
+
+/** Persist a program (assign to a client or save as a template). */
+export function createProgram(
+  token: string,
+  body: {
+    name: string;
+    weeks: Row[];
+    client_id?: string;
+    is_template?: boolean;
+    status?: string;
+    description?: string;
+  },
+): Promise<ProgramSummary> {
+  return coachRequest<ProgramSummary>("/programs", { method: "POST", token, body });
+}
+
+// ─── Live (Calls) ───────────────────────────────────────────────────────────
+
+/** Current live session row, or `{ status: "none" }` when the coach is offline. */
+export interface CoachLiveCurrent {
+  id?: string;
+  title?: string | null;
+  status: string | null;
+  started_at?: string | null;
+  provider_channel_id?: string | null;
+}
+
+/** Host join payload returned by `/live/start` (Agora app_id/channel/token/uid). */
+export interface CoachLiveStart {
+  session_id: string;
+  provider: string;
+  app_id: string;
+  channel: string;
+  token: string;
+  uid: number;
+  role: string;
+  status: string;
+  title: string | null;
+  token_expires_at?: string | null;
+}
+
+export function getCurrentLive(token: string): Promise<CoachLiveCurrent> {
+  return coachRequest<CoachLiveCurrent>("/live/current", { token });
+}
+
+export function startLive(token: string, title: string): Promise<CoachLiveStart> {
+  return coachRequest<CoachLiveStart>("/live/start", { method: "POST", token, body: { title } });
+}
+
+export function endLive(token: string, sessionId: string): Promise<Row> {
+  return coachRequest<Row>(`/live-sessions/${encodeURIComponent(sessionId)}/end`, {
+    method: "POST",
+    token,
+  });
+}
