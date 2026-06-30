@@ -126,7 +126,6 @@ interface DetailUser extends AdminUser {
 }
 
 type SortField =
-  | "top"
   | "signed_up"
   | "last_active"
   | "workouts"
@@ -290,7 +289,7 @@ export default function AdminUsersPage() {
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sort, setSort] = useState<SortField>("top");
+  const [sort, setSort] = useState<SortField>("workouts");
   const [direction, setDirection] = useState<SortDirection>("desc");
   const [loading, setLoading] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
