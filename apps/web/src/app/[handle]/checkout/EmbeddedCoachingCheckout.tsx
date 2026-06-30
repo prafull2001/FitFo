@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
-import { track } from "@/lib/analytics";
+import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
 function isValidEmail(value: string): boolean {
@@ -24,7 +24,7 @@ export function EmbeddedCoachingCheckout({
   coachId?: string | null;
 }) {
   useEffect(() => {
-    track("checkout_opened", { handle, coach_id: coachId });
+    trackCheckoutStarted({ handle, coach_id: coachId });
   }, [handle, coachId]);
 
   const [email, setEmail] = useState("");

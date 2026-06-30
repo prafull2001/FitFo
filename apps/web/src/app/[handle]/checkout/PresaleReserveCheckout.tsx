@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { joinPresale, startCoachingCheckout } from "@/lib/coachingApi";
-import { track } from "@/lib/analytics";
+import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
 function isValidEmail(value: string): boolean {
@@ -37,7 +37,7 @@ export function PresaleReserveCheckout({
   } | null>(null);
 
   useEffect(() => {
-    track("checkout_opened", { handle, coach_id: coachId });
+    trackCheckoutStarted({ handle, coach_id: coachId, flow: "card_hold" });
   }, [handle, coachId]);
 
   const begin = async () => {

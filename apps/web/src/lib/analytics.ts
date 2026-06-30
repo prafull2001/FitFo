@@ -1,13 +1,11 @@
 /**
  * Thin analytics seam over posthog-js.
  *
- * Every funnel event flows through `track()` so call sites stay decoupled from
- * the SDK and we get one place to enforce conventions: events are keyed by the
- * creator (`handle` + `coach_id`) so PostHog Funnels can break down per-creator
- * drop-off out of the box.
+ * Launch-critical events use the canonical names Ari asked for (landing_page_opened,
+ * ios_clicked, checkout_started, …). Legacy funnel names (presale_viewed,
+ * checkout_opened, …) are mirrored where dashboards already depend on them.
  *
- * Safe to call before init or on the server — both no-op rather than throw, so
- * sprinkling `track()` into components never risks breaking a page render.
+ * Safe to call before init or on the server — both no-op rather than throw.
  */
 
 import posthog from "posthog-js";
@@ -18,6 +16,7 @@ export interface CreatorContext {
   coach_id?: string | null;
 }
 
+/** Legacy creator-landing funnel (kept for existing PostHog insights). */
 export type FunnelEvent =
   | "storefront_viewed"
   | "checkout_cta_clicked"
@@ -30,19 +29,121 @@ export type FunnelEvent =
   | "presale_reserve_viewed"
   | "presale_reserve_opened";
 
-export function track(
-  event: FunnelEvent,
+/** Canonical launch funnel — one name per step, web + mobile. */
+export type LaunchEvent =
+  | "landing_page_opened"
+  | "ios_clicked"
+  | "android_clicked"
+  | "email_phone_captured"
+  | "checkout_started"
+  | "card_hold_payment_completed"
+  | "app_opened"
+  | "account_created"
+  | "program_joined"
+  | "first_workout_viewed"
+  | "first_workout_logged"
+  | "community_joined"
+  | "user_returned_next_day"
+  | "cancel_refund_request";
+
+export type AnalyticsEvent = FunnelEvent | LaunchEvent;
+
+export type LaunchPage =
+  | "2on1_presale"
+  | "creator_presale"
+  | "creator_storefront"
+  | "launch_link"
+  | "open_app"
+  | "home";
+
+function capture(
+  event: AnalyticsEvent,
   props: CreatorContext & Record<string, unknown> = {},
 ): void {
   if (typeof window === "undefined") return;
-  // posthog-js sets `__loaded` once init() resolves; capturing before then
-  // would warn and drop the event.
   if (!posthog.__loaded) return;
   try {
     posthog.capture(event, props);
   } catch {
     /* analytics must never break the page */
   }
+}
+
+/** Fire a funnel or launch event. */
+export function track(
+  event: AnalyticsEvent,
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture(event, props);
+}
+
+/** Landing page view — also mirrors legacy presale/storefront events when applicable. */
+export function trackLandingPageOpened(
+  page: LaunchPage,
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("landing_page_opened", { page, ...props });
+  if (page === "2on1_presale" || page === "creator_presale") {
+    capture("presale_viewed", props);
+  }
+  if (page === "creator_storefront") {
+    capture("storefront_viewed", props);
+  }
+}
+
+/** Contact captured before checkout (phone and/or email). */
+export function trackEmailPhoneCaptured(
+  props: CreatorContext & {
+    page?: LaunchPage | string;
+    source?: string;
+    has_email?: boolean;
+    has_phone?: boolean;
+  } = {},
+): void {
+  capture("email_phone_captured", props);
+  capture("presale_phone_submitted", props);
+}
+
+/** Stripe checkout session opened / pay flow started. */
+export function trackCheckoutStarted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("checkout_started", props);
+  capture("checkout_opened", props);
+}
+
+/** $0 card hold or successful payment (presale reserve or paid checkout). */
+export function trackCardHoldPaymentCompleted(
+  props: CreatorContext & {
+    page?: LaunchPage | string;
+    source?: string;
+    flow?: "card_hold" | "paid";
+  } = {},
+): void {
+  capture("card_hold_payment_completed", props);
+  if (props.flow === "paid") {
+    capture("purchase_completed", props);
+  } else {
+    capture("payment_submitted", props);
+  }
+}
+
+export function trackIosClicked(
+  props: CreatorContext & { page?: string; source?: string } = {},
+): void {
+  capture("ios_clicked", props);
+}
+
+export function trackAndroidClicked(
+  props: CreatorContext & { page?: string; source?: string } = {},
+): void {
+  capture("android_clicked", props);
+}
+
+export function trackCancelRefundRequest(
+  props: Record<string, unknown> = {},
+): void {
+  capture("cancel_refund_request", props);
 }
 
 export { posthog };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   CheckoutElementsProvider,
   ExpressCheckoutElement,
@@ -14,7 +14,12 @@ import {
   type StripeExpressCheckoutElementConfirmEvent,
 } from "@stripe/stripe-js";
 
-import { track, type CreatorContext } from "@/lib/analytics";
+import {
+  track,
+  trackCardHoldPaymentCompleted,
+  trackCheckoutStarted,
+  type CreatorContext,
+} from "@/lib/analytics";
 import { SITE_URL } from "@/lib/siteUrls";
 
 const SATOSHI_FAMILY = "Satoshi, ui-sans-serif, system-ui, sans-serif";
@@ -254,6 +259,14 @@ function PaymentForm({
           : msg,
       );
       setSubmitting(false);
+      return;
+    }
+    if (presaleReserve) {
+      trackCardHoldPaymentCompleted({
+        handle: analytics.handle,
+        coach_id: analytics.coach_id,
+        flow: "card_hold",
+      });
     }
   };
 
@@ -466,6 +479,14 @@ export function CoachingCheckoutForm({
       fonts: stripeSatoshiFonts(origin),
     };
   }, []);
+
+  useEffect(() => {
+    trackCheckoutStarted({
+      handle,
+      coach_id: coachId,
+      flow: presaleReserve ? "card_hold" : "paid",
+    });
+  }, [handle, coachId, presaleReserve]);
 
   return (
     <CheckoutElementsProvider

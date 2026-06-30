@@ -35,6 +35,38 @@ function snapshotFromRoster(c: PublicCoachListItem): DuoCoachConfig {
   };
 }
 
+function CommunityToggle({
+  pressed,
+  onToggle,
+  disabled = false,
+  label,
+}: {
+  pressed: boolean;
+  onToggle: () => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
+        pressed ? "bg-primary" : "border border-border-soft bg-surface-muted"
+      }`}
+    >
+      <span
+        className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
+          pressed ? "left-6" : "left-1"
+        }`}
+      />
+    </button>
+  );
+}
+
 /**
  * Coach-facing builder for the storefront 2-on-1 / community page. The coach
  * picks one or more other coaches to run a joint community with — shown together
@@ -307,19 +339,17 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
                 You&apos;re a co-coach in{" "}
                 <strong>{partnerOfName}</strong>&apos;s community. They manage
                 the shared page and you both see the same members and leads.
+                Turn off to leave, or use{" "}
+                <strong className="text-text-secondary">Switch to my page</strong>{" "}
+                to run your own.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void leavePartnerCommunity({ startOwnPage: true })}
+            <CommunityToggle
+              pressed
               disabled={membershipBusy}
-              aria-pressed={false}
-              aria-label="Switch to my own community page"
-              title="Switch to my own community page"
-              className="relative h-7 w-12 shrink-0 rounded-full border border-border-soft bg-surface-muted transition hover:border-border disabled:opacity-50"
-            >
-              <span className="absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow transition-all" />
-            </button>
+              label="Leave shared community"
+              onToggle={() => void leavePartnerCommunity()}
+            />
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -340,15 +370,6 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
               className="inline-flex items-center rounded-lg border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-sm font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
             >
               {membershipBusy ? "Switching…" : "Switch to my page"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void leavePartnerCommunity()}
-              disabled={membershipBusy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3.5 py-1.5 text-sm font-medium text-text-secondary transition hover:bg-white/4 disabled:opacity-50"
-            >
-              <X size={14} />
-              {membershipBusy ? "Leaving…" : "Leave community"}
             </button>
           </div>
 
@@ -382,25 +403,16 @@ export function CoachCommunityDuoPanel({ coach }: { coach: DuoPanelCoach }) {
               : "Run a joint community with another coach — shown together on one plan, with a shared community and pooled leads."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
+        <CommunityToggle
+          pressed={enabled}
+          disabled={loading || busy}
+          label="Toggle community page"
+          onToggle={() => {
             setStartOwnPageAfterLeave(false);
             setEnabled((v) => !v);
             setSaved(false);
           }}
-          aria-pressed={enabled}
-          aria-label="Toggle community page"
-          className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-            enabled ? "bg-primary" : "border border-border-soft bg-surface-muted"
-          }`}
-        >
-          <span
-            className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
-              enabled ? "left-6" : "left-1"
-            }`}
-          />
-        </button>
+        />
       </div>
 
       {enabled ? (

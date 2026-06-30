@@ -24,7 +24,13 @@ import {
   CoachingApiError,
   type TwoOnOnePresaleStats,
 } from "@/lib/coachingApi";
-import { track } from "@/lib/analytics";
+import {
+  track,
+  trackCardHoldPaymentCompleted,
+  trackCheckoutStarted,
+  trackEmailPhoneCaptured,
+  trackLandingPageOpened,
+} from "@/lib/analytics";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -477,6 +483,13 @@ export function TwoOnOnePresale({
   useEffect(() => {
     if (searchParams.get("applied") !== "1") return;
     setAppliedSuccess(true);
+    trackCardHoldPaymentCompleted({
+      handle: source,
+      source,
+      offer: "2on1",
+      page: "2on1_presale",
+      flow: "card_hold",
+    });
     refreshStats();
     const sessionId = searchParams.get("session_id");
     const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
@@ -501,7 +514,7 @@ export function TwoOnOnePresale({
   // Top of the 2:1 presale funnel. `presale_phone_submitted` (in the modal)
   // closes it; both share the `source` so PostHog can split by offer page.
   useEffect(() => {
-    track("presale_viewed", { handle: source, source, offer: "2on1" });
+    trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1" });
   }, [source]);
 
   const openModal = useCallback(() => {
@@ -988,6 +1001,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         clientSecret: checkout.client_secret,
         publishableKey: checkout.publishable_key,
       });
+      trackCheckoutStarted({ handle: source, source, offer: "2on1" });
       setStep("checkout");
       // Best-effort lead + SMS; card save also stamps the row via webhook.
       void join2on1Presale({
@@ -997,10 +1011,13 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         source,
       })
         .then(() => {
-          track("presale_phone_submitted", {
+          trackEmailPhoneCaptured({
             handle: source,
             source,
             offer: "2on1",
+            page: "2on1_presale",
+            has_email: true,
+            has_phone: true,
           });
         })
         .catch(() => {});

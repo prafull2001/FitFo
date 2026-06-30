@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import Image from "next/image";
 
+import { trackIosClicked, trackLandingPageOpened } from "@/lib/analytics";
 import {
   APP_STORE_URL,
   FITFO_SCHEME_OPEN_URL,
@@ -28,6 +29,7 @@ function storeFallbackHref(): string {
 
 export default function OpenAppLanding() {
   useEffect(() => {
+    trackLandingPageOpened("open_app", { page: "open_app" });
     window.location.href = FITFO_SCHEME_OPEN_URL;
     const fallback = storeFallbackHref();
     if (!fallback) {
@@ -73,6 +75,7 @@ export default function OpenAppLanding() {
         </a>
         <a
           href={APP_STORE_URL}
+          onClick={() => trackIosClicked({ page: "open_app" })}
           className="rounded-xl border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-medium text-text-primary transition-colors hover:border-primary/35 hover:bg-surface-raised"
         >
           Download on the App Store

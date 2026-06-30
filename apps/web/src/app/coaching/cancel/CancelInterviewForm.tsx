@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 
+import { trackCancelRefundRequest } from "@/lib/analytics";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 type QuestionType = "radio" | "checkbox" | "textarea" | "text";
@@ -212,6 +214,10 @@ export function CancelInterviewForm() {
         throw new Error(message);
       }
       setDone(true);
+      trackCancelRefundRequest({
+        source: "coaching_cancel_form",
+        wants_cancellation: true,
+      });
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : String(exc));
     } finally {

@@ -4,7 +4,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
-import { track } from "@/lib/analytics";
+import {
+  track,
+  trackEmailPhoneCaptured,
+  trackLandingPageOpened,
+} from "@/lib/analytics";
 import { PresaleReserveCheckout } from "./checkout/PresaleReserveCheckout";
 import {
   CoachBrandPanel,
@@ -156,10 +160,14 @@ export function PresaleLanding({
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
-    track(cardReserve ? "presale_reserve_viewed" : "presale_viewed", {
+    trackLandingPageOpened(cardReserve ? "creator_presale" : "creator_presale", {
       handle,
       coach_id: coachId,
+      card_reserve: cardReserve,
     });
+    if (cardReserve) {
+      track("presale_reserve_viewed", { handle, coach_id: coachId });
+    }
   }, [handle, coachId, cardReserve]);
 
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -243,10 +251,13 @@ export function PresaleLanding({
         phone: e164,
         source: "storefront",
       });
-      track("presale_phone_submitted", {
+      trackEmailPhoneCaptured({
         handle,
         coach_id: coachId,
         source: "storefront",
+        page: "creator_presale",
+        has_phone: true,
+        has_email: false,
       });
       setStatus("done");
       setModalOpen(false);

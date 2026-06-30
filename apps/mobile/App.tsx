@@ -47,6 +47,12 @@ import {
   type WorkoutAnalyticsSource,
 } from "./src/lib/activationAnalytics";
 import {
+  trackAccountCreated,
+  trackCancelRefundRequest,
+  trackCommunityJoined,
+  trackProgramJoined,
+} from "./src/lib/launchAnalytics";
+import {
   getWorkoutCompletionRatio,
   maybePromptStoreReviewAfterWorkout,
   qualifiesForStoreReviewPrompt,
@@ -2451,9 +2457,15 @@ export default function App() {
       setCommunityJoinError(null);
       try {
         const { coachName } = await redeemCodeWithFallback(code);
-        posthog.capture("coaching_community_claimed", {
+        trackCommunityJoined({
           user_id: currentUser?.id ?? null,
           source: "onboarding",
+          coach_name: coachName,
+        });
+        trackProgramJoined({
+          user_id: currentUser?.id ?? null,
+          source: "onboarding",
+          coach_name: coachName,
         });
         void loadCoachingMe(accessToken);
         await refreshProfileAfterClaim();
@@ -3622,6 +3634,11 @@ export default function App() {
         reason,
         has_free_text: freeText.length > 0,
         free_text_length: freeText.length,
+      });
+      trackCancelRefundRequest({
+        source: "mobile_trial_cancel",
+        reason,
+        has_free_text: freeText.length > 0,
       });
 
       const sent = await submitCancelFeedback({
@@ -5554,10 +5571,11 @@ export default function App() {
             signed_up_at: profile.created_at ?? new Date().toISOString(),
           },
         });
-        posthog.capture(
-          pendingOtpChallenge.intent === "signup" ? "sign_up_completed" : "login_completed",
-          { user_id: profile.id },
-        );
+        if (pendingOtpChallenge.intent === "signup") {
+          trackAccountCreated({ user_id: profile.id });
+        } else {
+          posthog.capture("login_completed", { user_id: profile.id });
+        }
       } catch (error) {
         setAuthError(
           error instanceof Error ? error.message : "Unable to verify that code.",

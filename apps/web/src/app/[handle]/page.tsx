@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
-import { TrackEvent } from "@/components/analytics/TrackEvent";
+import { TrackLandingPageOpened } from "@/components/analytics/TrackLandingPageOpened";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
@@ -134,9 +134,9 @@ export default async function CoachStorefrontPage({
   if (reserveReady) {
     return (
       <>
-        <TrackEvent
-          event="storefront_viewed"
-          props={{ handle: store.handle, coach_id: store.coach_id }}
+        <TrackLandingPageOpened
+          page="creator_storefront"
+          props={{ handle: store.handle, coach_id: store.coach_id, card_reserve: true }}
         />
         <PresaleLanding
           handle={store.handle}
@@ -187,9 +187,9 @@ export default async function CoachStorefrontPage({
   if (canBuy) {
     return (
       <>
-        <TrackEvent
-          event="storefront_viewed"
-          props={{ handle: store.handle, coach_id: store.coach_id }}
+        <TrackLandingPageOpened
+          page="creator_storefront"
+          props={{ handle: store.handle, coach_id: store.coach_id, card_reserve: true }}
         />
         <StorefrontLanding
           handle={store.handle}
@@ -215,10 +215,10 @@ export default async function CoachStorefrontPage({
 
   return (
     <main className="flex min-h-screen flex-col bg-bg pb-28">
-      <TrackEvent
-        event="storefront_viewed"
-        props={{ handle: store.handle, coach_id: store.coach_id }}
-      />
+        <TrackLandingPageOpened
+          page="creator_storefront"
+          props={{ handle: store.handle, coach_id: store.coach_id }}
+        />
       {/* Hero */}
       <section className="mx-auto w-full max-w-3xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         {profile.profile_photo_url ? (

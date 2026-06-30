@@ -7,6 +7,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
+  trackAndroidClicked,
+  trackCardHoldPaymentCompleted,
+  trackCheckoutStarted,
+  trackIosClicked,
+  trackLandingPageOpened,
+} from "@/lib/analytics";
+import {
   launchClick,
   launchOpen,
   startLaunchCheckout,
@@ -56,6 +63,7 @@ export function LaunchFlow() {
         const next = await launchOpen(token);
         if (cancelled) return;
         setState(next);
+        trackLandingPageOpened("launch_link", { source: "2on1_launch", token_present: true });
         if (returnedFromPay && !next.access_code && pollRef.current === null) {
           pollRef.current = window.setInterval(async () => {
             try {
@@ -86,6 +94,16 @@ export function LaunchFlow() {
     };
   }, [token, returnedFromPay]);
 
+  useEffect(() => {
+    if (!returnedFromPay || !state?.paid) return;
+    trackCardHoldPaymentCompleted({
+      source: "2on1_launch",
+      handle: "launch",
+      flow: "paid",
+      page: "launch_link",
+    });
+  }, [returnedFromPay, state?.paid]);
+
   const onStartPay = useCallback(async () => {
     if (!token || payBusy) return;
     const cleanName = nameInput.trim();
@@ -104,6 +122,7 @@ export function LaunchFlow() {
         return;
       }
       if (res.client_secret && res.publishable_key) {
+        trackCheckoutStarted({ source: "2on1_launch", handle: "launch" });
         setSession({
           clientSecret: res.client_secret,
           publishableKey: res.publishable_key,
@@ -349,6 +368,11 @@ function AccessCodeView({
 
   const onStoreClick = useCallback(
     (store: "ios" | "android") => {
+      if (store === "ios") {
+        trackIosClicked({ page: "launch_link", source: "2on1_launch" });
+      } else {
+        trackAndroidClicked({ page: "launch_link", source: "2on1_launch" });
+      }
       if (token) void launchClick(token, store).catch(() => {});
       if (store === "ios") {
         window.location.href = OPEN_APP_WEB_PATH;

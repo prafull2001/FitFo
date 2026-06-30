@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { track, type CreatorContext, type FunnelEvent } from "@/lib/analytics";
+import { track, type AnalyticsEvent, type CreatorContext } from "@/lib/analytics";
 
 /**
  * Fires a funnel event exactly once on mount. Lets a server component (e.g. the
@@ -13,7 +13,7 @@ export function TrackEvent({
   event,
   props,
 }: {
-  event: FunnelEvent;
+  event: AnalyticsEvent;
   props?: CreatorContext & Record<string, unknown>;
 }) {
   const fired = useRef(false);

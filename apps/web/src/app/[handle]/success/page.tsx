@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { fetchStorefront } from "@/lib/coachingApi";
-import { TrackEvent } from "@/components/analytics/TrackEvent";
+import { TrackPurchaseCompleted } from "@/components/analytics/TrackPurchaseCompleted";
 import { CheckoutSuccess } from "./CheckoutSuccess";
 
 export default async function CheckoutSuccessPage({
@@ -21,8 +21,7 @@ export default async function CheckoutSuccessPage({
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 py-16">
-      <TrackEvent
-        event="purchase_completed"
+      <TrackPurchaseCompleted
         props={{ handle, coach_id: coachId, session_id: sessionId ?? null }}
       />
       <Link href="/" className="mb-8 inline-flex items-center gap-2.5">

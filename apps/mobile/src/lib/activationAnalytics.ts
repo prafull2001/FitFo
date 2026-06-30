@@ -1,6 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { posthog } from "./posthog";
+import {
+  trackFirstWorkoutLogged,
+  trackFirstWorkoutViewedOnce,
+  trackUserReturnedNextDayIfNeeded,
+} from "./launchAnalytics";
 import type { SavedRoutinePreview, UserProfile } from "../types";
 
 export const ACTIVATION_EVENTS = {
@@ -193,6 +198,11 @@ export function trackAppOpened(
     ...buildActivationProperties(activation),
     tab: properties?.tab ?? "saved",
   });
+
+  const userId = activation.userId;
+  if (userId) {
+    void trackUserReturnedNextDayIfNeeded(userId, activation.profile);
+  }
 }
 
 export function trackWorkoutCardViewed(
@@ -213,6 +223,11 @@ export function trackWorkoutPreviewOpened(
     ACTIVATION_EVENTS.WORKOUT_PREVIEW_OPENED,
     buildWorkoutProperties(workout, activation),
   );
+
+  const userId = activation?.userId;
+  if (userId) {
+    void trackFirstWorkoutViewedOnce(userId, buildWorkoutProperties(workout, activation));
+  }
 }
 
 export function trackStartWorkoutTapped(
@@ -258,10 +273,12 @@ export function trackFirstExerciseLogged(
   workout: WorkoutEventContext,
   activation?: ActivationContext,
 ) {
-  capture(
-    ACTIVATION_EVENTS.FIRST_EXERCISE_LOGGED,
-    buildWorkoutProperties(workout, activation),
-  );
+  const properties = buildWorkoutProperties(workout, activation);
+  capture(ACTIVATION_EVENTS.FIRST_EXERCISE_LOGGED, properties);
+
+  if (workout.isFirstSetEver) {
+    trackFirstWorkoutLogged(properties);
+  }
 
   const userId = activation?.userId;
   if (userId && workout.isFirstSetEver) {
