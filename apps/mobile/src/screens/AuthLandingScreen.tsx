@@ -1066,30 +1066,30 @@ export function AuthLandingScreen({
               )}
 
               <View style={styles.authCard}>
-                {!(isReviewMode && !isReviewAuthSlide) && isAppleAvailable ? (
+                {!(isReviewMode && !isReviewAuthSlide) &&
+                (isAppleAvailable ||
+                  (GOOGLE_SIGN_IN_ENABLED && Boolean(onGoogleSignIn))) ? (
                   <>
-                    <AppleSignInButton
-                      disabled={isSubmitting || isAppleSubmitting}
-                      onPress={onAppleSignIn}
-                      themeMode={themeMode}
-                    />
-                    <View style={styles.orRow}>
-                      <View style={styles.orLine} />
-                      <Text style={styles.orText}>or</Text>
-                      <View style={styles.orLine} />
+                    <View style={styles.socialRow}>
+                      {isAppleAvailable ? (
+                        <View style={styles.socialSlot}>
+                          <AppleSignInButton
+                            disabled={isSubmitting || isAppleSubmitting}
+                            onPress={onAppleSignIn}
+                            themeMode={themeMode}
+                          />
+                        </View>
+                      ) : null}
+                      {GOOGLE_SIGN_IN_ENABLED && onGoogleSignIn ? (
+                        <View style={styles.socialSlot}>
+                          <GoogleSignInButton
+                            disabled={isSubmitting || isGoogleSubmitting}
+                            onPress={onGoogleSignIn}
+                            themeMode={themeMode}
+                          />
+                        </View>
+                      ) : null}
                     </View>
-                  </>
-                ) : null}
-
-                {GOOGLE_SIGN_IN_ENABLED &&
-                !(isReviewMode && !isReviewAuthSlide) &&
-                onGoogleSignIn ? (
-                  <>
-                    <GoogleSignInButton
-                      disabled={isSubmitting || isGoogleSubmitting}
-                      onPress={onGoogleSignIn}
-                      themeMode={themeMode}
-                    />
                     <View style={styles.orRow}>
                       <View style={styles.orLine} />
                       <Text style={styles.orText}>or</Text>
@@ -3942,6 +3942,15 @@ function createAuthStyles(colors: AuthColors) {
     gap: 16,
     marginTop: 20,
     padding: 22,
+  },
+  socialRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+    width: "100%",
+  },
+  socialSlot: {
+    flex: 1,
   },
   orRow: {
     alignItems: "center",

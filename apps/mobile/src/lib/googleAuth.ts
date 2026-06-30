@@ -11,7 +11,7 @@ import {
  * While `false`, the "Continue with Google" button is hidden so the flow can't
  * half-work. Mirrors the Apple sign-in plumbing in `appleAuth.ts`.
  */
-export const GOOGLE_SIGN_IN_ENABLED = false;
+export const GOOGLE_SIGN_IN_ENABLED = true;
 
 // Web client ID is the verification anchor — the backend checks incoming ID
 // tokens against this `aud`, and the native SDK needs it to mint an ID token.

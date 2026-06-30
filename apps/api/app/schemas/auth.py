@@ -167,6 +167,21 @@ class AppleSignInResponse(BaseModel):
     message: str
 
 
+class GoogleSignInRequest(BaseModel):
+    # The Google ID token already carries the verified email and name, so the
+    # client only needs to send the token itself.
+    id_token: str = Field(..., min_length=1)
+
+
+class GoogleSignInResponse(BaseModel):
+    ok: bool
+    verified: bool
+    access_token: str
+    token_type: str
+    profile: UserProfileResponse
+    message: str
+
+
 class SaveOnboardingRequest(BaseModel):
     goals: List[OnboardingGoal] = Field(..., min_length=1, max_length=6)
     sex: OnboardingSex
