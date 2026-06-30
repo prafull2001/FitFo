@@ -930,16 +930,10 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
     weeks = program.get("weeks") or []
     scheduled_items = _scheduled_items_from_weeks(weeks)
     total_weeks = len(weeks) or PROGRAM_WEEKS
+    # Reflect the coach-edited weekly structure instead of assuming week 1's day pattern.
     sessions_per_week = max(
-        1,
-        len(
-            {
-                i["day"]
-                for i in scheduled_items
-                if i.get("week") == (scheduled_items[0]["week"] if scheduled_items else 1)
-            }
-        )
-        or 3,
+        (len(w.get("workouts") or []) for w in weeks if isinstance(w, dict)),
+        default=3,
     )
 
     _create_scheduled_calendar(job, snapshot, scheduled_items, sessions_per_week, total_weeks, now=current)
@@ -1088,25 +1082,22 @@ def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
 
 def supersede_pending_plan_jobs(client_id: str) -> None:
     """Coach-assigned programs replace stale automated jobs (queued/generating/pending_review)."""
-    try:
-        supa = get_coaching_supabase()
-        stale = (
-            supa.table("coaching_plan_jobs")
-            .select("id, program_id, status")
-            .eq("client_id", client_id)
-            .in_("status", ["queued", "generating", "pending_review"])
-            .execute()
-            .data
-            or []
-        )
-        for job in stale:
-            if job.get("program_id"):
-                supa.table("coaching_programs").update({"status": "archived"}).eq("id", job["program_id"]).execute()
-        supa.table("coaching_plan_jobs").update(
-            {"status": "failed", "error_message": "superseded_by_coach_program", "delivered_at": _now().isoformat()}
-        ).eq("client_id", client_id).in_("status", ["queued", "generating", "pending_review"]).execute()
-    except Exception as exc:  # noqa: BLE001
-        _LOG.info("supersede pending jobs skipped (%s): %s", client_id, exc)
+    supa = get_coaching_supabase()
+    stale = (
+        supa.table("coaching_plan_jobs")
+        .select("id, program_id, status")
+        .eq("client_id", client_id)
+        .in_("status", ["queued", "generating", "pending_review"])
+        .execute()
+        .data
+        or []
+    )
+    for job in stale:
+        if job.get("program_id"):
+            supa.table("coaching_programs").update({"status": "archived"}).eq("id", job["program_id"]).execute()
+    supa.table("coaching_plan_jobs").update(
+        {"status": "failed", "error_message": "superseded_by_coach_program", "delivered_at": _now().isoformat()}
+    ).eq("client_id", client_id).in_("status", ["queued", "generating", "pending_review"]).execute()
 
 
 def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:

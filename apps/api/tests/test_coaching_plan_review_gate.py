@@ -44,8 +44,21 @@ class FlagTests(unittest.TestCase):
     def test_flag_default_on(self):
         os.environ.pop("REQUIRE_COACH_PLAN_REVIEW", None)
         self.assertTrue(cpd._require_review())
+
         os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "0"
         self.assertFalse(cpd._require_review())
+
+        os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "true"
+        self.assertTrue(cpd._require_review())
+        os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "TRUE"
+        self.assertTrue(cpd._require_review())
+        os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "yes"
+        self.assertTrue(cpd._require_review())
+        os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "on"
+        self.assertTrue(cpd._require_review())
+        os.environ["REQUIRE_COACH_PLAN_REVIEW"] = "off"
+        self.assertFalse(cpd._require_review())
+
         os.environ.pop("REQUIRE_COACH_PLAN_REVIEW", None)
 
 
