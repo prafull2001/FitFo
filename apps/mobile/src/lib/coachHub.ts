@@ -156,7 +156,7 @@ export function planCardState(
   const hasProgram = progress != null;
 
   if (plan) {
-    if (plan.status === "queued" || plan.status === "generating") {
+    if (plan.status === "queued" || plan.status === "generating" || plan.status === "pending_review") {
       // Coach-assigned programs are live even if an old automated delivery job
       // is still queued from intake.
       if (hasProgram) {
@@ -169,7 +169,7 @@ export function planCardState(
       return {
         kind: "building",
         revision: plan.kind === "revision",
-        expectedAt: plan.deliver_at ?? null,
+        expectedAt: plan.status === "pending_review" ? null : plan.deliver_at ?? null,
       };
     }
     if (plan.status === "failed") {
