@@ -36,6 +36,8 @@ import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { GOOGLE_SIGN_IN_ENABLED } from "../lib/googleAuth";
 import { checkUsernameAvailability } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
@@ -155,9 +157,11 @@ interface AuthLandingScreenProps {
   initialProposedUsername?: string | null;
   initialUsernameAvailable?: boolean;
   isAppleSubmitting?: boolean;
+  isGoogleSubmitting?: boolean;
   isSubmitting?: boolean;
   notice?: string | null;
   onAppleSignIn: () => void;
+  onGoogleSignIn?: () => void;
   onChangeIndex: (index: number) => void;
   onCompleteReview?: () => void;
   onCreateAccount: (fullName: string, phone: string) => void;
@@ -269,9 +273,11 @@ export function AuthLandingScreen({
   initialProposedUsername,
   initialUsernameAvailable = false,
   isAppleSubmitting = false,
+  isGoogleSubmitting = false,
   isSubmitting = false,
   notice,
   onAppleSignIn,
+  onGoogleSignIn,
   onChangeIndex,
   onCompleteReview,
   onCreateAccount,
@@ -1065,6 +1071,23 @@ export function AuthLandingScreen({
                     <AppleSignInButton
                       disabled={isSubmitting || isAppleSubmitting}
                       onPress={onAppleSignIn}
+                      themeMode={themeMode}
+                    />
+                    <View style={styles.orRow}>
+                      <View style={styles.orLine} />
+                      <Text style={styles.orText}>or</Text>
+                      <View style={styles.orLine} />
+                    </View>
+                  </>
+                ) : null}
+
+                {GOOGLE_SIGN_IN_ENABLED &&
+                !(isReviewMode && !isReviewAuthSlide) &&
+                onGoogleSignIn ? (
+                  <>
+                    <GoogleSignInButton
+                      disabled={isSubmitting || isGoogleSubmitting}
+                      onPress={onGoogleSignIn}
                       themeMode={themeMode}
                     />
                     <View style={styles.orRow}>

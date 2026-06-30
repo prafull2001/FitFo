@@ -128,6 +128,14 @@ export default {
       ],
       "./plugins/withInstagramStoriesShare.js",
       "./plugins/withFitFoLiveActivity.js",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          // Reversed iOS OAuth client ID (from the GoogleService .plist).
+          iosUrlScheme:
+            "com.googleusercontent.apps.142191410615-ov4mnbuknref5ekh2pibt68810ahtl3u",
+        },
+      ],
     ],
     extra: {
       universalLinkHost: universalLinkHost,

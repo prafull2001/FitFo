@@ -3,6 +3,8 @@ import type {
   AccountStatusResponse,
   AppleSignInRequest,
   AppleSignInResponse,
+  GoogleSignInRequest,
+  GoogleSignInResponse,
   BodyWeightEntryCreateRequest,
   BodyWeightEntryRecord,
   CompletedWorkoutCreateRequest,
@@ -636,6 +638,15 @@ export async function appleSignIn(
   body: AppleSignInRequest,
 ): Promise<AppleSignInResponse> {
   return request<AppleSignInResponse>("/auth/apple", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function googleSignIn(
+  body: GoogleSignInRequest,
+): Promise<GoogleSignInResponse> {
+  return request<GoogleSignInResponse>("/auth/google", {
     method: "POST",
     body: JSON.stringify(body),
   });
