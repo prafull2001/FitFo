@@ -244,15 +244,6 @@ export default function AdminCreatorsPage() {
                     →
                   </span>
                 </div>
-
-                <p
-                  className={`mt-3 line-clamp-2 min-h-11 text-sm leading-snug ${
-                    creator.tagline ? "text-text-secondary" : "text-transparent"
-                  }`}
-                  aria-hidden={!creator.tagline}
-                >
-                  {creator.tagline || "No tagline yet."}
-                </p>
               </Link>
             </li>
           ))}

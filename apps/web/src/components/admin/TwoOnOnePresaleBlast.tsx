@@ -164,6 +164,37 @@ function formatDate(raw: string | null): string {
   });
 }
 
+function formatBillingPreview(result: BillingBackfillResult): string {
+  if (!result.dry_run) {
+    if (result.charged != null || result.expected_charged != null) {
+      return `Queued — charging ${result.expected_charged ?? result.charged} people immediately`;
+    }
+    const launchLabel = result.launch_at ? formatDate(result.launch_at) : null;
+    return launchLabel
+      ? `Queued — billing on ${launchLabel}`
+      : "Queued — running in background";
+  }
+
+  if (result.charged != null) {
+    return `Would charge ${result.charged} today (${result.reactivated} un-cancel)`;
+  }
+
+  const count = (result.created ?? 0) + result.reactivated;
+  const launchLabel = result.launch_at ? formatDate(result.launch_at) : null;
+  const trialEndLabel =
+    result.trial_end != null
+      ? formatDate(new Date(result.trial_end * 1000).toISOString())
+      : null;
+  const chargeDay =
+    trialEndLabel && launchLabel && trialEndLabel !== launchLabel
+      ? `${trialEndLabel} (Stripe 50h min — launch is ${launchLabel})`
+      : launchLabel ?? trialEndLabel;
+
+  return chargeDay
+    ? `Would fix ${count} subs — first $100 charge on ${chargeDay}`
+    : `Would fix ${count} subs`;
+}
+
 function formatRelative(raw: string | null): string {
   if (!raw) return "";
   const d = new Date(raw);
@@ -522,15 +553,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           {billingError ? (
             <p className="mt-2 text-xs text-red-400">{billingError}</p>
           ) : billingResult ? (
-            <p className="mt-2 text-xs text-text-muted">
-              {billingResult.dry_run
-                ? billingResult.charged != null
-                  ? `Would charge ${billingResult.charged} (${billingResult.reactivated} un-cancel)`
-                  : `Would fix ${(billingResult.created ?? 0) + billingResult.reactivated} subs`
-                : billingResult.charged != null || billingResult.expected_charged != null
-                  ? `Queued — charging ${billingResult.expected_charged ?? billingResult.charged} people`
-                  : "Queued — running in background"}
-            </p>
+            <p className="mt-2 text-xs text-text-muted">{formatBillingPreview(billingResult)}</p>
           ) : null}
         </div>
       ) : null}
@@ -614,7 +637,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             loading={loadingAudience}
             onRefresh={loadAudience}
             compactHeader={isCoach}
-            collapsible={!isCoach}
+            collapsible={false}
             minimalCards={!isCoach}
           />
         </div>
@@ -625,7 +648,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           loading={loadingAudience}
           onRefresh={loadAudience}
           compactHeader={isCoach}
-          collapsible={!isCoach}
+          collapsible={false}
           minimalCards={!isCoach}
         />
       )}
@@ -720,7 +743,7 @@ function PresaleLeadsTable({
           </button>
         ) : !compactHeader ? (
           <h3 className="font-display text-sm font-semibold text-text-primary">
-            Leads
+            Leads ({counts.all})
           </h3>
         ) : (
           <span />

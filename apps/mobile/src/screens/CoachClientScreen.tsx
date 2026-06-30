@@ -1,0 +1,574 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+
+import { Text } from "../components/LocalizedText";
+import { F } from "../lib/fonts";
+import { getTheme, type ThemeMode } from "../theme";
+import {
+  CoachApiError,
+  getClientDeepDive,
+  updateClientSettings,
+  type ClientDeepDive,
+  type CohortClient,
+  type CoachSession,
+} from "../lib/coachApi";
+
+type Row = Record<string, unknown>;
+type Tab = "about" | "program" | "logs" | "checkins";
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: "about", label: "About" },
+  { key: "program", label: "Program" },
+  { key: "logs", label: "Logs" },
+  { key: "checkins", label: "Check-ins" },
+];
+
+const CADENCE_OPTIONS = [3, 7, 14, 30];
+
+// ── Small safe getters over the loosely-typed deep-dive rows ─────────────
+function gv(row: Row | null | undefined, key: string): unknown {
+  return row ? row[key] : undefined;
+}
+function gstr(row: Row | null | undefined, key: string): string | null {
+  const v = gv(row, key);
+  return typeof v === "string" && v.trim() ? v : null;
+}
+function gnum(row: Row | null | undefined, key: string): number | null {
+  const v = gv(row, key);
+  return typeof v === "number" ? v : null;
+}
+function prettify(value: string | null): string {
+  if (!value) return "—";
+  return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+function relativeTime(iso: string | null): string {
+  if (!iso) return "—";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "—";
+  const diff = Date.now() - then;
+  const days = Math.floor(diff / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+interface CoachClientScreenProps {
+  session: CoachSession;
+  client: CohortClient;
+  onBack: () => void;
+  themeMode?: ThemeMode;
+}
+
+/**
+ * Single-client deep dive — the roster drill-down. Mirrors the web dashboard's
+ * client detail (About / Program / Logs / Check-ins) from `/coaching/me-cohort
+ * ?client_id=`, including the coach-editable check-in cadence.
+ */
+export function CoachClientScreen({
+  session,
+  client,
+  onBack,
+  themeMode = "dark",
+}: CoachClientScreenProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+
+  const [data, setData] = useState<ClientDeepDive | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("about");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await getClientDeepDive(session.token, client.id));
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Failed to load client.");
+    } finally {
+      setLoading(false);
+    }
+  }, [session.token, client.id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const name = client.preferred_name || client.name || "Unnamed client";
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
+
+  return (
+    <View style={[styles.container, { paddingTop: Math.max(insets.top, 8) }]}>
+      <View style={styles.topBar}>
+        <Pressable onPress={onBack} hitSlop={8} style={styles.backButton}>
+          <Ionicons color={theme.colors.textMuted} name="chevron-back" size={20} />
+          <Text style={styles.backText}>Roster</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initial}</Text>
+        </View>
+        <View style={styles.headerCopy}>
+          <Text style={styles.name}>{name}</Text>
+          <Text style={styles.headerSub}>
+            {prettify(client.tier)} · {prettify(client.status)}
+            {client.last_activity_at ? ` · active ${relativeTime(client.last_activity_at)}` : ""}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.tabs}>
+        {TABS.map((t) => (
+          <Pressable key={t.key} onPress={() => setTab(t.key)} style={styles.tab}>
+            <Text style={[styles.tabText, tab === t.key ? styles.tabTextActive : null]}>
+              {t.label}
+            </Text>
+            <View style={[styles.tabUnderline, tab === t.key ? styles.tabUnderlineActive : null]} />
+          </Pressable>
+        ))}
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 28 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {loading ? (
+          <View style={styles.centered}>
+            <ActivityIndicator color={theme.colors.primary} />
+          </View>
+        ) : error ? (
+          <View style={styles.centered}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable onPress={() => void load()} style={styles.retry}>
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : data ? (
+          tab === "about" ? (
+            <AboutTab data={data} theme={theme} />
+          ) : tab === "program" ? (
+            <ProgramTab data={data} theme={theme} />
+          ) : tab === "logs" ? (
+            <LogsTab data={data} theme={theme} />
+          ) : (
+            <CheckinsTab
+              data={data}
+              theme={theme}
+              token={session.token}
+              clientId={client.id}
+              onUpdated={() => void load()}
+            />
+          )
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+// ── About ────────────────────────────────────────────────────────────────
+function AboutTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+  const styles = createStyles(theme);
+  const completedCoaching = data.workouts.filter((w) => gv(w, "completed_at")).length;
+  const appSessions = data.mobile?.completed_workouts?.length ?? 0;
+  const adherencePct = gnum(data.adherence[0], "workout_adherence_pct");
+  const intake = data.intake;
+  const goal = gstr(intake, "goal") || client_goal(data);
+  const motivation = gstr(intake, "motivation");
+  const injuries = gstr(intake, "injuries");
+
+  return (
+    <View style={styles.tabBody}>
+      <Card title="Training activity" theme={theme}>
+        <View style={styles.statGrid}>
+          <MiniStat label="Coaching" value={String(completedCoaching)} theme={theme} />
+          <MiniStat label="App" value={String(appSessions)} theme={theme} />
+          <MiniStat label="PRs" value={String(data.prs.length)} theme={theme} />
+          <MiniStat
+            label="Adherence"
+            value={adherencePct != null ? `${Math.round(adherencePct)}%` : "—"}
+            theme={theme}
+          />
+        </View>
+      </Card>
+
+      {goal || motivation || injuries ? (
+        <Card title="Onboarding" theme={theme}>
+          {goal ? <Detail label="Goal" value={goal} theme={theme} /> : null}
+          {motivation ? <Detail label="What success looks like" value={motivation} theme={theme} /> : null}
+          {injuries ? <Detail label="Injuries / limitations" value={injuries} theme={theme} /> : null}
+        </Card>
+      ) : (
+        <EmptyNote theme={theme}>No onboarding brief submitted yet.</EmptyNote>
+      )}
+    </View>
+  );
+}
+
+function client_goal(data: ClientDeepDive): string | null {
+  return gstr(data.client, "goal_statement");
+}
+
+// ── Program ───────────────────────────────────────────────────────────────
+function ProgramTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+  const styles = createStyles(theme);
+  const program = data.program;
+  const weeks = (gv(program, "weeks") as Row[] | undefined) ?? [];
+  const [activeWeek, setActiveWeek] = useState(0);
+
+  if (!program) {
+    return <EmptyNote theme={theme}>No program assigned yet.</EmptyNote>;
+  }
+
+  const week = weeks[activeWeek] as Row | undefined;
+  const days = (gv(week, "days") as Row[] | undefined) ?? [];
+
+  return (
+    <View style={styles.tabBody}>
+      <Card title={gstr(program, "name") || "Current program"} theme={theme}>
+        <Text style={styles.cardSub}>
+          {weeks.length} week{weeks.length === 1 ? "" : "s"} · {prettify(gstr(program, "status"))}
+        </Text>
+      </Card>
+
+      {weeks.length > 0 ? (
+        <>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.weekRow}>
+            {weeks.map((_, i) => (
+              <Pressable
+                key={i}
+                onPress={() => setActiveWeek(i)}
+                style={[styles.weekChip, activeWeek === i ? styles.weekChipActive : null]}
+              >
+                <Text style={[styles.weekChipText, activeWeek === i ? styles.weekChipTextActive : null]}>
+                  W{i + 1}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          {days.map((day, di) => {
+            const exercises = (gv(day, "exercises") as Row[] | undefined) ?? [];
+            return (
+              <Card key={di} title={gstr(day, "name") || `Day ${di + 1}`} theme={theme}>
+                {exercises.length === 0 ? (
+                  <Text style={styles.cardSub}>Rest / unstructured</Text>
+                ) : (
+                  exercises.map((ex, ei) => (
+                    <View key={ei} style={styles.exRow}>
+                      <Text style={styles.exName}>{gstr(ex, "name") || "Exercise"}</Text>
+                      <Text style={styles.exMeta}>
+                        {gnum(ex, "sets") ?? "—"} × {gstr(ex, "reps") || gnum(ex, "reps") || "—"}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </Card>
+            );
+          })}
+        </>
+      ) : (
+        <EmptyNote theme={theme}>Program has no weeks yet.</EmptyNote>
+      )}
+    </View>
+  );
+}
+
+// ── Logs ──────────────────────────────────────────────────────────────────
+function LogsTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+  const styles = createStyles(theme);
+  const sessions = useMemo(() => {
+    return [...data.workouts]
+      .sort((a, b) => {
+        const da = new Date(gstr(a, "completed_at") || gstr(a, "created_at") || 0).getTime();
+        const db = new Date(gstr(b, "completed_at") || gstr(b, "created_at") || 0).getTime();
+        return db - da;
+      })
+      .slice(0, 30);
+  }, [data.workouts]);
+
+  if (sessions.length === 0) {
+    return <EmptyNote theme={theme}>No logged sessions yet.</EmptyNote>;
+  }
+
+  return (
+    <View style={styles.tabBody}>
+      {sessions.map((s, i) => {
+        const when = gstr(s, "completed_at") || gstr(s, "created_at");
+        const notes = gstr(s, "notes");
+        const dayNum = gnum(s, "day");
+        return (
+          <Card key={i} theme={theme}>
+            <View style={styles.logTop}>
+              <Text style={styles.logTitle}>
+                {dayNum != null ? `Day ${dayNum}` : "Session"}
+              </Text>
+              <Text style={styles.logDate}>{relativeTime(when)}</Text>
+            </View>
+            {notes ? <Text style={styles.logNotes}>{notes}</Text> : null}
+          </Card>
+        );
+      })}
+    </View>
+  );
+}
+
+// ── Check-ins ─────────────────────────────────────────────────────────────
+function CheckinsTab({
+  data,
+  theme,
+  token,
+  clientId,
+  onUpdated,
+}: {
+  data: ClientDeepDive;
+  theme: Theme;
+  token: string;
+  clientId: string;
+  onUpdated: () => void;
+}) {
+  const styles = createStyles(theme);
+  const current = gnum(data.client, "check_in_interval_days");
+  const [saving, setSaving] = useState<number | null>(null);
+
+  const setCadence = async (days: number) => {
+    if (days === current) return;
+    setSaving(days);
+    try {
+      await updateClientSettings(token, clientId, { check_in_interval_days: days });
+      onUpdated();
+    } catch {
+      // keep the prior cadence on failure; the list reload would surface drift
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const weight = data.weight[0];
+  const weightLbs = gnum(weight, "weight_lbs");
+  const rolling = gnum(weight, "rolling_7day_lbs");
+
+  return (
+    <View style={styles.tabBody}>
+      <Card title="Check-in frequency" theme={theme}>
+        <View style={styles.cadenceRow}>
+          {CADENCE_OPTIONS.map((opt) => {
+            const active = current === opt;
+            return (
+              <Pressable
+                key={opt}
+                disabled={saving != null}
+                onPress={() => void setCadence(opt)}
+                style={[styles.cadenceChip, active ? styles.cadenceChipActive : null]}
+              >
+                {saving === opt ? (
+                  <ActivityIndicator color={theme.colors.background} size="small" />
+                ) : (
+                  <Text style={[styles.cadenceText, active ? styles.cadenceTextActive : null]}>
+                    {opt}d
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      </Card>
+
+      {weightLbs != null ? (
+        <Card title="Latest weight" theme={theme}>
+          <View style={styles.statGrid}>
+            <MiniStat label="Weight" value={`${weightLbs} lb`} theme={theme} />
+            {rolling != null ? (
+              <MiniStat label="7-day avg" value={`${Math.round(rolling)} lb`} theme={theme} />
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
+
+      <Card title={`Check-ins (${data.weekly_check_ins.length})`} theme={theme}>
+        {data.weekly_check_ins.length === 0 ? (
+          <Text style={styles.cardSub}>No check-ins submitted yet.</Text>
+        ) : (
+          data.weekly_check_ins.slice(0, 12).map((w, i) => (
+            <View key={i} style={styles.checkinRow}>
+              <Ionicons color={theme.colors.textMuted} name="calendar-outline" size={16} />
+              <Text style={styles.checkinDate}>
+                {relativeTime(gstr(w, "created_at") || gstr(w, "date"))}
+              </Text>
+              {gv(w, "photo_url") || gv(w, "front_photo_url") ? (
+                <Ionicons color={theme.colors.primary} name="camera" size={16} />
+              ) : null}
+            </View>
+          ))
+        )}
+      </Card>
+    </View>
+  );
+}
+
+// ── Shared bits ───────────────────────────────────────────────────────────
+type Theme = ReturnType<typeof getTheme>;
+
+function Card({ title, children, theme }: { title?: string; children: React.ReactNode; theme: Theme }) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.card}>
+      {title ? <Text style={styles.cardTitle}>{title}</Text> : null}
+      {children}
+    </View>
+  );
+}
+
+function MiniStat({ label, value, theme }: { label: string; value: string; theme: Theme }) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.miniStat}>
+      <Text style={styles.miniValue}>{value}</Text>
+      <Text style={styles.miniLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function Detail({ label, value, theme }: { label: string; value: string; theme: Theme }) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.detail}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.detailValue}>{value}</Text>
+    </View>
+  );
+}
+
+function EmptyNote({ children, theme }: { children: React.ReactNode; theme: Theme }) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.tabBody}>
+      <Text style={styles.emptyText}>{children}</Text>
+    </View>
+  );
+}
+
+function createStyles(theme: Theme) {
+  const { colors } = theme;
+  const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
+  return StyleSheet.create({
+    container: { backgroundColor: colors.background, flex: 1 },
+    topBar: { paddingHorizontal: 16, paddingTop: 8 },
+    backButton: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 2, paddingVertical: 6 },
+    backText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 15 },
+    header: { alignItems: "center", flexDirection: "row", gap: 14, paddingHorizontal: 22, paddingTop: 8 },
+    avatar: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 28,
+      height: 56,
+      justifyContent: "center",
+      width: 56,
+    },
+    avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22 },
+    headerCopy: { flex: 1, gap: 3 },
+    name: { color: colors.textPrimary, fontFamily: F.display, fontSize: 24, letterSpacing: -0.5 },
+    headerSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
+    tabs: {
+      borderBottomColor: colors.borderSoft,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      marginTop: 18,
+      paddingHorizontal: 16,
+    },
+    tab: { alignItems: "center", flex: 1, paddingVertical: 12 },
+    tabText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 14 },
+    tabTextActive: { color: colors.textPrimary },
+    tabUnderline: { backgroundColor: "transparent", borderRadius: 2, height: 2, marginTop: 10, width: "60%" },
+    tabUnderlineActive: { backgroundColor: colors.primary },
+    scroll: { flexGrow: 1, paddingTop: 16 },
+    tabBody: { gap: 12, paddingHorizontal: 16 },
+    centered: { alignItems: "center", gap: 14, paddingTop: 56 },
+    card: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      gap: 10,
+      padding: 16,
+    },
+    cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    cardSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
+    statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    miniStat: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 4,
+      flexBasis: "47%",
+      flexGrow: 1,
+      gap: 2,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    miniValue: { color: colors.textPrimary, fontFamily: F.black, fontSize: 18 },
+    miniLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 10, letterSpacing: 0.5 },
+    detail: { gap: 3 },
+    detailLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 10, letterSpacing: 0.6 },
+    detailValue: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
+    weekRow: { gap: 8, paddingVertical: 2 },
+    weekChip: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    weekChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+    weekChipText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 13 },
+    weekChipTextActive: { color: colors.background },
+    exRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingVertical: 4,
+    },
+    exName: { color: colors.textPrimary, flex: 1, fontFamily: F.medium, fontSize: 14 },
+    exMeta: { color: colors.textSecondary, fontFamily: MONO, fontSize: 12 },
+    logTop: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    logTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    logDate: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12 },
+    logNotes: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    cadenceRow: { flexDirection: "row", gap: 8 },
+    cadenceChip: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 4,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+    },
+    cadenceChipActive: { backgroundColor: colors.primary },
+    cadenceText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 14 },
+    cadenceTextActive: { color: colors.background },
+    checkinRow: { alignItems: "center", flexDirection: "row", gap: 10, paddingVertical: 6 },
+    checkinDate: { color: colors.textPrimary, flex: 1, fontFamily: F.medium, fontSize: 14 },
+    emptyText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
+    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
+    retry: {
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+    },
+    retryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+  });
+}

@@ -297,10 +297,12 @@ import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
 import { CoachAuthScreen } from "./src/screens/CoachAuthScreen";
 import { CoachDashboardScreen } from "./src/screens/CoachDashboardScreen";
+import { CoachClientScreen } from "./src/screens/CoachClientScreen";
 import {
   clearCoachSession,
   getStoredCoachSession,
   type CoachSession,
+  type CohortClient,
 } from "./src/lib/coachApi";
 import { RecoveryMapScreen } from "./src/screens/RecoveryMapScreen";
 import { LogsScreen } from "./src/screens/LogsScreen";
@@ -751,6 +753,7 @@ export default function App() {
   // token), so their session lives in its own state alongside the auth flow.
   const [coachAuthVisible, setCoachAuthVisible] = useState(false);
   const [coachSession, setCoachSession] = useState<CoachSession | null>(null);
+  const [coachClient, setCoachClient] = useState<CohortClient | null>(null);
   const [authLandingIndex, setAuthLandingIndex] = useState(0);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -7321,15 +7324,26 @@ export default function App() {
             </>
           )
         ) : coachSession ? (
-          <CoachDashboardScreen
-            session={coachSession}
-            onSignOut={() => {
-              setCoachSession(null);
-              setCoachAuthVisible(false);
-              void clearCoachSession();
-            }}
-            themeMode={themeMode}
-          />
+          coachClient ? (
+            <CoachClientScreen
+              session={coachSession}
+              client={coachClient}
+              onBack={() => setCoachClient(null)}
+              themeMode={themeMode}
+            />
+          ) : (
+            <CoachDashboardScreen
+              session={coachSession}
+              onOpenClient={setCoachClient}
+              onSignOut={() => {
+                setCoachSession(null);
+                setCoachClient(null);
+                setCoachAuthVisible(false);
+                void clearCoachSession();
+              }}
+              themeMode={themeMode}
+            />
+          )
         ) : coachAuthVisible ? (
           <CoachAuthScreen
             onAuthed={(session) => {
