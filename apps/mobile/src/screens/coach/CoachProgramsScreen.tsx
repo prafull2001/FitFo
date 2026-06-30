@@ -1,162 +1,348 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
+import {
+  BRIEF_SCREENS,
+  PROGRAM_EQUIPMENT,
+  PROGRAM_EXPERIENCE,
+  PROGRAM_GOALS,
+  PROGRAM_SESSION_LENGTHS,
+  PROGRAM_SPLITS,
+  buildAudienceFromDeepDive,
+  clientDisplayName,
+  countDraftTotals,
+  draftToWeeks,
+  emptyDraftExercise,
+  emptyProgramBrief,
+  emptyProgramDraft,
+  formatProgramCreatedAt,
+  generatedToDraft,
+  prefillBriefFromIntake,
+  programToDraftWeeks,
+  stripEmDash,
+  type ProgramBrief,
+  type ProgramChoice,
+  type ProgramDraft,
+  type ProgramTarget,
+  type ProgramsStep,
+} from "../../lib/coachProgramsShared";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
+  assignTemplateBulk,
+  approvePlanReview,
   createProgram,
+  fetchPlanReview,
   generateProgram,
+  getClientDeepDive,
   getCohort,
   getProgramLibrary,
-  type CohortClient,
+  listPlanReviews,
+  regeneratePlanReview,
+  savePlanReview,
+  type BulkAssignResult,
+  type CoachProgram,
+  type CoachProgramLibrary,
   type CoachSession,
-  type ProgramSummary,
+  type CohortClient,
+  type PlanReviewCard,
 } from "../../lib/coachApi";
 
 type Theme = ReturnType<typeof getTheme>;
-type Mode = "library" | "generate";
-
-const EXPERIENCE = ["beginner", "intermediate", "advanced"];
-const DAYS = [3, 4, 5, 6];
-const WEEKS = [4, 6, 8, 12];
 
 interface CoachProgramsScreenProps {
   session: CoachSession;
   themeMode?: ThemeMode;
 }
 
-/**
- * Programs — the coach's template library plus AI program generation
- * (`/programs/generate`) with save-as-template or assign-to-client
- * (`/programs`), mirroring the web ProgramsPanel.
- */
 export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgramsScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
 
-  const [mode, setMode] = useState<Mode>("generate");
-  const [library, setLibrary] = useState<ProgramSummary[]>([]);
-  const [clients, setClients] = useState<CohortClient[]>([]);
-  const [loadingLibrary, setLoadingLibrary] = useState(false);
-
-  // Generate brief
-  const [goal, setGoal] = useState("");
-  const [experience, setExperience] = useState("intermediate");
-  const [days, setDays] = useState(4);
-  const [weeks, setWeeks] = useState(6);
-  const [split, setSplit] = useState("");
-
+  const [step, setStep] = useState<ProgramsStep>("start");
+  const [showScratch, setShowScratch] = useState(false);
+  const [brief, setBrief] = useState<ProgramBrief>(emptyProgramBrief());
+  const [draft, setDraft] = useState<ProgramDraft>(emptyProgramDraft());
+  const [activeWeek, setActiveWeek] = useState(0);
+  const [genWarnings, setGenWarnings] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
-  const [draft, setDraft] = useState<ProgramSummary | null>(null);
-  const [assignTo, setAssignTo] = useState<CohortClient | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
+
+  const [clients, setClients] = useState<CohortClient[]>([]);
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [programTarget, setProgramTarget] = useState<ProgramTarget>("community");
+  const [loadingClient, setLoadingClient] = useState(false);
+  const lastLoadedClientRef = useRef<string | null>(null);
+
+  const [library, setLibrary] = useState<CoachProgramLibrary | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+
+  const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+
+  const communitySize = clients.length;
+  const selectedClient = useMemo(
+    () => clients.find((c) => c.id === selectedClientId) ?? null,
+    [clients, selectedClientId],
+  );
 
   const loadLibrary = useCallback(async () => {
-    setLoadingLibrary(true);
+    setLibraryLoading(true);
+    setLibraryError(null);
     try {
-      const [lib, cohort] = await Promise.all([
-        getProgramLibrary(session.token),
-        getCohort(session.token),
-      ]);
-      setLibrary(lib);
+      const data = await getProgramLibrary(session.token);
+      setLibrary(data);
+    } catch (err) {
+      setLibraryError(err instanceof CoachApiError ? err.message : "Couldn't load your programs.");
+    } finally {
+      setLibraryLoading(false);
+    }
+  }, [session.token]);
+
+  const loadReviews = useCallback(async () => {
+    setReviewsLoading(true);
+    try {
+      const data = await listPlanReviews(session.token);
+      setReviews(data.reviews ?? []);
+    } catch {
+      /* non-fatal */
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, [session.token]);
+
+  const loadRoster = useCallback(async () => {
+    try {
+      const cohort = await getCohort(session.token);
       setClients(cohort.clients ?? []);
     } catch {
-      // non-fatal — the generate tab still works without the library
-    } finally {
-      setLoadingLibrary(false);
+      /* generate still works without roster */
     }
   }, [session.token]);
 
   useEffect(() => {
     void loadLibrary();
-  }, [loadLibrary]);
+    void loadReviews();
+    void loadRoster();
+  }, [loadLibrary, loadReviews, loadRoster]);
+
+  const selectClient = async (client: CohortClient) => {
+    lastLoadedClientRef.current = client.id;
+    setProgramTarget("client");
+    setSelectedClientId(client.id);
+    setLoadingClient(true);
+    setError(null);
+    try {
+      const deep = await getClientDeepDive(session.token, client.id);
+      setBrief((b) =>
+        prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep),
+      );
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Couldn't load client profile.");
+    } finally {
+      setLoadingClient(false);
+    }
+  };
+
+  const selectCommunity = () => {
+    lastLoadedClientRef.current = null;
+    setProgramTarget("community");
+    setSelectedClientId(null);
+    setError(null);
+  };
+
+  const mutateDraft = (fn: (d: ProgramDraft) => void) => {
+    setDraft((prev) => {
+      const next: ProgramDraft = JSON.parse(JSON.stringify(prev));
+      fn(next);
+      return next;
+    });
+  };
 
   const generate = async () => {
-    if (!goal.trim()) return;
+    if (generating) return;
+    if (!brief.goal) {
+      setError("Pick a goal so the AI knows what to build.");
+      return;
+    }
+    if (communitySize > 0 && programTarget === "client" && !selectedClientId) {
+      setError("Pick a client to build this program for.");
+      return;
+    }
     setGenerating(true);
     setError(null);
-    setDraft(null);
-    setSavedNote(null);
+    setGenWarnings([]);
+    setReviewingJobId(null);
     try {
       const result = await generateProgram(session.token, {
-        goal: goal.trim(),
-        experience_level: experience,
-        days_per_week: days,
-        weeks,
-        split: split.trim() || undefined,
+        goal: brief.goal,
+        audience: brief.audience.trim() || undefined,
+        experience_level: brief.experience || undefined,
+        days_per_week: brief.daysPerWeek,
+        weeks: brief.weeks,
+        split: brief.split || undefined,
+        equipment: brief.equipment || undefined,
+        session_length: brief.sessionLength || undefined,
+        coaching_style: brief.coachingStyle.trim() || undefined,
+        extra_notes: brief.extraNotes.trim() || undefined,
+        instagram_handle: brief.instagram.trim().replace(/^@+/, "") || undefined,
+        tiktok_handle: brief.tiktok.trim().replace(/^@+/, "") || undefined,
+        program_name: brief.programName.trim() || undefined,
+        client_id: programTarget === "client" ? selectedClientId || undefined : undefined,
       });
-      setDraft(result);
+      setDraft(generatedToDraft(result));
+      setGenWarnings(result.warnings ?? []);
+      setActiveWeek(0);
+      setStep("build");
     } catch (err) {
-      setError(err instanceof CoachApiError ? err.message : "Couldn’t generate a program.");
+      setError(err instanceof CoachApiError ? err.message : "Couldn't generate the program. Try again.");
     } finally {
       setGenerating(false);
     }
   };
 
-  const persist = async (target: "template" | "client") => {
-    if (!draft) return;
-    if (target === "client" && !assignTo) {
-      setError("Pick a client to assign to.");
+  const openReview = async (jobId: string) => {
+    setError(null);
+    try {
+      const detail = await fetchPlanReview(session.token, jobId);
+      setReviewingJobId(jobId);
+      setShowScratch(false);
+      setProgramTarget("client");
+      setSelectedClientId(detail.client_id);
+      setDraft({
+        id: detail.program.id,
+        name: detail.program.name,
+        description: detail.program.description ?? "",
+        weeks: programToDraftWeeks(detail.program.weeks),
+      });
+      setGenWarnings([]);
+      setActiveWeek(0);
+      setStep("build");
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Couldn't open the plan.");
+    }
+  };
+
+  const approveReview = async () => {
+    if (!reviewingJobId || saving) return;
+    if (!draft.name.trim()) {
+      setError("Give the program a name.");
+      setStep("build");
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      await createProgram(session.token, {
-        name: draft.name || goal.trim() || "Program",
-        weeks: draft.weeks ?? [],
-        is_template: target === "template",
-        client_id: target === "client" ? assignTo?.id : undefined,
-        status: "active",
+      await savePlanReview(session.token, reviewingJobId, {
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        weeks: draftToWeeks(draft),
       });
-      setSavedNote(
-        target === "template"
-          ? "Saved to your library."
-          : `Assigned to ${assignTo?.preferred_name || assignTo?.name || "client"}.`,
-      );
-      setDraft(null);
-      setGoal("");
-      setAssignTo(null);
+      await approvePlanReview(session.token, reviewingJobId);
+      setStep("done");
       void loadLibrary();
+      void loadReviews();
     } catch (err) {
-      setError(err instanceof CoachApiError ? err.message : "Couldn’t save the program.");
+      setError(err instanceof CoachApiError ? err.message : "Couldn't approve the plan.");
     } finally {
       setSaving(false);
     }
   };
 
+  const publish = async () => {
+    if (saving) return;
+    if (!draft.name.trim()) {
+      setError("Give the program a name.");
+      setStep("build");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const weeks = draftToWeeks(draft);
+      if (selectedClientId) {
+        const res = await assignTemplateBulk(session.token, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+          client_ids: [selectedClientId],
+        });
+        setBulkResult(res);
+      } else if (communitySize > 0) {
+        const res = await assignTemplateBulk(session.token, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+        });
+        setBulkResult(res);
+      } else {
+        await createProgram(session.token, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+          is_template: true,
+        });
+        setBulkResult(null);
+      }
+      setStep("done");
+      void loadLibrary();
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Failed to publish.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetFlow = () => {
+    setShowScratch(false);
+    setReviewingJobId(null);
+    setBrief(emptyProgramBrief());
+    setDraft(emptyProgramDraft());
+    setGenWarnings([]);
+    setBulkResult(null);
+    setStep("start");
+    setError(null);
+    lastLoadedClientRef.current = null;
+    if (clients.length === 1) {
+      setProgramTarget("client");
+      void selectClient(clients[0]);
+    } else {
+      setProgramTarget("community");
+      setSelectedClientId(null);
+    }
+  };
+
+  const publishLabel =
+    programTarget === "client" && selectedClient && communitySize > 0
+      ? `Approve & send to ${clientDisplayName(selectedClient)}`
+      : communitySize > 0
+        ? `Approve & send to all ${communitySize}`
+        : "Approve & save";
+
+  const totals = useMemo(() => countDraftTotals(draft), [draft]);
+
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={[styles.header, { paddingTop: 8 }]}>
+      <View style={styles.header}>
         <Text style={styles.title}>Programs</Text>
-      </View>
-
-      <View style={styles.segment}>
-        {(["generate", "library"] as Mode[]).map((m) => (
-          <Pressable
-            key={m}
-            onPress={() => setMode(m)}
-            style={[styles.segmentItem, mode === m ? styles.segmentItemActive : null]}
-          >
-            <Text style={[styles.segmentText, mode === m ? styles.segmentTextActive : null]}>
-              {m === "generate" ? "Generate" : `Library (${library.length})`}
-            </Text>
-          </Pressable>
-        ))}
       </View>
 
       <ScrollView
@@ -164,165 +350,930 @@ export function CoachProgramsScreen({ session, themeMode = "dark" }: CoachProgra
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {mode === "generate" ? (
+        {step !== "done" && !(step === "start" && !showScratch) ? (
+          <FlowStepper step={step} theme={theme} />
+        ) : null}
+
+        {error ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+
+        {step === "start" && !showScratch ? (
           <>
-            <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Goal</Text>
-              <TextInput
-                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                onChangeText={setGoal}
-                placeholder="e.g. Hypertrophy for an intermediate lifter"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={goal}
-              />
-
-              <Text style={styles.fieldLabel}>Experience</Text>
-              <ChipRow options={EXPERIENCE} value={experience} onChange={setExperience} theme={theme} labelize />
-
-              <Text style={styles.fieldLabel}>Days / week</Text>
-              <ChipRow options={DAYS} value={days} onChange={setDays} theme={theme} suffix="d" />
-
-              <Text style={styles.fieldLabel}>Length</Text>
-              <ChipRow options={WEEKS} value={weeks} onChange={setWeeks} theme={theme} suffix="wk" />
-
-              <Text style={styles.fieldLabel}>Split (optional)</Text>
-              <TextInput
-                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                onChangeText={setSplit}
-                placeholder="e.g. Push / Pull / Legs"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={split}
-              />
-
-              <Pressable
-                disabled={generating || !goal.trim()}
-                onPress={generate}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  generating || !goal.trim() ? styles.btnDisabled : null,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                {generating ? (
-                  <ActivityIndicator color={theme.colors.background} size="small" />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Generate program</Text>
-                )}
-              </Pressable>
-            </View>
-
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
-            {savedNote ? <Text style={styles.savedText}>{savedNote}</Text> : null}
-
-            {draft ? (
-              <View style={styles.card}>
-                <Text style={styles.draftTitle}>{draft.name || "Generated program"}</Text>
-                <Text style={styles.draftSub}>
-                  {(draft.weeks?.length ?? 0)} weeks · {days} days/week
-                </Text>
-
-                <Text style={[styles.fieldLabel, { marginTop: 6 }]}>Assign to client (optional)</Text>
-                <View style={styles.clientWrap}>
-                  {clients.length === 0 ? (
-                    <Text style={styles.draftSub}>No clients on your roster yet.</Text>
-                  ) : (
-                    clients.map((c) => {
-                      const active = assignTo?.id === c.id;
-                      return (
-                        <Pressable
-                          key={c.id}
-                          onPress={() => setAssignTo(active ? null : c)}
-                          style={[styles.clientChip, active ? styles.clientChipActive : null]}
-                        >
-                          <Text style={[styles.clientChipText, active ? styles.clientChipTextActive : null]}>
-                            {c.preferred_name || c.name || "Client"}
-                          </Text>
-                        </Pressable>
-                      );
-                    })
-                  )}
-                </View>
-
-                <View style={styles.actionRow}>
-                  <Pressable
-                    disabled={saving}
-                    onPress={() => void persist("template")}
-                    style={({ pressed }) => [styles.secondaryBtn, pressed ? styles.pressed : null]}
-                  >
-                    <Text style={styles.secondaryBtnText}>Save template</Text>
-                  </Pressable>
-                  <Pressable
-                    disabled={saving || !assignTo}
-                    onPress={() => void persist("client")}
-                    style={({ pressed }) => [
-                      styles.primaryBtnSmall,
-                      !assignTo ? styles.btnDisabled : null,
-                      pressed ? styles.pressed : null,
-                    ]}
-                  >
-                    {saving ? (
-                      <ActivityIndicator color={theme.colors.background} size="small" />
-                    ) : (
-                      <Text style={styles.primaryBtnText}>Assign</Text>
-                    )}
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
+            <PlanReviewSection
+              loading={reviewsLoading}
+              onRegenerate={(jobId) => {
+                void regeneratePlanReview(session.token, jobId).then(() => loadReviews());
+              }}
+              onReview={(jobId) => void openReview(jobId)}
+              reviews={reviews}
+              theme={theme}
+            />
+            <ProgramLibrarySection
+              error={libraryError}
+              library={library}
+              loading={libraryLoading}
+              onRetry={() => void loadLibrary()}
+              theme={theme}
+            />
+            <Pressable
+              onPress={() => {
+                resetFlow();
+                setShowScratch(true);
+              }}
+              style={({ pressed }) => [styles.scratchBtn, pressed ? styles.pressed : null]}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
+              <Text style={styles.scratchBtnText}>Build from scratch</Text>
+            </Pressable>
           </>
-        ) : loadingLibrary ? (
-          <View style={styles.centered}>
-            <ActivityIndicator color={theme.colors.primary} />
-          </View>
-        ) : library.length === 0 ? (
-          <View style={styles.centered}>
-            <Text style={styles.draftSub}>No saved templates yet.</Text>
-          </View>
-        ) : (
-          library.map((p) => (
-            <View key={p.id} style={styles.libRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.libName}>{p.name || "Untitled program"}</Text>
-                <Text style={styles.draftSub}>{p.weeks?.length ?? 0} weeks</Text>
-              </View>
-            </View>
-          ))
-        )}
+        ) : null}
+
+        {step === "start" && showScratch ? (
+          <LaunchBriefWizard
+            brief={brief}
+            clients={clients}
+            communitySize={communitySize}
+            generating={generating}
+            loadingClient={loadingClient}
+            onGenerate={() => void generate()}
+            onSelectClient={(c) => void selectClient(c)}
+            onSelectCommunity={selectCommunity}
+            onFocusClientTarget={() => setProgramTarget("client")}
+            programTarget={programTarget}
+            selectedClientId={selectedClientId}
+            setBrief={setBrief}
+            theme={theme}
+          />
+        ) : null}
+
+        {step === "build" ? (
+          <BuildStep
+            activeWeek={activeWeek}
+            draft={draft}
+            mutate={mutateDraft}
+            onBack={() => {
+              if (reviewingJobId) {
+                setReviewingJobId(null);
+                setShowScratch(false);
+              }
+              setStep("start");
+            }}
+            onReview={() => {
+              if (!draft.name.trim()) {
+                setError("Give the program a name.");
+                return;
+              }
+              setError(null);
+              setStep("review");
+            }}
+            setActiveWeek={setActiveWeek}
+            theme={theme}
+            warnings={genWarnings}
+          />
+        ) : null}
+
+        {step === "review" ? (
+          <ReviewStep
+            draft={draft}
+            onBack={() => setStep("build")}
+            onPublish={() => void (reviewingJobId ? approveReview() : publish())}
+            publishLabel={reviewingJobId ? publishLabel.replace("all", "client") : publishLabel}
+            saving={saving}
+            theme={theme}
+            totals={totals}
+          />
+        ) : null}
+
+        {step === "done" ? (
+          <DoneStep
+            bulkResult={bulkResult}
+            clientName={selectedClient ? clientDisplayName(selectedClient) : null}
+            communitySize={communitySize}
+            name={draft.name}
+            onAnother={resetFlow}
+            onEdit={() => setStep("build")}
+            theme={theme}
+          />
+        ) : null}
+
+        {step !== "done" && !(step === "start" && !showScratch) ? (
+          <ProgramLibrarySection
+            error={libraryError}
+            library={library}
+            loading={libraryLoading}
+            onRetry={() => void loadLibrary()}
+            theme={theme}
+          />
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-function ChipRow<T extends string | number>({
+function FlowStepper({ step, theme }: { step: ProgramsStep; theme: Theme }) {
+  const styles = createStyles(theme);
+  const steps = [
+    { key: "start" as const, label: "Brief" },
+    { key: "build" as const, label: "Edit" },
+    { key: "review" as const, label: "Send" },
+  ];
+  const order: ProgramsStep[] = ["start", "build", "review", "done"];
+  const idx = order.indexOf(step);
+
+  return (
+    <View style={styles.stepper}>
+      {steps.map((s, i) => {
+        const sIdx = order.indexOf(s.key);
+        const done = idx > sIdx;
+        const active = step === s.key;
+        return (
+          <View key={s.key} style={styles.stepperItem}>
+            <View style={[styles.stepDot, active ? styles.stepDotActive : done ? styles.stepDotDone : null]}>
+              {done ? (
+                <Ionicons color={theme.colors.primary} name="checkmark" size={13} />
+              ) : (
+                <Text style={[styles.stepDotText, active ? styles.stepDotTextActive : null]}>{i + 1}</Text>
+              )}
+            </View>
+            <Text style={[styles.stepLabel, active ? styles.stepLabelActive : done ? styles.stepLabelDone : null]}>
+              {s.label}
+            </Text>
+            {i < steps.length - 1 ? <Text style={styles.stepSep}>·</Text> : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function PlanReviewSection({
+  reviews,
+  loading,
+  onReview,
+  onRegenerate,
+  theme,
+}: {
+  reviews: PlanReviewCard[];
+  loading: boolean;
+  onReview: (jobId: string) => void;
+  onRegenerate: (jobId: string) => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.sectionBlock}>
+      <Text style={styles.sectionTitle}>Needs review</Text>
+      <Text style={styles.sectionSub}>
+        AI-generated plans for your clients. Review and edit each one before sending.
+      </Text>
+      {loading && reviews.length === 0 ? (
+        <View style={styles.card}>
+          <ActivityIndicator color={theme.colors.primary} />
+          <Text style={styles.mutedText}>Loading review queue…</Text>
+        </View>
+      ) : reviews.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.mutedText}>No plans waiting for review right now.</Text>
+        </View>
+      ) : (
+        reviews.map((review) => (
+          <View key={review.job_id} style={styles.card}>
+            <Text style={styles.cardTitle}>{review.client_name}</Text>
+            <Text style={styles.mutedText}>
+              {review.program_name} · {review.weeks} weeks · {review.workouts} workouts
+            </Text>
+            <View style={styles.rowActions}>
+              <Pressable onPress={() => onRegenerate(review.job_id)} style={styles.ghostBtn}>
+                <Text style={styles.ghostBtnText}>Regenerate</Text>
+              </Pressable>
+              <Pressable onPress={() => onReview(review.job_id)} style={styles.primaryBtn}>
+                <Text style={styles.primaryBtnText}>Review & edit</Text>
+              </Pressable>
+            </View>
+          </View>
+        ))
+      )}
+    </View>
+  );
+}
+
+function ProgramLibrarySection({
+  library,
+  loading,
+  error,
+  onRetry,
+  theme,
+}: {
+  library: CoachProgramLibrary | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const community = library?.community ?? [];
+  const clientSections = library?.clients ?? [];
+  const hasPrograms = community.length > 0 || clientSections.some((s) => s.programs.length > 0);
+
+  return (
+    <View style={[styles.sectionBlock, styles.libraryBlock]}>
+      <Text style={styles.sectionTitle}>Your programs</Text>
+      <Text style={styles.sectionSub}>
+        Programs you have created for your community and individual clients.
+      </Text>
+      {loading && !library ? (
+        <View style={styles.card}>
+          <ActivityIndicator color={theme.colors.primary} />
+          <Text style={styles.mutedText}>Loading your programs…</Text>
+        </View>
+      ) : error ? (
+        <View style={styles.card}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable onPress={onRetry} style={styles.ghostBtn}>
+            <Text style={styles.ghostBtnText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : !hasPrograms ? (
+        <View style={styles.card}>
+          <Text style={styles.mutedText}>No programs yet. Build your first one above and it will show up here.</Text>
+        </View>
+      ) : (
+        <>
+          <LibraryColumn
+            emptyLabel="No community programs yet."
+            programs={community}
+            theme={theme}
+            title="By community"
+            variant="community"
+          />
+          {clientSections.map((section) =>
+            section.programs.length > 0 ? (
+              <View key={section.client_id} style={styles.card}>
+                <Text style={styles.cardTitle}>{section.client_name}</Text>
+                {section.programs.map((p) => (
+                  <ProgramRow key={p.id} program={p} theme={theme} variant="client" />
+                ))}
+              </View>
+            ) : null,
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function LibraryColumn({
+  title,
+  programs,
+  emptyLabel,
+  variant,
+  theme,
+}: {
+  title: string;
+  programs: CoachProgram[];
+  emptyLabel: string;
+  variant: "community" | "client";
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.card}>
+      <View style={styles.libraryHeader}>
+        <View style={[styles.libraryIcon, variant === "community" ? styles.libraryIconCommunity : null]}>
+          <Ionicons
+            color={variant === "community" ? theme.colors.primary : theme.colors.textSecondary}
+            name={variant === "community" ? "people" : "person"}
+            size={17}
+          />
+        </View>
+        <View>
+          <Text style={styles.cardTitle}>{title}</Text>
+          <Text style={styles.mutedText}>
+            {programs.length} program{programs.length === 1 ? "" : "s"}
+          </Text>
+        </View>
+      </View>
+      {programs.length === 0 ? (
+        <Text style={styles.mutedText}>{emptyLabel}</Text>
+      ) : (
+        programs.map((p) => <ProgramRow key={p.id} program={p} theme={theme} variant={variant} />)
+      )}
+    </View>
+  );
+}
+
+function ProgramRow({
+  program,
+  variant,
+  theme,
+}: {
+  program: CoachProgram;
+  variant: "community" | "client";
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const weekCount = program.weeks?.length ?? 0;
+  const createdLabel = formatProgramCreatedAt(program.created_at);
+  const status = (program.status || "draft").toLowerCase();
+  const meta = [
+    `${weekCount} week${weekCount === 1 ? "" : "s"}`,
+    createdLabel,
+    variant === "community" && program.is_broadcast && program.client_count
+      ? `Sent to ${program.client_count} member${program.client_count === 1 ? "" : "s"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <View style={styles.programRow}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.programName}>{program.name}</Text>
+        <Text style={styles.mutedText}>{meta}</Text>
+      </View>
+      <View style={[styles.statusBadge, status === "active" ? styles.statusBadgeActive : null]}>
+        <Text style={[styles.statusBadgeText, status === "active" ? styles.statusBadgeTextActive : null]}>
+          {status}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function LaunchBriefWizard(props: {
+  brief: ProgramBrief;
+  setBrief: (updater: (b: ProgramBrief) => ProgramBrief) => void;
+  generating: boolean;
+  communitySize: number;
+  clients: CohortClient[];
+  selectedClientId: string | null;
+  programTarget: ProgramTarget;
+  loadingClient: boolean;
+  onSelectClient: (client: CohortClient) => void;
+  onSelectCommunity: () => void;
+  onFocusClientTarget: () => void;
+  onGenerate: () => void;
+  theme: Theme;
+}) {
+  const {
+    brief,
+    setBrief,
+    generating,
+    communitySize,
+    clients,
+    selectedClientId,
+    programTarget,
+    loadingClient,
+    onSelectClient,
+    onSelectCommunity,
+    onFocusClientTarget,
+    onGenerate,
+    theme,
+  } = props;
+  const styles = createStyles(theme);
+  const [sub, setSub] = useState(0);
+  const [clientModalOpen, setClientModalOpen] = useState(false);
+  const set = <K extends keyof ProgramBrief>(key: K, value: ProgramBrief[K]) =>
+    setBrief((b) => ({ ...b, [key]: value }));
+
+  const last = BRIEF_SCREENS.length - 1;
+  const canNext =
+    sub !== 0 ||
+    (Boolean(brief.goal) &&
+      (clients.length === 0 || programTarget === "community" || Boolean(selectedClientId)));
+  const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
+  const isCommunityProgram = programTarget === "community";
+  const isClientProgram = programTarget === "client";
+
+  return (
+    <View style={styles.wizard}>
+      <Text style={styles.heroTitle}>Build your coaching program</Text>
+      <Text style={styles.heroSub}>
+        Answer a few questions and FitFo drafts a full multi-week program in your style.
+        {selectedClient && !isCommunityProgram
+          ? ` personalized for ${clientDisplayName(selectedClient)}.`
+          : communitySize > 0 && isCommunityProgram
+            ? ` shared with your whole community (${communitySize} member${communitySize === 1 ? "" : "s"}).`
+            : communitySize > 0
+              ? " pick a client or your whole community below."
+              : " ready to launch your paid community, even before you have a single client."}
+      </Text>
+
+      <View style={styles.progressRow}>
+        {BRIEF_SCREENS.map((label, i) => (
+          <View key={label} style={styles.progressItem}>
+            <View style={[styles.progressBar, i <= sub ? styles.progressBarActive : null]} />
+            <Text style={[styles.progressLabel, i === sub ? styles.progressLabelActive : null]}>{label}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.card}>
+        {sub === 0 ? (
+          <>
+            {clients.length > 0 ? (
+              <Question subtitle="Personalize for one client, or build one shared program for your whole community." theme={theme} title="Who is this for?">
+                <View style={styles.targetGrid}>
+                  <TargetCard
+                    active={isCommunityProgram}
+                    icon="people"
+                    onPress={onSelectCommunity}
+                    subtitle={`One program for all ${communitySize} member${communitySize === 1 ? "" : "s"}`}
+                    theme={theme}
+                    title="Whole community"
+                  />
+                  <TargetCard
+                    active={isClientProgram}
+                    icon="person"
+                    loading={loadingClient}
+                    onPress={() => {
+                      onFocusClientTarget();
+                      setClientModalOpen(true);
+                    }}
+                    subtitle={
+                      selectedClient && isClientProgram
+                        ? clientDisplayName(selectedClient)
+                        : "Pick from your roster"
+                    }
+                    theme={theme}
+                    title="Specific client"
+                  />
+                </View>
+              </Question>
+            ) : null}
+            <Question
+              subtitle={
+                selectedClient && !isCommunityProgram
+                  ? "Confirm or adjust the goal for this client."
+                  : isCommunityProgram
+                    ? "The outcome this community program delivers."
+                    : "The outcome this program delivers."
+              }
+              theme={theme}
+              title="What's the goal?"
+            >
+              <ChoiceGrid onChange={(v) => set("goal", v)} options={PROGRAM_GOALS} theme={theme} value={brief.goal} />
+            </Question>
+            {selectedClient && !isCommunityProgram && brief.audience ? (
+              <Question subtitle="Pulled from their intake. Edit if you want the AI to see something different." theme={theme} title="Client context">
+                <TextInput
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  multiline
+                  onChangeText={(v) => set("audience", v)}
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.input, styles.inputMultiline]}
+                  value={brief.audience}
+                />
+              </Question>
+            ) : isCommunityProgram || clients.length === 0 ? (
+              <Question
+                subtitle={
+                  isCommunityProgram
+                    ? "Optional. Describe your community so the shared program fits them."
+                    : "Optional. Describe your ideal client so the program fits them."
+                }
+                theme={theme}
+                title={isCommunityProgram ? "Community context" : "Who is this for?"}
+              >
+                <TextInput
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  multiline
+                  onChangeText={(v) => set("audience", v)}
+                  placeholder={
+                    isCommunityProgram
+                      ? "e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
+                      : "e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
+                  }
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.input, styles.inputMultiline]}
+                  value={brief.audience}
+                />
+              </Question>
+            ) : null}
+          </>
+        ) : null}
+
+        {sub === 1 ? (
+          <>
+            <Question subtitle="Who you're programming for." theme={theme} title="Experience level">
+              <ChipRow onChange={(v) => set("experience", v)} options={PROGRAM_EXPERIENCE} theme={theme} value={brief.experience} />
+            </Question>
+            <Question subtitle="Days per week and how long the program runs." theme={theme} title="How often do they train?">
+              <View style={styles.stepperPair}>
+                <NumberStepper label="Days / week" max={7} min={1} onChange={(n) => set("daysPerWeek", n)} theme={theme} value={brief.daysPerWeek} />
+                <NumberStepper label="Weeks" max={16} min={1} onChange={(n) => set("weeks", n)} theme={theme} value={brief.weeks} />
+              </View>
+            </Question>
+            <Question subtitle="How you like to organize the training week." theme={theme} title="Preferred split">
+              <ChipRow onChange={(v) => set("split", v)} options={PROGRAM_SPLITS} theme={theme} value={brief.split} />
+            </Question>
+          </>
+        ) : null}
+
+        {sub === 2 ? (
+          <>
+            <Question subtitle="The program only uses what your clients can access." theme={theme} title="What equipment do they have?">
+              <ChipRow onChange={(v) => set("equipment", v)} options={PROGRAM_EQUIPMENT} theme={theme} value={brief.equipment} />
+            </Question>
+            <Question subtitle="Roughly how long each workout should take." theme={theme} title="Session length">
+              <ChipRow onChange={(v) => set("sessionLength", v)} options={PROGRAM_SESSION_LENGTHS} theme={theme} value={brief.sessionLength} />
+            </Question>
+          </>
+        ) : null}
+
+        {sub === 3 ? (
+          <>
+            <Question subtitle="How you coach. FitFo writes the program notes in your voice." theme={theme} title="Your coaching style">
+              <TextInput
+                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                multiline
+                onChangeText={(v) => set("coachingStyle", v)}
+                placeholder="e.g. High intensity, progressive overload, big focus on form and mind-muscle connection."
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.input, styles.inputMultiline]}
+                value={brief.coachingStyle}
+              />
+            </Question>
+            <Question subtitle="Optional. Paste TikTok/IG captions or describe your signature method." theme={theme} title="Your method or content">
+              <TextInput
+                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                multiline
+                onChangeText={(v) => set("extraNotes", v)}
+                placeholder="Paste captions, notes, or describe the principles you always coach by…"
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.input, styles.inputTall]}
+                value={brief.extraNotes}
+              />
+            </Question>
+            <Question subtitle="Optional. Add your handles and we'll pull your content to learn your style." theme={theme} title="Your TikTok & Instagram">
+              <View style={styles.handleRow}>
+                <Text style={styles.handlePrefix}>@</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  onChangeText={(v) => set("instagram", v.replace(/^@+/, ""))}
+                  placeholder="instagram handle"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.handleInput}
+                  value={brief.instagram}
+                />
+              </View>
+              <View style={styles.handleRow}>
+                <Text style={styles.handlePrefix}>@</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  onChangeText={(v) => set("tiktok", v.replace(/^@+/, ""))}
+                  placeholder="tiktok handle"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.handleInput}
+                  value={brief.tiktok}
+                />
+              </View>
+            </Question>
+            <Question subtitle="Optional. Leave blank and AI will name it for you." theme={theme} title="Program name">
+              <TextInput
+                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                onChangeText={(v) => set("programName", v)}
+                placeholder="e.g. The 6-Week Recomp"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                value={brief.programName}
+              />
+            </Question>
+          </>
+        ) : null}
+      </View>
+
+      <View style={styles.wizardNav}>
+        <Pressable disabled={sub === 0 || generating} onPress={() => setSub((s) => Math.max(0, s - 1))} style={styles.ghostBtn}>
+          <Text style={styles.ghostBtnText}>Back</Text>
+        </Pressable>
+        {sub < last ? (
+          <Pressable disabled={!canNext} onPress={() => canNext && setSub((s) => Math.min(last, s + 1))} style={[styles.primaryBtn, !canNext ? styles.btnDisabled : null]}>
+            <Text style={styles.primaryBtnText}>Continue</Text>
+          </Pressable>
+        ) : (
+          <Pressable disabled={generating} onPress={onGenerate} style={[styles.primaryBtn, generating ? styles.btnDisabled : null]}>
+            {generating ? (
+              <ActivityIndicator color={theme.colors.background} size="small" />
+            ) : (
+              <Text style={styles.primaryBtnText}>Generate program</Text>
+            )}
+          </Pressable>
+        )}
+      </View>
+
+      <ClientPickerModal
+        clients={clients}
+        onClose={() => setClientModalOpen(false)}
+        onSelect={(c) => {
+          onSelectClient(c);
+          setClientModalOpen(false);
+        }}
+        selectedClientId={selectedClientId}
+        theme={theme}
+        visible={clientModalOpen}
+      />
+    </View>
+  );
+}
+
+function BuildStep({
+  draft,
+  activeWeek,
+  setActiveWeek,
+  mutate,
+  warnings,
+  onBack,
+  onReview,
+  theme,
+}: {
+  draft: ProgramDraft;
+  activeWeek: number;
+  setActiveWeek: (n: number) => void;
+  mutate: (fn: (d: ProgramDraft) => void) => void;
+  warnings: string[];
+  onBack: () => void;
+  onReview: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
+  const week = draft.weeks[wi];
+
+  return (
+    <View style={styles.sectionBlock}>
+      <View style={styles.infoBanner}>
+        <Text style={styles.infoBannerText}>
+          FitFo drafted this from your brief. Review and edit anything, then approve it.
+        </Text>
+      </View>
+      {warnings.length ? (
+        <View style={styles.warnBanner}>
+          {warnings.map((w, i) => (
+            <Text key={i} style={styles.warnText}>
+              • {w}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      <TextInput
+        keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+        onChangeText={(v) => mutate((d) => void (d.name = v))}
+        placeholder="Untitled program"
+        placeholderTextColor={theme.colors.textMuted}
+        style={styles.draftTitleInput}
+        value={draft.name}
+      />
+      <TextInput
+        keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+        multiline
+        onChangeText={(v) => mutate((d) => void (d.description = v))}
+        placeholder="Program description & coaching notes…"
+        placeholderTextColor={theme.colors.textMuted}
+        style={[styles.input, styles.inputMultiline]}
+        value={draft.description}
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
+        {draft.weeks.map((w, i) => (
+          <Pressable
+            key={i}
+            onPress={() => setActiveWeek(i)}
+            style={[styles.weekTab, i === wi ? styles.weekTabActive : null]}
+          >
+            <Text style={[styles.weekTabText, i === wi ? styles.weekTabTextActive : null]}>
+              {stripEmDash(w.label) || `Week ${i + 1}`}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {week ? (
+        week.workouts.map((day, di) => (
+          <View key={di} style={styles.card}>
+            <TextInput
+              keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+              onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].name = v))}
+              placeholder="Day name"
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.dayTitleInput}
+              value={day.name}
+            />
+            {day.exercises.map((ex, ei) => (
+              <View key={ei} style={styles.exerciseRow}>
+                <TextInput
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].name = v))}
+                  placeholder="Exercise"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.input, { flex: 1 }]}
+                  value={ex.name}
+                />
+                <TextInput
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].sets = v))}
+                  placeholder="Sets"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.miniInput}
+                  value={ex.sets}
+                />
+                <TextInput
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].reps = v))}
+                  placeholder="Reps"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.miniInput}
+                  value={ex.reps}
+                />
+              </View>
+            ))}
+            <Pressable
+              onPress={() =>
+                mutate((d) => {
+                  d.weeks[wi].workouts[di].exercises.push(emptyDraftExercise());
+                })
+              }
+              style={styles.addLink}
+            >
+              <Text style={styles.addLinkText}>+ Add exercise</Text>
+            </Pressable>
+          </View>
+        ))
+      ) : null}
+      <View style={styles.wizardNav}>
+        <Pressable onPress={onBack} style={styles.ghostBtn}>
+          <Text style={styles.ghostBtnText}>Back</Text>
+        </Pressable>
+        <Pressable onPress={onReview} style={styles.primaryBtn}>
+          <Text style={styles.primaryBtnText}>Review & send</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function ReviewStep({
+  draft,
+  totals,
+  saving,
+  publishLabel,
+  onBack,
+  onPublish,
+  theme,
+}: {
+  draft: ProgramDraft;
+  totals: { weeks: number; workouts: number; exercises: number };
+  saving: boolean;
+  publishLabel: string;
+  onBack: () => void;
+  onPublish: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.sectionBlock}>
+      <Text style={styles.heroTitle}>{draft.name || "Untitled program"}</Text>
+      <Text style={styles.heroSub}>
+        {totals.weeks} weeks · {totals.workouts} workouts · {totals.exercises} exercises
+      </Text>
+      {draft.description ? <Text style={styles.reviewDescription}>{draft.description}</Text> : null}
+      {draft.weeks.map((week, wi) => (
+        <View key={wi} style={styles.card}>
+          <Text style={styles.cardTitle}>{stripEmDash(week.label) || `Week ${wi + 1}`}</Text>
+          {week.workouts.map((day, di) => (
+            <View key={di} style={styles.reviewDay}>
+              <Text style={styles.reviewDayTitle}>{day.name}</Text>
+              {day.exercises.filter((e) => e.name.trim()).map((e, ei) => (
+                <View key={ei} style={styles.reviewExercise}>
+                  <Text style={styles.programName}>{e.name}</Text>
+                  <Text style={styles.mutedText}>
+                    {(e.sets || "?") + " × " + (e.reps || "?")}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      ))}
+      <View style={styles.wizardNav}>
+        <Pressable onPress={onBack} style={styles.ghostBtn}>
+          <Text style={styles.ghostBtnText}>Back</Text>
+        </Pressable>
+        <Pressable disabled={saving} onPress={onPublish} style={[styles.primaryBtn, saving ? styles.btnDisabled : null]}>
+          {saving ? (
+            <ActivityIndicator color={theme.colors.background} size="small" />
+          ) : (
+            <Text style={styles.primaryBtnText}>{publishLabel}</Text>
+          )}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function DoneStep({
+  communitySize,
+  clientName,
+  name,
+  bulkResult,
+  onAnother,
+  onEdit,
+  theme,
+}: {
+  communitySize: number;
+  clientName: string | null;
+  name: string;
+  bulkResult: BulkAssignResult | null;
+  onAnother: () => void;
+  onEdit: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const broadcasted = communitySize > 0;
+  const sentCount = bulkResult?.assigned_count ?? 0;
+  const failedCount = bulkResult?.failed_count ?? 0;
+  return (
+    <View style={styles.doneWrap}>
+      <View style={styles.doneIcon}>
+        <Ionicons color={theme.colors.primary} name="checkmark" size={36} />
+      </View>
+      <Text style={styles.heroTitle}>
+        {broadcasted
+          ? clientName
+            ? `"${name}" sent to ${clientName}.`
+            : `"${name}" sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
+          : `"${name}" is ready to launch.`}
+      </Text>
+      <Text style={[styles.heroSub, styles.doneSub]}>
+        {broadcasted
+          ? `It's live in their apps now and replaced each one's previous active program.${
+              failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
+            }`
+          : "Saved to your program library. Next up: create your presale page and invite your founding members."}
+      </Text>
+      <View style={styles.rowActions}>
+        <Pressable onPress={onAnother} style={styles.primaryBtn}>
+          <Text style={styles.primaryBtnText}>Build another</Text>
+        </Pressable>
+        <Pressable onPress={onEdit} style={styles.ghostBtn}>
+          <Text style={styles.ghostBtnText}>Keep editing</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function Question({
+  title,
+  subtitle,
+  children,
+  theme,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.question}>
+      <Text style={styles.questionTitle}>{title}</Text>
+      {subtitle ? <Text style={styles.questionSub}>{subtitle}</Text> : null}
+      <View style={styles.questionBody}>{children}</View>
+    </View>
+  );
+}
+
+function ChoiceGrid({
   options,
   value,
   onChange,
   theme,
-  suffix,
-  labelize,
 }: {
-  options: readonly T[];
-  value: T;
-  onChange: (v: T) => void;
+  options: ProgramChoice[];
+  value: string;
+  onChange: (v: string) => void;
   theme: Theme;
-  suffix?: string;
-  labelize?: boolean;
 }) {
   const styles = createStyles(theme);
   return (
-    <View style={styles.chipRow}>
+    <View style={styles.choiceGrid}>
       {options.map((opt) => {
-        const active = value === opt;
-        const label = labelize && typeof opt === "string" ? opt[0].toUpperCase() + opt.slice(1) : `${opt}${suffix ?? ""}`;
+        const selected = opt.value === value;
         return (
           <Pressable
-            key={String(opt)}
-            onPress={() => onChange(opt)}
-            style={[styles.chip, active ? styles.chipActive : null]}
+            key={opt.value || "default"}
+            onPress={() => onChange(opt.value)}
+            style={[styles.choiceCard, selected ? styles.choiceCardActive : null]}
           >
-            <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.choiceLabel}>{opt.label}</Text>
+              {opt.hint ? <Text style={styles.choiceHint}>{opt.hint}</Text> : null}
+            </View>
+            {selected ? <Ionicons color={theme.colors.primary} name="checkmark" size={18} /> : null}
           </Pressable>
         );
       })}
@@ -330,38 +1281,274 @@ function ChipRow<T extends string | number>({
   );
 }
 
+function ChipRow({
+  options,
+  value,
+  onChange,
+  theme,
+}: {
+  options: ProgramChoice[];
+  value: string;
+  onChange: (v: string) => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.chipRow}>
+      {options.map((opt) => {
+        const selected = opt.value === value;
+        return (
+          <Pressable
+            key={opt.value || "default"}
+            onPress={() => onChange(opt.value)}
+            style={[styles.chip, selected ? styles.chipActive : null]}
+          >
+            <Text style={[styles.chipText, selected ? styles.chipTextActive : null]}>{opt.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function NumberStepper({
+  label,
+  min,
+  max,
+  value,
+  onChange,
+  theme,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (n: number) => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.numberStepper}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.numberRow}>
+        <Pressable disabled={value <= min} onPress={() => onChange(Math.max(min, value - 1))} style={styles.numberBtn}>
+          <Text style={styles.numberBtnText}>−</Text>
+        </Pressable>
+        <Text style={styles.numberValue}>{value}</Text>
+        <Pressable disabled={value >= max} onPress={() => onChange(Math.min(max, value + 1))} style={styles.numberBtn}>
+          <Text style={styles.numberBtnText}>+</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function TargetCard({
+  title,
+  subtitle,
+  icon,
+  active,
+  loading,
+  onPress,
+  theme,
+}: {
+  title: string;
+  subtitle: string;
+  icon: "people" | "person";
+  active: boolean;
+  loading?: boolean;
+  onPress: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <Pressable onPress={onPress} style={[styles.targetCard, active ? styles.targetCardActive : null]}>
+      <View style={[styles.targetIcon, active ? styles.targetIconActive : null]}>
+        <Ionicons color={active ? theme.colors.background : theme.colors.textSecondary} name={icon} size={18} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.targetTitle}>{title}</Text>
+        <Text numberOfLines={2} style={styles.targetSub}>
+          {subtitle}
+        </Text>
+      </View>
+      {loading ? (
+        <ActivityIndicator color={theme.colors.primary} size="small" />
+      ) : active ? (
+        <Ionicons color={theme.colors.primary} name="checkmark" size={18} />
+      ) : null}
+    </Pressable>
+  );
+}
+
+function ClientPickerModal({
+  visible,
+  clients,
+  selectedClientId,
+  onSelect,
+  onClose,
+  theme,
+}: {
+  visible: boolean;
+  clients: CohortClient[];
+  selectedClientId: string | null;
+  onSelect: (client: CohortClient) => void;
+  onClose: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalSheet}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.cardTitle}>Pick a client</Text>
+            <Pressable onPress={onClose} hitSlop={8}>
+              <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+            </Pressable>
+          </View>
+          <ScrollView style={{ maxHeight: 360 }}>
+            {clients.map((c) => {
+              const active = c.id === selectedClientId;
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => onSelect(c)}
+                  style={[styles.clientPickRow, active ? styles.clientPickRowActive : null]}
+                >
+                  <Text style={styles.programName}>{clientDisplayName(c)}</Text>
+                  {active ? <Ionicons color={theme.colors.primary} name="checkmark" size={18} /> : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function createStyles(theme: Theme) {
   const { colors } = theme;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { gap: 4, paddingHorizontal: 22, paddingTop: 12 },
+    header: { paddingBottom: 20, paddingHorizontal: 22, paddingTop: 12 },
     title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 30, letterSpacing: -0.6 },
-    segment: {
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 6,
-      flexDirection: "row",
-      gap: 4,
-      marginHorizontal: 16,
-      marginTop: 16,
-      padding: 4,
-    },
-    segmentItem: { alignItems: "center", borderRadius: 4, flex: 1, paddingVertical: 8 },
-    segmentItemActive: { backgroundColor: colors.surface },
-    segmentText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 14 },
-    segmentTextActive: { color: colors.textPrimary },
-    scroll: { gap: 12, paddingHorizontal: 16, paddingTop: 16 },
+    scroll: { gap: 16, paddingHorizontal: 16, paddingTop: 4 },
+    sectionBlock: { gap: 10 },
+    libraryBlock: { borderTopColor: colors.borderSoft, borderTopWidth: 1, marginTop: 8, paddingTop: 20 },
+    sectionTitle: { color: colors.textPrimary, fontFamily: F.display, fontSize: 22, letterSpacing: -0.3 },
+    sectionSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
+    heroTitle: { color: colors.textPrimary, fontFamily: F.display, fontSize: 26, letterSpacing: -0.4 },
+    heroSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
     card: {
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 16,
       borderWidth: 1,
-      gap: 8,
+      gap: 10,
       padding: 16,
     },
-    fieldLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.3, marginTop: 4 },
+    cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
+    mutedText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    errorBanner: {
+      backgroundColor: colors.errorSoft,
+      borderColor: colors.error,
+      borderRadius: 12,
+      borderWidth: 1,
+      padding: 12,
+    },
+    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
+    scratchBtn: {
+      alignItems: "center",
+      borderColor: colors.borderSoft,
+      borderRadius: 13,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      marginTop: 8,
+      paddingVertical: 14,
+    },
+    scratchBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    stepper: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 4 },
+    stepperItem: { alignItems: "center", flexDirection: "row", gap: 6 },
+    stepDot: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 13,
+      borderWidth: 1,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    stepDotActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+    stepDotDone: { backgroundColor: "rgba(255,111,34,0.15)", borderColor: "rgba(255,111,34,0.3)" },
+    stepDotText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 13 },
+    stepDotTextActive: { color: colors.background },
+    stepLabel: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14 },
+    stepLabelActive: { color: colors.textPrimary, fontFamily: F.bold },
+    stepLabelDone: { color: colors.textSecondary },
+    stepSep: { color: colors.textMuted, fontSize: 16, marginHorizontal: 2 },
+    wizard: { gap: 14 },
+    progressRow: { flexDirection: "row", gap: 8 },
+    progressItem: { flex: 1, gap: 6 },
+    progressBar: { backgroundColor: colors.borderSoft, borderRadius: 999, height: 4 },
+    progressBarActive: { backgroundColor: colors.primary },
+    progressLabel: { color: colors.textMuted, fontFamily: F.bold, fontSize: 10, letterSpacing: 0.6, textTransform: "uppercase" },
+    progressLabelActive: { color: colors.textSecondary },
+    wizardNav: { alignItems: "center", flexDirection: "row", gap: 10, justifyContent: "space-between", marginTop: 4 },
+    question: { gap: 6 },
+    questionTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 17, letterSpacing: -0.2 },
+    questionSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    questionBody: { gap: 8, marginTop: 4 },
+    choiceGrid: { gap: 10 },
+    choiceCard: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    choiceCardActive: { backgroundColor: "rgba(255,111,34,0.1)", borderColor: "rgba(255,111,34,0.45)" },
+    choiceLabel: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    choiceHint: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, marginTop: 2 },
+    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    chipActive: { backgroundColor: "rgba(255,111,34,0.15)", borderColor: "rgba(255,111,34,0.45)" },
+    chipText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 13 },
+    chipTextActive: { color: colors.primary },
+    stepperPair: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+    numberStepper: { gap: 6 },
+    fieldLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12 },
+    numberRow: { alignItems: "center", flexDirection: "row", gap: 10 },
+    numberBtn: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 8,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    numberBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 18 },
+    numberValue: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 18, minWidth: 28, textAlign: "center" },
     input: {
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 4,
+      borderColor: colors.borderSoft,
+      borderRadius: 10,
+      borderWidth: 1,
       color: colors.textPrimary,
       fontFamily: F.medium,
       fontSize: 15,
@@ -369,70 +1556,201 @@ function createStyles(theme: Theme) {
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
-    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: {
+    inputMultiline: { minHeight: 88, textAlignVertical: "top" },
+    inputTall: { minHeight: 110, textAlignVertical: "top" },
+    handleRow: {
+      alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 4,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      borderColor: colors.borderSoft,
+      borderRadius: 13,
+      borderWidth: 1,
+      flexDirection: "row",
+      marginBottom: 8,
     },
-    chipActive: { backgroundColor: colors.primary },
-    chipText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 13 },
-    chipTextActive: { color: colors.background },
+    handlePrefix: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, paddingLeft: 12 },
+    handleInput: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 14,
+      minHeight: 44,
+      paddingHorizontal: 8,
+      paddingVertical: 10,
+    },
+    targetGrid: { gap: 10 },
+    targetCard: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      padding: 12,
+    },
+    targetCardActive: { backgroundColor: "rgba(255,111,34,0.1)", borderColor: "rgba(255,111,34,0.45)" },
+    targetIcon: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 20,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    targetIconActive: { backgroundColor: colors.primary },
+    targetTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    targetSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, marginTop: 2 },
     primaryBtn: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 4,
-      justifyContent: "center",
-      marginTop: 12,
-      minHeight: 50,
-    },
-    primaryBtnSmall: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: 4,
+      borderRadius: 14,
       flex: 1,
       justifyContent: "center",
-      minHeight: 46,
+      minHeight: 48,
+      paddingHorizontal: 16,
     },
     primaryBtnText: { color: colors.background, fontFamily: F.black, fontSize: 15 },
-    secondaryBtn: {
+    ghostBtn: {
       alignItems: "center",
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 13,
       borderWidth: 1,
-      flex: 1,
       justifyContent: "center",
-      minHeight: 46,
+      minHeight: 48,
+      paddingHorizontal: 16,
     },
-    secondaryBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    btnDisabled: { opacity: 0.45 },
+    ghostBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    btnDisabled: { opacity: 0.5 },
     pressed: { opacity: 0.88 },
-    draftTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16 },
-    draftSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
-    clientWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    clientChip: {
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 4,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    clientChipActive: { backgroundColor: colors.primary },
-    clientChipText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
-    clientChipTextActive: { color: colors.background },
-    actionRow: { flexDirection: "row", gap: 8, marginTop: 10 },
-    libRow: {
+    rowActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    libraryHeader: { alignItems: "center", flexDirection: "row", gap: 10, marginBottom: 8 },
+    libraryIcon: {
       alignItems: "center",
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 18,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    libraryIconCommunity: { backgroundColor: "rgba(255,111,34,0.15)" },
+    programRow: {
+      alignItems: "center",
+      backgroundColor: colors.background,
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 12,
       borderWidth: 1,
       flexDirection: "row",
-      padding: 14,
+      gap: 10,
+      marginTop: 8,
+      padding: 12,
     },
-    libName: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
-    centered: { alignItems: "center", paddingTop: 56 },
-    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
-    savedText: { color: colors.success, fontFamily: F.bold, fontSize: 14 },
+    programName: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    statusBadge: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    statusBadgeActive: { backgroundColor: "rgba(255,111,34,0.12)", borderColor: "rgba(255,111,34,0.35)" },
+    statusBadgeText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 11, textTransform: "capitalize" },
+    statusBadgeTextActive: { color: colors.primary },
+    infoBanner: {
+      backgroundColor: "rgba(255,111,34,0.1)",
+      borderColor: "rgba(255,111,34,0.25)",
+      borderRadius: 14,
+      borderWidth: 1,
+      padding: 12,
+    },
+    infoBannerText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    warnBanner: {
+      backgroundColor: "rgba(245,158,11,0.12)",
+      borderColor: "rgba(245,158,11,0.35)",
+      borderRadius: 14,
+      borderWidth: 1,
+      gap: 4,
+      padding: 12,
+    },
+    warnText: { color: colors.warning, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    draftTitleInput: {
+      color: colors.textPrimary,
+      fontFamily: F.display,
+      fontSize: 28,
+      letterSpacing: -0.5,
+      paddingVertical: 4,
+    },
+    weekTabs: { marginVertical: 4 },
+    weekTab: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 11,
+      marginRight: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    weekTabActive: { backgroundColor: colors.primary },
+    weekTabText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 13 },
+    weekTabTextActive: { color: colors.background },
+    dayTitleInput: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+      marginBottom: 4,
+    },
+    exerciseRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    miniInput: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 8,
+      borderWidth: 1,
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 14,
+      minHeight: 40,
+      paddingHorizontal: 8,
+      width: 64,
+    },
+    addLink: { marginTop: 4 },
+    addLinkText: { color: colors.primary, fontFamily: F.bold, fontSize: 13 },
+    reviewDescription: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
+    reviewDay: { gap: 6, marginTop: 8 },
+    reviewDayTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
+    reviewExercise: {
+      alignItems: "center",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingVertical: 8,
+    },
+    doneWrap: { alignItems: "center", gap: 12, paddingVertical: 32 },
+    doneIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.15)",
+      borderColor: "rgba(255,111,34,0.3)",
+      borderRadius: 24,
+      borderWidth: 1,
+      height: 78,
+      justifyContent: "center",
+      width: 78,
+    },
+    doneSub: { textAlign: "center" },
+    modalBackdrop: { backgroundColor: colors.overlay, flex: 1, justifyContent: "flex-end" },
+    modalSheet: {
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: 18,
+      borderTopRightRadius: 18,
+      padding: 18,
+    },
+    modalHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
+    clientPickRow: {
+      alignItems: "center",
+      borderBottomColor: colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingVertical: 14,
+    },
+    clientPickRowActive: { backgroundColor: "rgba(255,111,34,0.08)" },
   });
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
@@ -18,6 +21,7 @@ import {
   CoachApiError,
   getMyProfile,
   updateMyProfile,
+  uploadMyAvatar,
   type CoachFullProfile,
   type CoachProfilePatch,
   type CoachSession,
@@ -33,8 +37,7 @@ interface CoachProfileScreenProps {
 
 /**
  * Coach profile / settings — edits the same record the web CoachSettingsPanel
- * does (`GET`/`PATCH /coaching/me`): identity, bio/pitch, socials, and the
- * "Calls" booking link + cadence note.
+ * does (`GET`/`PATCH /coaching/me`): identity, bio/pitch, and socials.
  */
 export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: CoachProfileScreenProps) {
   const theme = getTheme(themeMode);
@@ -48,6 +51,8 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
   const [saved, setSaved] = useState(false);
 
   const [form, setForm] = useState<CoachProfilePatch>({});
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   const set = (key: keyof CoachProfilePatch, value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -58,6 +63,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
     try {
       const p = await getMyProfile(session.token);
       setForm(seedForm(p));
+      setPhotoUrl(p.photo_url ?? null);
     } catch (err) {
       setError(err instanceof CoachApiError ? err.message : "Couldn’t load your profile.");
     } finally {
@@ -84,12 +90,75 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
     }
   };
 
+  const pickAvatar = () => {
+    Alert.alert("Profile photo", undefined, [
+      {
+        text: "Photo library",
+        onPress: () => void chooseAvatar("library"),
+      },
+      {
+        text: "Camera",
+        onPress: () => void chooseAvatar("camera"),
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
+
+  const chooseAvatar = async (source: "library" | "camera") => {
+    const permission =
+      source === "camera"
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        source === "camera" ? "Camera" : "Photo library",
+        `Allow ${source === "camera" ? "camera" : "photo library"} access in Settings to update your profile photo.`,
+      );
+      return;
+    }
+
+    const result =
+      source === "camera"
+        ? await ImagePicker.launchCameraAsync({
+            allowsEditing: true,
+            aspect: [1, 1],
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            quality: 0.85,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            allowsEditing: true,
+            aspect: [1, 1],
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            quality: 0.85,
+          });
+
+    const asset = result.canceled ? undefined : result.assets?.[0];
+    if (!asset?.uri) return;
+
+    setAvatarBusy(true);
+    setError(null);
+    try {
+      const updated = await uploadMyAvatar(session.token, {
+        uri: asset.uri,
+        mimeType: asset.mimeType,
+      });
+      setPhotoUrl(updated.photo_url ?? null);
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t upload your photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const displayName = form.name?.trim() || form.brand_name?.trim() || "Coach";
+  const initials = profileInitials(displayName);
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={[styles.header, { paddingTop: 8 }]}>
+      <View style={styles.header}>
         <View>
           <Text style={styles.title}>Profile</Text>
         </View>
@@ -108,6 +177,16 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <ProfilePhoto
+            busy={avatarBusy}
+            handle={form.handle}
+            initials={initials}
+            name={displayName}
+            onPress={pickAvatar}
+            photoUrl={photoUrl}
+            theme={theme}
+          />
+
           <Section title="Identity" theme={theme}>
             <Field label="Name" value={form.name} onChange={(v) => set("name", v)} theme={theme} />
             <Field label="Brand" value={form.brand_name} onChange={(v) => set("brand_name", v)} theme={theme} />
@@ -133,11 +212,6 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
             <Field label="TikTok" value={form.tiktok_url} onChange={(v) => set("tiktok_url", v)} autoCapitalize="none" theme={theme} />
             <Field label="YouTube" value={form.youtube_url} onChange={(v) => set("youtube_url", v)} autoCapitalize="none" theme={theme} />
             <Field label="Website" value={form.website_url} onChange={(v) => set("website_url", v)} autoCapitalize="none" theme={theme} />
-          </Section>
-
-          <Section title="Calls" theme={theme}>
-            <Field label="Booking link" value={form.calls_booking_url} onChange={(v) => set("calls_booking_url", v)} autoCapitalize="none" theme={theme} />
-            <Field label="Cadence note" value={form.calls_note} onChange={(v) => set("calls_note", v)} theme={theme} />
           </Section>
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -167,6 +241,89 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
   );
 }
 
+function profileInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
+
+function ProfilePhoto({
+  photoUrl,
+  initials,
+  name,
+  handle,
+  busy,
+  onPress,
+  theme,
+}: {
+  photoUrl: string | null;
+  initials: string;
+  name: string;
+  handle?: string;
+  busy: boolean;
+  onPress: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const handleLabel = handle?.trim() ? `@${handle.replace(/^@/, "")}` : null;
+
+  return (
+    <View style={styles.photoCard}>
+      <Pressable
+        accessibilityLabel="Change profile photo"
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={onPress}
+        style={({ pressed }) => [styles.photoTap, pressed && !busy ? styles.pressed : null]}
+      >
+        <View style={styles.photoRing}>
+          <View style={styles.photoInner}>
+            {photoUrl ? (
+              <Image source={{ uri: photoUrl }} style={styles.photoImage} />
+            ) : (
+              <View style={styles.photoFallback}>
+                <Text style={styles.photoInitials}>{initials}</Text>
+              </View>
+            )}
+            {busy ? (
+              <View style={styles.photoOverlay}>
+                <ActivityIndicator color={theme.colors.primary} size="small" />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Pressable>
+
+      <View style={styles.photoMeta}>
+        <Text numberOfLines={1} style={styles.photoName}>
+          {name}
+        </Text>
+        {handleLabel ? (
+          <Text numberOfLines={1} style={styles.photoHandle}>
+            {handleLabel}
+          </Text>
+        ) : null}
+      </View>
+
+      <Pressable
+        accessibilityLabel="Change profile photo"
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.changePhotoBtn,
+          busy ? styles.changePhotoBtnDisabled : null,
+          pressed && !busy ? styles.pressed : null,
+        ]}
+      >
+        <Ionicons color={theme.colors.textSecondary} name="camera-outline" size={15} />
+        <Text style={styles.changePhotoText}>{busy ? "Uploading…" : "Change photo"}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function seedForm(p: CoachFullProfile): CoachProfilePatch {
   return {
     name: p.name ?? "",
@@ -180,8 +337,6 @@ function seedForm(p: CoachFullProfile): CoachProfilePatch {
     tiktok_url: p.tiktok_url ?? "",
     youtube_url: p.youtube_url ?? "",
     website_url: p.website_url ?? "",
-    calls_booking_url: p.calls_booking_url ?? "",
-    calls_note: p.calls_note ?? "",
   };
 }
 
@@ -254,14 +409,17 @@ function Field({
 }
 
 function createStyles(theme: Theme) {
-  const { colors } = theme;
+  const { colors, mode } = theme;
   const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
+  const photoRingColor =
+    mode === "dark" ? "rgba(255, 111, 34, 0.28)" : "rgba(71, 88, 240, 0.22)";
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
     header: {
-      alignItems: "flex-start",
+      alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
+      paddingBottom: 20,
       paddingHorizontal: 22,
       paddingTop: 12,
     },
@@ -269,6 +427,83 @@ function createStyles(theme: Theme) {
     signOut: { padding: 4 },
     centered: { alignItems: "center", flex: 1, justifyContent: "center" },
     scroll: { gap: 18, paddingBottom: 12, paddingHorizontal: 16, paddingTop: 18 },
+    photoCard: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      gap: 14,
+      paddingHorizontal: 18,
+      paddingVertical: 22,
+    },
+    photoTap: { alignItems: "center" },
+    photoRing: {
+      borderColor: photoRingColor,
+      borderRadius: 52,
+      borderWidth: 2,
+      padding: 3,
+    },
+    photoInner: {
+      borderRadius: 46,
+      height: 92,
+      overflow: "hidden",
+      position: "relative",
+      width: 92,
+    },
+    photoImage: { height: "100%", width: "100%" },
+    photoFallback: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderWidth: 1,
+      height: "100%",
+      justifyContent: "center",
+      width: "100%",
+    },
+    photoInitials: {
+      color: colors.primary,
+      fontFamily: F.display,
+      fontSize: 24,
+      letterSpacing: 0.8,
+    },
+    photoOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      backgroundColor: colors.overlay,
+      justifyContent: "center",
+    },
+    photoMeta: { alignItems: "center", gap: 2, maxWidth: "100%" },
+    photoName: {
+      color: colors.textPrimary,
+      fontFamily: F.display,
+      fontSize: 22,
+      letterSpacing: -0.4,
+      textAlign: "center",
+    },
+    photoHandle: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    changePhotoBtn: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    changePhotoBtnDisabled: { opacity: 0.65 },
+    changePhotoText: {
+      color: colors.textSecondary,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+    },
     section: { gap: 8 },
     sectionLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 11, letterSpacing: 1 },
     sectionBody: {

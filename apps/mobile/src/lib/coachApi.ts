@@ -343,18 +343,110 @@ export async function updateMyProfile(
   return res.coach;
 }
 
+/** Upload the coach avatar (multipart) and return the updated profile. */
+export async function uploadMyAvatar(
+  token: string,
+  asset: { uri: string; mimeType?: string | null },
+): Promise<CoachFullProfile> {
+  const mime = asset.mimeType?.trim() || "image/jpeg";
+  const name =
+    mime === "image/png" ? "avatar.png" : mime === "image/webp" ? "avatar.webp" : "avatar.jpg";
+
+  const form = new FormData();
+  form.append(
+    "file",
+    {
+      uri: asset.uri,
+      name,
+      type: mime,
+    } as unknown as Blob,
+  );
+
+  let res: Response;
+  try {
+    res = await fetch(`${COACHING_API_BASE}/me/avatar`, {
+      method: "POST",
+      headers: { "X-Coach-Token": token },
+      body: form,
+    });
+  } catch {
+    throw new CoachApiError(0, "Network connection lost. Check your connection and try again.");
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+        detail = parsed.detail;
+      }
+    } catch {
+      if (text) detail = text;
+    }
+    throw new CoachApiError(res.status, detail);
+  }
+
+  const data = (await res.json()) as { coach: CoachFullProfile };
+  const session = await getStoredCoachSession();
+  if (session?.token === token && session.profile) {
+    await storeCoachSession(token, { ...session.profile, ...data.coach });
+  }
+  return data.coach;
+}
+
 // ─── Programs ───────────────────────────────────────────────────────────────
 
-export interface ProgramSummary {
-  id: string;
-  name: string | null;
-  status?: string | null;
-  is_template?: boolean | null;
-  weeks?: Row[] | null;
-  client_id?: string | null;
-  description?: string | null;
-  created_at?: string | null;
+export interface ProgramExercise {
+  name: string;
+  sets?: string;
+  reps?: string;
+  notes?: string;
+  exercise_id?: string;
+  poster_url?: string;
 }
+
+export interface ProgramWorkout {
+  day?: number;
+  name: string;
+  exercises: ProgramExercise[];
+}
+
+export interface ProgramWeek {
+  week?: number;
+  label?: string;
+  workouts: ProgramWorkout[];
+}
+
+export interface CoachProgram {
+  id: string;
+  coach_id?: string | null;
+  client_id: string | null;
+  name: string;
+  description?: string | null;
+  status: string;
+  is_template: boolean;
+  weeks: ProgramWeek[];
+  assigned_at?: string | null;
+  start_date?: string | null;
+  created_at?: string | null;
+  client_count?: number;
+  is_broadcast?: boolean;
+}
+
+export interface CoachProgramLibraryClient {
+  client_id: string;
+  client_name: string;
+  programs: CoachProgram[];
+}
+
+export interface CoachProgramLibrary {
+  community: CoachProgram[];
+  clients: CoachProgramLibraryClient[];
+}
+
+/** @deprecated use CoachProgram */
+export interface ProgramSummary extends CoachProgram {}
 
 export interface ProgramGenerateInput {
   goal: string;
@@ -364,27 +456,74 @@ export interface ProgramGenerateInput {
   weeks?: number;
   split?: string;
   equipment?: string;
+  session_length?: string;
+  coaching_style?: string;
+  extra_notes?: string;
+  instagram_handle?: string;
+  tiktok_handle?: string;
+  program_name?: string;
   client_id?: string;
 }
 
-/** The coach's reusable program templates. */
-export async function getProgramLibrary(token: string): Promise<ProgramSummary[]> {
-  const res = await coachRequest<{ programs: ProgramSummary[] }>("/programs/library", { token });
-  return res.programs ?? [];
+export interface GeneratedProgram {
+  name: string;
+  description: string;
+  coach_notes: string;
+  weeks: ProgramWeek[];
+  warnings: string[];
+  model: string | null;
+}
+
+export interface BulkAssignResult {
+  name: string;
+  assigned_count: number;
+  failed_count: number;
+  failed_client_ids: string[];
+}
+
+export interface PlanReviewCard {
+  job_id: string;
+  client_id: string;
+  client_name: string;
+  program_id: string;
+  program_name: string;
+  weeks: number;
+  workouts: number;
+  exercises: number;
+  match_reasons: string[];
+  adaptation_summary: string[];
+  warnings: string[];
+  needs_human_review: boolean;
+  created_at: string | null;
+}
+
+export interface PlanReviewDetail {
+  job_id: string;
+  client_id: string;
+  client_name: string;
+  status: string;
+  program: { id: string; name: string; description: string | null; weeks: ProgramWeek[] };
+  nutrition_markdown: string | null;
+  match_info: Record<string, unknown>;
+}
+
+/** Community + per-client program library (matches web dashboard). */
+export async function getProgramLibrary(token: string): Promise<CoachProgramLibrary> {
+  return coachRequest<CoachProgramLibrary>("/programs/library", { token });
 }
 
 /** Programs assigned to a specific client. */
-export async function getClientPrograms(token: string, clientId: string): Promise<ProgramSummary[]> {
-  const res = await coachRequest<{ programs: ProgramSummary[] }>(
+export async function getClientPrograms(token: string, clientId: string): Promise<CoachProgram[]> {
+  const res = await coachRequest<{ programs: CoachProgram[] }>(
     `/programs?client_id=${encodeURIComponent(clientId)}`,
     { token },
   );
   return res.programs ?? [];
 }
 
-/** AI-generate a program from a launch brief. Returns the draft (name + weeks). */
-export function generateProgram(token: string, input: ProgramGenerateInput): Promise<ProgramSummary> {
-  return coachRequest<ProgramSummary>("/programs/generate", {
+/** AI-generate a program from the launch brief. */
+export function generateProgram(token: string, input: ProgramGenerateInput): Promise<GeneratedProgram> {
+  return coachRequest<GeneratedProgram>("/programs/generate", {
     method: "POST",
     token,
     body: input,
@@ -396,14 +535,72 @@ export function createProgram(
   token: string,
   body: {
     name: string;
-    weeks: Row[];
+    weeks: ProgramWeek[];
     client_id?: string;
     is_template?: boolean;
     status?: string;
     description?: string;
   },
-): Promise<ProgramSummary> {
-  return coachRequest<ProgramSummary>("/programs", { method: "POST", token, body });
+): Promise<CoachProgram> {
+  return coachRequest<CoachProgram>("/programs", { method: "POST", token, body });
+}
+
+/** Broadcast a program to the whole community or selected clients. */
+export function assignTemplateBulk(
+  token: string,
+  body: {
+    template_id?: string;
+    name?: string;
+    weeks?: ProgramWeek[];
+    description?: string;
+    client_ids?: string[];
+    start_date?: string;
+  },
+): Promise<BulkAssignResult> {
+  return coachRequest<BulkAssignResult>("/programs/assign-bulk", {
+    method: "POST",
+    token,
+    body,
+  });
+}
+
+export function listPlanReviews(token: string): Promise<{ reviews: PlanReviewCard[] }> {
+  return coachRequest<{ reviews: PlanReviewCard[] }>("/me/plan-reviews", { token });
+}
+
+export function fetchPlanReview(token: string, jobId: string): Promise<PlanReviewDetail> {
+  return coachRequest<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, { token });
+}
+
+export function savePlanReview(
+  token: string,
+  jobId: string,
+  patch: { name?: string; description?: string; weeks?: ProgramWeek[] },
+): Promise<PlanReviewDetail> {
+  return coachRequest<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
+    method: "PATCH",
+    token,
+    body: patch,
+  });
+}
+
+export function approvePlanReview(token: string, jobId: string): Promise<{ status: string }> {
+  return coachRequest<{ status: string }>(`/me/plan-reviews/${encodeURIComponent(jobId)}/approve`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function regeneratePlanReview(
+  token: string,
+  jobId: string,
+  overrides?: Record<string, unknown>,
+): Promise<PlanReviewDetail> {
+  return coachRequest<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
+    method: "POST",
+    token,
+    body: overrides ?? {},
+  });
 }
 
 // ─── Live (Calls) ───────────────────────────────────────────────────────────
