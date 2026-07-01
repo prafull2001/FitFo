@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
-import { canLaunchSms, openLaunchLeadSms, leadHasCardOnFile } from "@/lib/coaching2on1Launch";
+import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
+import { resolveLaunchAccessCode } from "@/lib/coachingApi";
 
 const API = "/api/admin/business";
 
@@ -209,25 +210,65 @@ function leadLabel(l: BusinessLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
-function openLeadSms(
+function onboardingSmsMessage(name: string | null | undefined, accessCode: string): string {
+  const first = (name || "").trim().split(/\s+/)[0] || "there";
+  return (
+    `Hey ${first},\n\n` +
+    `The app is back up on the App Store and working. You are ready to be onboarded in to the coaching community.\n\n` +
+    `your Fitfo coaching access code:\n${accessCode}\n\n` +
+    `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
+    `if you have questions, you can message me here (9145225446) or email support@fitfo.app`
+  );
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fall through */
+    }
+  }
+  return false;
+}
+
+async function openLeadSms(
   event: React.MouseEvent<HTMLButtonElement>,
   lead: BusinessLead,
   onNotice: (message: string) => void,
   onError: (message: string) => void,
-): void {
+): Promise<void> {
   event.preventDefault();
   if (!canLaunchSms(lead.phone)) return;
 
-  void openLaunchLeadSms({
-    phone: lead.phone,
-    name: lead.name,
-    leadId: lead.id,
-    hasCardOnFile: leadHasCardOnFile(lead),
-    auth: "admin",
-    adminChannel: "business",
-    onNotice,
-    onError,
-  });
+  let accessCode: string;
+  try {
+    accessCode = await resolveLaunchAccessCode({
+      leadId: lead.id,
+      phone: lead.phone,
+      auth: "admin",
+      adminChannel: "business",
+    });
+  } catch (err) {
+    onError(err instanceof Error ? err.message : "Could not get access code");
+    return;
+  }
+
+  const body = onboardingSmsMessage(lead.name, accessCode);
+  const href = launchSmsHref(lead.phone, lead.name, body);
+  if (!href) {
+    onError("No valid phone number");
+    return;
+  }
+
+  const copied = await copyToClipboard(body);
+  window.location.href = href;
+  onNotice(
+    copied
+      ? `Message copied (access code ${accessCode}). Paste into Messages if it didn't fill automatically.`
+      : `Messages opened. Paste the text with access code ${accessCode} if needed.`,
+  );
 }
 
 export default function AdminBusinessPage() {
@@ -798,8 +839,8 @@ export default function AdminBusinessPage() {
                         {lead.kind === "2on1" && canLaunchSms(lead.phone) ? (
                           <button
                             type="button"
-                            onClick={(event) =>
-                              openLeadSms(
+                            onClick={(event) => {
+                              void openLeadSms(
                                 event,
                                 lead,
                                 (message) => {
@@ -812,8 +853,8 @@ export default function AdminBusinessPage() {
                                   setTextError(message);
                                   window.setTimeout(() => setTextError(null), 6000);
                                 },
-                              )
-                            }
+                              );
+                            }}
                             className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
                           >
                             Text

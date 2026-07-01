@@ -69,8 +69,18 @@ function ensurePlistString(contents, key, value) {
   );
 }
 
+// fmt 11's compile-time format-string checking uses `consteval`, which is
+// miscompiled by recent Apple clang (Xcode 16/26) and breaks the build with
+// "Call to consteval function ... is not a constant expression". fmt enables
+// that path in any translation unit built as C++20, so lowering only the `fmt`
+// pod to c++17 is not enough -- every other pod that includes fmt headers
+// (folly, React-*, Agora) still compiles at c++20 and re-triggers it (and can
+// even cause ODR mismatches). Defining FMT_USE_CONSTEVAL=0 for every pod target
+// disables the broken path everywhere while keeping the same runtime behavior.
+const FMT_PATCH_MARKER = "fitfo: disable fmt consteval";
+
 function patchFmtCxxStandard(contents) {
-  if (contents.includes("target.name == 'fmt'")) {
+  if (contents.includes(FMT_PATCH_MARKER)) {
     return contents;
   }
 
@@ -80,13 +90,21 @@ function patchFmtCxxStandard(contents) {
       :mac_catalyst_enabled => false,
       :ccache_enabled => ccache_enabled?(podfile_properties),
     )`;
-  const fmtCxx17Block = `
+  const fmtPatchBlock = `
 
+    # ${FMT_PATCH_MARKER}
     installer.pods_project.targets.each do |target|
-      next unless target.name == 'fmt'
+      if target.name == 'fmt'
+        target.build_configurations.each do |config|
+          config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+        end
+      end
 
       target.build_configurations.each do |config|
-        config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+        defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+        defs = [defs] unless defs.is_a?(Array)
+        defs << 'FMT_USE_CONSTEVAL=0' unless defs.include?('FMT_USE_CONSTEVAL=0')
+        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs
       end
     end`;
 
@@ -96,7 +114,7 @@ function patchFmtCxxStandard(contents) {
 
   return contents.replace(
     reactNativePostInstall,
-    `${reactNativePostInstall}${fmtCxx17Block}`,
+    `${reactNativePostInstall}${fmtPatchBlock}`,
   );
 }
 
