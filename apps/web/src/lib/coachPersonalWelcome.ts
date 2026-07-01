@@ -76,17 +76,20 @@ export function dedupeWelcomeClients<T extends {
   return Array.from(byKey.values());
 }
 
+type ClientIdentity = {
+  id: string;
+  profile_id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  preferred_name?: string | null;
+  name?: string | null;
+};
+
 /** Match any roster row that shares identity with the given client snapshot. */
-export function findRosterClientMatch<
-  T extends {
-    id: string;
-    profile_id?: string | null;
-    email?: string | null;
-    phone?: string | null;
-    preferred_name?: string | null;
-    name?: string | null;
-  },
->(clients: T[], identity: T): T | undefined {
+export function findRosterClientMatch<T extends ClientIdentity>(
+  clients: T[],
+  identity: ClientIdentity,
+): T | undefined {
   const direct = clients.find((client) => client.id === identity.id);
   if (direct) return direct;
   const key = clientDedupeKey(identity);

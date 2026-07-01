@@ -143,12 +143,20 @@ export function CoachDashboard() {
       if (!match) {
         try {
           const deep = await fetchClientDeepDive(clientId);
-          const snapshot = deep.client as CohortClient;
-          match = findRosterClientMatch(overview.clients, snapshot) ?? snapshot;
+          const snapshot = deep.client;
+          match = findRosterClientMatch(overview.clients, {
+            id: snapshot.id,
+            profile_id: typeof snapshot.profile_id === "string" ? snapshot.profile_id : null,
+            email: typeof snapshot.email === "string" ? snapshot.email : null,
+            phone: typeof snapshot.phone === "string" ? snapshot.phone : null,
+            preferred_name: snapshot.preferred_name ?? null,
+            name: snapshot.name ?? null,
+          });
         } catch {
           return false;
         }
       }
+      if (!match) return false;
       setProfileInitialTab(tab);
       setSelected(match);
       setView("overview");
