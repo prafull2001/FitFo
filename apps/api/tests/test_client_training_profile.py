@@ -71,12 +71,18 @@ class ClientTrainingProfileTests(unittest.TestCase):
             "avoid_exercises": ["overhead_press"],
             "intensity_comfort": "trains_one_to_two_rir",
             "nutrition_phase": "fat_loss_deficit",
+            "current_split": "ppl",
+            "keep_current_split": "yes",
+            "custom_split_notes": "Push Mon, Pull Wed, Legs Fri",
         }
         p = ctp.build_client_training_profile(snap)
         self.assertEqual(p.weak_points, ("glutes", "arms"))
         self.assertIn("overhead_press", p.exercises_to_avoid)
         self.assertEqual(p.intensity_comfort, "trains_one_to_two_rir")
         self.assertEqual(p.nutrition_phase, "fat_loss_deficit")
+        self.assertEqual(p.current_split, "ppl")
+        self.assertTrue(p.keep_current_split)
+        self.assertIn("Push Mon", p.custom_split_notes)
 
     def test_explicit_pain_flags_from_extra(self):
         # Explicit pain_flags win over the injuries free-text scan.

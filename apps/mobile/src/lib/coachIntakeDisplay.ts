@@ -45,6 +45,16 @@ const DAY_LABELS: Record<string, string> = {
   sun: "Sun",
 };
 
+const SPLIT_LABELS: Record<string, string> = {
+  ppl: "Push / Pull / Legs",
+  upper_lower: "Upper / Lower",
+  bro_split: "Bro split",
+  full_body: "Full body",
+  five_three_one: "5/3/1",
+  arnold_split: "Arnold split",
+  custom: "Custom",
+};
+
 export type IntakePhoto = { url: string; label: string };
 
 export type ClientIntakeSummary = {
@@ -60,6 +70,8 @@ export type ClientIntakeSummary = {
   mainStruggle: string | null;
   weakPoints: string[];
   sessionLength: string | null;
+  currentSplit: string | null;
+  keepCurrentSplit: string | null;
 };
 
 function prettify(value: string): string {
@@ -184,6 +196,21 @@ export function buildClientIntakeSummary(
             : typeof timePerSession === "number"
               ? `${timePerSession} min`
               : null;
+  const splitKey = typeof extra.current_split === "string" ? extra.current_split : null;
+  const customSplit =
+    typeof extra.custom_split_notes === "string" ? extra.custom_split_notes.trim() : "";
+  const currentSplit = splitKey
+    ? splitKey === "custom" && customSplit
+      ? `Custom — ${customSplit}`
+      : labelFrom(SPLIT_LABELS, splitKey)
+    : null;
+  const keepSplitRaw = typeof extra.keep_current_split === "string" ? extra.keep_current_split : null;
+  const keepCurrentSplit =
+    keepSplitRaw === "yes"
+      ? "Yes — keep current split"
+      : keepSplitRaw === "no"
+        ? "No — recommend new split"
+        : null;
 
   return {
     hasIntake: Boolean(intake),
@@ -198,6 +225,8 @@ export function buildClientIntakeSummary(
     mainStruggle: mainStruggle(intake),
     weakPoints,
     sessionLength,
+    currentSplit,
+    keepCurrentSplit,
   };
 }
 

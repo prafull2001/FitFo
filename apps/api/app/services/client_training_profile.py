@@ -43,6 +43,7 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     "cardio_preference", "current_steps", "nutrition_phase", "tracking_willingness",
     "program_commitment", "sport_context", "pain_flags", "pain_notes",
     "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
+    "current_split", "keep_current_split", "custom_split_notes",
 )
 
 
@@ -69,6 +70,9 @@ class ClientTrainingProfile:
     current_lifts: dict = field(default_factory=dict)
     program_commitment: str = "ongoing_coaching"
     sport_context: Optional[str] = None
+    current_split: Optional[str] = None
+    keep_current_split: bool = False
+    custom_split_notes: str = ""
     needs_human_review: bool = False
 
 
@@ -223,6 +227,9 @@ def normalize_legacy_intake_to_training_profile(
         current_lifts={},
         program_commitment=_norm(extra.get("program_commitment")) or "ongoing_coaching",
         sport_context=_norm(extra.get("sport_context")) or None,
+        current_split=_norm(extra.get("current_split")) or _norm(profile.get("training_split")) or None,
+        keep_current_split=str(extra.get("keep_current_split") or "").lower() in {"yes", "true", "1"},
+        custom_split_notes=str(extra.get("custom_split_notes") or profile.get("custom_split_notes") or "").strip(),
     )
 
 

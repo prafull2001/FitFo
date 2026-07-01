@@ -12,6 +12,9 @@ export type IntakeFormPrefill = {
   trainingDays: string[];
   daysPerWeek: string;
   sessionLength: string;
+  currentSplit: string;
+  keepCurrentSplit: string;
+  customSplitNotes: string;
   equipment: string[];
   exercisesToAvoid: string[];
   height: string;
@@ -32,6 +35,10 @@ export type IntakeFormPrefill = {
   extraNotes: string;
 };
 
+export function intakeText(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
 export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   primaryGoal: "",
   goalDetail: "",
@@ -43,6 +50,9 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   trainingDays: [],
   daysPerWeek: "",
   sessionLength: "",
+  currentSplit: "",
+  keepCurrentSplit: "",
+  customSplitNotes: "",
   equipment: [],
   exercisesToAvoid: [],
   height: "",
@@ -175,7 +185,9 @@ export function mapOnboardingToIntakePrefill(
     height: onboarding.height_inches > 0 ? String(onboarding.height_inches) : "",
     currentWeight: onboarding.weight_lbs > 0 ? String(onboarding.weight_lbs) : "",
     age: onboarding.age > 0 ? String(onboarding.age) : "",
-    extraNotes: onboarding.custom_split_notes?.trim() || "",
+    currentSplit: onboarding.training_split ?? "",
+    customSplitNotes: onboarding.custom_split_notes?.trim() || "",
+    keepCurrentSplit: onboarding.training_split ? "yes" : "",
   };
 }
 
@@ -206,13 +218,16 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
 }
 
 export function getFirstIncompleteIntakeStep(form: IntakeFormPrefill): number {
-  if (!form.primaryGoal || !form.goalDetail.trim() || !form.goalTimeframe) {
+  if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
     return 0;
   }
   if (!form.experienceLevel) {
     return 1;
   }
-  if (form.trainingDays.length === 0 || !form.sessionLength) {
+  if (form.trainingDays.length === 0 || !form.sessionLength || !form.currentSplit || !form.keepCurrentSplit) {
+    return 2;
+  }
+  if (form.currentSplit === "custom" && !intakeText(form.customSplitNotes)) {
     return 2;
   }
   if (form.equipment.length === 0) {

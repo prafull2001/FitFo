@@ -22,6 +22,7 @@ import { F } from "../../lib/fonts";
 import {
   EMPTY_INTAKE_PREFILL,
   getFirstIncompleteIntakeStep,
+  intakeText,
   mergeIntakeFormPrefill,
   mapOnboardingToIntakePrefill,
   type IntakeFormPrefill,
@@ -102,6 +103,21 @@ const SESSION_LENGTH: Choice[] = [
   { label: "45–60 min", value: "fortyfive_to_60" },
   { label: "60–75 min", value: "sixty_to_75" },
   { label: "75–90 min", value: "seventyfive_to_90" },
+];
+
+const TRAINING_SPLIT: Choice[] = [
+  { label: "Push / Pull / Legs", value: "ppl" },
+  { label: "Upper / Lower", value: "upper_lower" },
+  { label: "Bro split", value: "bro_split" },
+  { label: "Full body", value: "full_body" },
+  { label: "5/3/1", value: "five_three_one" },
+  { label: "Arnold split", value: "arnold_split" },
+  { label: "Custom", value: "custom" },
+];
+
+const KEEP_CURRENT_SPLIT: Choice[] = [
+  { label: "Yes — build around my current split", value: "yes" },
+  { label: "No — recommend something new", value: "no" },
 ];
 
 const EQUIPMENT: Choice[] = [
@@ -324,6 +340,16 @@ function ChoiceGrid({
   );
 }
 
+function QuestionSection({
+  children,
+  styles,
+}: {
+  children: React.ReactNode;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return <View style={styles.questionSection}>{children}</View>;
+}
+
 function Field({
   label,
   multiline = false,
@@ -335,12 +361,12 @@ function Field({
   label: string;
   multiline?: boolean;
   onChangeText: (text: string) => void;
-  placeholder: string;
+  placeholder?: string;
   styles: ReturnType<typeof createStyles>;
   value: string;
 }) {
   return (
-    <View style={styles.fieldGroup}>
+    <View style={[styles.questionSection, styles.fieldGroup]}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         multiline={multiline}
@@ -395,6 +421,9 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeForm {
     daysPerWeek: String(extra.days_per_week ?? ""),
     sessionLength:
       String(extra.session_length ?? "") || minutesToSessionLength(submission.time_per_session),
+    currentSplit: String(extra.current_split ?? ""),
+    keepCurrentSplit: String(extra.keep_current_split ?? ""),
+    customSplitNotes: String(extra.custom_split_notes ?? ""),
     equipment: submission.equipment ?? [],
     exercisesToAvoid: Array.isArray(extra.avoid_exercises)
       ? extra.avoid_exercises.map(String)
@@ -465,8 +494,8 @@ export function CoachingIntakeCard({
       }
     }
 
-    setForm(next);
-    setStep(getFirstIncompleteIntakeStep(next));
+    setForm({ ...EMPTY_FORM, ...next });
+    setStep(getFirstIncompleteIntakeStep({ ...EMPTY_FORM, ...next }));
   };
 
   useEffect(() => {
@@ -497,7 +526,7 @@ export function CoachingIntakeCard({
 
   const validateStep = (): string | null => {
     if (step === 0) {
-      if (!form.primaryGoal || !form.goalDetail.trim() || !form.goalTimeframe) {
+      if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
         return "Tell us your goal, what success looks like, and your timeframe.";
       }
     }
@@ -509,6 +538,15 @@ export function CoachingIntakeCard({
     if (step === 2) {
       if (form.trainingDays.length === 0 || !form.sessionLength) {
         return "Choose your available days and session length.";
+      }
+      if (!form.currentSplit) {
+        return "Tell us what split you follow now.";
+      }
+      if (form.currentSplit === "custom" && !intakeText(form.customSplitNotes)) {
+        return "Describe your custom split so we can program around it.";
+      }
+      if (!form.keepCurrentSplit) {
+        return "Let us know if you want to keep your current split.";
       }
     }
     if (step === 3) {
@@ -562,24 +600,27 @@ export function CoachingIntakeCard({
 
       await onSubmit({
         primary_goal: form.primaryGoal,
-        goal_detail: form.goalDetail.trim(),
+        goal_detail: intakeText(form.goalDetail),
         goal_timeframe: form.goalTimeframe,
         experience_level: form.experienceLevel,
         training_days: form.trainingDays,
         time_per_session: minutes,
         equipment: form.equipment,
         nutrition_support: "no_nutrition_guidance",
-        injuries: form.painNotes.trim() || undefined,
-        extra_notes: form.extraNotes.trim() || undefined,
+        injuries: intakeText(form.painNotes) || undefined,
+        extra_notes: intakeText(form.extraNotes) || undefined,
         extra: {
           program_commitment: form.programCommitment || undefined,
           recent_consistency: form.recentConsistency || undefined,
           intensity_comfort: form.intensityComfort || undefined,
           days_per_week: form.daysPerWeek || undefined,
           session_length: form.sessionLength || undefined,
+          current_split: form.currentSplit || undefined,
+          keep_current_split: form.keepCurrentSplit || undefined,
+          custom_split_notes: intakeText(form.customSplitNotes) || undefined,
           avoid_exercises: form.exercisesToAvoid.length ? form.exercisesToAvoid : undefined,
           pain_flags: painFlags.length ? painFlags : undefined,
-          pain_notes: form.painNotes.trim() || undefined,
+          pain_notes: intakeText(form.painNotes) || undefined,
           recovery,
           body_data: bodyData,
           weak_points: form.weakPoints.length ? form.weakPoints : undefined,
@@ -606,236 +647,226 @@ export function CoachingIntakeCard({
     if (step === 0) {
       return (
         <>
-          {!form.primaryGoal ? (
-            <>
-              <Text style={styles.question}>What would you like to work toward?</Text>
-              <ChoiceGrid
-                choices={GOALS}
-                onChange={(value) => updateForm("primaryGoal", value as string)}
-                selected={form.primaryGoal}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.goalDetail.trim() ? (
-            <Field
-              label="What would success look like for you?"
-              multiline
-              onChangeText={(value) => updateForm("goalDetail", value)}
-              placeholder="For example: feel confident in the gym, lose 20 lb, or hit a 225 lb bench."
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>What would you like to work toward?</Text>
+            <ChoiceGrid
+              choices={GOALS}
+              onChange={(value) => updateForm("primaryGoal", value as string)}
+              selected={form.primaryGoal}
               styles={styles}
-              value={form.goalDetail}
             />
-          ) : null}
-          {!form.goalTimeframe ? (
-            <>
-              <Text style={styles.question}>What&apos;s your timeframe?</Text>
-              <ChoiceGrid
-                choices={TIMEFRAMES}
-                onChange={(value) => updateForm("goalTimeframe", value as string)}
-                selected={form.goalTimeframe}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.programCommitment ? (
-            <>
-              <Text style={styles.question}>How long do you want to commit to a program?</Text>
-              <ChoiceGrid
-                choices={PROGRAM_COMMITMENT}
-                onChange={(value) => updateForm("programCommitment", value as string)}
-                selected={form.programCommitment}
-                styles={styles}
-              />
-            </>
-          ) : null}
+          </QuestionSection>
+          <Field
+            label="What would success look like for you?"
+            multiline
+            onChangeText={(value) => updateForm("goalDetail", value)}
+            placeholder="For example: feel confident in the gym, lose 20 lb, or hit a 225 lb bench."
+            styles={styles}
+            value={form.goalDetail}
+          />
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>What&apos;s your timeframe?</Text>
+            <ChoiceGrid
+              choices={TIMEFRAMES}
+              onChange={(value) => updateForm("goalTimeframe", value as string)}
+              selected={form.goalTimeframe}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How long do you want to commit to a program?</Text>
+            <ChoiceGrid
+              choices={PROGRAM_COMMITMENT}
+              onChange={(value) => updateForm("programCommitment", value as string)}
+              selected={form.programCommitment}
+              styles={styles}
+            />
+          </QuestionSection>
         </>
       );
     }
     if (step === 1) {
       return (
         <>
-          {!form.experienceLevel ? (
-            <>
-              <Text style={styles.question}>How would you describe your training experience?</Text>
-              <ChoiceGrid
-                choices={EXPERIENCE}
-                onChange={(value) => updateForm("experienceLevel", value as string)}
-                selected={form.experienceLevel}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.recentConsistency ? (
-            <>
-              <Text style={styles.question}>How often have you been training recently?</Text>
-              <ChoiceGrid
-                choices={RECENT_CONSISTENCY}
-                onChange={(value) => updateForm("recentConsistency", value as string)}
-                selected={form.recentConsistency}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.intensityComfort ? (
-            <>
-              <Text style={styles.question}>How comfortable are you pushing to failure?</Text>
-              <ChoiceGrid
-                choices={INTENSITY_COMFORT}
-                onChange={(value) => updateForm("intensityComfort", value as string)}
-                selected={form.intensityComfort}
-                styles={styles}
-              />
-            </>
-          ) : null}
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How would you describe your training experience?</Text>
+            <ChoiceGrid
+              choices={EXPERIENCE}
+              onChange={(value) => updateForm("experienceLevel", value as string)}
+              selected={form.experienceLevel}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How often have you been training recently?</Text>
+            <ChoiceGrid
+              choices={RECENT_CONSISTENCY}
+              onChange={(value) => updateForm("recentConsistency", value as string)}
+              selected={form.recentConsistency}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How comfortable are you pushing to failure?</Text>
+            <ChoiceGrid
+              choices={INTENSITY_COMFORT}
+              onChange={(value) => updateForm("intensityComfort", value as string)}
+              selected={form.intensityComfort}
+              styles={styles}
+            />
+          </QuestionSection>
         </>
       );
     }
     if (step === 2) {
       return (
         <>
-          {form.trainingDays.length === 0 ? (
-            <>
-              <Text style={styles.question}>Which days can you reliably train?</Text>
-              <ChoiceGrid
-                choices={DAYS}
-                multiselect
-                onChange={(value) => updateForm("trainingDays", value as string[])}
-                selected={form.trainingDays}
-                styles={styles}
-              />
-            </>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>Which days can you reliably train?</Text>
+            <ChoiceGrid
+              choices={DAYS}
+              multiselect
+              onChange={(value) => updateForm("trainingDays", value as string[])}
+              selected={form.trainingDays}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How many days per week?</Text>
+            <ChoiceGrid
+              choices={DAYS_PER_WEEK}
+              onChange={(value) => updateForm("daysPerWeek", value as string)}
+              selected={form.daysPerWeek}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How much time do you have per session?</Text>
+            <ChoiceGrid
+              choices={SESSION_LENGTH}
+              onChange={(value) => updateForm("sessionLength", value as string)}
+              selected={form.sessionLength}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>What split are you running now?</Text>
+            <ChoiceGrid
+              choices={TRAINING_SPLIT}
+              onChange={(value) => updateForm("currentSplit", value as string)}
+              selected={form.currentSplit}
+              styles={styles}
+            />
+          </QuestionSection>
+          {form.currentSplit === "custom" ? (
+            <Field
+              label="Describe your custom split"
+              multiline
+              onChangeText={(value) => updateForm("customSplitNotes", value)}
+              placeholder="e.g. Mon chest, Tue back, Wed legs, Thu shoulders, Fri arms"
+              styles={styles}
+              value={form.customSplitNotes}
+            />
           ) : null}
-          {!form.daysPerWeek ? (
-            <>
-              <Text style={styles.question}>How many days per week?</Text>
-              <ChoiceGrid
-                choices={DAYS_PER_WEEK}
-                onChange={(value) => updateForm("daysPerWeek", value as string)}
-                selected={form.daysPerWeek}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.sessionLength ? (
-            <>
-              <Text style={styles.question}>How much time do you have per session?</Text>
-              <ChoiceGrid
-                choices={SESSION_LENGTH}
-                onChange={(value) => updateForm("sessionLength", value as string)}
-                selected={form.sessionLength}
-                styles={styles}
-              />
-            </>
-          ) : null}
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>Do you want to keep this split?</Text>
+            <ChoiceGrid
+              choices={KEEP_CURRENT_SPLIT}
+              onChange={(value) => updateForm("keepCurrentSplit", value as string)}
+              selected={form.keepCurrentSplit}
+              styles={styles}
+            />
+          </QuestionSection>
         </>
       );
     }
     if (step === 3) {
       return (
         <>
-          {form.equipment.length === 0 ? (
-            <>
-              <Text style={styles.question}>What equipment can you use consistently?</Text>
-              <ChoiceGrid
-                choices={EQUIPMENT}
-                multiselect
-                onChange={(value) => updateForm("equipment", value as string[])}
-                selected={form.equipment}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {form.exercisesToAvoid.length === 0 ? (
-            <>
-              <Text style={styles.question}>Any exercises you want to avoid?</Text>
-              <ChoiceGrid
-                choices={EXERCISES_TO_AVOID}
-                multiselect
-                onChange={(value) => updateForm("exercisesToAvoid", value as string[])}
-                selected={form.exercisesToAvoid}
-                styles={styles}
-              />
-            </>
-          ) : null}
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>What equipment can you use consistently?</Text>
+            <ChoiceGrid
+              choices={EQUIPMENT}
+              multiselect
+              onChange={(value) => updateForm("equipment", value as string[])}
+              selected={form.equipment}
+              styles={styles}
+            />
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>Any exercises you want to avoid?</Text>
+            <ChoiceGrid
+              choices={EXERCISES_TO_AVOID}
+              multiselect
+              onChange={(value) => updateForm("exercisesToAvoid", value as string[])}
+              selected={form.exercisesToAvoid}
+              styles={styles}
+            />
+          </QuestionSection>
         </>
       );
     }
     if (step === 4) {
       return (
         <>
-          {!form.height.trim() ? (
-            <Field
-              label="Height (inches)"
-              onChangeText={(value) => updateForm("height", value)}
-              placeholder="Optional — e.g. 70"
+          <Field
+            label="Height (inches)"
+            onChangeText={(value) => updateForm("height", value)}
+            placeholder="Optional — e.g. 70"
+            styles={styles}
+            value={form.height}
+          />
+          <Field
+            label="Current weight (lbs)"
+            onChangeText={(value) => updateForm("currentWeight", value)}
+            placeholder="Optional — e.g. 185"
+            styles={styles}
+            value={form.currentWeight}
+          />
+          <Field
+            label="Age"
+            onChangeText={(value) => updateForm("age", value)}
+            placeholder="Optional — e.g. 28"
+            styles={styles}
+            value={form.age}
+          />
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How much sleep do you get?</Text>
+            <ChoiceGrid
+              choices={SLEEP}
+              onChange={(value) => updateForm("sleep", value as string)}
+              selected={form.sleep}
               styles={styles}
-              value={form.height}
             />
-          ) : null}
-          {!form.currentWeight.trim() ? (
-            <Field
-              label="Current weight (lbs)"
-              onChangeText={(value) => updateForm("currentWeight", value)}
-              placeholder="Optional — e.g. 185"
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>What&apos;s your current stress level?</Text>
+            <ChoiceGrid
+              choices={STRESS}
+              onChange={(value) => updateForm("stress", value as string)}
+              selected={form.stress}
               styles={styles}
-              value={form.currentWeight}
             />
-          ) : null}
-          {!form.age.trim() ? (
-            <Field
-              label="Age"
-              onChangeText={(value) => updateForm("age", value)}
-              placeholder="Optional — e.g. 28"
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>How do you handle soreness?</Text>
+            <ChoiceGrid
+              choices={SORENESS}
+              onChange={(value) => updateForm("soreness", value as string)}
+              selected={form.soreness}
               styles={styles}
-              value={form.age}
             />
-          ) : null}
-          {!form.sleep ? (
-            <>
-              <Text style={styles.question}>How much sleep do you get?</Text>
-              <ChoiceGrid
-                choices={SLEEP}
-                onChange={(value) => updateForm("sleep", value as string)}
-                selected={form.sleep}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.stress ? (
-            <>
-              <Text style={styles.question}>What&apos;s your current stress level?</Text>
-              <ChoiceGrid
-                choices={STRESS}
-                onChange={(value) => updateForm("stress", value as string)}
-                selected={form.stress}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {!form.soreness ? (
-            <>
-              <Text style={styles.question}>How do you handle soreness?</Text>
-              <ChoiceGrid
-                choices={SORENESS}
-                onChange={(value) => updateForm("soreness", value as string)}
-                selected={form.soreness}
-                styles={styles}
-              />
-            </>
-          ) : null}
-          {form.painFlags.length === 0 ? (
-            <>
-              <Text style={styles.question}>Any pain or joint issues?</Text>
-              <ChoiceGrid
-                choices={PAIN_FLAGS}
-                multiselect
-                onChange={(value) => updateForm("painFlags", value as string[])}
-                selected={form.painFlags}
-                styles={styles}
-              />
-            </>
-          ) : null}
+          </QuestionSection>
+          <QuestionSection styles={styles}>
+            <Text style={styles.question}>Any pain or joint issues?</Text>
+            <ChoiceGrid
+              choices={PAIN_FLAGS}
+              multiselect
+              onChange={(value) => updateForm("painFlags", value as string[])}
+              selected={form.painFlags}
+              styles={styles}
+            />
+          </QuestionSection>
           {hasPainSelection ? (
             <Field
               label="Tell us more about the pain or injury"
@@ -851,56 +882,48 @@ export function CoachingIntakeCard({
     }
     return (
       <>
-        {form.weakPoints.length === 0 ? (
-          <>
-            <Text style={styles.question}>Any weak points you want to bring up?</Text>
-            <ChoiceGrid
-              choices={WEAK_POINTS}
-              multiselect
-              onChange={(value) => {
-                const next = value as string[];
-                if (next.length > 3 && next.length > form.weakPoints.length) {
-                  return;
-                }
-                updateForm("weakPoints", next);
-              }}
-              selected={form.weakPoints}
-              styles={styles}
-            />
-          </>
-        ) : null}
-        {!form.cardioPreference ? (
-          <>
-            <Text style={styles.question}>What&apos;s your cardio preference?</Text>
-            <ChoiceGrid
-              choices={CARDIO_PREFERENCE}
-              onChange={(value) => updateForm("cardioPreference", value as string)}
-              selected={form.cardioPreference}
-              styles={styles}
-            />
-          </>
-        ) : null}
-        {!form.currentSteps ? (
-          <>
-            <Text style={styles.question}>How many steps do you get per day?</Text>
-            <ChoiceGrid
-              choices={CURRENT_STEPS}
-              onChange={(value) => updateForm("currentSteps", value as string)}
-              selected={form.currentSteps}
-              styles={styles}
-            />
-          </>
-        ) : null}
-        {!form.extraNotes.trim() ? (
-          <Field
-            label="Anything else your coach should know?"
-            multiline
-            onChangeText={(value) => updateForm("extraNotes", value)}
-            placeholder="Schedule constraints, preferences, past plans, or anything else."
+        <QuestionSection styles={styles}>
+          <Text style={styles.question}>Any weak points you want to bring up?</Text>
+          <ChoiceGrid
+            choices={WEAK_POINTS}
+            multiselect
+            onChange={(value) => {
+              const next = value as string[];
+              if (next.length > 3 && next.length > form.weakPoints.length) {
+                return;
+              }
+              updateForm("weakPoints", next);
+            }}
+            selected={form.weakPoints}
             styles={styles}
-            value={form.extraNotes}
           />
-        ) : null}
+        </QuestionSection>
+        <QuestionSection styles={styles}>
+          <Text style={styles.question}>What&apos;s your cardio preference?</Text>
+          <ChoiceGrid
+            choices={CARDIO_PREFERENCE}
+            onChange={(value) => updateForm("cardioPreference", value as string)}
+            selected={form.cardioPreference}
+            styles={styles}
+          />
+        </QuestionSection>
+        <QuestionSection styles={styles}>
+          <Text style={styles.question}>How many steps do you get per day?</Text>
+          <ChoiceGrid
+            choices={CURRENT_STEPS}
+            onChange={(value) => updateForm("currentSteps", value as string)}
+            selected={form.currentSteps}
+            styles={styles}
+          />
+        </QuestionSection>
+        <Field
+          label="Anything else your coach should know?"
+          multiline
+          onChangeText={(value) => updateForm("extraNotes", value)}
+          placeholder="Schedule constraints, preferences, past plans, or anything else."
+          styles={styles}
+          value={form.extraNotes}
+        />
       </>
     );
   })();
@@ -1378,13 +1401,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 20,
       paddingTop: 22,
       paddingBottom: 22,
-      gap: 10,
+      gap: 0,
     },
     modalTitle: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       fontSize: 25,
+      marginTop: 8,
       lineHeight: 29,
       letterSpacing: -0.9,
     },
@@ -1394,15 +1418,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
       fontSize: 14,
       lineHeight: 20,
+      marginTop: 8,
     },
-    questions: { gap: 18, marginTop: 10 },
+    questions: { gap: 0 },
+    questionSection: {
+      marginTop: 8,
+      gap: 8,
+    },
     question: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       fontSize: 15,
       lineHeight: 20,
-      marginBottom: -8,
     },
     choiceGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     choice: {

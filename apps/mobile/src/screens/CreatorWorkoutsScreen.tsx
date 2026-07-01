@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Text, TextInput } from "../components/LocalizedText";
+import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -39,11 +39,7 @@ import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SavedRoutinePreview } from "../types";
-import {
-  COACH_DISCOVER_SORT_OPTIONS,
-  sortDiscoverCoaches,
-  type CoachDiscoverSort,
-} from "../lib/coachDiscoverUtils";
+import { sortDiscoverCoaches } from "../lib/coachDiscoverUtils";
 import { CoachDiscoverCard, CoachDiscoverCards } from "../components/coaching/CoachDiscoverCard";
 import { FitfoLoadingAnimation } from "../components/FitfoLoadingAnimation";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
@@ -86,90 +82,6 @@ const FILTER_TABS: { id: DiscoverFilter; label: string }[] = [
   { id: "coaches", label: "Coaches" },
   { id: "following", label: "Following" },
 ];
-
-function matchesCreatorSearch(
-  creator: CreatorWorkoutCatalog,
-  query: string,
-): boolean {
-  if (!query) {
-    return true;
-  }
-  const haystack = [
-    creator.name,
-    creator.communityName ?? "",
-    creator.specialty,
-    creator.handle,
-    creator.tagline ?? "",
-  ]
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(query);
-}
-
-function matchesShelfSearch(item: ShelfItem, query: string): boolean {
-  if (!query) {
-    return true;
-  }
-  const haystack = [
-    item.creator.name,
-    item.workout.title,
-    item.workout.description,
-    item.creator.specialty,
-  ]
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(query);
-}
-
-function DiscoverSearchBar({
-  accent,
-  onChangeText,
-  styles,
-  theme,
-  value,
-}: {
-  accent: string;
-  onChangeText: (text: string) => void;
-  styles: ReturnType<typeof createStyles>;
-  theme: ReturnType<typeof getTheme>;
-  value: string;
-}) {
-  return (
-    <View style={styles.searchBar}>
-      <Ionicons color={theme.colors.textMuted} name="search" size={18} />
-      <View style={styles.searchInputWrap}>
-        {!value ? (
-          <Text pointerEvents="none" style={styles.searchPlaceholder}>
-            Search coaches...
-          </Text>
-        ) : null}
-        <TextInput
-          accessibilityLabel="Search coaches"
-          autoCorrect={false}
-          onChangeText={onChangeText}
-          placeholder=""
-          placeholderTextColor="transparent"
-          returnKeyType="search"
-          selectionColor={accent}
-          style={styles.searchInput}
-          textAlignVertical="center"
-          value={value}
-        />
-      </View>
-      {value.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Clear search"
-          hitSlop={8}
-          onPress={() => onChangeText("")}
-          style={({ pressed }) => [pressed ? styles.pressed : null]}
-        >
-          <Ionicons color={theme.colors.textMuted} name="close-circle" size={18} />
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
 
 function FilterTabs({
   accent,
@@ -449,52 +361,6 @@ function CoachListRows({
   );
 }
 
-function CoachSortChips({
-  accent,
-  active,
-  onChange,
-  styles,
-}: {
-  accent: string;
-  active: CoachDiscoverSort;
-  onChange: (sort: CoachDiscoverSort) => void;
-  styles: ReturnType<typeof createStyles>;
-}) {
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.sortChipRow}
-    >
-      {COACH_DISCOVER_SORT_OPTIONS.map((option) => {
-        const selected = option.id === active;
-        return (
-          <Pressable
-            key={option.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => onChange(option.id)}
-            style={({ pressed }) => [
-              styles.sortChip,
-              selected ? { backgroundColor: accent, borderColor: accent } : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.sortChipText,
-                selected ? styles.sortChipTextSelected : null,
-              ]}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
-  );
-}
-
 export function CreatorWorkoutsScreen({
   onBack,
   onOpenCreator,
@@ -518,14 +384,9 @@ export function CreatorWorkoutsScreen({
   const [activeFilter, setActiveFilter] = useState<DiscoverFilter>(
     isCoachingTab ? "coaches" : "all",
   );
-  const [searchQuery, setSearchQuery] = useState("");
-  const [coachSort, setCoachSort] = useState<CoachDiscoverSort>("recommended");
-  const normalizedSearch = searchQuery.trim().toLowerCase();
 
   useEffect(() => {
     setActiveFilter(isCoachingTab ? "coaches" : "all");
-    setSearchQuery("");
-    setCoachSort("recommended");
   }, [isCoachingTab]);
 
   const equipmentFilter = useMemo(
@@ -544,26 +405,19 @@ export function CreatorWorkoutsScreen({
   }, [refetch]);
 
   const followedCreators = useMemo(
-    () =>
-      catalog
-        .filter((creator) => creatorMatchesFollow(creator, followedRefs))
-        .filter((creator) =>
-          isCoachingTab ? true : matchesCreatorSearch(creator, normalizedSearch),
-        ),
-    [catalog, followedRefs, isCoachingTab, normalizedSearch],
+    () => catalog.filter((creator) => creatorMatchesFollow(creator, followedRefs)),
+    [catalog, followedRefs],
   );
 
   const discoverCreators = useMemo(
     () =>
-      catalog
-        .filter((creator) => !creatorMatchesFollow(creator, followedRefs))
-        .filter((creator) => matchesCreatorSearch(creator, normalizedSearch)),
-    [catalog, followedRefs, normalizedSearch],
+      catalog.filter((creator) => !creatorMatchesFollow(creator, followedRefs)),
+    [catalog, followedRefs],
   );
 
   const sortedDiscoverCreators = useMemo(
-    () => sortDiscoverCoaches(discoverCreators, coachSort),
-    [coachSort, discoverCreators],
+    () => sortDiscoverCoaches(discoverCreators, "recommended"),
+    [discoverCreators],
   );
 
   const shelf = useMemo<ShelfItem[]>(() => {
@@ -573,20 +427,16 @@ export function CreatorWorkoutsScreen({
         if (!workoutPlanMatchesEquipment(workout.plan, equipmentFilter)) {
           continue;
         }
-        const item: ShelfItem = {
+        items.push({
           key: `${creator.id}:${workout.id}`,
           creator,
           workout,
           routine: createCreatorWorkoutPreview(creator, workout),
-        };
-        if (!matchesShelfSearch(item, normalizedSearch)) {
-          continue;
-        }
-        items.push(item);
+        });
       }
     }
     return items;
-  }, [catalog, equipmentFilter, normalizedSearch]);
+  }, [catalog, equipmentFilter]);
 
   const featured = shelf[0] ?? null;
   const trending = featured ? shelf.slice(1) : shelf;
@@ -622,20 +472,8 @@ export function CreatorWorkoutsScreen({
     return Math.max(0, screenHeight - insets.top - contentApprox);
   }, [insets.top, isCoachingTab, screenHeight, sortedDiscoverCreators.length]);
 
-  const discoverSearchBar = (
-    <DiscoverSearchBar
-      accent={accent}
-      onChangeText={setSearchQuery}
-      styles={styles}
-      theme={theme}
-      value={searchQuery}
-    />
-  );
-
   const browseContent = (
     <>
-      {discoverSearchBar}
-
       <FilterTabs
         accent={accent}
         active={activeFilter}
@@ -699,12 +537,6 @@ export function CreatorWorkoutsScreen({
           title="Discover coaches"
           variant={coachingSectionVariant}
         >
-          <CoachSortChips
-            accent={accent}
-            active={coachSort}
-            onChange={setCoachSort}
-            styles={styles}
-          />
           <CoachDiscoverCards
             creators={sortedDiscoverCreators}
             emptyBody="New coaches are on the way."
@@ -789,13 +621,6 @@ export function CreatorWorkoutsScreen({
 
       <View style={styles.coachingBrowseShell}>
         <View style={styles.coachingBrowseLowerPad}>
-          {discoverSearchBar}
-          <CoachSortChips
-            accent={accent}
-            active={coachSort}
-            onChange={setCoachSort}
-            styles={styles}
-          />
           <View style={styles.coachingDiscoverHeaderRow}>
             <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
             {discoverCountLabel ? (
@@ -983,28 +808,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontWeight: "500",
       textAlign: "center",
     },
-    sortChipRow: {
-      gap: 8,
-      paddingVertical: 2,
-    },
-    sortChip: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface,
-    },
-    sortChipText: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    sortChipTextSelected: {
-      color: "#FFFFFF",
-    },
     coachingPageHeader: {
       marginTop: 4,
       marginBottom: 4,
@@ -1082,40 +885,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       maxWidth: 290,
-    },
-    searchBar: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    searchInputWrap: {
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 22,
-      position: "relative",
-    },
-    searchPlaceholder: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 15,
-      fontWeight: "500",
-      left: 0,
-      lineHeight: 20,
-      position: "absolute",
-      right: 0,
-    },
-    searchInput: {
-      flex: 1,
-      padding: 0,
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      minHeight: 22,
     },
     filterTabs: {
       flexDirection: "row",

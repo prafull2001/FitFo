@@ -4036,6 +4036,7 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.bold,
     fontSize: 11,
     letterSpacing: 1.4,
+    marginTop: 16,
     textAlign: "center",
     textTransform: "uppercase",
   },

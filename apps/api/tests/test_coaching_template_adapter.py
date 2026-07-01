@@ -132,6 +132,17 @@ class AdapterTests(unittest.TestCase):
             for wo in w["workouts"]:
                 self.assertLessEqual(len(wo["exercises"]), 5)
 
+    def test_bodyweight_compounds_upgraded_for_gym_client(self):
+        bw = lib.get_template("bodyweight_anywhere")
+        draft = adapter.adapt_template_to_client(
+            bw,
+            _p(equipment=("full_commercial_gym", "barbell", "dumbbells", "machines", "cables")),
+            rolling=False,
+        )
+        ids = [ex["exercise_id"] for w in draft.weeks for wo in w["workouts"] for ex in wo["exercises"]]
+        self.assertNotIn("push_up", ids)
+        self.assertTrue(any("upgraded" in s.lower() for s in draft.adaptation_summary))
+
 
 if __name__ == "__main__":
     unittest.main()

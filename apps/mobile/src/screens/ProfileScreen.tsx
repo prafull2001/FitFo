@@ -37,6 +37,7 @@ import type {
   WorkoutPost,
 } from "../types";
 import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
+import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
 
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 const USERNAME_DEBOUNCE_MS = 350;
@@ -205,24 +206,25 @@ export function ProfileScreen({
     ];
   }, [completedWorkouts]);
 
-  const coachingSummary = useMemo(() => {
+  const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
       return null;
     }
-    const coachName =
-      coachingMe.coach?.brand_name?.trim() ||
-      coachingMe.coach?.name?.trim() ||
-      "Your coach";
+    const communityName = formatCoachingCommunityName({
+      coachName: coachingMe.coach?.name,
+      brandName: coachingMe.coach?.brand_name,
+      handle: coachingMe.coach?.handle,
+    });
     const totalWeeks = coachingMe.program?.weeks?.length ?? 0;
     const weekNumber = coachingMe.current_week ?? 1;
+    let programLine: string | null = null;
     if (totalWeeks > 0) {
       const clampedWeek = Math.min(Math.max(weekNumber, 1), totalWeeks);
-      return `${coachName} · Week ${clampedWeek} of ${totalWeeks}`;
+      programLine = `Week ${clampedWeek} of ${totalWeeks}`;
+    } else if (coachingMe.program?.name?.trim()) {
+      programLine = coachingMe.program.name.trim();
     }
-    if (coachingMe.program?.name?.trim()) {
-      return `${coachName} · ${coachingMe.program.name.trim()}`;
-    }
-    return coachName;
+    return { communityName, programLine };
   }, [coachingMe]);
 
   const postsSubtitle =
@@ -347,10 +349,16 @@ export function ProfileScreen({
         <View style={styles.metricsCard}>
           <ProfileStatsRow stats={profileStats} themeMode={themeMode} />
 
-          {coachingSummary ? (
+          {coachingCommunity ? (
             <>
               <View style={styles.metricsDivider} />
-              <Text style={styles.coachingSummary}>{coachingSummary}</Text>
+              <View style={styles.coachingCommunityBlock}>
+                <Text style={styles.coachingCommunityLabel}>Community</Text>
+                <Text style={styles.coachingCommunityName}>{coachingCommunity.communityName}</Text>
+                {coachingCommunity.programLine ? (
+                  <Text style={styles.coachingProgramLine}>{coachingCommunity.programLine}</Text>
+                ) : null}
+              </View>
             </>
           ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
             <>
@@ -691,15 +699,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
       textAlign: "center",
     },
-    coachingSummary: {
+    coachingCommunityBlock: {
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    coachingCommunityLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+      textAlign: "center",
+    },
+    coachingCommunityName: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    coachingProgramLine: {
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
-      paddingHorizontal: 16,
-      paddingVertical: 14,
     },
     coachingCta: {
       flexDirection: "row",

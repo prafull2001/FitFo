@@ -105,6 +105,25 @@ class MatcherTests(unittest.TestCase):
         self.assertNotEqual(m.template_id, "minimalist_hypertrophy")
         self.assertIn(m.template_id, {"home_dumbbell_hypertrophy", "bodyweight_anywhere"})
 
+    def test_keep_upper_lower_split_prefers_upper_lower_template(self):
+        m = matcher.match_template(_p(
+            experience_level="one_to_three_years",
+            days_per_week=4,
+            current_split="upper_lower",
+            keep_current_split=True,
+        ))
+        self.assertEqual(m.template_id, "upper_lower_hypertrophy")
+        self.assertTrue(any("split" in r.lower() for r in m.reasons))
+
+    def test_full_gym_client_not_routed_to_bodyweight_when_keeping_split(self):
+        m = matcher.match_template(_p(
+            equipment=("full_commercial_gym", "barbell", "dumbbells", "machines", "cables"),
+            days_per_week=4,
+            current_split="upper_lower",
+            keep_current_split=True,
+        ))
+        self.assertNotEqual(m.template_id, "bodyweight_anywhere")
+
 
 if __name__ == "__main__":
     unittest.main()

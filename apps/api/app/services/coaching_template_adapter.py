@@ -76,6 +76,51 @@ _NO_MACHINE_SUBS: dict[str, list[str]] = {
     "cable_fly": ["db_fly"],
 }
 
+# When a client has loaded equipment, upgrade bodyweight compounds to barbell/dumbbell work.
+_BODYWEIGHT_TO_LOADED: dict[str, list[str]] = {
+    "push_up": ["db_bench_press", "machine_chest_press", "bb_bench_press"],
+    "pull_up": ["lat_pulldown", "seated_cable_row", "db_row"],
+    "chin_up": ["lat_pulldown", "db_row"],
+    "chest_dip": ["db_bench_press", "tricep_pushdown"],
+    "tricep_dip": ["tricep_pushdown", "overhead_tricep_extension"],
+    "back_extension": ["romanian_deadlift", "hip_thrust"],
+    "nordic_curl": ["leg_curl", "romanian_deadlift"],
+}
+
+
+def _prefers_loaded_equipment(profile: ClientTrainingProfile) -> bool:
+    toks = _equipment_tokens(profile)
+    if "bodyweight_only" in toks and not (
+        toks & {"barbell", "dumbbells", "dumbbell", "machines", "machine", "cables", "cable", "full_commercial_gym", "full_gym"}
+    ):
+        return False
+    return bool(
+        toks & {"barbell", "dumbbells", "dumbbell", "machines", "machine", "cables", "cable", "full_commercial_gym", "full_gym", "bench"}
+    )
+
+
+def _upgrade_bodyweight_exercise(
+    chosen_id: Optional[str],
+    chosen_name: str,
+    substitution_group: str,
+    profile: ClientTrainingProfile,
+    summary: list[str],
+) -> tuple[Optional[str], str]:
+    if not chosen_id or not _prefers_loaded_equipment(profile):
+        return chosen_id, chosen_name
+    entry = cat.get_by_id(chosen_id)
+    if entry is None or entry.movement != "compound":
+        return chosen_id, chosen_name
+    if not entry.equipment or not all(eq == "bodyweight" for eq in entry.equipment):
+        return chosen_id, chosen_name
+    sub = _first_resolvable(_BODYWEIGHT_TO_LOADED.get(chosen_id, []))
+    if sub is None and substitution_group:
+        sub = _generic_group_sub(substitution_group, frozenset({chosen_id}))
+    if sub is not None and sub.id != chosen_id:
+        summary.append(f"Upgraded '{chosen_name}' to loaded compound '{sub.name}'.")
+        return sub.id, sub.name
+    return chosen_id, chosen_name
+
 
 @dataclass
 class AdaptedProgramDraft:
@@ -124,12 +169,12 @@ def _first_resolvable(ids: Sequence[str]) -> Optional[cat.ExerciseEntry]:
 
 def _week_label_and_intensity(week: int, length: int, deload_week: Optional[int]) -> tuple[str, str]:
     if deload_week and week == deload_week:
-        return "Deload", "2 sets, stop 2-3 reps shy of failure, hold the weights."
+        return "Deload", "2 sets, hold the same loads, stop 2-3 reps shy of failure."
     if week <= 2:
-        return "Foundation", "Last set to 1 rep shy; dial in form and loads."
+        return "Foundation", "Find working weights on compounds; add the smallest load jump when you hit the top reps."
     if length and week >= length - 1:
-        return "Performance", "Last set to true failure; push for rep PRs."
-    return "Build", "Last set to failure; add reps each session."
+        return "Performance", "Push compound top sets — add load when prior weeks were pain-free."
+    return "Build", "Increase load on compound lifts each week when you hit the top of the rep range."
 
 
 def _generic_group_sub(group: str, exclude: frozenset[str] = frozenset()) -> Optional[cat.ExerciseEntry]:
@@ -227,6 +272,11 @@ def _adapt_exercise(
         else:
             warnings.append(f"'{chosen_name}' needs equipment you may not have; left in place for coach review.")
 
+    chosen_id, chosen_name = _upgrade_bodyweight_exercise(
+        chosen_id, chosen_name, ex.substitution_group, profile, summary
+    )
+    entry = _resolve(chosen_id, chosen_name)
+
     if entry is None:
         warnings.append(f"'{chosen_name}' did not resolve to a catalog exercise.")
         chosen_id = None
@@ -321,13 +371,15 @@ def _progression_hint_for_week(week: int, label: str, adjustment_notes: Sequence
     if adjustment_notes:
         return adjustment_notes[0]
     if label == "Deload":
-        return "Deload week: hold loads, cut one set on accessories, and leave 3+ reps in reserve."
+        return "Deload week: keep compound loads the same, cut one accessory set, and leave 3+ reps in reserve."
     if week == 1:
-        return "Baseline week: log every set; we progress from here based on your check-in."
+        return "Baseline week: log every compound set — we add load from here as weeks progress."
+    if label == "Foundation":
+        return "Week {0}: dial in form and find working weights; add 2.5–5 lb on upper / 5–10 lb on lower when you hit top reps.".format(week)
     if label == "Build":
-        return "If last week felt good, add the smallest load jump or 1 rep on anchor lifts."
+        return "Progressive overload: add the smallest load jump on compound lifts when you hit the top reps with good form."
     if label == "Performance":
-        return "Push the top set when prior weeks were pain-free; otherwise repeat."
+        return "Peak week: push compound top sets for rep PRs, then add load next cycle if everything felt clean."
     return ""
 
 

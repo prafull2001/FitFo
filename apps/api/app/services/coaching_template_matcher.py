@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
+from app.services import coaching_program_ai as prog_ai
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
 
@@ -39,6 +40,34 @@ _ADVANCED_ONLY = {
     "push_pull_legs_hypertrophy",
     "powerbuilding",
 }
+
+# Intake / onboarding split tokens → template split_type values we should favor.
+_TEMPLATE_SPLIT_COMPAT: dict[str, frozenset[str]] = {
+    "full_body": frozenset({"full_body"}),
+    "upper_lower": frozenset({"upper_lower", "upper_lower_specialization"}),
+    "push_pull_legs": frozenset({"push_pull_legs", "push_pull_legs_upper_lower"}),
+    "body_part": frozenset({"upper_lower_specialization", "push_pull_legs", "push_pull_legs_upper_lower"}),
+}
+
+
+def _preferred_template_splits(profile: ClientTrainingProfile) -> tuple[frozenset[str], str]:
+    """Resolve which template split types to favor for this client."""
+    if not profile.current_split:
+        return frozenset(), "none"
+    if profile.keep_current_split:
+        canon = prog_ai._normalize_split_token(profile.current_split)  # noqa: SLF001
+        if canon and canon in _TEMPLATE_SPLIT_COMPAT:
+            return _TEMPLATE_SPLIT_COMPAT[canon], "client"
+        if profile.current_split == "custom":
+            return frozenset(), "client_custom"
+    rec = prog_ai.recommend_training_split(
+        days_per_week=profile.days_per_week,
+        goal=profile.goal,
+        experience_level=profile.experience_level,
+        session_length=profile.session_length,
+    )
+    compat = _TEMPLATE_SPLIT_COMPAT.get(rec.split, frozenset({rec.split}))
+    return compat, "recommended"
 
 
 def _client_equipment_class(equipment: Sequence[str]) -> str:
@@ -80,6 +109,11 @@ def match_template(
     eq_class = _client_equipment_class(client_profile.equipment)
     poor_recovery = _poor_recovery(client_profile.recovery)
     poor_consistency = client_profile.recent_consistency in _POOR_CONSISTENCY
+    preferred_splits, split_source = _preferred_template_splits(client_profile)
+    wants_loaded_compounds = eq_class == "full_gym" or bool(
+        {str(x).lower() for x in client_profile.equipment}
+        & {"barbell", "dumbbells", "dumbbell", "machines", "machine", "cables", "cable", "full_commercial_gym"}
+    )
 
     scored: list[TemplateMatch] = []
     for t in pool:
@@ -117,6 +151,26 @@ def match_template(
         elif eq_class == "home" and t_class == "full_gym":
             score -= 100  # prefer a home-compatible template over a full-gym one
             warnings.append("This program needs a full gym; your home setup is preferred elsewhere.")
+
+        # Split preference from intake (+35 match, -30 mismatch when client wants to keep theirs).
+        if preferred_splits:
+            if t.split_type in preferred_splits:
+                score += 35
+                if split_source == "client":
+                    reasons.append("Matches the training split you want to keep.")
+                else:
+                    reasons.append("Matches recommended split for your schedule and goals.")
+            elif t.split_type == "bodyweight" and wants_loaded_compounds:
+                score -= 40
+                warnings.append("Bodyweight-only plan deprioritized — your program will focus on loaded compound lifts.")
+            elif split_source == "client" and t.split_type not in preferred_splits:
+                score -= 30
+                warnings.append("This template uses a different weekly split than you asked to keep.")
+
+        # Loaded compound focus: never route a gym client to bodyweight templates.
+        if wants_loaded_compounds and (t.split_type == "bodyweight" or t.template_id == "bodyweight_anywhere"):
+            score -= 80
+            warnings.append("Excluded bodyweight template — program will use barbell/dumbbell compounds.")
 
         # Experience (+20)
         if client_profile.experience_level in t.experience_levels:

@@ -22,6 +22,7 @@ import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
+import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -307,12 +308,12 @@ export function CoachingTabScreen({
   };
 
   const renderDiscover = () => {
-    const memberCommunityName =
-      hub?.communities?.[0]?.name?.trim() ||
-      hubEntitlements[0]?.coach?.name?.trim() ||
-      me.coach?.brand_name?.trim() ||
-      me.coach?.name?.trim() ||
-      null;
+    const memberCommunityName = formatCoachingCommunityName({
+      communityName: hub?.communities?.[0]?.name,
+      coachName: hubEntitlements[0]?.coach?.name ?? me.coach?.name,
+      brandName: me.coach?.brand_name,
+      handle: me.coach?.handle,
+    });
 
     return (
       <CreatorWorkoutsScreen
