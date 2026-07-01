@@ -55,8 +55,16 @@ def ensure_coach_whop_user(coach_id: str) -> str:
         raise whop_chat.WhopChatError("coach_not_found", status_code=404)
     coach = rows[0]
     display_name = _coach_chat_display_name(coach)
+    coach_email = str(coach.get("email") or "").strip()
 
     existing = (coach.get("whop_user_id") or "").strip()
+    _LOG.info(
+        "whop_provision actor_type=coach actor_id=%s email_present=%s "
+        "whop_user_id_present=%s",
+        coach_id,
+        bool(coach_email),
+        bool(existing),
+    )
     if existing:
         whop_chat.sync_user_display_name(user_id=existing, name=display_name)
         return existing
@@ -65,6 +73,7 @@ def ensure_coach_whop_user(coach_id: str) -> str:
         email=coach.get("email"),
         name=display_name,
         fitfo_id=str(coach_id),
+        require_email=True,
     )
     supa.table("coaching_coaches").update({"whop_user_id": whop_user_id}).eq(
         "id", coach_id

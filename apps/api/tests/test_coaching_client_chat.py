@@ -58,41 +58,99 @@ class ClientChatServiceTests(unittest.TestCase):
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
             return_value="whop-user-1",
         ):
-            out = _run(db, lambda: svc.ensure_client_whop_user(db.tables["coaching_clients"][0]))
+            out = _run(db, lambda: svc.ensure_client_whop_user("client-1"))
         self.assertEqual(out, "whop-user-1")
         self.assertEqual(db.tables["coaching_clients"][0]["whop_user_id"], "whop-user-1")
+
+    def test_ensure_client_whop_user_loads_email_from_client_row(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
+            return_value="whop-user-1",
+        ) as enroll:
+            _run(db, lambda: svc.ensure_client_whop_user("client-1"))
+        _, kwargs = enroll.call_args
+        self.assertEqual(kwargs["email"], "a@b.com")
+        self.assertEqual(kwargs["fitfo_id"], "client-1")
+        self.assertTrue(kwargs["require_email"])
 
     def test_ensure_client_whop_user_reuses_existing(self):
         from app.services import coaching_client_chat as svc
 
-        client = {"id": "client-1", "whop_user_id": "already", "name": "Rohan"}
+        db = _db(
+            clients=[
+                {
+                    "id": "client-1",
+                    "coach_id": "coach-1",
+                    "profile_id": "prof-1",
+                    "name": "Rohan",
+                    "email": "a@b.com",
+                    "whop_user_id": "already",
+                }
+            ]
+        )
         with patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user"
         ) as enroll, patch(
             "app.services.coaching_client_chat.whop_chat.sync_user_display_name"
         ) as sync_name:
-            out = _run(_db(), lambda: svc.ensure_client_whop_user(client))
+            out = _run(db, lambda: svc.ensure_client_whop_user("client-1"))
         self.assertEqual(out, "already")
         enroll.assert_not_called()
         sync_name.assert_called_once()
 
-    def test_shared_room_placeholder_enrolls_without_coach_email(self):
-        # Regression: reusing the coach's real inbox collapsed the placeholder
-        # onto the coach's own Whop account (Whop dedupes by email), so the
-        # shared-room DM ended up with a single participant and failed to create.
+    def test_shared_room_seeds_coach_and_client_without_placeholder(self):
+        # Shared rooms are group DMs of the coach + real clients only. No synthetic
+        # "shared:{coach}:{type}" placeholder user is ever enrolled.
         from app.services import coaching_client_chat as svc
 
+        db = _db()
         with patch(
+            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
+            return_value="user_coach",
+        ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            return_value="user_placeholder",
-        ) as enroll:
+            return_value="user_client",
+        ) as enroll, patch(
+            "app.services.coaching_client_chat.whop_chat.create_dm_channel",
+            return_value="dms_feed_general",
+        ) as create_dm, patch(
+            "app.services.coaching_client_chat.whop_chat.configure_chat_channel"
+        ):
             out = _run(
-                _db(), lambda: svc._shared_room_placeholder("coach-1", "announcement")
+                db,
+                lambda: svc.ensure_shared_chat_room(
+                    "coach-1", "general", client_id="client-1"
+                ),
             )
-        self.assertEqual(out, "user_placeholder")
+        self.assertEqual(out["whop_channel_id"], "dms_feed_general")
+        self.assertEqual(out["room_type"], "general")
+        self.assertEqual(out["whop_channel_type"], "dm")
+        self.assertIsNone(out.get("whop_community_user_id"))
+        create_dm.assert_called_once_with(
+            user_ids=["user_coach", "user_client"], name="General"
+        )
+        # Only the client is enrolled — never a shared:* placeholder identity.
+        enroll.assert_called_once()
         _, kwargs = enroll.call_args
-        self.assertIsNone(kwargs["email"])
-        self.assertEqual(kwargs["fitfo_id"], "shared:coach-1:announcement")
+        self.assertEqual(kwargs["fitfo_id"], "client-1")
+
+    def test_shared_room_defers_channel_without_a_client(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with patch(
+            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user"
+        ) as coach, patch(
+            "app.services.coaching_client_chat.whop_chat.create_dm_channel"
+        ) as create_dm:
+            out = _run(db, lambda: svc.ensure_shared_chat_room("coach-1", "general"))
+        self.assertIsNone(out.get("whop_channel_id"))
+        coach.assert_not_called()
+        create_dm.assert_not_called()
+        self.assertEqual(len(db.tables["coaching_chat_rooms"]), 1)
 
     def test_mint_token_requires_link(self):
         from app.services import coaching_client_chat as svc
@@ -110,10 +168,12 @@ class ClientChatServiceTests(unittest.TestCase):
             return_value="user_coach",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            side_effect=["user_client", "user_community"],
+            return_value="user_client",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.create_dm_channel",
             return_value="dms_feed_community",
+        ) as create_dm, patch(
+            "app.services.coaching_client_chat.whop_chat.configure_chat_channel"
         ):
             out = _run(
                 db, lambda: svc.get_or_create_community_room("coach-1", "client-1")
@@ -121,10 +181,13 @@ class ClientChatServiceTests(unittest.TestCase):
         self.assertEqual(out["whop_channel_id"], "dms_feed_community")
         self.assertEqual(out["room_type"], "general")
         self.assertEqual(out["whop_channel_type"], "dm")
-        self.assertEqual(out["whop_community_user_id"], "user_community")
+        self.assertIsNone(out.get("whop_community_user_id"))
+        create_dm.assert_called_once_with(
+            user_ids=["user_coach", "user_client"], name="General"
+        )
         self.assertEqual(len(db.tables["coaching_chat_rooms"]), 1)
 
-    def test_community_room_reused(self):
+    def test_community_room_reused_adds_client_to_existing_dm(self):
         from app.services import coaching_client_chat as svc
 
         rooms = [
@@ -132,9 +195,10 @@ class ClientChatServiceTests(unittest.TestCase):
                 "id": "room-1",
                 "coach_id": "coach-1",
                 "client_id": None,
-                "name": "Member Community",
-                "room_type": "community",
-                "whop_channel_id": "chat_feed_existing",
+                "name": "General",
+                "room_type": "general",
+                "whop_channel_type": "dm",
+                "whop_channel_id": "dms_feed_existing",
             }
         ]
         db = _db(rooms=rooms)
@@ -143,16 +207,23 @@ class ClientChatServiceTests(unittest.TestCase):
             return_value="user_coach",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            side_effect=["user_client", "user_community"],
+            return_value="user_client",
         ), patch(
-            "app.services.coaching_client_chat.whop_chat.create_dm_channel",
-            return_value="dms_feed_community",
+            "app.services.coaching_client_chat.whop_chat.add_dm_member"
+        ) as add_member, patch(
+            "app.services.coaching_client_chat.whop_chat.create_dm_channel"
+        ) as create_dm, patch(
+            "app.services.coaching_client_chat.whop_chat.configure_chat_channel"
         ):
             out = _run(
                 db, lambda: svc.get_or_create_community_room("coach-1", "client-1")
             )
-        self.assertEqual(out["whop_channel_id"], "dms_feed_community")
+        self.assertEqual(out["whop_channel_id"], "dms_feed_existing")
         self.assertEqual(out["whop_channel_type"], "dm")
+        add_member.assert_called_once_with(
+            channel_id="dms_feed_existing", user_id="user_client"
+        )
+        create_dm.assert_not_called()
 
     def test_direct_room_created_for_client(self):
         from app.services import coaching_client_chat as svc
@@ -322,7 +393,7 @@ class ClientChatRouterTests(unittest.TestCase):
             "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
             return_value="user_coach",
         ), patch(
-            "app.services.coaching_client_chat.ensure_client_whop_user",
+            "app.services.coaching_client_chat._enroll_client_row",
             return_value="user_client",
         ), patch(
             "app.services.coaching_client_chat.get_coaching_supabase"

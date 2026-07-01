@@ -91,9 +91,11 @@ class WhopChatTests(unittest.TestCase):
         out = whop_chat._enrollment_email(None, "client-1")
         self.assertIsNone(out)
 
-    def test_enrollment_email_omits_fitfo_app_coach_inbox(self):
-        out = whop_chat._enrollment_email("coach@fitfo.app", "coach-1")
-        self.assertIsNone(out)
+    def test_enrollment_email_passes_real_fitfo_app_inbox(self):
+        # fitfo.app is a real, deliverable domain (e.g. jacob@fitfo.app) — pass it
+        # straight through so the coach/client actually enrolls in Whop.
+        out = whop_chat._enrollment_email("jacob@fitfo.app", "coach-1")
+        self.assertEqual(out, "jacob@fitfo.app")
 
     def test_enrollment_email_uses_real_inbox_without_plus_alias(self):
         out = whop_chat._enrollment_email("member@example.com", "client-1")
@@ -126,8 +128,44 @@ class WhopChatTests(unittest.TestCase):
         payload = request.call_args.kwargs["json"]
         self.assertEqual(payload["title"], "Rohan · coach1")
         self.assertEqual(payload["metadata"]["fitfo_id"], "coach-1")
-        self.assertNotIn("email", payload)
+        self.assertEqual(payload["email"], "coach@fitfo.app")
         sync_name.assert_called_once_with(user_id="user_1", name="Rohan")
+
+    def test_ensure_whop_user_requires_email_never_calls_companies(self):
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request"
+        ) as request:
+            with self.assertRaises(whop_chat.WhopMissingEmailError):
+                whop_chat.ensure_whop_user(
+                    email=None, name="Coach", fitfo_id="coach-1", require_email=True
+                )
+        request.assert_not_called()
+
+    def test_add_dm_member_raises_typed_missing_dm_permission(self):
+        err = whop_chat.WhopChatError(
+            "whop_error_400: Unauthorized: Actor is missing dms:message:manage",
+            status_code=400,
+        )
+        with patch.object(whop_chat, "_request", side_effect=err):
+            with self.assertRaises(whop_chat.WhopMissingDmPermissionError):
+                whop_chat.add_dm_member(channel_id="dms_feed_1", user_id="user_1")
+
+    def test_add_dm_member_still_swallows_duplicate_membership(self):
+        err = whop_chat.WhopChatError(
+            "whop_error_409: user is already a member", status_code=409
+        )
+        with patch.object(whop_chat, "_request", side_effect=err):
+            whop_chat.add_dm_member(channel_id="dms_feed_1", user_id="user_1")
+
+    def test_create_dm_channel_raises_typed_missing_dm_permission(self):
+        err = whop_chat.WhopChatError(
+            "whop_error_400: Actor is missing dms:channel:manage", status_code=400
+        )
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request", side_effect=err
+        ):
+            with self.assertRaises(whop_chat.WhopMissingDmPermissionError):
+                whop_chat.create_dm_channel(user_ids=["u1", "u2"])
 
     def test_company_title_respects_whop_max_length(self):
         long_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"

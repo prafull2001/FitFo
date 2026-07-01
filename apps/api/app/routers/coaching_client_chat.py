@@ -34,6 +34,10 @@ def _require_chat() -> None:
 def _handle_whop_error(exc: Exception) -> HTTPException:
     if isinstance(exc, whop_chat.WhopNotConfiguredError):
         return HTTPException(status_code=503, detail="chat_unavailable")
+    if isinstance(exc, whop_chat.WhopMissingDmPermissionError):
+        return HTTPException(status_code=409, detail="whop_missing_dm_permission")
+    if isinstance(exc, whop_chat.WhopMissingEmailError):
+        return HTTPException(status_code=409, detail="whop_missing_email")
     if isinstance(exc, whop_chat.WhopChatError):
         return HTTPException(status_code=getattr(exc, "status_code", 502), detail=str(exc))
     return HTTPException(status_code=500, detail=f"chat_error: {exc}")

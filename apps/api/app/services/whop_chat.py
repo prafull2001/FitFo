@@ -63,6 +63,38 @@ class WhopChatError(RuntimeError):
         self.status_code = status_code
 
 
+class WhopMissingEmailError(WhopChatError):
+    """Raised when a coach/client has no Whop-usable email to enroll with.
+
+    Callers must resolve a real email before we hit ``POST /companies`` (Whop
+    rejects sub-company creation without one).
+    """
+
+    def __init__(self, message: str = "whop_missing_email") -> None:
+        super().__init__(message, status_code=409)
+
+
+class WhopMissingDmPermissionError(WhopChatError):
+    """Raised when the Whop API key/token lacks a DM management scope.
+
+    Surfaces distinctly (``dms:message:manage`` / ``dms:channel:manage``) so the
+    UI can show a specific "chat needs a permission" state instead of a generic
+    "chat unavailable".
+    """
+
+    def __init__(self, message: str = "whop_missing_dm_permission") -> None:
+        super().__init__(message, status_code=409)
+
+
+_DM_PERMISSION_SCOPES = ("dms:message:manage", "dms:channel:manage")
+
+
+def _is_missing_dm_permission(detail: str) -> bool:
+    """True when a Whop error is an actor-missing-DM-scope authorization gap."""
+    low = (detail or "").lower()
+    return any(scope in low for scope in _DM_PERMISSION_SCOPES)
+
+
 def _env(*names: str) -> str:
     for name in names:
         val = os.environ.get(name)
@@ -172,12 +204,6 @@ def _company_title(*, display_name: str, fitfo_id: str) -> str:
 
 _PLACEHOLDER_EMAIL_DOMAIN = "app.fitfo"
 _WHOP_SYNTHETIC_DOMAIN = "fitfo.app"
-_WHOP_INTERNAL_EMAIL_DOMAINS = frozenset(
-    {
-        "fitfo.app",
-        "signup.fitfo.app",
-    }
-)
 
 
 def _is_internal_placeholder_email(email: str) -> bool:
@@ -187,14 +213,17 @@ def _is_internal_placeholder_email(email: str) -> bool:
 
 
 def _is_whop_acceptable_inbox(email: Optional[str]) -> bool:
-    """Whop only accepts real external inboxes — not FitFo-owned or DB placeholders."""
+    """A real inbox we can enroll in Whop.
+
+    We pass the coach/client email through as stored (including real ``fitfo.app``
+    inboxes like ``jacob@fitfo.app``) and only reject blank/malformed values and
+    the ``@app.fitfo`` roster placeholders that are never deliverable.
+    """
     raw = (email or "").strip().lower()
     if not raw or "@" not in raw or _is_internal_placeholder_email(raw):
         return False
     local, _, domain = raw.partition("@")
     if not local or not domain:
-        return False
-    if domain in _WHOP_INTERNAL_EMAIL_DOMAINS or domain.endswith(".fitfo.app"):
         return False
     return True
 
@@ -281,12 +310,22 @@ def _find_enrolled_user_id(*, fitfo_id: str, email: Optional[str]) -> Optional[s
     return None
 
 
-def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str) -> str:
+def ensure_whop_user(
+    *,
+    email: Optional[str],
+    name: Optional[str],
+    fitfo_id: str,
+    require_email: bool = False,
+) -> str:
     """Create a Whop connected account for a FitFo user and return its user id.
 
     Each FitFo user gets a unique connected-company title (display name + fitfo_id)
     so coach and client rows with the same human name do not collide in Whop.
     Callers should persist the returned id and skip this once they have it.
+
+    When ``require_email`` is set (real coach/client enrollment) and no Whop-usable
+    email resolves, raise ``WhopMissingEmailError`` rather than calling
+    ``POST /companies`` — Whop rejects sub-company creation without an email.
     """
     biz = company_id()
     if not biz:
@@ -295,6 +334,13 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     display_name = (name or email or f"FitFo {fitfo_id}").strip()
     stable_id = str(fitfo_id).strip()
     enrollment_email = _enrollment_email(email, stable_id)
+    if require_email and not enrollment_email:
+        _LOG.warning(
+            "whop_user_enroll_skipped_missing_email fitfo_id=%s email_present=%s",
+            stable_id,
+            bool((email or "").strip()),
+        )
+        raise WhopMissingEmailError()
     payload: Dict[str, Any] = {
         "parent_company_id": biz,
         "title": _company_title(display_name=display_name, fitfo_id=stable_id),
@@ -303,9 +349,9 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     if enrollment_email:
         payload["email"] = enrollment_email
     _LOG.info(
-        "whop_user_enroll fitfo_id=%s email=%s title=%s",
+        "whop_user_enroll fitfo_id=%s email_present=%s title=%s",
         stable_id,
-        enrollment_email,
+        bool(enrollment_email),
         payload["title"],
     )
 
@@ -314,9 +360,9 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     except WhopChatError as exc:
         if not _is_duplicate_company_name_error(exc):
             _LOG.warning(
-                "whop_user_enroll_failed fitfo_id=%s email=%s error=%s",
+                "whop_user_enroll_failed fitfo_id=%s email_present=%s error=%s",
                 stable_id,
-                enrollment_email,
+                bool(enrollment_email),
                 exc,
             )
             raise
@@ -448,7 +494,12 @@ def create_dm_channel(*, user_ids: List[str], name: Optional[str] = None) -> str
     if name and name.strip():
         payload["custom_name"] = name.strip()
 
-    data = _request("POST", "/dm_channels", json=payload)
+    try:
+        data = _request("POST", "/dm_channels", json=payload)
+    except WhopChatError as exc:
+        if _is_missing_dm_permission(str(exc)):
+            raise WhopMissingDmPermissionError() from exc
+        raise
     channel_id = data.get("id") or data.get("channel_id")
     if not channel_id:
         raise WhopChatError(f"whop_dm_channel_missing: {str(data)[:200]}")
@@ -464,6 +515,10 @@ def add_dm_member(*, channel_id: str, user_id: str) -> None:
             json={"channel_id": channel_id, "user_id": user_id},
         )
     except WhopChatError as exc:
+        # A missing DM scope is a real, actionable failure — never swallow it, or
+        # the member silently never joins and later GET /messages returns 403.
+        if _is_missing_dm_permission(str(exc)):
+            raise WhopMissingDmPermissionError() from exc
         # Reopening the community for an existing participant can be reported
         # as a duplicate membership by Whop. The member already has access.
         if exc.status_code not in {400, 409}:

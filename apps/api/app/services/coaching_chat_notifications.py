@@ -233,7 +233,7 @@ def get_chat_snapshot_for_profile(profile_id: str) -> List[Dict[str, Any]]:
             continue
         coach_label = _coach_name(coach_id)
         try:
-            user_id = coaching_client_chat.ensure_client_whop_user(client)
+            user_id = coaching_client_chat.ensure_client_whop_user(str(client["id"]))
         except Exception:
             continue
 
