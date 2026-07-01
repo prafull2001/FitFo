@@ -548,6 +548,55 @@ def fetch_processing_fee_cents(
 
 _STRIPE_MIN_TRIAL_SECONDS = 50 * 3600
 
+_2ON1_PRESALE_PRODUCT_NAME = "2:1 Coaching — Jacob & Nuno"
+_2ON1_PRESALE_PRICE_CENTS = 10_000
+_2ON1_PRESALE_PRICE_ID_CACHE: Optional[str] = None
+
+
+def _2on1_presale_price_id() -> str:
+    """Platform price for $100/mo 2:1 presale subs.
+
+    Subscription.create on Stripe API 2025-03-31.basil no longer accepts inline
+    ``price_data.product_data`` — callers must pass a pre-created ``price_`` id.
+    Checkout Sessions still allow inline product_data; direct subs do not.
+    """
+    global _2ON1_PRESALE_PRICE_ID_CACHE
+
+    configured = _env("COACHING_2ON1_STRIPE_PRICE_ID")
+    if configured:
+        return configured
+    if _2ON1_PRESALE_PRICE_ID_CACHE:
+        return _2ON1_PRESALE_PRICE_ID_CACHE
+
+    stripe = _stripe()
+    try:
+        prices = stripe.Price.search(
+            query=(
+                "active:'true' AND metadata['fitfo_2on1_presale']:'true' "
+                f"AND unit_amount:{_2ON1_PRESALE_PRICE_CENTS}"
+            ),
+            limit=1,
+        )
+        if prices.data:
+            _2ON1_PRESALE_PRICE_ID_CACHE = str(prices.data[0].id)
+            return _2ON1_PRESALE_PRICE_ID_CACHE
+    except Exception as exc:  # noqa: BLE001 — search unavailable on older accounts
+        _LOG.info("2on1 presale price search skipped: %s", exc)
+
+    product = stripe.Product.create(
+        name=_2ON1_PRESALE_PRODUCT_NAME,
+        metadata={"fitfo_2on1_presale": "true"},
+    )
+    price = stripe.Price.create(
+        product=product.id,
+        unit_amount=_2ON1_PRESALE_PRICE_CENTS,
+        currency="usd",
+        recurring={"interval": "month"},
+        metadata={"fitfo_2on1_presale": "true"},
+    )
+    _2ON1_PRESALE_PRICE_ID_CACHE = str(price.id)
+    return _2ON1_PRESALE_PRICE_ID_CACHE
+
 
 def retrieve_subscription(subscription_id: str) -> Optional[Dict[str, Any]]:
     """Fetch a subscription on the platform account. None if missing/unconfigured."""
@@ -585,16 +634,7 @@ def create_2on1_presale_subscription(
     stripe = _stripe()
     params: Dict[str, Any] = {
         "customer": customer_id,
-        "items": [
-            {
-                "price_data": {
-                    "currency": "usd",
-                    "unit_amount": 10_000,
-                    "recurring": {"interval": "month"},
-                    "product_data": {"name": "2:1 Coaching — Jacob & Nuno"},
-                }
-            }
-        ],
+        "items": [{"price": _2on1_presale_price_id()}],
         "metadata": dict(metadata),
     }
     if trial_end is not None:

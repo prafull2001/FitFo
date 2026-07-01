@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -211,6 +211,38 @@ def test_charge_launch_end_trial():
     assert result["reactivated"] == 1
     reactivate.assert_called_once_with("sub_trialing")
     end_trial.assert_called_once_with("sub_trialing")
+
+
+def test_create_2on1_presale_subscription_uses_price_id():
+    with patch.dict(
+        os.environ,
+        {"COACHING_STRIPE_SECRET_KEY": "sk_test_x"},
+        clear=False,
+    ), patch(
+        "app.services.stripe_billing._stripe",
+    ) as stripe_fn, patch(
+        "app.services.stripe_billing._2on1_presale_price_id",
+        return_value="price_2on1",
+    ):
+        fake_stripe = MagicMock()
+        fake_stripe.Subscription.create.return_value = MagicMock(id="sub_new")
+        stripe_fn.return_value = fake_stripe
+
+        from app.services.stripe_billing import create_2on1_presale_subscription
+
+        sub_id = create_2on1_presale_subscription(
+            customer_id="cus_1",
+            phone="+15551234567",
+            trial_end=None,
+            metadata={"2on1_presale": "true", "phone": "+15551234567"},
+        )
+
+    assert sub_id == "sub_new"
+    fake_stripe.Subscription.create.assert_called_once()
+    params = fake_stripe.Subscription.create.call_args.kwargs
+    assert params["customer"] == "cus_1"
+    assert params["items"] == [{"price": "price_2on1"}]
+    assert "trial_end" not in params
 
 
 def test_charge_launch_repairs_json_stripe_customer_id():
