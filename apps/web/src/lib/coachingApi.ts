@@ -936,6 +936,128 @@ export async function resolveLaunchAccessCode(options: {
   );
 }
 
+async function resolveLaunchLinkById(
+  leadId: string,
+  auth: "admin" | "coach",
+  adminChannel: "business" | "notifications" = "business",
+): Promise<string> {
+  if (auth === "coach") {
+    const data = await request<{ link: string }>(
+      `/me/2on1-launch/leads/${encodeURIComponent(leadId)}/launch-link`,
+      { auth: "coach", method: "POST" },
+    );
+    const link = (data.link || "").trim();
+    if (!link) throw new Error("No launch link returned");
+    return link;
+  }
+
+  const paths =
+    adminChannel === "business"
+      ? [
+          `/api/admin/business/leads/${encodeURIComponent(leadId)}/launch-link`,
+          `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/launch-link`,
+        ]
+      : [
+          `/api/admin/notifications/2on1-presale/leads/${encodeURIComponent(leadId)}/launch-link`,
+          `/api/admin/business/leads/${encodeURIComponent(leadId)}/launch-link`,
+        ];
+
+  let lastError = "Could not get launch link";
+  for (const path of paths) {
+    try {
+      return await postAdminLaunchLink(path);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function resolveLaunchLinkByPhone(
+  phone: string,
+  auth: "admin" | "coach",
+  adminChannel: "business" | "notifications" = "business",
+): Promise<string> {
+  if (auth === "coach") {
+    const data = await request<{ link: string }>("/me/2on1-launch/launch-link", {
+      auth: "coach",
+      method: "POST",
+      body: { phone },
+    });
+    const link = (data.link || "").trim();
+    if (!link) throw new Error("No launch link returned");
+    return link;
+  }
+
+  const paths =
+    adminChannel === "business"
+      ? ["/api/admin/business/launch-link", "/api/admin/notifications/2on1-presale/launch-link"]
+      : ["/api/admin/notifications/2on1-presale/launch-link", "/api/admin/business/launch-link"];
+
+  let lastError = "Could not get launch link";
+  for (const path of paths) {
+    try {
+      return await postAdminLaunchLink(path, { phone });
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function postAdminLaunchLink(
+  url: string,
+  body?: { phone: string },
+): Promise<string> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const parsed = (await res.json().catch(() => null)) as { detail?: string; error?: string } | null;
+    throw new Error(parsed?.detail || parsed?.error || `Failed (${res.status})`);
+  }
+  const data = (await res.json()) as { link?: string };
+  const link = (data.link || "").trim();
+  if (!link) throw new Error("No launch link returned");
+  return link;
+}
+
+/** Resolve a personal /launch link for manual SMS outreach. */
+export async function resolveLaunchLink(options: {
+  leadId?: string | null;
+  phone?: string | null;
+  auth?: "admin" | "coach";
+  adminChannel?: "business" | "notifications";
+}): Promise<string> {
+  const auth = options.auth ?? "admin";
+  const adminChannel = options.adminChannel ?? "business";
+  const errors: string[] = [];
+
+  if (options.leadId) {
+    try {
+      return await resolveLaunchLinkById(options.leadId, auth, adminChannel);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "Lead lookup failed");
+    }
+  }
+
+  if (options.phone) {
+    try {
+      return await resolveLaunchLinkByPhone(options.phone, auth, adminChannel);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "Phone lookup failed");
+    }
+  }
+
+  throw new Error(
+    errors.find((message) => !/lead not found/i.test(message)) ||
+      errors[0] ||
+      "Could not get launch link",
+  );
+}
+
 /** @deprecated Use resolveLaunchAccessCode */
 export async function issueLaunchAccessCode(
   leadId: string,
@@ -1304,6 +1426,7 @@ export interface CohortLead {
   last_inbound_text?: string | null;
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
+  card_saved_at?: string | null;
   launch_opened_at?: string | null;
   ios_clicked_at?: string | null;
   android_clicked_at?: string | null;

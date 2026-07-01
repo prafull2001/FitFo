@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
-import { canLaunchSms, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
+import { canLaunchSms, openLaunchLeadSms, leadHasCardOnFile } from "@/lib/coaching2on1Launch";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 
@@ -1114,6 +1114,7 @@ function LeadCard({
           phone={lead.phone}
           name={lead.name}
           accessCode={lead.community_access_code}
+          hasCardOnFile={leadHasCardOnFile(lead)}
           auth={isCoach ? "coach" : "admin"}
           prominent={needsAction}
           compact
@@ -1192,6 +1193,7 @@ function LeadCard({
             phone={lead.phone}
             name={lead.name}
             accessCode={lead.community_access_code}
+            hasCardOnFile={leadHasCardOnFile(lead)}
             auth={isCoach ? "coach" : "admin"}
             prominent={needsAction}
           />
@@ -1306,6 +1308,7 @@ function TextLeadButton({
   phone,
   name,
   accessCode,
+  hasCardOnFile = false,
   auth = "admin",
   prominent = false,
   compact = false,
@@ -1314,6 +1317,7 @@ function TextLeadButton({
   phone: string | null;
   name: string | null;
   accessCode?: string | null;
+  hasCardOnFile?: boolean;
   auth?: "admin" | "coach";
   prominent?: boolean;
   compact?: boolean;
@@ -1339,6 +1343,7 @@ function TextLeadButton({
             phone,
             name,
             leadId,
+            hasCardOnFile,
             auth,
             adminChannel: auth === "coach" ? "notifications" : "business",
             onError: (message) => setError(message),

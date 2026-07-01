@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
-import { canLaunchSms, openLaunchLeadSms } from "@/lib/coaching2on1Launch";
+import { canLaunchSms, openLaunchLeadSms, leadHasCardOnFile } from "@/lib/coaching2on1Launch";
 
 const API = "/api/admin/business";
 
@@ -222,6 +222,7 @@ function openLeadSms(
     phone: lead.phone,
     name: lead.name,
     leadId: lead.id,
+    hasCardOnFile: leadHasCardOnFile(lead),
     auth: "admin",
     adminChannel: "business",
     onNotice,

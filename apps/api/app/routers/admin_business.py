@@ -55,6 +55,38 @@ def _issue_access_code_or_http(*, lead_id: str | None = None, phone: str | None 
     return result
 
 
+def _resolve_launch_link_or_http(*, lead_id: str | None = None, phone: str | None = None) -> dict[str, Any]:
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        if lead_id:
+            result = launch.resolve_launch_link_for_lead_id(lead_id)
+        elif phone:
+            result = launch.resolve_launch_link_for_phone(phone)
+        else:
+            raise HTTPException(status_code=400, detail="Lead id or phone required")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if not result or not result.get("link"):
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return result
+
+
+@router.post("/leads/{lead_id}/launch-link")
+def issue_business_lead_launch_link(lead_id: str) -> dict[str, Any]:
+    """Mint (if needed) a 2:1 presale lead's personal launch link for manual SMS."""
+    return _resolve_launch_link_or_http(lead_id=lead_id)
+
+
+@router.post("/launch-link")
+def issue_business_lead_launch_link_by_phone(
+    body: BusinessAccessCodeByPhoneRequest,
+) -> dict[str, Any]:
+    """Resolve a launch link matched by phone (manual SMS outreach)."""
+    return _resolve_launch_link_or_http(phone=body.phone)
+
+
 @router.post("/leads/{lead_id}/access-code")
 def issue_business_lead_access_code(lead_id: str) -> dict[str, Any]:
     """Mint (or return) a 2:1 presale lead's community access code for manual SMS."""

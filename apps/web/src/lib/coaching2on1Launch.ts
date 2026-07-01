@@ -1,6 +1,6 @@
 /** Shared Jacob & Nuno 2:1 launch helpers for the coach overview. */
 
-import { resolveLaunchAccessCode } from "@/lib/coachingApi";
+import { resolveLaunchAccessCode, resolveLaunchLink } from "@/lib/coachingApi";
 
 export interface LaunchLeadFields {
   name?: string | null;
@@ -12,8 +12,13 @@ export interface LaunchLeadFields {
   last_inbound_text?: string | null;
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
+  card_saved_at?: string | null;
   community_access_code?: string | null;
   created_at?: string | null;
+}
+
+export function leadHasCardOnFile(lead: LaunchLeadFields): boolean {
+  return Boolean(lead.card_saved_at || lead.launch_paid_at);
 }
 
 export interface LaunchOverviewStats {
@@ -73,6 +78,32 @@ function accessCodeMessage(
   );
 }
 
+function launchLinkMessage(
+  phone: string | null | undefined,
+  name: string | null | undefined,
+  link: string,
+): string {
+  const first = ((name || "").trim().split(/\s+/)[0] || "").trim().toLowerCase();
+  const coach = coachForLead(phone, name).toLowerCase();
+  const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
+  return (
+    `${opener}. stoked you're in.\n\n` +
+    `the call is 8PM EST on Thursday.\n\n` +
+    `lock your spot here (save your card, no charge until launch):\n${link.trim()}\n\n` +
+    `questions about pricing, the app, or the Thursday call?\n` +
+    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll answer anything.\n\n` +
+    `billing or anything bigger:\n${SUPPORT_EMAIL}`
+  );
+}
+
+export function launchLinkSmsMessage(
+  phone: string | null | undefined,
+  name: string | null | undefined,
+  link: string,
+): string {
+  return launchLinkMessage(phone, name, link);
+}
+
 export function launchSmsMessage(
   phone: string | null | undefined,
   name: string | null | undefined,
@@ -84,11 +115,20 @@ export function launchSmsMessage(
 export function launchSmsHref(
   phone: string | null | undefined,
   name: string | null | undefined,
-  accessCode: string,
+  body: string,
 ): string | null {
   const to = (phone || "").replace(/[^\d+]/g, "");
   if (to.replace(/\D/g, "").length < 7) return null;
-  return `sms:${to}?&body=${encodeURIComponent(launchSmsMessage(phone, name, accessCode))}`;
+  return `sms:${to}?&body=${encodeURIComponent(body)}`;
+}
+
+/** @deprecated Pass the full message body instead. */
+export function launchSmsHrefWithAccessCode(
+  phone: string | null | undefined,
+  name: string | null | undefined,
+  accessCode: string,
+): string | null {
+  return launchSmsHref(phone, name, launchSmsMessage(phone, name, accessCode));
 }
 
 export function canLaunchSms(phone: string | null | undefined): boolean {
@@ -122,11 +162,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Open Messages with a launch outreach text, minting a fresh access code each time. */
+/** Open Messages with a launch outreach text, minting a fresh access code or launch link. */
 export async function openLaunchLeadSms(options: {
   phone: string | null | undefined;
   name: string | null | undefined;
   leadId?: string | null;
+  hasCardOnFile?: boolean;
   auth?: "admin" | "coach";
   adminChannel?: "business" | "notifications";
   onNotice?: (message: string) => void;
@@ -136,38 +177,53 @@ export async function openLaunchLeadSms(options: {
     phone,
     name,
     leadId,
+    hasCardOnFile = false,
     auth = "admin",
     adminChannel = "business",
     onNotice,
     onError,
   } = options;
 
-  let accessCode: string;
+  let body: string;
+  let noticeDetail: string;
+
   try {
-    accessCode = await resolveLaunchAccessCode({
-      leadId,
-      phone,
-      auth,
-      adminChannel,
-    });
+    if (hasCardOnFile) {
+      const accessCode = await resolveLaunchAccessCode({
+        leadId,
+        phone,
+        auth,
+        adminChannel,
+      });
+      body = launchSmsMessage(phone, name, accessCode);
+      noticeDetail = `access code ${accessCode}`;
+    } else {
+      const link = await resolveLaunchLink({
+        leadId,
+        phone,
+        auth,
+        adminChannel,
+      });
+      body = launchLinkSmsMessage(phone, name, link);
+      noticeDetail = "launch link";
+    }
   } catch (err) {
-    onError?.(err instanceof Error ? err.message : "Could not get access code");
+    onError?.(err instanceof Error ? err.message : "Could not prepare message");
     return;
   }
 
-  const href = launchSmsHref(phone, name, accessCode);
+  const href = launchSmsHref(phone, name, body);
   if (!href) {
     onError?.("No valid phone number");
     return;
   }
 
-  const body = launchSmsMessage(phone, name, accessCode);
   const copied = await copyText(body);
   window.location.href = href;
   onNotice?.(
     copied
-      ? `Message copied (${accessCode}). Paste into Messages if it didn't fill automatically.`
-      : `Messages opened. Paste the text with code ${accessCode} if needed.`,
+      ? `Message copied (${noticeDetail}). Paste into Messages if it didn't fill automatically.`
+      : `Messages opened. Paste the text with ${noticeDetail} if needed.`,
   );
 }
 

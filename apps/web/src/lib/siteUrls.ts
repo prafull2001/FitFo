@@ -1,5 +1,11 @@
-/** Logo mark in `public/` (Nav, Footer, Open App, schema, OG script). Orange vector on transparent. */
+/** Full wordmark in `public/` (Nav, Footer, coaching shells). */
 export const SITE_LOGO_SRC = "/vector-no-bg.png";
+
+/** Square icon mark for tiny favicons (16–48px). */
+export const SITE_ICON_SRC = "/Fitfo-VectorTrace-512.png";
+
+/** Full FitFo wordmark on black — Google search thumbnail + schema.org logo. */
+export const SITE_BRAND_SQUARE_SRC = "/brand-square.png";
 
 /** Canonical origin (no trailing slash). Align Linktree targets with this host. */
 export const SITE_URL =

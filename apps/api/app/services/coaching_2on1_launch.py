@@ -391,6 +391,64 @@ def issue_access_code_for_phone(
     return None
 
 
+def _launch_link_result(lead: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    token = ensure_launch_token(lead)
+    if not token:
+        return None
+    return {
+        "lead_id": str(lead["id"]),
+        "link": launch_link(token),
+        "name": lead.get("name"),
+        "has_card": bool(lead.get("card_saved_at") or lead.get("stripe_customer_id")),
+    }
+
+
+def resolve_launch_link_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
+    """Mint (if needed) and return a lead's tracked /launch link for manual SMS."""
+    lead_id = (lead_id or "").strip()
+    if not lead_id:
+        return None
+    supa = get_coaching_supabase()
+    for cols in (
+        "id, name, phone, launch_token, card_saved_at, stripe_customer_id",
+        "id, name, phone, launch_token",
+        "id, name, phone",
+    ):
+        try:
+            rows = (
+                supa.table(_TABLE)
+                .select(cols)
+                .eq("id", lead_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                return _launch_link_result(rows[0])
+        except Exception:
+            _LOG.warning(
+                "launch: link lead lookup failed lead=%s cols=%s",
+                lead_id,
+                cols,
+                exc_info=True,
+            )
+    _LOG.warning("launch: no presale lead for link id=%s", lead_id)
+    return None
+
+
+def resolve_launch_link_for_phone(phone: str) -> Optional[Dict[str, Any]]:
+    """Resolve a phone to its personal launch link for manual SMS outreach."""
+    info = get_or_create_link_by_phone(phone)
+    if not info or not info.get("link"):
+        return None
+    return {
+        "link": info["link"],
+        "name": info.get("name"),
+        "has_card": bool(info.get("has_card")),
+    }
+
+
 def record_launch_paid(
     *,
     phone: str,

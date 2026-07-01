@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 
 import { FITFO_PRODUCT_FAQ } from "@/content/fitfoProductFaq";
-import { APP_STORE_URL, SITE_LOGO_SRC, SITE_URL } from "@/lib/siteUrls";
+import { APP_STORE_URL, SITE_BRAND_SQUARE_SRC, SITE_ICON_SRC, SITE_URL } from "@/lib/siteUrls";
 import { SplashGate } from "@/components/site/SplashGate";
 import { PostHogProvider } from "@/components/analytics/PostHogProvider";
 
@@ -35,15 +35,14 @@ const clashDisplay = localFont({
   display: "swap",
 });
 
-const LOGO_URL_PATH = SITE_LOGO_SRC;
 const OG_IMAGE_PATH = "/og-image.png";
 const DESCRIPTION =
   "Training from your favorite fitness creators, built for you. Real workouts, personalized plans, and gym-ready coaching. Free on iPhone.";
-const OG_TITLE = "Fitfo: creator-led training, built for you";
+const OG_TITLE = "FitFo: creator-led training, built for you";
 const SHARE_DESCRIPTION =
-  "Fitfo turns creator content into real workouts, personalized plans, and coaching you can follow in the gym.";
+  "FitFo turns creator content into real workouts, personalized plans, and coaching you can follow in the gym.";
 const KEYWORDS = [
-  "Fitfo",
+  "FitFo",
   "TikTok workout app",
   "save TikTok workouts",
   "Instagram Reel workout tracker",
@@ -63,10 +62,10 @@ const KEYWORDS = [
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  applicationName: "Fitfo",
+  applicationName: "FitFo",
   title: {
-    default: "Fitfo",
-    template: "%s · Fitfo",
+    default: "FitFo",
+    template: "%s · FitFo",
   },
   description: DESCRIPTION,
   keywords: KEYWORDS,
@@ -79,7 +78,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "Fitfo",
+    title: "FitFo",
     statusBarStyle: "black-translucent",
   },
   robots: {
@@ -97,7 +96,7 @@ export const metadata: Metadata = {
     title: OG_TITLE,
     description: SHARE_DESCRIPTION,
     url: `${SITE_URL}/`,
-    siteName: "Fitfo",
+    siteName: "FitFo",
     type: "website",
     locale: "en_US",
     images: [
@@ -105,7 +104,7 @@ export const metadata: Metadata = {
         url: OG_IMAGE_PATH,
         width: 1200,
         height: 630,
-        alt: "Fitfo: TikTok and Instagram workouts turned into structured training on iPhone",
+        alt: "FitFo: TikTok and Instagram workouts turned into structured training on iPhone",
       },
     ],
   },
@@ -119,15 +118,19 @@ export const metadata: Metadata = {
     ios: {
       url: APP_STORE_URL,
       app_store_id: "6762418380",
-      app_name: "Fitfo",
+      app_name: "FitFo",
     },
   },
   icons: {
     icon: [
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-48x48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: SITE_BRAND_SQUARE_SRC, sizes: "512x512", type: "image/png" },
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: [{ url: "/favicon-32x32.png", type: "image/png" }],
   },
 };
 
@@ -148,7 +151,12 @@ const structuredData = {
       "@id": `${SITE_URL}/#organization`,
       name: "Vaayu Athletics LLC",
       url: SITE_URL,
-      logo: `${SITE_URL}${LOGO_URL_PATH}`,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_URL}${SITE_BRAND_SQUARE_SRC}`,
+        width: 512,
+        height: 512,
+      },
       sameAs: [APP_STORE_URL],
       contactPoint: {
         "@type": "ContactPoint",
@@ -159,7 +167,7 @@ const structuredData = {
     {
       "@type": "WebSite",
       "@id": `${SITE_URL}/#website`,
-      name: "Fitfo",
+      name: "FitFo",
       url: SITE_URL,
       description: DESCRIPTION,
       publisher: { "@id": `${SITE_URL}/#organization` },
@@ -168,7 +176,7 @@ const structuredData = {
     {
       "@type": ["MobileApplication", "SoftwareApplication"],
       "@id": `${SITE_URL}/#app`,
-      name: "Fitfo",
+      name: "FitFo",
       alternateName: "FitFo: Train with Creators",
       url: SITE_URL,
       downloadUrl: APP_STORE_URL,
@@ -176,7 +184,7 @@ const structuredData = {
       applicationCategory: "HealthApplication",
       applicationSubCategory: "Workout tracker",
       description:
-        "Share any TikTok or Instagram Reel workout to Fitfo. AI extracts exercises, sets, and reps into a trainable workout.",
+        "Share any TikTok or Instagram Reel workout to FitFo. AI extracts exercises, sets, and reps into a trainable workout.",
       image: `${SITE_URL}${OG_IMAGE_PATH}`,
       publisher: { "@id": `${SITE_URL}/#organization` },
       offers: {

@@ -11,6 +11,7 @@ import {
   launchLeadPriority,
   matchesLaunchLeadSearch,
   openLaunchLeadSms,
+  leadHasCardOnFile,
 } from "@/lib/coaching2on1Launch";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
@@ -919,6 +920,7 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
                 phone: lead.phone,
                 name: lead.name,
                 leadId: lead.id,
+                hasCardOnFile: leadHasCardOnFile(lead),
                 auth: "coach",
               }).finally(() => setTextBusy(false));
             }}

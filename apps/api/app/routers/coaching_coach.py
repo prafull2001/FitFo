@@ -746,6 +746,46 @@ def get_my_2on1_launch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
         raise HTTPException(status_code=500, detail=f"Failed to load launch leads: {exc}") from exc
 
 
+class TwoOnOneAccessCodeByPhoneBody(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+
+
+@router.post("/me/2on1-launch/leads/{lead_id}/launch-link")
+def issue_my_2on1_launch_link(
+    lead_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint (if needed) a presale lead's personal launch link for coach SMS outreach."""
+    _require_jacob_nuno_coach(coach)
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.resolve_launch_link_for_lead_id(lead_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result or not result.get("link"):
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return result
+
+
+@router.post("/me/2on1-launch/launch-link")
+def issue_my_2on1_launch_link_by_phone(
+    body: TwoOnOneAccessCodeByPhoneBody,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Resolve a presale lead's launch link matched by phone."""
+    _require_jacob_nuno_coach(coach)
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.resolve_launch_link_for_phone(body.phone)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result or not result.get("link"):
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return result
+
+
 @router.post("/me/2on1-launch/leads/{lead_id}/access-code")
 def issue_my_2on1_launch_access_code(
     lead_id: str,
@@ -767,10 +807,6 @@ def issue_my_2on1_launch_access_code(
             detail="Could not mint access code — run coaching 2:1 launch migrations",
         )
     return result
-
-
-class TwoOnOneAccessCodeByPhoneBody(BaseModel):
-    phone: str = Field(min_length=7, max_length=32)
 
 
 @router.post("/me/2on1-launch/access-code")

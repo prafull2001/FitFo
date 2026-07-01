@@ -80,6 +80,7 @@ import {
   type CohortOverview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
+import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";

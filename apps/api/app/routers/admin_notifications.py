@@ -225,6 +225,46 @@ def get_2on1_presale_audience() -> dict[str, Any]:
     }
 
 
+class TwoOnOneAccessCodeByPhoneRequest(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+
+
+@router.post(
+    "/2on1-presale/leads/{lead_id}/launch-link",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def issue_2on1_presale_launch_link(lead_id: str) -> dict[str, Any]:
+    """Mint (if needed) a lead's personal launch link for manual SMS outreach."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.resolve_launch_link_for_lead_id(lead_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result or not result.get("link"):
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return result
+
+
+@router.post(
+    "/2on1-presale/launch-link",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def issue_2on1_presale_launch_link_by_phone(
+    body: TwoOnOneAccessCodeByPhoneRequest,
+) -> dict[str, Any]:
+    """Resolve a launch link matched by phone (manual SMS outreach)."""
+    from app.services import coaching_2on1_launch as launch
+
+    try:
+        result = launch.resolve_launch_link_for_phone(body.phone)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not result or not result.get("link"):
+        raise HTTPException(status_code=404, detail="Lead not found for that phone")
+    return result
+
+
 @router.post(
     "/2on1-presale/leads/{lead_id}/access-code",
     dependencies=[Depends(require_admin_users_access)],
@@ -245,10 +285,6 @@ def issue_2on1_presale_access_code(lead_id: str) -> dict[str, Any]:
             detail="Could not mint access code — run coaching 2:1 launch migrations",
         )
     return result
-
-
-class TwoOnOneAccessCodeByPhoneRequest(BaseModel):
-    phone: str = Field(min_length=7, max_length=32)
 
 
 @router.post(
