@@ -64,10 +64,11 @@ function accessCodeMessage(
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
     `${opener}, stoked to have you in.\n\n` +
+    `the call is 8PM EST on Thursday.\n\n` +
     `your access code:\n${accessCode}\n\n` +
     `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
-    `questions?\n` +
-    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY}\n\n` +
+    `questions about pricing, the app, your code, or the Thursday call?\n` +
+    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll answer anything.\n\n` +
     `billing or anything bigger:\n${SUPPORT_EMAIL}`
   );
 }

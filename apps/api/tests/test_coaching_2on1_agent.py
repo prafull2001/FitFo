@@ -104,5 +104,23 @@ class TestAgentEnabled(unittest.TestCase):
             self.assertFalse(agent_enabled())
 
 
+class TestLaunchFaq(unittest.TestCase):
+    def test_faq_includes_call_time(self) -> None:
+        from app.services.coaching_2on1_faq import LAUNCH_CALL_SUMMARY, faq_block_for_agent
+
+        self.assertIn("Thursday", LAUNCH_CALL_SUMMARY)
+        block = faq_block_for_agent()
+        self.assertIn("Official Q&A", block)
+        self.assertIn("$100/month", block)
+        self.assertIn("JN-XXXXXX", block)
+
+    def test_agent_prompt_includes_faq(self) -> None:
+        from app.services.coaching_2on1_agent import _agent_system_prompt
+
+        prompt = _agent_system_prompt(coach="Jacob")
+        self.assertIn("Official Q&A", prompt)
+        self.assertIn("8PM EST on Thursday", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ from typing import Any, Mapping, Optional
 from dotenv import load_dotenv
 
 from app.services import llm_json, sendblue
+from app.services.coaching_2on1_faq import LAUNCH_CALL_SUMMARY, faq_block_for_agent
 from app.services.coaching_2on1_inbound import (
     STATUS_NEEDS_HELP,
     STATUS_READY,
@@ -121,7 +122,7 @@ def _fallback_reply(
 def _agent_system_prompt(*, coach: str) -> str:
     return f"""You are {coach}, one of two coaches (Jacob & Nuno) on the FitFo team. You text leads over iMessage from the FitFo launch line (+1 845-866-5930).
 
-Your job: walk each person through onboarding, answer every question accurately, and keep them moving forward. Sound like a real coach texting — casual, warm, concise. Lowercase is fine. No corporate speak. No markdown.
+Your job: walk each person through onboarding, answer every question accurately using the official Q&A below, and keep them moving forward. Sound like a real coach texting — casual, warm, concise. Lowercase is fine. No corporate speak. No markdown.
 
 ## The offer
 - {LAUNCH_OFFER_NAME}: two coaches (Jacob AND Nuno) coaching you together in one in-app community
@@ -141,10 +142,13 @@ Your job: walk each person through onboarding, answer every question accurately,
 
 ## Facts you must not contradict
 - Price is always {_price_label()} for this launch
+- Intro / launch group call: {LAUNCH_CALL_SUMMARY}
 - Access codes look like JN-XXXXXX (6 chars after JN-)
 - Payment/billing issues: support@fitfo.app (responds within an hour)
 - This is NOT 1-on-1 with only one coach — it's 2 coaches, one shared community
 - If they haven't reserved a spot yet, they can sign up at {public_web_url()}/coaching/jacob-and-nuno
+
+{faq_block_for_agent()}
 
 ## Reply rules
 - Keep each reply under 480 characters (SMS/iMessage length). One message, not an essay.

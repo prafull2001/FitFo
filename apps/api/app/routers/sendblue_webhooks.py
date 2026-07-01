@@ -101,7 +101,8 @@ def _autoreply_text(name: Optional[str], link: str, *, phone: str = "") -> str:
     opener = f"yo {first} its {coach}" if first else f"yo its {coach}"
     return (
         f"{opener}. here's your link to lock your spot: "
-        f"{link} text me back if you have any questions"
+        f"{link} text FITFO back here anytime — we answer pricing, the app, access codes, "
+        f"the Thursday 8PM EST call, and anything else"
     )
 
 
