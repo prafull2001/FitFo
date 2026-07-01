@@ -843,11 +843,6 @@ export function TwoOnOnePresale({
             />
             <span className="relative z-[1]">Apply for 2:1 Coaching</span>
           </button>
-          <p className="text-center text-[12px] leading-relaxed text-[#a1a1aa]">
-            Card on file · <span className="font-semibold text-[#e7e5e4]">$0 today</span>.
-            {" "}
-            <span className="font-semibold text-[#e7e5e4]">$100/mo on Jul 1</span>.
-          </p>
         </div>
       </div>
 
