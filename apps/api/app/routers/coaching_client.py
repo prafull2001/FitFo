@@ -64,6 +64,11 @@ class WorkoutCompleteRequest(BaseModel):
     logs: Optional[List[WorkoutLogEntry]] = None
 
 
+class WorkoutLogEditRequest(BaseModel):
+    weight_lbs: Optional[float] = Field(default=None, ge=0, le=2000)
+    reps: Optional[int] = Field(default=None, ge=0, le=100)
+
+
 class ScheduleProgramRequest(BaseModel):
     week: Optional[int] = Field(default=1, ge=1, le=52)
 
@@ -211,6 +216,56 @@ def workout_complete(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not record workout: {exc}") from exc
+
+
+@router.get("/sessions/{session_id}/workout-logs")
+def get_session_workout_logs(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        logs = coaching_client.get_workout_logs_for_session(profile_id, session_id)
+        return {"logs": logs}
+    except PermissionError as exc:
+        if str(exc) == "not_owner":
+            raise HTTPException(status_code=403, detail="not_owner")
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load workout logs: {exc}") from exc
+
+
+@router.patch("/workout-logs/{log_id}")
+def edit_workout_log(
+    log_id: str,
+    body: WorkoutLogEditRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_client.update_workout_log(
+            profile_id,
+            log_id,
+            weight_lbs=body.weight_lbs,
+            reps=body.reps,
+        )
+    except PermissionError as exc:
+        reason = str(exc)
+        if reason == "not_owner":
+            raise HTTPException(status_code=403, detail="not_owner")
+        if reason == "edit_window_expired":
+            raise HTTPException(status_code=403, detail="edit_window_expired")
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="log_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update workout log: {exc}") from exc
 
 
 @router.post("/schedule-program")

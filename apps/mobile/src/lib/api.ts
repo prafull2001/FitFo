@@ -1249,6 +1249,50 @@ export async function completeCoachingWorkout(
   });
 }
 
+export interface CoachingWorkoutLogEntry {
+  id: string;
+  session_id: string;
+  exercise_name: string;
+  set_number: number;
+  reps: number | null;
+  weight_lbs: number | null;
+  rpe: number | null;
+  notes: string | null;
+  original_weight_lbs: number | null;
+  original_reps: number | null;
+  edited_at: string | null;
+  created_at: string;
+}
+
+export async function getCoachingWorkoutLogs(
+  accessToken: string,
+  sessionId: string,
+): Promise<{ logs: CoachingWorkoutLogEntry[] }> {
+  return request<{ logs: CoachingWorkoutLogEntry[] }>(
+    `/coaching/client/sessions/${sessionId}/workout-logs`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
+/** Self-edit a previously logged set (e.g. fixing a typo'd weight/rep entry). */
+export async function updateCoachingWorkoutLog(
+  accessToken: string,
+  logId: string,
+  body: { weight_lbs?: number; reps?: number },
+): Promise<CoachingWorkoutLogEntry> {
+  return request<CoachingWorkoutLogEntry>(
+    `/coaching/client/workout-logs/${logId}`,
+    {
+      method: "PATCH",
+      accessToken,
+      body: JSON.stringify(body),
+    },
+  );
+}
+
 export async function scheduleCoachingProgramWeek(
   accessToken: string,
   week = 1,

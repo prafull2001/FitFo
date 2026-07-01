@@ -1307,17 +1307,40 @@ function LogsTab({ data }: { data: ClientDeepDive }) {
                     <tbody>
                       {[...sets]
                         .sort((a, b) => (gnum(a, "set_number") ?? 0) - (gnum(b, "set_number") ?? 0))
-                        .map((log, li) => (
-                          <tr key={li} className="border-t border-border-soft/60">
-                            <td className="py-1.5 pr-3 text-text-primary">{gstr(log, "exercise_name")}</td>
-                            <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "set_number") || "—"}</td>
-                            <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "reps") || "—"}</td>
-                            <td className="py-1.5 pr-3 text-text-secondary">
-                              {gnum(log, "weight_lbs") != null ? `${gstr(log, "weight_lbs")} lb` : "—"}
-                            </td>
-                            <td className="py-1.5 text-text-secondary">{gstr(log, "rpe") || "—"}</td>
-                          </tr>
-                        ))}
+                        .map((log, li) => {
+                          const editedAt = gstr(log, "edited_at");
+                          const originalReps = gnum(log, "original_reps");
+                          const originalWeight = gnum(log, "original_weight_lbs");
+                          const editedTitle = editedAt
+                            ? [
+                                originalWeight != null ? `was ${originalWeight} lb` : null,
+                                originalReps != null ? `was ${originalReps} reps` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(", ") || "edited by client"
+                            : undefined;
+                          return (
+                            <tr key={li} className="border-t border-border-soft/60">
+                              <td className="py-1.5 pr-3 text-text-primary">
+                                {gstr(log, "exercise_name")}
+                                {editedAt ? (
+                                  <span
+                                    className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary"
+                                    title={editedTitle}
+                                  >
+                                    Edited
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "set_number") || "—"}</td>
+                              <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "reps") || "—"}</td>
+                              <td className="py-1.5 pr-3 text-text-secondary">
+                                {gnum(log, "weight_lbs") != null ? `${gstr(log, "weight_lbs")} lb` : "—"}
+                              </td>
+                              <td className="py-1.5 text-text-secondary">{gstr(log, "rpe") || "—"}</td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 ) : (

@@ -232,6 +232,111 @@ def complete_workout(
     return {**session, "logs_recorded": len(log_rows)}
 
 
+def get_workout_logs_for_session(profile_id: str, session_id: str) -> List[Dict[str, Any]]:
+    """Per-set logs for one of the client's own sessions (used by the mobile
+    'edit my logged sets' screen — the coach dashboard already has its own
+    read path via ClientDeepDive)."""
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    session_res = (
+        get_coaching_supabase()
+        .table("coaching_workout_sessions")
+        .select("id, client_id")
+        .eq("id", session_id)
+        .limit(1)
+        .execute()
+    )
+    session_rows = session_res.data or []
+    if not session_rows:
+        raise LookupError("session_not_found")
+    if str(session_rows[0].get("client_id")) != str(client["id"]):
+        raise PermissionError("not_owner")
+
+    logs = (
+        get_coaching_supabase()
+        .table("coaching_workout_logs")
+        .select(
+            "id, session_id, exercise_name, set_number, reps, weight_lbs, rpe, "
+            "notes, original_weight_lbs, original_reps, edited_at, created_at"
+        )
+        .eq("session_id", session_id)
+        .order("set_number")
+        .execute()
+        .data
+        or []
+    )
+    return logs
+
+
+# How far back a client may self-edit a logged set. Unlimited for now per
+# product call — set to a real value (e.g. 7) once a policy is decided; the
+# check stays in place either way so tightening it later is a one-line change.
+WORKOUT_LOG_EDIT_WINDOW_DAYS = 3650  # ~10 years = effectively unlimited
+
+
+def update_workout_log(
+    profile_id: str,
+    log_id: str,
+    *,
+    weight_lbs: Optional[float] = None,
+    reps: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Let a client correct their own logged weight/reps for a set they
+    already submitted. Preserves the original value (first edit only) so the
+    coach dashboard can show what changed."""
+    if weight_lbs is None and reps is None:
+        raise ValueError("Nothing to update")
+
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    supa = get_coaching_supabase()
+    res = (
+        supa.table("coaching_workout_logs")
+        .select(
+            "id, client_id, weight_lbs, reps, original_weight_lbs, "
+            "original_reps, created_at"
+        )
+        .eq("id", log_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        raise LookupError("log_not_found")
+    log_row = rows[0]
+
+    if str(log_row.get("client_id")) != str(client["id"]):
+        raise PermissionError("not_owner")
+
+    created_at_raw = log_row.get("created_at")
+    if created_at_raw:
+        created_at = datetime.fromisoformat(str(created_at_raw).replace("Z", "+00:00"))
+        age_days = (datetime.now(timezone.utc) - created_at).days
+        if age_days > WORKOUT_LOG_EDIT_WINDOW_DAYS:
+            raise PermissionError("edit_window_expired")
+
+    patch: Dict[str, Any] = {"edited_at": "now()"}
+    # Only stamp original_* on the FIRST edit, so re-edits don't overwrite the
+    # true original value with an already-corrected one.
+    if weight_lbs is not None:
+        if log_row.get("original_weight_lbs") is None:
+            patch["original_weight_lbs"] = log_row.get("weight_lbs")
+        patch["weight_lbs"] = float(weight_lbs)
+    if reps is not None:
+        if log_row.get("original_reps") is None:
+            patch["original_reps"] = log_row.get("reps")
+        patch["reps"] = int(reps)
+
+    updated = supa.table("coaching_workout_logs").update(patch).eq("id", log_id).execute()
+    if not updated.data:
+        raise RuntimeError("Failed to update workout log")
+    return updated.data[0]
+
+
 def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Persist a client's first-program brief and mirror the useful highlights
     onto their cohort row so the coach can scan them without opening the full

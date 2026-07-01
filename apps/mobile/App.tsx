@@ -369,6 +369,7 @@ import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
 import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmationScreen";
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
+import { WorkoutLogDetailScreen } from "./src/components/coachhub/WorkoutLogDetailScreen";
 import { CoachScreen } from "./src/screens/CoachScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import { LocalizationProvider } from "./src/lib/localization";
@@ -919,6 +920,9 @@ export default function App() {
     [],
   );
   const [isSavedLibraryVisible, setIsSavedLibraryVisible] = useState(false);
+  const [viewingWorkoutLogsSessionId, setViewingWorkoutLogsSessionId] = useState<
+    string | null
+  >(null);
   const [hubSubpage, setHubSubpage] = useState<"progress" | "recovery" | null>(null);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
@@ -6701,6 +6705,7 @@ export default function App() {
             coachingLoading={coachingLoading}
             onRefresh={refreshCoachingMe}
             onCompleteWorkout={handleCompleteCoachingWorkout}
+          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
             onStartCoachingWorkout={handleStartCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
@@ -6757,6 +6762,7 @@ export default function App() {
             if (accessToken) void loadCoachingMe(accessToken);
           }}
           onCompleteWorkout={handleCompleteCoachingWorkout}
+          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
           onSubmitIntake={handleSubmitCoachingIntake}
           onRequestPlanChanges={handleRequestCoachingPlanChanges}
           onClaimCode={handleClaimCoachingCode}
@@ -7492,6 +7498,21 @@ export default function App() {
         themeMode={themeMode}
         visible={hasAppAccess && isAddWorkoutVisible}
       />
+
+      <HubQuickAccessModal
+        onClose={() => setViewingWorkoutLogsSessionId(null)}
+        themeMode={themeMode}
+        visible={Boolean(accessToken && viewingWorkoutLogsSessionId)}
+      >
+        {accessToken && viewingWorkoutLogsSessionId ? (
+          <WorkoutLogDetailScreen
+            accessToken={accessToken}
+            sessionId={viewingWorkoutLogsSessionId}
+            themeMode={themeMode}
+            onBack={() => setViewingWorkoutLogsSessionId(null)}
+          />
+        ) : null}
+      </HubQuickAccessModal>
 
       <ScheduleWorkoutModal
         error={scheduleAgainError}

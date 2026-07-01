@@ -37,6 +37,7 @@ interface CoachingScreenProps {
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onRequestPlanChanges: (request: string) => Promise<void>;
+  onViewWorkoutLogs?: (sessionId: string) => void;
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
   onOpenCoachProfile?: (coach: CreatorWorkoutCatalog) => void;
@@ -53,6 +54,7 @@ export function CoachingScreen({
   onCompleteWorkout,
   onSubmitIntake,
   onRequestPlanChanges,
+  onViewWorkoutLogs,
   onClaimCode,
   onOpenCreatorWorkouts,
   onOpenCoachProfile,
@@ -186,6 +188,7 @@ export function CoachingScreen({
         recentSessions={me?.recent_sessions}
         onCompleteWorkout={onCompleteWorkout}
         onRequestPlanChanges={onRequestPlanChanges}
+        onViewWorkoutLogs={onViewWorkoutLogs}
         onRefresh={() => {
           refetchHub();
           onRefresh();

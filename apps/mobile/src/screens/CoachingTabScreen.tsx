@@ -42,6 +42,7 @@ interface CoachingTabScreenProps {
   onScheduleCoachingProgramWeek?: () => Promise<void>;
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onRequestPlanChanges: (request: string) => Promise<void>;
+  onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
@@ -65,6 +66,7 @@ export function CoachingTabScreen({
   onScheduleCoachingProgramWeek,
   onSubmitIntake,
   onRequestPlanChanges,
+  onViewWorkoutLogs,
   onOpenCoachProfile,
   onCoachingImmersiveChange,
   onOpenWorkout,
@@ -227,6 +229,7 @@ export function CoachingTabScreen({
         recentSessions={me.recent_sessions}
         clientId={me.client?.id ?? null}
         onCompleteWorkout={onCompleteWorkout}
+        onViewWorkoutLogs={onViewWorkoutLogs}
         onStartCoachingWorkout={onStartCoachingWorkout}
         onScheduleCoachingProgramWeek={onScheduleCoachingProgramWeek}
         onRequestPlanChanges={onRequestPlanChanges}
@@ -273,6 +276,7 @@ export function CoachingTabScreen({
         onStartWorkout={onStartCoachingWorkout}
         onScheduleWeek={onScheduleCoachingProgramWeek}
         onCompleteWorkout={onCompleteWorkout}
+        onViewWorkoutLogs={onViewWorkoutLogs}
         onRequestPlanChanges={onRequestPlanChanges}
         onDownloadNutrition={() => void downloadNutritionPlan()}
       />

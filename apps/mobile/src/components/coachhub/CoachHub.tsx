@@ -54,6 +54,7 @@ interface CoachHubProps {
   onScheduleCoachingProgramWeek?: () => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
   onDownloadNutrition?: () => void;
+  onViewWorkoutLogs?: (sessionId: string) => void;
 }
 
 type SubView =
@@ -82,6 +83,7 @@ export function CoachHub({
   onScheduleCoachingProgramWeek,
   onRequestPlanChanges,
   onDownloadNutrition,
+  onViewWorkoutLogs,
 }: CoachHubProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -439,6 +441,7 @@ export function CoachHub({
           onBack={goHub}
           onRefresh={onRefresh}
           onStartWorkout={onStartCoachingWorkout}
+          onViewWorkoutLogs={onViewWorkoutLogs}
           onScheduleWeek={onScheduleCoachingProgramWeek}
           onCompleteWorkout={onCompleteWorkout}
           onDownloadNutrition={onDownloadNutrition}

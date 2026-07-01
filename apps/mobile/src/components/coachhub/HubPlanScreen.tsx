@@ -37,6 +37,8 @@ interface HubPlanScreenProps {
   onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
   onRequestPlanChanges?: (request: string) => Promise<void>;
   onDownloadNutrition?: () => void;
+  /** Opens the logged-set detail/self-edit screen for a completed session. */
+  onViewWorkoutLogs?: (sessionId: string) => void;
 }
 
 /**
@@ -58,6 +60,7 @@ export function HubPlanScreen({
   onCompleteWorkout,
   onRequestPlanChanges,
   onDownloadNutrition,
+  onViewWorkoutLogs,
 }: HubPlanScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -82,6 +85,15 @@ export function HubPlanScreen({
       })
       .filter(Boolean) as string[],
   );
+  const sessionIdByKey = new Map<string, string>();
+  for (const session of recentSessions ?? []) {
+    if (!session.completed_at) continue;
+    const meta = parseCoachingSessionNotes(session.notes);
+    const week = meta.week ?? weekNumber;
+    const day = meta.day ?? session.day;
+    if (day == null) continue;
+    sessionIdByKey.set(sessionKeyForCoachingWorkout(week, day), session.id);
+  }
 
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
@@ -213,7 +225,19 @@ export function HubPlanScreen({
                       {isRest ? (
                         <Text style={s.restTag}>Rest</Text>
                       ) : isDone ? (
-                        <Text style={s.doneTag}>Done ✓</Text>
+                        sessionIdByKey.has(sessionKey) && onViewWorkoutLogs ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="View and edit logged sets"
+                            onPress={() =>
+                              onViewWorkoutLogs(sessionIdByKey.get(sessionKey)!)
+                            }
+                          >
+                            <Text style={s.doneTag}>Done ✓ · Edit</Text>
+                          </Pressable>
+                        ) : (
+                          <Text style={s.doneTag}>Done ✓</Text>
+                        )
                       ) : canStart ? (
                         <Pressable
                           accessibilityRole="button"
