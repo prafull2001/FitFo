@@ -9,10 +9,12 @@ import {
   } from "react";
 import { Keyboard,
   Linking,
+  Platform,
   View,
   StyleSheet,
   Pressable,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 
@@ -201,6 +203,11 @@ export function ActiveWorkoutScreen({
   openExercisePickerOnMount = false,
   onExercisePickerOpened,
 }: ActiveWorkoutScreenProps) {
+  const insets = useSafeAreaInsets();
+  // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
+  // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
+  // buttons sit under the gesture bar. iOS handled by the app-root SafeAreaView.
+  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const preferredWeightUnit: "lb" | "kg" =
     unitSystem === "metric" ? "kg" : "lb";
   // ── Core state ──────────────────────────────────────────────────────────────
@@ -744,7 +751,14 @@ export function ActiveWorkoutScreen({
       ) : null}
 
       {/* Card stack area */}
-      <View style={styles.stackArea}>
+      <View
+        style={[
+          styles.stackArea,
+          androidBottomInset > 0
+            ? { paddingBottom: 16 + androidBottomInset }
+            : null,
+        ]}
+      >
         {stack.length > 0 ? (
           <View style={StyleSheet.absoluteFillObject}>
             {[...stack]
