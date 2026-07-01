@@ -92,7 +92,7 @@ const STEPS = [
   },
   {
     title: "Start training",
-    body: "Pay the $100 deposit only if you commit after approval.",
+    body: "$100/mo on Jul 1.",
   },
 ] as const;
 
@@ -774,8 +774,7 @@ export function TwoOnOnePresale({
               <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15px,2.2vw,17px)] font-semibold leading-snug text-[#f5f5f4]">
                 Card required to apply.{" "}
                 <span className="text-[#ff8a4c]">$0 charged today</span>. Pay{" "}
-                <span className="text-[#ff8a4c]">$100/mo</span> only if you commit
-                after approval.
+                <span className="text-[#ff8a4c]">$100/mo on Jul 1</span>.
               </p>
             </div>
           </Reveal>
@@ -847,8 +846,7 @@ export function TwoOnOnePresale({
           <p className="text-center text-[12px] leading-relaxed text-[#a1a1aa]">
             Card on file · <span className="font-semibold text-[#e7e5e4]">$0 today</span>.
             {" "}
-            <span className="font-semibold text-[#e7e5e4]">$100 deposit</span> only
-            if you commit after approval.
+            <span className="font-semibold text-[#e7e5e4]">$100/mo on Jul 1</span>.
           </p>
         </div>
       </div>
@@ -1154,7 +1152,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                Card required · $0 today · $100/mo only if you commit after approval
+                Card required · $0 today · $100/mo on Jul 1
               </p>
             </form>
           )}
@@ -1318,8 +1316,7 @@ function Confirmation({ onDone }: { onDone: () => void }) {
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         Your card is on file and you won&apos;t be charged today. We&apos;ll email
-        you when your 2:1 spot opens. $100 deposit only if you commit after
-        approval.
+        you when your 2:1 spot opens. $100/mo on Jul 1.
       </p>
       <button
         type="button"
