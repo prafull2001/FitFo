@@ -3,7 +3,8 @@
 A coach can still schedule a live with an external join_url, but the MVP native
 path is provider-backed livestreaming: the coach joins as host, paid members
 join as audience, and FitFo gates every token/chat action on coaching
-entitlements.
+entitlements. Equal-duo communities may have two co-hosts publishing in the
+same room.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_entitlements import require_entitlement
+from app.services.coaching_public import community_member_coach_ids
 
 _SESSION_COLS = (
     "id, coach_id, offer_id, title, description, scheduled_start_at, "
@@ -206,22 +208,65 @@ def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> st
     return "scheduled"
 
 
+def _community_coach_ids(coach_id: str) -> List[str]:
+    try:
+        ids = community_member_coach_ids(coach_id)
+        return ids if ids else [coach_id]
+    except Exception:
+        return [coach_id]
+
+
+def _can_co_host(coach_id: str, session: Dict[str, Any]) -> bool:
+    session_coach = str(session.get("coach_id") or "")
+    if not session_coach:
+        return False
+    return coach_id in _community_coach_ids(session_coach)
+
+
+def _assert_co_host(coach_id: str, session: Dict[str, Any]) -> None:
+    if not _can_co_host(coach_id, session):
+        raise LookupError("session_not_found")
+
+
+def _require_live_entitlement(profile_id: str, session_coach_id: str) -> Dict[str, Any]:
+    for cid in _community_coach_ids(session_coach_id):
+        try:
+            return require_entitlement(profile_id, cid)
+        except PermissionError:
+            continue
+    raise PermissionError("no_entitlement")
+
+
+def _get_current_live_across_community(coach_id: str) -> Optional[Dict[str, Any]]:
+    for cid in _community_coach_ids(coach_id):
+        session = _get_current_live(cid)
+        if session:
+            return session
+    return None
+
+
+def _list_sessions_for_community(coach_id: str) -> List[Dict[str, Any]]:
+    seen: set[str] = set()
+    merged: List[Dict[str, Any]] = []
+    for cid in _community_coach_ids(coach_id):
+        for row in list_coach_sessions(cid):
+            sid = str(row.get("id") or "")
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            merged.append(row)
+    merged.sort(key=lambda row: str(row.get("scheduled_start_at") or ""), reverse=True)
+    return merged
+
+
 def list_for_member(
     profile_id: str, coach_id: str, *, now: Optional[datetime] = None
 ) -> List[Dict[str, Any]]:
     """Entitlement-gated list of the coach's lives (cancelled excluded), each with
     a derived member-facing status."""
     require_entitlement(profile_id, coach_id)
-    res = (
-        get_coaching_supabase()
-        .table("coaching_live_sessions")
-        .select(_SESSION_COLS)
-        .eq("coach_id", coach_id)
-        .order("scheduled_start_at", desc=True)
-        .execute()
-    )
     out: List[Dict[str, Any]] = []
-    for s in res.data or []:
+    for s in _list_sessions_for_community(coach_id):
         status = derive_status(s, now)
         if status == "cancelled":
             continue
@@ -264,7 +309,7 @@ def ask_question(profile_id: str, session_id: str, body: str) -> Dict[str, Any]:
     session = _get_session(session_id)
     if not session:
         raise LookupError("session_not_found")
-    ent = require_entitlement(profile_id, session["coach_id"])
+    ent = _require_live_entitlement(profile_id, str(session["coach_id"]))
 
     text = (body or "").strip()
     if not text:
@@ -288,7 +333,7 @@ def list_questions(profile_id: str, session_id: str) -> List[Dict[str, Any]]:
     session = _get_session(session_id)
     if not session:
         raise LookupError("session_not_found")
-    require_entitlement(profile_id, session["coach_id"])
+    _require_live_entitlement(profile_id, str(session["coach_id"]))
     res = (
         get_coaching_supabase()
         .table("coaching_live_questions")
@@ -306,7 +351,7 @@ def summary_for_coach(coach_id: str, *, now: Optional[datetime] = None) -> Dict[
     Priority: live now > soonest upcoming > most recent replay > none.
     """
     now = now or _now()
-    sessions = list_coach_sessions(coach_id)
+    sessions = _list_sessions_for_community(coach_id)
     enriched = []
     for s in sessions:
         status = derive_status(s, now)
@@ -362,7 +407,7 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
 
 def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, Any]:
     """Create or reuse a live provider-backed room and return a host token."""
-    existing = _get_current_live(coach_id)
+    existing = _get_current_live_across_community(coach_id)
     if existing:
         _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
         return _join_payload(existing, role="host", actor_id=coach_id)
@@ -394,8 +439,9 @@ def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, 
 
 def join_session_as_coach(coach_id: str, session_id: str) -> Dict[str, Any]:
     session = _get_session(session_id)
-    if not session or session.get("coach_id") != coach_id:
+    if not session:
         raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
     _record_attendee(session_id, role="host", actor_id=coach_id)
@@ -408,19 +454,22 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise LookupError("session_not_found")
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
-    require_entitlement(profile_id, session["coach_id"])
+    _require_live_entitlement(profile_id, str(session["coach_id"]))
     _record_attendee(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 
 def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     now_iso = _now().isoformat()
     res = (
         get_coaching_supabase()
         .table("coaching_live_sessions")
         .update({"status": "ended", "ended_at": now_iso, "scheduled_end_at": now_iso})
         .eq("id", session_id)
-        .eq("coach_id", coach_id)
         .execute()
     )
     rows = res.data or []
@@ -440,13 +489,13 @@ def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
 
 
 def current_live_for_coach(coach_id: str) -> Dict[str, Any]:
-    session = _get_current_live(coach_id)
+    session = _get_current_live_across_community(coach_id)
     return session or {"status": "none"}
 
 
 def current_live_for_member(profile_id: str, coach_id: str) -> Dict[str, Any]:
     require_entitlement(profile_id, coach_id)
-    session = _get_current_live(coach_id)
+    session = _get_current_live_across_community(coach_id)
     return session or {"status": "none"}
 
 
@@ -463,6 +512,10 @@ def list_coach_sessions(coach_id: str) -> List[Dict[str, Any]]:
 
 
 def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     patch: Dict[str, Any] = {}
     for key in _CREATE_FIELDS:
         if fields.get(key) is not None:
@@ -475,7 +528,6 @@ def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, A
         .table("coaching_live_sessions")
         .update(patch)
         .eq("id", session_id)
-        .eq("coach_id", coach_id)
         .execute()
     )
     rows = res.data or []
@@ -608,14 +660,15 @@ def list_chat_messages(profile_id: str, session_id: str) -> List[Dict[str, Any]]
     session = _get_session(session_id)
     if not session:
         raise LookupError("session_not_found")
-    require_entitlement(profile_id, session["coach_id"])
+    _require_live_entitlement(profile_id, str(session["coach_id"]))
     return _list_chat_messages_unchecked(session_id)
 
 
 def list_chat_messages_as_coach(coach_id: str, session_id: str) -> List[Dict[str, Any]]:
     session = _get_session(session_id)
-    if not session or session.get("coach_id") != coach_id:
+    if not session:
         raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     return _list_chat_messages_unchecked(session_id)
 
 
@@ -645,7 +698,7 @@ def send_chat_message(
         raise LookupError("session_not_found")
     if derive_status(session) == "ended":
         raise ValueError("session_ended")
-    ent = require_entitlement(profile_id, session["coach_id"])
+    ent = _require_live_entitlement(profile_id, str(session["coach_id"]))
     payload = {
         "session_id": session_id,
         "user_id": profile_id,
@@ -669,8 +722,9 @@ def send_chat_message_as_coach(
     message_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     session = _get_session(session_id)
-    if not session or session.get("coach_id") != coach_id:
+    if not session:
         raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     payload = {
         "session_id": session_id,
         "coach_id": coach_id,
@@ -688,8 +742,9 @@ def send_chat_message_as_coach(
 
 def delete_chat_message_as_coach(coach_id: str, session_id: str, message_id: str) -> Dict[str, Any]:
     session = _get_session(session_id)
-    if not session or session.get("coach_id") != coach_id:
+    if not session:
         raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
     res = (
         get_coaching_supabase()
         .table("coaching_live_chat_messages")

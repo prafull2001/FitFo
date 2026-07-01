@@ -132,11 +132,24 @@ class LiveServiceTests(unittest.TestCase):
         from app.services import coaching_live as svc
 
         db = _db()
+
+        def run():
+            with patch("app.services.coaching_live._assert_provider_ready"), patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 42,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.start_live_session("coach-1", title="Form Friday")
+
         with patch.dict(
             os.environ,
             {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
         ):
-            out = _run(db, lambda: svc.start_live_session("coach-1", title="Form Friday"))
+            out = _run(db, run)
 
         self.assertEqual(out["provider"], "agora")
         self.assertEqual(out["role"], "host")
@@ -158,11 +171,23 @@ class LiveServiceTests(unittest.TestCase):
                 "provider_channel_id": "coach_1_live_s1",
             }
         ])
+        def run():
+            with patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 42,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.join_session_as_member("prof-1", "s1")
+
         with patch.dict(
             os.environ,
             {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
         ):
-            out = _run(db, lambda: svc.join_session_as_member("prof-1", "s1"))
+            out = _run(db, run)
 
         self.assertEqual(out["role"], "audience")
         self.assertEqual(out["channel"], "coach_1_live_s1")
@@ -236,6 +261,155 @@ class LiveServiceTests(unittest.TestCase):
         with patch("app.services.coaching_live.get_coaching_supabase", return_value=db):
             out = svc._enrich_chat_messages(rows)
         self.assertEqual(out[0]["display_name"], "Rohan")
+
+    def test_duo_partner_can_join_host_existing_live(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        def run():
+            with patch(
+                "app.services.coaching_live.community_member_coach_ids",
+                return_value=["coach-1", "coach-2"],
+            ), patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 99,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.join_session_as_coach("coach-2", "s1")
+
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            out = _run(db, run)
+
+        self.assertEqual(out["role"], "host")
+        self.assertEqual(out["channel"], "coach_1_live_s1")
+        self.assertEqual(db.tables["coaching_live_attendees"][-1]["coach_id"], "coach-2")
+
+    def test_start_live_reuses_duo_partner_room(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        def run():
+            with patch(
+                "app.services.coaching_live.community_member_coach_ids",
+                return_value=["coach-1", "coach-2"],
+            ), patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 99,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.start_live_session("coach-2", title="Co-host")
+
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            out = _run(db, run)
+
+        self.assertEqual(out["session_id"], "s1")
+        self.assertEqual(out["role"], "host")
+        self.assertEqual(len(db.tables["coaching_live_sessions"]), 1)
+
+    def test_duo_partner_can_end_community_live(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        def run():
+            with patch(
+                "app.services.coaching_live.community_member_coach_ids",
+                return_value=["coach-1", "coach-2"],
+            ):
+                return svc.end_live_session("coach-2", "s1")
+
+        out = _run(db, run)
+
+        self.assertEqual(out["status"], "ended")
+
+    def test_member_entitlement_on_duo_partner_coach_grants_live_access(self):
+        from app.services import coaching_live as svc
+
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "prof-1",
+                        "coach_id": "coach-2",
+                        "client_id": "client-1",
+                        "access_active": True,
+                    }
+                ],
+                "coaching_live_sessions": [
+                    {
+                        "id": "s1",
+                        "coach_id": "coach-1",
+                        "status": "live",
+                        "provider": "agora",
+                        "provider_channel_id": "coach_1_live_s1",
+                    }
+                ],
+                "coaching_live_attendees": [],
+            }
+        )
+        def run():
+            with patch(
+                "app.services.coaching_live.community_member_coach_ids",
+                return_value=["coach-1", "coach-2"],
+            ), patch(
+                "app.services.coaching_entitlements.get_coaching_supabase",
+                return_value=db,
+            ), patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 99,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.join_session_as_member("prof-1", "s1")
+
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            out = _run(db, run)
+
+        self.assertEqual(out["role"], "audience")
 
 
 class LiveClientRouterTests(unittest.TestCase):

@@ -2182,7 +2182,7 @@ function CoachLiveControl() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-text-muted">
-            Broadcast to paid coaching subscribers. Viewers join as audience only.
+            Broadcast to paid coaching subscribers. Equal-duo co-hosts can join the same room.
           </p>
 
           <label className="mt-4 block text-xs font-medium text-text-secondary">

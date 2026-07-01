@@ -10,6 +10,7 @@ import {
   CoachApiError,
   endLive,
   getCurrentLive,
+  joinLiveAsHost,
   startLive,
   type CoachLiveCurrent,
   type CoachLiveStart,
@@ -63,7 +64,10 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
     setBusy(true);
     setError(null);
     try {
-      const payload = await startLive(session.token, title.trim() || "Live coaching");
+      const payload =
+        current?.id && current.status === "live"
+          ? await joinLiveAsHost(session.token, current.id)
+          : await startLive(session.token, title.trim() || "Live coaching");
       setLive(payload);
       await load();
     } catch (err) {
@@ -97,7 +101,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: 8 }]}>
         <Text style={styles.title}>Calls</Text>
-        <Text style={styles.sub}>Go live with your clients inside FitFo.</Text>
+        <Text style={styles.sub}>Go live with your clients — duo co-hosts can broadcast together.</Text>
       </View>
 
       <ScrollView
@@ -152,7 +156,11 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
               // (e.g. the app was relaunched). Re-acquire it or end the session.
               <>
                 <Text style={styles.liveTitle}>{current?.title || "Live coaching"}</Text>
-                <Text style={styles.liveMeta}>You have an active live session.</Text>
+                <Text style={styles.liveMeta}>
+                  {current?.id
+                    ? "Join as co-host or end the community live."
+                    : "You have an active live session."}
+                </Text>
                 <Pressable
                   disabled={busy}
                   onPress={goLive}
@@ -161,7 +169,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
                   {busy ? (
                     <ActivityIndicator color={theme.colors.background} size="small" />
                   ) : (
-                    <Text style={styles.goBtnText}>Resume broadcast</Text>
+                    <Text style={styles.goBtnText}>Join as co-host</Text>
                   )}
                 </Pressable>
                 <Pressable

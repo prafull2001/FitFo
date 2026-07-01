@@ -665,6 +665,13 @@ export function endLive(token: string, sessionId: string): Promise<Row> {
   });
 }
 
+export function joinLiveAsHost(token: string, sessionId: string): Promise<CoachLiveStart> {
+  return coachRequest<CoachLiveStart>(`/live-sessions/${encodeURIComponent(sessionId)}/join`, {
+    method: "POST",
+    token,
+  });
+}
+
 // ─── Direct messages (coach 1:1 thread) ──────────────────────────────────────
 
 export interface ChatAttachment {

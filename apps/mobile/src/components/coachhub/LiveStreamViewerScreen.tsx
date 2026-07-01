@@ -39,7 +39,7 @@ export function LiveStreamViewerScreen({
   const handlerRef = useRef<IRtcEngineEventHandler | null>(null);
 
   const [join, setJoin] = useState<CoachingLiveJoinResponse | null>(null);
-  const [remoteUid, setRemoteUid] = useState<number | null>(null);
+  const [remoteUids, setRemoteUids] = useState<number[]>([]);
   const [joined, setJoined] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,11 +96,13 @@ export function LiveStreamViewerScreen({
           },
           onUserJoined: (_connection, uid) => {
             requestHighStream(uid);
-            if (!cancelled) setRemoteUid(uid);
+            if (!cancelled) {
+              setRemoteUids((current) => (current.includes(uid) ? current : [...current, uid]));
+            }
           },
           onUserOffline: (_connection, uid) => {
             if (!cancelled) {
-              setRemoteUid((current) => (current === uid ? null : current));
+              setRemoteUids((current) => current.filter((value) => value !== uid));
             }
           },
           onError: (_err, message) => {
@@ -152,14 +154,19 @@ export function LiveStreamViewerScreen({
       <HubScreenHeader themeMode={themeMode} title="Live Stream" onBack={onBack} />
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.videoShell}>
-          {remoteUid != null && RtcSurfaceView && agora ? (
-            <RtcSurfaceView
-              style={s.video}
-              canvas={{
-                uid: remoteUid,
-                renderMode: agora.RenderModeType.RenderModeHidden,
-              }}
-            />
+          {remoteUids.length > 0 && RtcSurfaceView && agora ? (
+            <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
+              {remoteUids.map((uid) => (
+                <RtcSurfaceView
+                  key={uid}
+                  style={[s.video, remoteUids.length > 1 ? s.videoDuo : null]}
+                  canvas={{
+                    uid,
+                    renderMode: agora.RenderModeType.RenderModeHidden,
+                  }}
+                />
+              ))}
+            </View>
           ) : (
             <View style={s.videoWaiting}>
               {loading ? (
@@ -224,6 +231,9 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
     },
     video: { width: "100%", height: "100%" },
+    videoGrid: { flex: 1, width: "100%", height: "100%" },
+    videoGridDuo: { flexDirection: "row" },
+    videoDuo: { flex: 1, width: "50%", height: "100%" },
     videoWaiting: {
       flex: 1,
       alignItems: "center",
