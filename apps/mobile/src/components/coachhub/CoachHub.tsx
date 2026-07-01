@@ -13,7 +13,7 @@ import {
   planCardState,
   planProgressSummary,
 } from "../../lib/coachHub";
-import type { CoachingHubEntitlement } from "../../lib/api";
+import type { CoachingHubCoach, CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { HubPlanCard } from "./HubPlanCard";
@@ -40,7 +40,7 @@ interface CoachHubProps {
   themeMode: ThemeMode;
   onRefresh: () => void;
   onOpenDiscover?: () => void;
-  onViewCoachProfile?: (coach: { id: string; handle: string | null }) => void;
+  onViewCoachProfile?: (coach: CoachingHubCoach) => void;
   /** Hide the floating tab bar while a full-screen hub sub-view is open. */
   onImmersiveChange?: (immersive: boolean) => void;
   /** The member's current training plan, for the "Your Plan" card + detail. */
@@ -255,13 +255,7 @@ export function CoachHub({
           coach={active.coach}
           themeMode={themeMode}
           onPress={
-            onViewCoachProfile
-              ? () =>
-                  onViewCoachProfile({
-                    id: active.coach.id,
-                    handle: active.coach.handle,
-                  })
-              : undefined
+            onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
         />
 

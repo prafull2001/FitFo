@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { pickStoryBackgroundPhoto } from "../../lib/pickStoryBackgroundPhoto";
+import { pickStoryPhotoFromSource, type StoryPhotoSource } from "../../lib/pickStoryBackgroundPhoto";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
   STORY_LAYOUT_HEIGHT,
@@ -65,7 +65,9 @@ export function ShareCustomizerModal({
   const storyCaptureRef = useRef<View>(null);
   const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
   const [backgroundImageUri, setBackgroundImageUri] = useState<string | null>(null);
-  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
+  const [pickingSource, setPickingSource] = useState<StoryPhotoSource | null>(null);
+
+  const isPickingPhoto = pickingSource !== null;
 
   useEffect(() => {
     if (!visible) {
@@ -78,8 +80,24 @@ export function ShareCustomizerModal({
       null;
     setHighlightedSetId(defaultHighlightSetId);
     setBackgroundImageUri(null);
-    setIsPickingPhoto(false);
+    setPickingSource(null);
   }, [stats, visible]);
+
+  const handlePickPhotoFromSource = async (source: StoryPhotoSource) => {
+    if (isSharing || isPickingPhoto) {
+      return;
+    }
+
+    setPickingSource(source);
+    try {
+      const uri = await pickStoryPhotoFromSource(source);
+      if (uri) {
+        setBackgroundImageUri(uri);
+      }
+    } finally {
+      setPickingSource(null);
+    }
+  };
 
   const previewScale = Math.min(
     (width - 32) / STORY_LAYOUT_WIDTH,
@@ -91,22 +109,6 @@ export function ShareCustomizerModal({
   const previewInsetX = (STORY_LAYOUT_WIDTH - previewWidth) / 2;
   const previewInsetY = (STORY_LAYOUT_HEIGHT - previewHeight) / 2;
   const sheetMaxHeight = Math.min(height * 0.54, 500);
-
-  const handlePickPhoto = async () => {
-    if (isSharing || isPickingPhoto) {
-      return;
-    }
-
-    setIsPickingPhoto(true);
-    try {
-      const uri = await pickStoryBackgroundPhoto();
-      if (uri) {
-        setBackgroundImageUri(uri);
-      }
-    } finally {
-      setIsPickingPhoto(false);
-    }
-  };
 
   const handleInstagramShare = () => {
     if (isSharing || isPickingPhoto || !backgroundImageUri) {
@@ -258,9 +260,7 @@ export function ShareCustomizerModal({
                 accessibilityLabel="Choose a different story photo"
                 accessibilityRole="button"
                 disabled={isSharing || isPickingPhoto}
-                onPress={() => {
-                  void handlePickPhoto();
-                }}
+                onPress={() => setBackgroundImageUri(null)}
                 style={({ pressed }) => [
                   styles.changePhotoButton,
                   pressed ? styles.changePhotoButtonPressed : null,
@@ -271,28 +271,13 @@ export function ShareCustomizerModal({
               </Pressable>
             </View>
           ) : (
-            <Pressable
-              accessibilityLabel="Take or choose a story photo"
-              accessibilityRole="button"
-              disabled={isPickingPhoto}
-              onPress={() => {
-                void handlePickPhoto();
+            <PhotoSourceActions
+              disabled={isSharing}
+              pickingSource={pickingSource}
+              onPick={(source) => {
+                void handlePickPhotoFromSource(source);
               }}
-              style={({ pressed }) => [
-                styles.shareButton,
-                pressed && !isPickingPhoto ? styles.shareButtonPressed : null,
-                isPickingPhoto ? styles.shareButtonDisabled : null,
-              ]}
-            >
-              {isPickingPhoto ? (
-                <ActivityIndicator color="#fff" size="small" />
-              ) : (
-                <>
-                  <Ionicons color="#fff" name="camera-outline" size={20} />
-                  <Text style={styles.shareButtonText}>Take or choose photo</Text>
-                </>
-              )}
-            </Pressable>
+            />
           )}
         </View>
 
@@ -305,6 +290,64 @@ export function ShareCustomizerModal({
         </View>
       </View>
     </Modal>
+  );
+}
+
+function PhotoSourceActions({
+  disabled,
+  pickingSource,
+  onPick,
+}: {
+  disabled: boolean;
+  pickingSource: StoryPhotoSource | null;
+  onPick: (source: StoryPhotoSource) => void;
+}) {
+  return (
+    <View style={styles.photoSourceBlock}>
+      <Text style={styles.photoSourceTitle}>Add your pump pic</Text>
+      <View style={styles.photoSourceRow}>
+        <Pressable
+          accessibilityLabel="Take photo"
+          accessibilityRole="button"
+          disabled={disabled || pickingSource !== null}
+          onPress={() => onPick("camera")}
+          style={({ pressed }) => [
+            styles.photoSourcePrimary,
+            pressed && !pickingSource ? styles.shareButtonPressed : null,
+            pickingSource ? styles.shareButtonDisabled : null,
+          ]}
+        >
+          {pickingSource === "camera" ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <>
+              <Ionicons color="#fff" name="camera-outline" size={20} />
+              <Text style={styles.shareButtonText}>Take photo</Text>
+            </>
+          )}
+        </Pressable>
+        <Pressable
+          accessibilityLabel="Choose from library"
+          accessibilityRole="button"
+          disabled={disabled || pickingSource !== null}
+          onPress={() => onPick("library")}
+          style={({ pressed }) => [
+            styles.photoSourceSecondary,
+            pressed && !pickingSource ? styles.photoSourceSecondaryPressed : null,
+            pickingSource ? styles.shareButtonDisabled : null,
+          ]}
+        >
+          {pickingSource === "library" ? (
+            <ActivityIndicator color={ORANGE} size="small" />
+          ) : (
+            <>
+              <Ionicons color={ORANGE} name="images-outline" size={20} />
+              <Text style={styles.photoSourceSecondaryText}>Choose from library</Text>
+            </>
+          )}
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -478,6 +521,48 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 14,
     color: MUTED,
+    textAlign: "center",
+    paddingVertical: 8,
+  },
+  photoSourceBlock: {
+    gap: 12,
+  },
+  photoSourceTitle: {
+    fontFamily: F.semiBold,
+    fontSize: 16,
+    color: TEXT,
+    textAlign: "center",
+  },
+  photoSourceRow: {
+    gap: 10,
+  },
+  photoSourcePrimary: {
+    minHeight: 54,
+    borderRadius: 18,
+    backgroundColor: ORANGE,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+  },
+  photoSourceSecondary: {
+    minHeight: 54,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: BORDER,
+    backgroundColor: CARD,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+  },
+  photoSourceSecondaryPressed: {
+    opacity: 0.84,
+  },
+  photoSourceSecondaryText: {
+    fontFamily: F.bold,
+    fontSize: 16,
+    color: TEXT,
   },
   shareButton: {
     minHeight: 54,

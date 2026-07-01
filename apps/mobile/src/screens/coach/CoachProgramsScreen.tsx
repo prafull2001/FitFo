@@ -480,8 +480,7 @@ export function CoachProgramsScreen({
             clientName={selectedClient ? clientDisplayName(selectedClient) : null}
             communitySize={communitySize}
             name={draft.name}
-            onAnother={resetFlow}
-            onEdit={() => setStep("build")}
+            onDone={resetFlow}
             theme={theme}
           />
         ) : null}
@@ -1229,16 +1228,14 @@ function DoneStep({
   clientName,
   name,
   bulkResult,
-  onAnother,
-  onEdit,
+  onDone,
   theme,
 }: {
   communitySize: number;
   clientName: string | null;
   name: string;
   bulkResult: BulkAssignResult | null;
-  onAnother: () => void;
-  onEdit: () => void;
+  onDone: () => void;
   theme: Theme;
 }) {
   const styles = createStyles(theme);
@@ -1264,14 +1261,9 @@ function DoneStep({
             }`
           : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </Text>
-      <View style={styles.rowActions}>
-        <Pressable onPress={onAnother} style={styles.primaryBtn}>
-          <Text style={styles.primaryBtnText}>Build another</Text>
-        </Pressable>
-        <Pressable onPress={onEdit} style={styles.ghostBtn}>
-          <Text style={styles.ghostBtnText}>Keep editing</Text>
-        </Pressable>
-      </View>
+      <Pressable onPress={onDone} style={[styles.primaryBtn, styles.doneBtn]}>
+        <Text style={styles.primaryBtnText}>Done</Text>
+      </Pressable>
     </View>
   );
 }
@@ -1826,6 +1818,7 @@ function createStyles(theme: Theme) {
       width: 78,
     },
     doneSub: { textAlign: "center" },
+    doneBtn: { flex: 0, marginTop: 8, minWidth: 160, paddingHorizontal: 32 },
     modalBackdrop: { backgroundColor: colors.overlay, flex: 1, justifyContent: "flex-end" },
     modalSheet: {
       backgroundColor: colors.surface,

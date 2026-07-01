@@ -139,7 +139,7 @@ def notify_coach_workout_completed(
         kind="workout_completed",
         title=title,
         body=detail,
-        link_path=f"/coaching/dashboard?client_id={client_id}",
+        link_path=f"/coaching/dashboard?client_id={client_id}&tab=logs",
     )
     profile_id = _coach_profile_id(coach_id)
     if profile_id:

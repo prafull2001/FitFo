@@ -492,6 +492,8 @@ export interface GeneratedProgram {
   weeks: ProgramWeek[];
   warnings: string[];
   model: string | null;
+  recommended_split?: string | null;
+  split_reason?: string | null;
 }
 
 export interface BulkAssignResult {

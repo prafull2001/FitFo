@@ -1,7 +1,7 @@
 import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
-import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "./api";
+import type { CoachingCoachApi, CoachingHubCoach, CreatorWorkoutApiCreator } from "./api";
 import type { CoachPublicProfileJson, CoachSocialLinks } from "@fitfo/coach-profile";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
@@ -873,6 +873,76 @@ export function mergeCoachingAndCreatorCatalogs(
   }
 
   return merged;
+}
+
+function normalizeCoachName(name: string | null | undefined): string {
+  return (name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function coachNamesMatch(
+  hubName: string,
+  entry: CreatorWorkoutCatalog,
+): boolean {
+  if (!hubName) return false;
+  const candidates = [
+    normalizeCoachName(entry.name),
+    normalizeCoachName(entry.communityName),
+  ].filter(Boolean);
+  return candidates.some(
+    (candidate) =>
+      candidate === hubName ||
+      candidate.startsWith(hubName) ||
+      hubName.startsWith(candidate),
+  );
+}
+
+/**
+ * Resolve a hub entitlement coach to a discover/catalog profile. Hub coaches
+ * may be absent from the public roster (or use a different id) — fall back to
+ * hub card data so "Your coach" always opens a profile.
+ */
+export function resolveCoachProfileFromHub(
+  coach: CoachingHubCoach,
+  catalog: readonly CreatorWorkoutCatalog[],
+): CreatorWorkoutCatalog {
+  const byId = catalog.find((entry) => entry.id === coach.id);
+  if (byId) return byId;
+
+  const hubHandle = normalizeCreatorHandle(coach.handle);
+  if (hubHandle) {
+    const byHandle = catalog.find(
+      (entry) => normalizeCreatorHandle(entry.handle) === hubHandle,
+    );
+    if (byHandle) return byHandle;
+  }
+
+  const hubName = normalizeCoachName(coach.name);
+  if (hubName) {
+    const byName = catalog.find((entry) => coachNamesMatch(hubName, entry));
+    if (byName) return byName;
+  }
+
+  const handle = hubHandle || "coach";
+  const name = coach.name?.trim() || "Your coach";
+  const avatarUrl = coach.avatarUrl?.trim() || null;
+  return {
+    id: coach.id,
+    name,
+    specialty: "Coaching",
+    handle,
+    avatar:
+      resolveCreatorAvatarOrNull({
+        handle,
+        id: coach.id,
+        avatarUrl,
+        preferRemote: true,
+        allowBundledFallback: true,
+      }) ?? DEFAULT_CREATOR_AVATAR,
+    avatarUrl,
+    profileUrls: [],
+    communityName: name,
+    workouts: [],
+  };
 }
 
 /**

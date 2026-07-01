@@ -18,7 +18,10 @@ import type { CoachingChatKind } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useCoachingHub } from "../hooks/useCoachingHub";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
-import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
+import {
+  resolveCoachProfileFromHub,
+  type CreatorWorkoutCatalog,
+} from "../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -156,17 +159,8 @@ export function CoachingTabScreen({
 
   const hubCoachProfileHandler = useMemo(() => {
     if (!onOpenCoachProfile) return undefined;
-    return ({ id, handle }: { id: string; handle: string | null }) => {
-      const normalized = handle?.replace(/^@/, "").toLowerCase();
-      const match = coachingCoaches.find(
-        (coach) =>
-          coach.id === id ||
-          (Boolean(normalized) &&
-            coach.handle.replace(/^@/, "").toLowerCase() === normalized),
-      );
-      if (match) {
-        onOpenCoachProfile(match);
-      }
+    return (coach: Parameters<typeof resolveCoachProfileFromHub>[0]) => {
+      onOpenCoachProfile(resolveCoachProfileFromHub(coach, coachingCoaches));
     };
   }, [coachingCoaches, onOpenCoachProfile]);
 

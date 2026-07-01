@@ -32,7 +32,7 @@ import { CoachProfileScreen } from "./CoachProfileScreen";
 import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
 type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
-type ClientTab = "intake" | "checkins";
+type ClientTab = "intake" | "about" | "program" | "logs" | "checkins";
 
 const TABS: {
   key: CoachTab;
@@ -103,10 +103,15 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   useEffect(() => {
     const openFromPush = (data: Record<string, unknown> | undefined) => {
-      if (data?.type !== "coaching_weekly_checkin") return;
-      const clientId = typeof data.client_id === "string" ? data.client_id.trim() : "";
+      const clientId = typeof data?.client_id === "string" ? data.client_id.trim() : "";
       if (!clientId) return;
-      void openClientById(clientId, "checkins");
+      if (data?.type === "coaching_weekly_checkin") {
+        void openClientById(clientId, "checkins");
+        return;
+      }
+      if (data?.type === "coaching_workout_completed") {
+        void openClientById(clientId, "logs");
+      }
     };
 
     void Notifications.getLastNotificationResponseAsync().then((response) => {

@@ -49,9 +49,11 @@ SYSTEM_PROMPT = (
     "coaching community. Design the program in the creator's coaching style and "
     "voice. The program must be progressive across weeks, match the requested "
     "training split and weekly frequency, and only use equipment the clients "
-    "have. You may ONLY use exercises from the EXERCISE LIBRARY provided, "
-    "referencing them by their id. Never invent exercises or ids. Return only "
-    "valid JSON matching the schema. Do not include markdown."
+    "have. Pick the split that best fits days/week, experience, and goal — do "
+    "NOT default to upper/lower when full body, push/pull/legs, or a body-part "
+    "split is more appropriate. You may ONLY use exercises from the EXERCISE "
+    "LIBRARY provided, referencing them by their id. Never invent exercises or "
+    "ids. Return only valid JSON matching the schema. Do not include markdown."
 )
 
 _SCHEMA_BLOCK = """\
@@ -91,7 +93,174 @@ Rules:
   load/reps, then a lighter deload) and reflect that in the week labels and notes.
 - Honor the training split: each day should focus the muscle groups that split
   implies, and day names should reflect it.
+- For push_pull_legs at 4 days/week, use four distinct sessions (e.g. Push, Pull,
+  Legs, Push) — not upper/lower.
+- For full_body, every session trains the whole body with varied emphasis.
 - Respect available equipment and the clients' experience level."""
+
+
+# Coach wizard / onboarding split tokens → canonical split ids used in prompts.
+_ONBOARDING_SPLIT_MAP: dict[str, str] = {
+    "ppl": "push_pull_legs",
+    "upper_lower": "upper_lower",
+    "bro_split": "body_part",
+    "full_body": "full_body",
+    "five_three_one": "full_body",
+    "arnold_split": "body_part",
+}
+
+_SPLIT_LABELS: dict[str, str] = {
+    "full_body": "Full body",
+    "upper_lower": "Upper / Lower",
+    "push_pull_legs": "Push / Pull / Legs",
+    "body_part": "Body-part split",
+}
+
+_BEGINNER_LEVELS = frozenset({"beginner", "zero_to_three_months", "three_to_twelve_months", "returning_after_layoff"})
+_ADVANCED_LEVELS = frozenset({"advanced", "three_plus_years", "one_to_three_years"})
+
+
+@dataclass(frozen=True)
+class SplitRecommendation:
+    split: str
+    reason: str
+    source: str  # coach | client | recommended
+
+
+def _normalize_split_token(value: Optional[str]) -> Optional[str]:
+    if not value:
+        return None
+    key = cat.normalize_name(str(value).strip()).replace(" ", "_")
+    if key in _SPLIT_LABELS:
+        return key
+    return _ONBOARDING_SPLIT_MAP.get(key)
+
+
+def recommend_training_split(
+    *,
+    days_per_week: int,
+    goal: str,
+    experience_level: Optional[str] = None,
+    client_training_split: Optional[str] = None,
+    session_length: Optional[str] = None,
+) -> SplitRecommendation:
+    """Pick a training split when the coach leaves it on 'Let AI decide'."""
+    days = max(MIN_DAYS, min(MAX_DAYS, int(days_per_week or 3)))
+    goal_key = cat.normalize_name(goal or "general").replace(" ", "_")
+    exp = cat.normalize_name(experience_level or "intermediate").replace(" ", "_")
+    is_beginner = goal_key == "beginner" or exp in _BEGINNER_LEVELS
+    is_advanced = exp in _ADVANCED_LEVELS and exp != "one_to_three_years"
+
+    client_split = _normalize_split_token(client_training_split)
+    if client_split:
+        return SplitRecommendation(
+            client_split,
+            f"Client onboarding preference: {_SPLIT_LABELS.get(client_split, client_split)}.",
+            "client",
+        )
+
+    short_session = bool(
+        session_length and ("30" in session_length or "45" in session_length)
+    )
+
+    if days <= 2:
+        return SplitRecommendation(
+            "full_body",
+            f"{days} days/week — full body keeps every pattern trained without spreading volume too thin.",
+            "recommended",
+        )
+
+    if days == 3:
+        if is_beginner or goal_key in {"beginner", "general", "fat_loss", "strength"}:
+            return SplitRecommendation(
+                "full_body",
+                "3 days/week with beginner or general goals — full body is the most efficient frequency.",
+                "recommended",
+            )
+        return SplitRecommendation(
+            "push_pull_legs",
+            "3 days/week — classic push / pull / legs rotation fits the schedule.",
+            "recommended",
+        )
+
+    if days == 4:
+        if goal_key == "strength":
+            return SplitRecommendation(
+                "upper_lower",
+                "4 days/week strength focus — upper/lower allows heavy compounds twice per week.",
+                "recommended",
+            )
+        if is_beginner or goal_key in {"beginner", "general", "fat_loss"}:
+            return SplitRecommendation(
+                "full_body",
+                "4 days/week — full-body sessions avoid defaulting to upper/lower when frequency supports whole-body work.",
+                "recommended",
+            )
+        if goal_key == "athlete" or is_advanced:
+            return SplitRecommendation(
+                "push_pull_legs",
+                "4 days/week athletic or advanced client — push/pull/legs (fourth day repeats the weakest link) beats a generic upper/lower split.",
+                "recommended",
+            )
+        if short_session:
+            return SplitRecommendation(
+                "full_body",
+                "4 days/week with short sessions — full-body days stay dense without long upper/lower marathons.",
+                "recommended",
+            )
+        return SplitRecommendation(
+            "push_pull_legs",
+            "4 days/week hypertrophy — push/pull/legs gives better movement variety than another upper/lower template.",
+            "recommended",
+        )
+
+    if days == 5:
+        if goal_key in {"beginner", "general"} or is_beginner:
+            return SplitRecommendation(
+                "upper_lower",
+                "5 days/week — upper/lower plus a fifth focus day balances volume for newer lifters.",
+                "recommended",
+            )
+        return SplitRecommendation(
+            "push_pull_legs",
+            f"{days} days/week — push/pull/legs (or a hybrid) matches high-frequency hypertrophy work.",
+            "recommended",
+        )
+
+    if days >= 6:
+        return SplitRecommendation(
+            "push_pull_legs",
+            f"{days} days/week — push/pull/legs is the standard high-frequency layout.",
+            "recommended",
+        )
+
+    return SplitRecommendation("full_body", "Default conservative split.", "recommended")
+
+
+def resolve_training_split(
+    *,
+    explicit: Optional[str],
+    days_per_week: int,
+    goal: str,
+    experience_level: Optional[str] = None,
+    client_training_split: Optional[str] = None,
+    session_length: Optional[str] = None,
+) -> SplitRecommendation:
+    """Use the coach's explicit split when set; otherwise recommend one."""
+    chosen = _normalize_split_token(explicit)
+    if chosen:
+        return SplitRecommendation(
+            chosen,
+            f"Coach selected {_SPLIT_LABELS.get(chosen, chosen)}.",
+            "coach",
+        )
+    return recommend_training_split(
+        days_per_week=days_per_week,
+        goal=goal,
+        experience_level=experience_level,
+        client_training_split=client_training_split,
+        session_length=session_length,
+    )
 
 
 @dataclass
@@ -102,6 +271,8 @@ class GeneratedProgram:
     weeks: list[dict]
     warnings: list[str] = field(default_factory=list)
     model: Optional[str] = None
+    recommended_split: Optional[str] = None
+    split_reason: Optional[str] = None
 
 
 class ProgramGenerationError(RuntimeError):
@@ -215,6 +386,13 @@ def format_client_context(deep: Mapping[str, Any]) -> str:
     if sessions:
         lines.append(f"Preferred training days per week: {sessions}")
 
+    training_split = onboarding.get("training_split")
+    if training_split:
+        lines.append(f"Preferred training split (onboarding): {training_split}")
+    custom_split = onboarding.get("custom_split_notes")
+    if custom_split:
+        lines.append(f"Custom split notes: {custom_split}")
+
     training_days = _as_list(intake_extra.get("training_days"))
     if training_days:
         lines.append(f"Available training days: {', '.join(training_days)}")
@@ -277,6 +455,7 @@ def build_user_prompt(
     days_per_week: int,
     weeks: int,
     split: Optional[str],
+    split_recommendation: Optional[SplitRecommendation] = None,
     equipment: Optional[str],
     session_length: Optional[str],
     coaching_style: Optional[str],
@@ -290,7 +469,11 @@ def build_user_prompt(
         f"TRAINING FREQUENCY: {days_per_week} days per week",
         f"PROGRAM LENGTH: {weeks} weeks",
     ]
-    if split:
+    if split_recommendation:
+        label = _SPLIT_LABELS.get(split_recommendation.split, split_recommendation.split)
+        brief.append(f"TRAINING SPLIT: {label} ({split_recommendation.split})")
+        brief.append(f"SPLIT RATIONALE: {split_recommendation.reason}")
+    elif split:
         brief.append(f"PREFERRED SPLIT: {split}")
     if experience_level:
         brief.append(f"CLIENT EXPERIENCE LEVEL: {experience_level}")
@@ -542,11 +725,21 @@ async def generate_program(
     extra_notes: Optional[str] = None,
     program_name: Optional[str] = None,
     client_context: Optional[str] = None,
+    client_training_split: Optional[str] = None,
 ) -> GeneratedProgram:
     """Full pipeline: build prompt → LLM → validate. Network-bound."""
     goal = (goal or "").strip() or "general fitness"
     days_per_week = max(MIN_DAYS, min(MAX_DAYS, int(days_per_week or 3)))
     weeks = max(MIN_WEEKS, min(MAX_WEEKS, int(weeks or 4)))
+
+    split_choice = resolve_training_split(
+        explicit=split,
+        days_per_week=days_per_week,
+        goal=goal,
+        experience_level=experience_level,
+        client_training_split=client_training_split,
+        session_length=session_length,
+    )
 
     candidates = cat.filter_candidates(
         equipment=_equipment_tokens(equipment),
@@ -558,7 +751,8 @@ async def generate_program(
         experience_level=experience_level,
         days_per_week=days_per_week,
         weeks=weeks,
-        split=split,
+        split=split_choice.split,
+        split_recommendation=split_choice,
         equipment=equipment,
         session_length=session_length,
         coaching_style=coaching_style,
@@ -568,4 +762,17 @@ async def generate_program(
         candidates=candidates,
     )
     llm_obj = await request_llm_program(user_prompt)
-    return assemble_program(llm_obj, goal=goal, days_per_week=days_per_week, weeks=weeks)
+    assembled = assemble_program(llm_obj, goal=goal, days_per_week=days_per_week, weeks=weeks)
+    split_label = _SPLIT_LABELS.get(split_choice.split, split_choice.split)
+    split_warning = f"Training split: {split_label} — {split_choice.reason}"
+    warnings = [split_warning, *assembled.warnings]
+    return GeneratedProgram(
+        name=assembled.name,
+        description=assembled.description,
+        coach_notes=assembled.coach_notes,
+        weeks=assembled.weeks,
+        warnings=warnings,
+        model=assembled.model,
+        recommended_split=split_choice.split,
+        split_reason=split_choice.reason,
+    )

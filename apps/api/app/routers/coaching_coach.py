@@ -1344,11 +1344,15 @@ async def generate_program(
     reviews and edits before publishing — nothing is persisted here.
     """
     client_context: Optional[str] = None
+    client_training_split: Optional[str] = None
     if body.client_id:
         deep = coaching_cohort.get_client_deep_dive(coach, body.client_id)
         if deep is None:
             raise HTTPException(status_code=404, detail="client_not_found")
         client_context = coaching_program_ai.format_client_context(deep)
+        onboarding = (deep.get("mobile") or {}).get("onboarding") or {}
+        if isinstance(onboarding, dict):
+            client_training_split = onboarding.get("training_split")
 
     try:
         result = await coaching_program_ai.generate_program(
@@ -1364,6 +1368,7 @@ async def generate_program(
             extra_notes=body.extra_notes,
             program_name=body.program_name,
             client_context=client_context,
+            client_training_split=client_training_split,
         )
     except coaching_program_ai.ProgramGenerationError as exc:
         _LOG.warning("coaching program generation failed: %s", exc)
@@ -1379,6 +1384,8 @@ async def generate_program(
         "weeks": result.weeks,
         "warnings": result.warnings,
         "model": result.model,
+        "recommended_split": result.recommended_split,
+        "split_reason": result.split_reason,
     }
 
 

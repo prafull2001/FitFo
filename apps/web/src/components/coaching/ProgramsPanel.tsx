@@ -209,6 +209,15 @@ function buildAudienceFromDeepDive(d: ClientDeepDive, c: CohortClient): string {
   return parts.join(". ");
 }
 
+function mapOnboardingSplit(trainingSplit?: string | null): string {
+  const key = (trainingSplit || "").trim().toLowerCase();
+  if (key === "ppl") return "push_pull_legs";
+  if (key === "upper_lower") return "upper_lower";
+  if (key === "bro_split" || key === "arnold_split") return "body_part";
+  if (key === "full_body" || key === "five_three_one") return "full_body";
+  return "";
+}
+
 function prefillBriefFromIntake(brief: Brief, d: ClientDeepDive): Brief {
   const intake = d.intake;
   if (!intake) return brief;
@@ -221,6 +230,9 @@ function prefillBriefFromIntake(brief: Brief, d: ClientDeepDive): Brief {
     intake.equipment ?? (d.mobile?.onboarding as { available_equipment?: unknown } | undefined)?.available_equipment,
   );
   if (intake.time_per_session) next.sessionLength = mapSessionLength(intake.time_per_session);
+  const onboarding = d.mobile?.onboarding as { training_split?: string } | undefined;
+  const mappedSplit = mapOnboardingSplit(onboarding?.training_split);
+  if (mappedSplit) next.split = mappedSplit;
   const notes = [
     intake.extra?.extra_notes,
     intake.injuries ? `Injuries: ${intake.injuries}` : null,
@@ -676,8 +688,7 @@ export function ProgramsPanel({
           clientName={selectedClient ? clientDisplayName(selectedClient) : null}
           name={draft.name}
           bulkResult={bulkResult}
-          onAnother={resetFlow}
-          onEdit={() => setStep("build")}
+          onDone={resetFlow}
         />
       )}
 
@@ -1960,10 +1971,9 @@ function DoneStep(props: {
   clientName: string | null;
   name: string;
   bulkResult: BulkAssignResult | null;
-  onAnother: () => void;
-  onEdit: () => void;
+  onDone: () => void;
 }) {
-  const { communitySize, clientName, name, bulkResult, onAnother, onEdit } = props;
+  const { communitySize, clientName, name, bulkResult, onDone } = props;
   const broadcasted = communitySize > 0;
   const sentCount = bulkResult?.assigned_count ?? 0;
   const failedCount = bulkResult?.failed_count ?? 0;
@@ -1990,12 +2000,9 @@ function DoneStep(props: {
             }`
           : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </p>
-      <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <button type="button" onClick={onAnother} className={primaryBtn}>
-          <Plus size={17} /> Build another
-        </button>
-        <button type="button" onClick={onEdit} className={ghostBtn}>
-          Keep editing
+      <div className="mt-8 flex justify-center">
+        <button type="button" onClick={onDone} className={primaryBtn}>
+          Done
         </button>
       </div>
     </div>

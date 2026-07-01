@@ -4,6 +4,7 @@ import {
   Modal,
   View,
   Pressable,
+  ScrollView,
   StyleSheet,
   type KeyboardTypeOptions,
 } from "react-native";
@@ -226,49 +227,70 @@ export default function WorkoutSetCard({
             <Text style={styles.logHintText}>LOG</Text>
           </Animated.View>
 
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerTopRow}>
-              <Text style={styles.eyebrow}>
-                {exercise.blockName || "Exercise"} · {String(exerciseIndex + 1).padStart(2, "0")}
-              </Text>
-              <View style={styles.headerActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`View form guide for ${exercise.name}`}
-                  onPress={onOpenFormGuide}
-                  style={styles.headerIconBtn}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name="information-circle-outline"
-                    size={18}
-                    color={C.textMuted}
-                  />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${exercise.name}`}
-                  onPress={onEditExercise}
-                  style={styles.headerIconBtn}
-                  hitSlop={8}
-                >
-                  <Text style={styles.editBtnDots}>•••</Text>
-                </Pressable>
-              </View>
-            </View>
-            <Text style={styles.exerciseName} numberOfLines={2}>
-              {exercise.name}
-            </Text>
-          </View>
-
-          {/* Set pill + dots + +/− buttons */}
-          <View style={styles.setRow}>
-            <View style={styles.setRowLeft}>
-              <View style={styles.setPill}>
-                <Text style={styles.setPillText}>
-                  SET {setIndexInExercise + 1} OF {totalSets}
+          <ScrollView
+            style={styles.cardScroll}
+            contentContainerStyle={styles.cardScrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.headerTopRow}>
+                <Text style={styles.eyebrow}>
+                  {exercise.blockName || "Exercise"} · {String(exerciseIndex + 1).padStart(2, "0")}
                 </Text>
+                <View style={styles.headerActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View form guide for ${exercise.name}`}
+                    onPress={onOpenFormGuide}
+                    style={styles.headerIconBtn}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={18}
+                      color={C.textMuted}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${exercise.name}`}
+                    onPress={onEditExercise}
+                    style={styles.headerIconBtn}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.editBtnDots}>•••</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <Text style={styles.exerciseName} numberOfLines={2}>
+                {exercise.name}
+              </Text>
+            </View>
+
+            {/* Set pill + dots + +/− buttons */}
+            <View style={styles.setRow}>
+              <View style={styles.setRowTop}>
+                <View style={styles.setPill}>
+                  <Text style={styles.setPillText}>
+                    SET {setIndexInExercise + 1} OF {totalSets}
+                  </Text>
+                </View>
+                <View style={styles.setCountBtns}>
+                  <Pressable
+                    onPress={onRemoveSet}
+                    disabled={totalSets <= 1}
+                    style={[styles.setCountBtn, totalSets <= 1 && styles.setCountBtnDisabled]}
+                    hitSlop={4}
+                  >
+                    <Text style={styles.setCountBtnText}>−</Text>
+                  </Pressable>
+                  <Pressable onPress={onAddSet} style={styles.setCountBtn} hitSlop={4}>
+                    <Text style={styles.setCountBtnText}>+</Text>
+                  </Pressable>
+                </View>
               </View>
               <View style={styles.dots}>
                 {exercise.sets.map((s, i) => {
@@ -289,89 +311,76 @@ export default function WorkoutSetCard({
                 })}
               </View>
             </View>
-            <View style={styles.setCountBtns}>
-              <Pressable
-                onPress={onRemoveSet}
-                disabled={totalSets <= 1}
-                style={[styles.setCountBtn, totalSets <= 1 && styles.setCountBtnDisabled]}
-                hitSlop={4}
-              >
-                <Text style={styles.setCountBtnText}>−</Text>
-              </Pressable>
-              <Pressable onPress={onAddSet} style={styles.setCountBtn} hitSlop={4}>
-                <Text style={styles.setCountBtnText}>+</Text>
-              </Pressable>
-            </View>
-          </View>
 
-          {/* Last lift hint */}
-          {lastLiftLabel || prText ? (
-            <View style={styles.lastLiftRow}>
-              {lastLiftLabel ? (
-                <View style={styles.lastLiftLeft}>
-                  <Text style={styles.lastLiftLabel}>LAST</Text>
-                  <Text style={styles.lastLiftValue} numberOfLines={1}>
-                    {lastLiftLabel}
-                  </Text>
-                </View>
-              ) : null}
-              {prText ? (
-                <Text style={styles.personalRecordValue} numberOfLines={1}>
-                  {prText}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-
-          {/* Inputs */}
-          <View style={styles.inputsArea}>
-            {isTimed ? (
-              <BigInput
-                inputRef={holdTimeInputRef}
-                label="TIME"
-                keyboardType="number-pad"
-                unit="sec"
-                value={set.loggedReps}
-                placeholder={String(set.targetDurationSec ?? 60)}
-                onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
-              />
-            ) : (
-              <View style={styles.inputBlock}>
-                {suggestedNextSet && hasNextSet ? (
-                  <Text style={styles.recommendedLabel}>
-                    Recommended next set
+            {/* Last lift hint */}
+            {lastLiftLabel || prText ? (
+              <View style={styles.lastLiftRow}>
+                {lastLiftLabel ? (
+                  <View style={styles.lastLiftLeft}>
+                    <Text style={styles.lastLiftLabel}>LAST</Text>
+                    <Text style={styles.lastLiftValue} numberOfLines={1}>
+                      {lastLiftLabel}
+                    </Text>
+                  </View>
+                ) : null}
+                {prText ? (
+                  <Text style={styles.personalRecordValue} numberOfLines={1}>
+                    {prText}
                   </Text>
                 ) : null}
-                <View style={styles.inputRow}>
-                  <BigInput
-                    inputRef={weightInputRef}
-                    label="WEIGHT"
-                    unit={displayWeightUnit}
-                    value={set.loggedWeight}
-                    placeholder={suggestedWeightPlaceholder}
-                    onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
-                    flex={1.2}
-                  />
-                  <View style={{ width: 8 }} />
-                  <BigInput
-                    inputRef={repsInputRef}
-                    label="REPS"
-                    keyboardType="number-pad"
-                    unit=""
-                    value={set.loggedReps}
-                    placeholder={suggestedRepsPlaceholder}
-                    onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
-                    flex={1}
-                  />
-                </View>
               </View>
-            )}
-            <RirInput
-              value={set.rir ?? ""}
-              onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
-            />
-            {formCueLines.length > 0 ? <FormCueRow lines={formCueLines} /> : null}
-          </View>
+            ) : null}
+
+            {/* Inputs */}
+            <View style={styles.inputsArea}>
+              {isTimed ? (
+                <BigInput
+                  inputRef={holdTimeInputRef}
+                  label="TIME"
+                  keyboardType="number-pad"
+                  unit="sec"
+                  value={set.loggedReps}
+                  placeholder={String(set.targetDurationSec ?? 60)}
+                  onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+                />
+              ) : (
+                <View style={styles.inputBlock}>
+                  {suggestedNextSet && hasNextSet ? (
+                    <Text style={styles.recommendedLabel}>
+                      Recommended next set
+                    </Text>
+                  ) : null}
+                  <View style={styles.inputRow}>
+                    <BigInput
+                      inputRef={weightInputRef}
+                      label="WEIGHT"
+                      unit={displayWeightUnit}
+                      value={set.loggedWeight}
+                      placeholder={suggestedWeightPlaceholder}
+                      onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
+                      flex={1.2}
+                    />
+                    <View style={{ width: 8 }} />
+                    <BigInput
+                      inputRef={repsInputRef}
+                      label="REPS"
+                      keyboardType="number-pad"
+                      unit=""
+                      value={set.loggedReps}
+                      placeholder={suggestedRepsPlaceholder}
+                      onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+                      flex={1}
+                    />
+                  </View>
+                </View>
+              )}
+              <RirInput
+                value={set.rir ?? ""}
+                onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
+              />
+              {formCueLines.length > 0 ? <FormCueRow lines={formCueLines} /> : null}
+            </View>
+          </ScrollView>
 
           {/* Bottom buttons */}
           <View style={styles.bottomRow}>
@@ -616,10 +625,17 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.55,
     shadowRadius: 30,
     elevation: 10,
+    overflow: "hidden",
+  },
+  cardScroll: {
+    flex: 1,
+  },
+  cardScrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 22,
-    paddingBottom: 16,
-    overflow: "hidden",
+    paddingBottom: 8,
+    gap: 0,
   },
   cardBackplate: {
     backgroundColor: "#14110f",
@@ -710,20 +726,17 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   setRow: {
+    gap: 10,
+    marginTop: 18,
+  },
+  setRowTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    marginTop: 18,
-  },
-  setRowLeft: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
   },
   setPill: {
+    alignSelf: "flex-start",
     backgroundColor: C.primary,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -739,7 +752,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 5,
     alignItems: "center",
-    flexShrink: 1,
+    flexWrap: "wrap",
   },
   dot: {
     height: 6,
@@ -808,10 +821,9 @@ const styles = StyleSheet.create({
     color: C.primaryBright,
   },
   inputsArea: {
-    flex: 1,
-    justifyContent: "center",
     marginTop: 16,
     gap: 12,
+    paddingBottom: 4,
   },
   inputBlock: {
     gap: 6,
@@ -1003,7 +1015,13 @@ const styles = StyleSheet.create({
   bottomRow: {
     flexDirection: "row",
     gap: 8,
-    marginTop: 14,
+    marginTop: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: C.borderSoft,
+    backgroundColor: CARD_BG,
   },
   backBtn: {
     paddingHorizontal: 16,

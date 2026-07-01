@@ -16,7 +16,10 @@ import * as FileSystem from "expo-file-system/legacy";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { getCoachingIntake } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
-import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
+import {
+  resolveCoachProfileFromHub,
+  type CreatorWorkoutCatalog,
+} from "../lib/creatorWorkouts";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -232,17 +235,8 @@ export function CoachingScreen({
         onOpenDiscover={onOpenCreatorWorkouts}
         onViewCoachProfile={
           onOpenCoachProfile
-            ? ({ id, handle }) => {
-                const normalized = handle?.replace(/^@/, "").toLowerCase();
-                const match = coachingCoaches.find(
-                  (coach) =>
-                    coach.id === id ||
-                    (Boolean(normalized) &&
-                      coach.handle.replace(/^@/, "").toLowerCase() === normalized),
-                );
-                if (match) {
-                  onOpenCoachProfile(match);
-                }
+            ? (coach) => {
+                onOpenCoachProfile(resolveCoachProfileFromHub(coach, coachingCoaches));
               }
             : undefined
         }

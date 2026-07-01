@@ -33,6 +33,11 @@ import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoP
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
 import { findRosterClientMatch } from "@/lib/coachPersonalWelcome";
+import {
+  buildClientWorkoutActivity,
+  coachingSessionTitle,
+  workoutsThisWeekCount,
+} from "@/lib/coachClientWorkouts";
 import { ClientIntakePanel } from "./ClientIntakePanel";
 
 import {
@@ -183,7 +188,11 @@ export function CoachDashboard() {
     if (!clientId) return;
     const tabParam = params.get("tab");
     const tab: ProfileTab =
-      tabParam === "checkins" || tabParam === "check-ins" ? "checkins" : "intake";
+      tabParam === "checkins" || tabParam === "check-ins"
+        ? "checkins"
+        : tabParam === "logs" || tabParam === "workouts"
+          ? "logs"
+          : "intake";
     void openClientProfile(clientId, tab);
   }, [overview, openClientProfile]);
 
@@ -455,8 +464,8 @@ export function CoachDashboard() {
                 setSelected(null);
                 setView("messages");
               }}
-              onOpenClient={(clientId) => {
-                void openClientProfile(clientId, "checkins");
+              onOpenClient={(clientId, tab = "checkins") => {
+                void openClientProfile(clientId, tab);
               }}
             />
             <button
@@ -668,7 +677,7 @@ function NotificationsBell({
   unread: number;
   onViewClients: () => void;
   onOpenMessage?: (clientId: string) => void;
-  onOpenClient?: (clientId: string) => void;
+  onOpenClient?: (clientId: string, tab?: ProfileTab) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [localUnread, setLocalUnread] = useState(unread);
@@ -729,7 +738,9 @@ function NotificationsBell({
                   onClick={() => {
                     setOpen(false);
                     if (n.kind === "weekly_checkin" && n.client_id && onOpenClient) {
-                      onOpenClient(n.client_id);
+                      onOpenClient(n.client_id, "checkins");
+                    } else if (n.kind === "workout_completed" && n.client_id && onOpenClient) {
+                      onOpenClient(n.client_id, "logs");
                     } else if (n.kind === "new_client" && n.client_id && onOpenMessage) {
                       onOpenMessage(n.client_id);
                     } else if (n.kind === "new_client") {
@@ -1021,30 +1032,35 @@ function ClientProfileScreen({
         ) : error ? (
           <p className="text-red-400">{error}</p>
         ) : data ? (
-          tab === "intake" ? (
-            <ClientIntakePanel
-              intake={data.intake ?? null}
-              mobile={data.mobile ?? null}
-              weight={data.weight}
-              weeklyCheckIns={data.weekly_check_ins}
-              progressPhotos={data.progress_photos}
-            />
-          ) : tab === "about" ? (
-            <AboutTab data={data} />
-          ) : tab === "program" ? (
-            <ProgramTab data={data} onBuildProgram={onBuildProgram} />
-          ) : tab === "logs" ? (
-            <LogsTab data={data} />
-          ) : (
-            <CheckinsTab
-              data={data}
-              onUpdated={() => {
-                fetchClientDeepDive(client.id)
-                  .then(setData)
-                  .catch(() => undefined);
-              }}
-            />
-          )
+          <>
+            <div className="mb-5">
+              <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} />
+            </div>
+            {tab === "intake" ? (
+              <ClientIntakePanel
+                intake={data.intake ?? null}
+                mobile={data.mobile ?? null}
+                weight={data.weight}
+                weeklyCheckIns={data.weekly_check_ins}
+                progressPhotos={data.progress_photos}
+              />
+            ) : tab === "about" ? (
+              <AboutTab data={data} />
+            ) : tab === "program" ? (
+              <ProgramTab data={data} onBuildProgram={onBuildProgram} />
+            ) : tab === "logs" ? (
+              <LogsTab data={data} />
+            ) : (
+              <CheckinsTab
+                data={data}
+                onUpdated={() => {
+                  fetchClientDeepDive(client.id)
+                    .then(setData)
+                    .catch(() => undefined);
+                }}
+              />
+            )}
+          </>
         ) : null}
       </div>
     </div>
@@ -1066,17 +1082,91 @@ function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-sm text-text-muted">{children}</p>;
 }
 
+function RecentWorkoutsPanel({
+  data,
+  onViewAll,
+}: {
+  data: ClientDeepDive;
+  onViewAll: () => void;
+}) {
+  const activities = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts,
+        workout_logs: data.workout_logs,
+        mobile: data.mobile,
+        limit: 5,
+      }),
+    [data],
+  );
+  const thisWeek = workoutsThisWeekCount(
+    buildClientWorkoutActivity({
+      workouts: data.workouts,
+      workout_logs: data.workout_logs,
+      mobile: data.mobile,
+    }),
+  );
+
+  return (
+    <ProfileCard title="Recent workouts">
+      {activities.length ? (
+        <>
+          <p className="mb-3 text-xs text-text-muted">
+            {thisWeek} this week · program sessions and app workouts in one feed
+          </p>
+          <div className="space-y-2">
+            {activities.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-text-primary">{item.title}</p>
+                  <p className="text-xs text-text-muted">
+                    {relativeTime(item.completedAt)}
+                    {item.durationMin ? ` · ${item.durationMin} min` : ""}
+                    {item.setCount ? ` · ${item.setCount} sets` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                  {item.source === "coaching" ? "Program" : "App"}
+                </span>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="mt-3 text-sm font-semibold text-primary transition hover:text-primary-bright"
+          >
+            View all logs →
+          </button>
+        </>
+      ) : (
+        <EmptyNote>No workouts logged yet. When they finish a program session, it shows up here.</EmptyNote>
+      )}
+    </ProfileCard>
+  );
+}
+
 function AboutTab({ data }: { data: ClientDeepDive }) {
-  const completedCoaching = data.workouts.filter((session) => gv(session, "completed_at")).length;
-  const appSessions = data.mobile?.completed_workouts?.length ?? 0;
+  const activity = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts,
+        workout_logs: data.workout_logs,
+        mobile: data.mobile,
+      }),
+    [data],
+  );
   const adherencePctVal = gnum(data.adherence?.[0], "workout_adherence_pct");
 
   return (
     <div className="space-y-5">
       <ProfileCard title="Training activity">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <MiniStat label="Coaching workouts" value={String(completedCoaching)} />
-          <MiniStat label="App workouts" value={String(appSessions)} />
+          <MiniStat label="Total sessions" value={String(activity.length)} />
+          <MiniStat label="This week" value={String(workoutsThisWeekCount(activity))} />
           <MiniStat label="PRs logged" value={String(data.prs.length)} />
           <MiniStat label="Adherence" value={pctLabel(adherencePctVal)} />
         </div>
@@ -1325,6 +1415,7 @@ function LogsTab({ data }: { data: ClientDeepDive }) {
         const isOpen = expanded.has(sid);
         const when = gv(s, "completed_at") || gv(s, "scheduled_for");
         const completed = Boolean(gv(s, "completed_at"));
+        const title = completed ? coachingSessionTitle(s as Record<string, unknown>) : "Scheduled session";
         return (
           <div key={sid || i} className="rounded-xl border border-border-soft bg-surface">
             <button
@@ -1333,12 +1424,15 @@ function LogsTab({ data }: { data: ClientDeepDive }) {
             >
               <div>
                 <p className="text-sm font-semibold text-text-primary">
-                  {fmtDate(when)}
-                  {gv(s, "day") ? <span className="text-text-muted"> · Day {gstr(s, "day")}</span> : null}
+                  {title}
+                  {!completed && gv(s, "day") ? (
+                    <span className="text-text-muted"> · Day {gstr(s, "day")}</span>
+                  ) : null}
                 </p>
                 <p className="text-xs text-text-muted">
-                  {completed ? "Completed" : "Scheduled"}
-                  {gv(s, "duration_min") ? ` · ${gstr(s, "duration_min")} min` : ""}
+                  {fmtDate(when)}
+                  {completed && gv(s, "duration_min") ? ` · ${gstr(s, "duration_min")} min` : ""}
+                  {completed ? " · Completed" : " · Scheduled"}
                   {gv(s, "rating") ? ` · rated ${gstr(s, "rating")}/5` : ""}
                   {sets.length ? ` · ${sets.length} sets` : ""}
                 </p>

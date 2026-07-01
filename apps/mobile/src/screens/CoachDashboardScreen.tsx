@@ -47,7 +47,7 @@ interface CoachDashboardScreenProps {
   session: CoachSession;
   onSignOut: () => void;
   onOpenClient?: (client: CohortClient) => void;
-  onOpenClientById?: (clientId: string, tab?: "intake" | "checkins") => void;
+  onOpenClientById?: (clientId: string, tab?: "intake" | "about" | "program" | "logs" | "checkins") => void;
   onReengageClient?: (client: CohortClient, message: string) => void;
   themeMode?: ThemeMode;
 }
@@ -225,12 +225,11 @@ export function CoachDashboardScreen({
                 notification={notification}
                 onPress={() => {
                   setNotificationsOpen(false);
-                  if (
-                    notification.kind === "weekly_checkin" &&
-                    notification.client_id &&
-                    onOpenClientById
-                  ) {
+                  if (!notification.client_id || !onOpenClientById) return;
+                  if (notification.kind === "weekly_checkin") {
                     onOpenClientById(notification.client_id, "checkins");
+                  } else if (notification.kind === "workout_completed") {
+                    onOpenClientById(notification.client_id, "logs");
                   }
                 }}
                 theme={theme}

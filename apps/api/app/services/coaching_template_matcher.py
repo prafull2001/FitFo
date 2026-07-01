@@ -149,6 +149,13 @@ def match_template(
             score += 15
             reasons.append("Specialization program fills your weak-point priority slots.")
 
+        # Goal-specific routing so 4-day plans are not always upper/lower.
+        if client_profile.goal in {"lose_fat", "fat_loss", "recomposition"} and t.template_id == "body_recomposition":
+            score += 25
+            reasons.append("Body recomposition template fits a fat-loss goal.")
+        elif client_profile.goal in {"lose_fat", "fat_loss"} and t.split_type == "upper_lower":
+            score -= 8
+
         # Beginner guardrail (-35)
         if client_profile.experience_level in _BEGINNER and t.template_id in _ADVANCED_ONLY:
             score -= 35

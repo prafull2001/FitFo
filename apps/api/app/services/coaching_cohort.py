@@ -574,8 +574,11 @@ def get_cohort_overview(
             .gte("completed_at", week_ago)
             .execute()
         ):
-            cid = s["client_id"]
+            cid = canonical_by_alias.get(s["client_id"], s["client_id"])
             workouts_by[cid] = workouts_by.get(cid, 0) + 1
+            ts = s.get("completed_at")
+            if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
+                last_activity_by[cid] = ts
 
         for c in _safe_rows(
             lambda: supa.table("coaching_daily_checkins")
@@ -872,7 +875,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         )
 
     cycles = by_related("coaching_client_cycles", "*", "cycle_number", 30)
-    workouts = by_related("coaching_workout_sessions", "*", "day", 90)
+    workouts = by_related("coaching_workout_sessions", "*", "completed_at", 90)
     # The mobile coaching brief contains the client's stated goal, training
     # availability, nutrition preferences, limitations, and free-form notes.
     # It is deliberately loaded separately from the roster snapshot so the

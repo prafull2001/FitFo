@@ -171,6 +171,15 @@ export function buildAudienceFromDeepDive(d: ClientDeepDive, c: CohortClient): s
   return parts.join(". ");
 }
 
+function mapOnboardingSplit(trainingSplit?: string | null): string {
+  const key = (trainingSplit || "").trim().toLowerCase();
+  if (key === "ppl") return "push_pull_legs";
+  if (key === "upper_lower") return "upper_lower";
+  if (key === "bro_split" || key === "arnold_split") return "body_part";
+  if (key === "full_body" || key === "five_three_one") return "full_body";
+  return "";
+}
+
 export function prefillBriefFromIntake(brief: ProgramBrief, d: ClientDeepDive): ProgramBrief {
   const intake = d.intake as Record<string, unknown> | null | undefined;
   if (!intake) return brief;
@@ -184,6 +193,9 @@ export function prefillBriefFromIntake(brief: ProgramBrief, d: ClientDeepDive): 
       (d.mobile?.onboarding as { available_equipment?: unknown } | undefined)?.available_equipment,
   );
   if (intake.time_per_session) next.sessionLength = mapSessionLength(Number(intake.time_per_session));
+  const onboarding = d.mobile?.onboarding as { training_split?: string } | undefined;
+  const mappedSplit = mapOnboardingSplit(onboarding?.training_split);
+  if (mappedSplit) next.split = mappedSplit;
   const extra = intake.extra as { extra_notes?: string } | undefined;
   const notes = [extra?.extra_notes, intake.injuries ? `Injuries: ${intake.injuries}` : null].filter(Boolean);
   if (notes.length) next.extraNotes = notes.join("\n");

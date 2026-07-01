@@ -16,6 +16,11 @@ import {
   buildClientIntakeSummary,
   collectIntakePhotos,
 } from "../lib/coachIntakeDisplay";
+import {
+  buildClientWorkoutActivity,
+  coachingSessionTitle,
+  workoutsThisWeekCount,
+} from "../lib/coachClientWorkouts";
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -171,23 +176,26 @@ export function CoachClientScreen({
             </Pressable>
           </View>
         ) : data ? (
-          tab === "intake" ? (
-            <IntakeTab data={data} theme={theme} />
-          ) : tab === "about" ? (
-            <AboutTab data={data} theme={theme} />
-          ) : tab === "program" ? (
-            <ProgramTab data={data} theme={theme} />
-          ) : tab === "logs" ? (
-            <LogsTab data={data} theme={theme} />
-          ) : (
-            <CheckinsTab
-              data={data}
-              theme={theme}
-              token={session.token}
-              clientId={client.id}
-              onUpdated={() => void load()}
-            />
-          )
+          <>
+            <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} theme={theme} />
+            {tab === "intake" ? (
+              <IntakeTab data={data} theme={theme} />
+            ) : tab === "about" ? (
+              <AboutTab data={data} theme={theme} />
+            ) : tab === "program" ? (
+              <ProgramTab data={data} theme={theme} />
+            ) : tab === "logs" ? (
+              <LogsTab data={data} theme={theme} />
+            ) : (
+              <CheckinsTab
+                data={data}
+                theme={theme}
+                token={session.token}
+                clientId={client.id}
+                onUpdated={() => void load()}
+              />
+            )}
+          </>
         ) : null}
       </ScrollView>
     </View>
@@ -292,11 +300,76 @@ function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
   );
 }
 
+// ── Recent workouts ───────────────────────────────────────────────────────
+function RecentWorkoutsPanel({
+  data,
+  onViewAll,
+  theme,
+}: {
+  data: ClientDeepDive;
+  onViewAll: () => void;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const activities = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts as Row[],
+        workout_logs: data.workout_logs as Row[],
+        mobile: data.mobile as { completed_workouts?: Row[] } | null,
+        limit: 5,
+      }),
+    [data],
+  );
+  const thisWeek = workoutsThisWeekCount(
+    buildClientWorkoutActivity({
+      workouts: data.workouts as Row[],
+      workout_logs: data.workout_logs as Row[],
+      mobile: data.mobile as { completed_workouts?: Row[] } | null,
+    }),
+  );
+
+  return (
+    <Card title="Recent workouts" theme={theme}>
+      {activities.length === 0 ? (
+        <Text style={styles.cardSub}>No workouts logged yet.</Text>
+      ) : (
+        <>
+          <Text style={styles.cardSub}>{thisWeek} this week</Text>
+          {activities.map((item) => (
+            <View key={item.id} style={styles.workoutRow}>
+              <View style={styles.workoutCopy}>
+                <Text style={styles.workoutTitle}>{item.title}</Text>
+                <Text style={styles.workoutMeta}>
+                  {relativeTime(item.completedAt)}
+                  {item.durationMin ? ` · ${item.durationMin} min` : ""}
+                  {item.setCount ? ` · ${item.setCount} sets` : ""}
+                </Text>
+              </View>
+              <Text style={styles.workoutBadge}>{item.source === "coaching" ? "Program" : "App"}</Text>
+            </View>
+          ))}
+          <Pressable onPress={onViewAll} style={styles.viewAllLink}>
+            <Text style={styles.viewAllText}>View all logs</Text>
+          </Pressable>
+        </>
+      )}
+    </Card>
+  );
+}
+
 // ── About ────────────────────────────────────────────────────────────────
 function AboutTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
   const styles = createStyles(theme);
-  const completedCoaching = data.workouts.filter((w) => gv(w, "completed_at")).length;
-  const appSessions = data.mobile?.completed_workouts?.length ?? 0;
+  const activity = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts as Row[],
+        workout_logs: data.workout_logs as Row[],
+        mobile: data.mobile as { completed_workouts?: Row[] } | null,
+      }),
+    [data],
+  );
   const adherencePct = gnum(data.adherence[0], "workout_adherence_pct");
   const intake = data.intake;
   const goal = gstr(intake, "goal") || client_goal(data);
@@ -307,8 +380,8 @@ function AboutTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
     <View style={styles.tabBody}>
       <Card title="Training activity" theme={theme}>
         <View style={styles.statGrid}>
-          <MiniStat label="Coaching" value={String(completedCoaching)} theme={theme} />
-          <MiniStat label="App" value={String(appSessions)} theme={theme} />
+          <MiniStat label="Total" value={String(activity.length)} theme={theme} />
+          <MiniStat label="This week" value={String(workoutsThisWeekCount(activity))} theme={theme} />
           <MiniStat label="PRs" value={String(data.prs.length)} theme={theme} />
           <MiniStat
             label="Adherence"
@@ -403,38 +476,73 @@ function ProgramTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
 // ── Logs ──────────────────────────────────────────────────────────────────
 function LogsTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
   const styles = createStyles(theme);
+  const logsBySession = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const log of data.workout_logs ?? []) {
+      const sid = gstr(log as Row, "session_id");
+      if (!sid) continue;
+      map.set(sid, (map.get(sid) ?? 0) + 1);
+    }
+    return map;
+  }, [data.workout_logs]);
+
   const sessions = useMemo(() => {
     return [...data.workouts]
+      .filter((row) => gv(row as Row, "completed_at"))
       .sort((a, b) => {
-        const da = new Date(gstr(a, "completed_at") || gstr(a, "created_at") || 0).getTime();
-        const db = new Date(gstr(b, "completed_at") || gstr(b, "created_at") || 0).getTime();
+        const da = new Date(gstr(a as Row, "completed_at") || 0).getTime();
+        const db = new Date(gstr(b as Row, "completed_at") || 0).getTime();
         return db - da;
       })
       .slice(0, 30);
   }, [data.workouts]);
 
-  if (sessions.length === 0) {
+  const appWorkouts = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: [],
+        mobile: data.mobile as { completed_workouts?: Row[] } | null,
+        limit: 10,
+      }),
+    [data.mobile],
+  );
+
+  if (sessions.length === 0 && appWorkouts.length === 0) {
     return <EmptyNote theme={theme}>No logged sessions yet.</EmptyNote>;
   }
 
   return (
     <View style={styles.tabBody}>
       {sessions.map((s, i) => {
-        const when = gstr(s, "completed_at") || gstr(s, "created_at");
-        const notes = gstr(s, "notes");
-        const dayNum = gnum(s, "day");
+        const row = s as Row;
+        const when = gstr(row, "completed_at");
+        const sid = gstr(row, "id");
+        const setCount = sid ? logsBySession.get(sid) : undefined;
         return (
-          <Card key={i} theme={theme}>
+          <Card key={sid || i} theme={theme}>
             <View style={styles.logTop}>
-              <Text style={styles.logTitle}>
-                {dayNum != null ? `Day ${dayNum}` : "Session"}
-              </Text>
+              <Text style={styles.logTitle}>{coachingSessionTitle(row)}</Text>
               <Text style={styles.logDate}>{relativeTime(when)}</Text>
             </View>
-            {notes ? <Text style={styles.logNotes}>{notes}</Text> : null}
+            <Text style={styles.logNotes}>
+              Program
+              {gnum(row, "duration_min") != null ? ` · ${gnum(row, "duration_min")} min` : ""}
+              {setCount ? ` · ${setCount} sets` : ""}
+            </Text>
           </Card>
         );
       })}
+      {appWorkouts.map((item) => (
+        <Card key={item.id} theme={theme}>
+          <View style={styles.logTop}>
+            <Text style={styles.logTitle}>{item.title}</Text>
+            <Text style={styles.logDate}>{relativeTime(item.completedAt)}</Text>
+          </View>
+          <Text style={styles.logNotes}>
+            App workout{item.setCount ? ` · ${item.setCount} sets` : ""}
+          </Text>
+        </Card>
+      ))}
     </View>
   );
 }
@@ -659,6 +767,26 @@ function createStyles(theme: Theme) {
     logTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
     logDate: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12 },
     logNotes: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    workoutRow: {
+      alignItems: "center",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 10,
+      paddingVertical: 10,
+    },
+    workoutCopy: { flex: 1, gap: 2 },
+    workoutTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    workoutMeta: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12 },
+    workoutBadge: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
+    viewAllLink: { marginTop: 4, paddingVertical: 6 },
+    viewAllText: { color: colors.primary, fontFamily: F.bold, fontSize: 14 },
     cadenceRow: { flexDirection: "row", gap: 8 },
     cadenceChip: {
       alignItems: "center",
