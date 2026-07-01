@@ -2,7 +2,7 @@
 
 import { type MouseEvent, useCallback, useRef } from "react";
 
-const TARGET_ID = "see";
+const TARGET_ID = "creators";
 const STRIP_HIT_CLASS = "see-strip-hit";
 const ARROW_HIT_CLASS = "see-app-link-arrow-hit";
 
@@ -12,7 +12,7 @@ interface SeeTheAppLinkProps {
   className?: string;
 }
 
-/** Hero CTA → smooth scroll + strip pulse on `#see`. Count-up + live dot replace “See the app ↓”. */
+/** Hero CTA → smooth scroll + strip pulse on `#creators`. Live dot + count replace “See the app ↓”. */
 export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
   const rnHitRef = useRef<HTMLSpanElement | null>(null);
   const stripClearRef = useRef<number | undefined>(undefined);
@@ -60,8 +60,8 @@ export function SeeTheAppLink({ className }: SeeTheAppLinkProps) {
       href={`#${TARGET_ID}`}
       onClick={onClick}
       className={`inline-flex max-w-[100%] items-center gap-[0.42rem] underline-offset-4 ${className ?? ""}`}
-      title="6k+ right now: scroll to preview the app"
-      aria-label="Live: over 6k people lifting right now. Jump to preview the app."
+      title="20k+ right now: scroll to meet our creators"
+      aria-label="Live: over 20k people lifting right now. Jump to our creator board."
     >
       <span className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center">
         <span

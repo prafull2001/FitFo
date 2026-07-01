@@ -5,6 +5,7 @@ import { CreatorBoard } from "@/components/site/CreatorBoard";
 import { Footer } from "@/components/site/Footer";
 import { Nav } from "@/components/site/Nav";
 import { Reveal } from "@/components/site/Reveal";
+import { SeeTheAppLink } from "@/components/site/SeeTheAppLink";
 
 import { LANDING_CONTENT_MAX } from "@/lib/landingLayout";
 import { APP_STORE_URL } from "@/lib/siteUrls";
@@ -50,8 +51,15 @@ function Hero() {
           </p>
 
           <div
+            className="animate-blur-fade-up mt-7 flex justify-center"
+            style={{ animationDelay: "220ms" }}
+          >
+            <SeeTheAppLink className="text-[13px] font-medium text-white/55 transition-colors hover:text-white/85 hover:text-primary-bright hover:underline focus-visible:text-primary-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-bright/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black" />
+          </div>
+
+          <div
             className="animate-blur-fade-up mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row"
-            style={{ animationDelay: "260ms" }}
+            style={{ animationDelay: "300ms" }}
           >
             <a
               href={APP_STORE_URL}
