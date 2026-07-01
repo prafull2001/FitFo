@@ -6,7 +6,7 @@ const TARGET_ID = "see";
 const STRIP_HIT_CLASS = "see-strip-hit";
 const ARROW_HIT_CLASS = "see-app-link-arrow-hit";
 
-const LIVE_COUNT_LABEL = "15k+";
+const LIVE_COUNT_LABEL = "20k+";
 
 interface SeeTheAppLinkProps {
   className?: string;

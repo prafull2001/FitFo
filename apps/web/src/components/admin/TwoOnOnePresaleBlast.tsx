@@ -83,6 +83,7 @@ interface BillingBackfillResult {
   recreated?: number;
   skipped: number;
   no_payment_method?: number;
+  card_declined?: number;
   failed: number;
   expected_reactivated?: number;
   expected_charged?: number;
@@ -226,12 +227,16 @@ function formatBillingPreview(result: BillingBackfillResult): string {
     const alreadyPaid = result.already_paid ?? 0;
     if (cardDown != null) {
       const noPm = result.no_payment_method ?? 0;
+      const declined = result.card_declined ?? 0;
       const parts = [
         alreadyPaid > 0
           ? `${alreadyPaid} of ${cardDown} card-down already paid`
           : `${cardDown} card-down scanned`,
         `would charge ${result.charged} now (${result.reactivated} un-cancel)`,
       ];
+      if (declined > 0) {
+        parts.push(`${declined} would decline at bank`);
+      }
       if (noPm > 0) {
         parts.push(`${noPm} missing Stripe payment method`);
       }

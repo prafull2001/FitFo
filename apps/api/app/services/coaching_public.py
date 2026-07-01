@@ -1907,6 +1907,41 @@ def _subscription_scheduled_to_cancel(sub: Mapping[str, Any]) -> bool:
     return cancel_at not in (None, "", 0)
 
 
+def _charge_failure_message(exc: Exception) -> tuple[str, bool]:
+    """Return (error line, is_card_decline) for admin charge summaries."""
+    try:
+        import stripe
+
+        if isinstance(exc, stripe.CardError):
+            msg = str(getattr(exc, "user_message", None) or exc).strip()
+            return (msg or "card declined", True)
+    except Exception:
+        pass
+    return (str(exc).strip() or "charge failed", False)
+
+
+def _record_launch_charge_failure(
+    *,
+    lead_id: str,
+    errors: List[str],
+    exc: Exception,
+    declined: int,
+    failed: int,
+) -> tuple[int, int]:
+    message, is_decline = _charge_failure_message(exc)
+    errors.append(f"{lead_id}: {message}")
+    if is_decline:
+        _LOG.info("2on1 presale launch charge declined lead=%s: %s", lead_id, message)
+        return declined + 1, failed
+    _LOG.warning(
+        "2on1 presale launch charge failed lead=%s: %s",
+        lead_id,
+        message,
+        exc_info=True,
+    )
+    return declined, failed + 1
+
+
 def charge_2on1_presale_launch_subscriptions(
     *, limit: int = 200, dry_run: bool = False
 ) -> Dict[str, Any]:
@@ -1936,6 +1971,7 @@ def charge_2on1_presale_launch_subscriptions(
     recreated = 0
     skipped = 0
     no_payment_method = 0
+    card_declined = 0
     failed = 0
     errors: List[str] = list(reconcile.get("errors") or [])
     supa = get_coaching_supabase()
@@ -1988,8 +2024,13 @@ def charge_2on1_presale_launch_subscriptions(
                     stripe_billing.end_subscription_trial_now(sub_id)
                     charged += 1
                 except Exception as exc:  # noqa: BLE001
-                    failed += 1
-                    errors.append(f"{lead_id}: charge trialing {sub_id}: {exc}")
+                    card_declined, failed = _record_launch_charge_failure(
+                        lead_id=lead_id,
+                        errors=errors,
+                        exc=exc,
+                        declined=card_declined,
+                        failed=failed,
+                    )
                 continue
 
         pm_id = stripe_billing.resolve_customer_payment_method(
@@ -2031,11 +2072,25 @@ def charge_2on1_presale_launch_subscriptions(
             recreated += 1
             charged += 1
         except Exception as exc:  # noqa: BLE001
-            failed += 1
-            errors.append(f"{lead_id}: create+charge sub: {exc}")
-            _LOG.warning(
-                "2on1 presale launch charge failed lead=%s", lead_id, exc_info=True
+            card_declined, failed = _record_launch_charge_failure(
+                lead_id=lead_id,
+                errors=errors,
+                exc=exc,
+                declined=card_declined,
+                failed=failed,
             )
+
+    if not dry_run:
+        _LOG.info(
+            "2on1 presale launch charge done: attempted=%s invoiced=%s declined=%s "
+            "no_pm=%s errors=%s already_paid=%s",
+            len(rows),
+            charged,
+            card_declined,
+            no_payment_method,
+            failed,
+            already_paid,
+        )
 
     return {
         "dry_run": dry_run,
@@ -2047,6 +2102,7 @@ def charge_2on1_presale_launch_subscriptions(
         "recreated": recreated,
         "skipped": skipped,
         "no_payment_method": no_payment_method,
+        "card_declined": card_declined,
         "failed": failed,
         "errors": errors[:20],
         "note": (
