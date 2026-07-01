@@ -585,6 +585,8 @@ def charge_2on1_presale_launch(
         return {
             "queued": True,
             "dry_run": False,
+            "card_down": preview.get("card_down", 0),
+            "already_paid": preview.get("already_paid", 0),
             "scanned": preview.get("scanned", 0),
             "expected_charged": preview.get("charged", 0),
             "expected_reactivated": preview.get("reactivated", 0),

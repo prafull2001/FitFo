@@ -136,6 +136,7 @@ export default {
             "com.googleusercontent.apps.142191410615-ov4mnbuknref5ekh2pibt68810ahtl3u",
         },
       ],
+      "./plugins/withGoogleSignInPodfile.js",
     ],
     extra: {
       universalLinkHost: universalLinkHost,

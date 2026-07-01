@@ -37,7 +37,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
-import { GOOGLE_SIGN_IN_ENABLED } from "../lib/googleAuth";
+import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
@@ -1055,7 +1055,7 @@ export function AuthLandingScreen({
               <View style={styles.authCard}>
                 {!(isReviewMode && !isReviewAuthSlide) &&
                 (isAppleAvailable ||
-                  (GOOGLE_SIGN_IN_ENABLED && Boolean(onGoogleSignIn))) ? (
+                  (isGoogleSignInAvailable() && Boolean(onGoogleSignIn))) ? (
                   <>
                     <View style={styles.socialButtons}>
                       {isAppleAvailable ? (
@@ -1065,7 +1065,7 @@ export function AuthLandingScreen({
                           themeMode={themeMode}
                         />
                       ) : null}
-                      {GOOGLE_SIGN_IN_ENABLED && onGoogleSignIn ? (
+                      {isGoogleSignInAvailable() && onGoogleSignIn ? (
                         <GoogleSignInButton
                           disabled={isSubmitting || isGoogleSubmitting}
                           onPress={onGoogleSignIn}

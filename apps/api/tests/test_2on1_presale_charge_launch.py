@@ -97,8 +97,69 @@ def test_charge_launch_dry_run_preview():
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["dry_run"] is True
+    assert body["card_down"] == 1
+    assert body["already_paid"] == 0
     assert body["charged"] == 1
     assert body["reactivated"] == 1
+
+
+def test_charge_launch_dry_run_skips_already_paid_in_stripe():
+    rows = [
+        {
+            "id": "lead-paid",
+            "phone": "+15551111111",
+            "email": "paid@test.com",
+            "name": "Paid",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_paid",
+            "launch_subscription_id": "sub_active",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+        {
+            "id": "lead-due",
+            "phone": "+15552222222",
+            "email": "due@test.com",
+            "name": "Due",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_due",
+            "launch_subscription_id": "sub_trialing",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+    ]
+
+    def fake_retrieve(sub_id: str):
+        if sub_id == "sub_active":
+            return {"status": "active"}
+        return {"status": "trialing", "cancel_at_period_end": False}
+
+    with patch.dict(
+        os.environ,
+        {
+            "ADMIN_USERS_ENABLED": "1",
+            "ADMIN_API_TOKEN": "test-admin-token",
+            "COACHING_STRIPE_SECRET_KEY": "sk_test_x",
+        },
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        side_effect=fake_retrieve,
+    ):
+        client = TestClient(app)
+        res = client.post(
+            "/admin/notifications/2on1-presale/charge-launch?dry_run=true&limit=500",
+            headers=_ADMIN_HEADERS,
+        )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["card_down"] == 2
+    assert body["already_paid"] == 1
+    assert body["charged"] == 1
 
 
 def test_charge_launch_end_trial():

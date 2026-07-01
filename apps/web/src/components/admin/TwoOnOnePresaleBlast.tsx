@@ -74,6 +74,8 @@ interface PresaleLead {
 interface BillingBackfillResult {
   dry_run: boolean;
   queued?: boolean;
+  card_down?: number;
+  already_paid?: number;
   scanned: number;
   created?: number;
   charged?: number;
@@ -205,7 +207,13 @@ function formatDate(raw: string | null): string {
 function formatBillingPreview(result: BillingBackfillResult): string {
   if (!result.dry_run) {
     if (result.charged != null || result.expected_charged != null) {
-      return `Queued — charging ${result.expected_charged ?? result.charged} people immediately`;
+      const toCharge = result.expected_charged ?? result.charged ?? 0;
+      const cardDown = result.card_down;
+      const alreadyPaid = result.already_paid;
+      if (cardDown != null && alreadyPaid != null && alreadyPaid > 0) {
+        return `Queued — ${alreadyPaid} of ${cardDown} card-down already paid, charging ${toCharge} now`;
+      }
+      return `Queued — charging ${toCharge} people immediately`;
     }
     const launchLabel = result.launch_at ? formatDate(result.launch_at) : null;
     return launchLabel
@@ -214,6 +222,13 @@ function formatBillingPreview(result: BillingBackfillResult): string {
   }
 
   if (result.charged != null) {
+    const cardDown = result.card_down;
+    const alreadyPaid = result.already_paid ?? 0;
+    if (cardDown != null) {
+      return alreadyPaid > 0
+        ? `${alreadyPaid} of ${cardDown} card-down already paid — would charge ${result.charged} now (${result.reactivated} un-cancel)`
+        : `Would charge ${result.charged} of ${cardDown} card-down now (${result.reactivated} un-cancel)`;
+    }
     return `Would charge ${result.charged} today (${result.reactivated} un-cancel)`;
   }
 
@@ -583,7 +598,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const runChargeLaunch = useCallback(async (dryRun: boolean) => {
     setBillingBusy(true);
     setBillingError(null);
-    setBillingResult(null);
+    if (dryRun) setBillingResult(null);
     try {
       const res = await fetch(
         `${CHARGE_API}?dry_run=${dryRun ? "true" : "false"}&limit=500`,
@@ -594,12 +609,13 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         throw new Error(json.detail || `Request failed (${res.status}).`);
       }
       setBillingResult(json);
+      if (!dryRun) void loadAudience();
     } catch (err) {
       setBillingError(err instanceof Error ? err.message : "Launch charge failed.");
     } finally {
       setBillingBusy(false);
     }
-  }, []);
+  }, [loadAudience]);
 
   const cardDownCount = useMemo(
     () =>
@@ -616,14 +632,39 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     });
   }, [cardDownCount, runBillingBackfill]);
 
-  const requestChargeNow = useCallback(() => {
-    setConfirm({
-      title: "Charge $100 now",
-      body: `Invoice ${cardDownCount} unpaid card-down lead${cardDownCount === 1 ? "" : "s"} immediately. Clears "Cancels at trial end" subs like Nicholas — cannot undo.`,
-      confirmLabel: "Charge now",
-      variant: "danger",
-      action: () => runChargeLaunch(false),
-    });
+  const requestChargeNow = useCallback(async () => {
+    setBillingBusy(true);
+    setBillingError(null);
+    try {
+      const res = await fetch(
+        `${CHARGE_API}?dry_run=true&limit=500`,
+        { method: "POST" },
+      );
+      const preview = await parseApiResponse<BillingBackfillResult>(res);
+      if (!res.ok) {
+        throw new Error(preview.detail || `Request failed (${res.status}).`);
+      }
+      setBillingResult(preview);
+
+      const cardDown = preview.card_down ?? cardDownCount;
+      const alreadyPaid = preview.already_paid ?? 0;
+      const toCharge = preview.charged ?? 0;
+
+      setConfirm({
+        title: "Charge $100 now",
+        body:
+          alreadyPaid > 0
+            ? `Of ${cardDown} card-down: ${alreadyPaid} already paid in Stripe, charge ${toCharge} now. Clears "Cancels at trial end" subs — cannot undo.`
+            : `Invoice ${toCharge} unpaid card-down lead${toCharge === 1 ? "" : "s"} immediately. Clears "Cancels at trial end" subs — cannot undo.`,
+        confirmLabel: "Charge now",
+        variant: "danger",
+        action: () => runChargeLaunch(false),
+      });
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : "Launch charge preview failed.");
+    } finally {
+      setBillingBusy(false);
+    }
   }, [cardDownCount, runChargeLaunch]);
 
   const canSubmit = !busy && message.trim().length > 0;

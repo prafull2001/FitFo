@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { Text } from "./LocalizedText";
-import { GOOGLE_SIGN_IN_ENABLED } from "../lib/googleAuth";
+import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { F } from "../lib/fonts";
 
 interface GoogleSignInButtonProps {
@@ -21,7 +21,7 @@ export function GoogleSignInButton({
   disabled = false,
   themeMode = "dark",
 }: GoogleSignInButtonProps) {
-  if (!GOOGLE_SIGN_IN_ENABLED) {
+  if (!isGoogleSignInAvailable()) {
     return null;
   }
 

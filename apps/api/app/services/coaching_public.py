@@ -1730,37 +1730,43 @@ def _2on1_presale_subscription_metadata(lead: Mapping[str, Any]) -> Dict[str, st
     }
 
 
-def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, Any]]:
-    """Card-down presale leads with Stripe customer id, not yet paid.
+def _2on1_presale_lead_columns(*, include_subscription: bool = True) -> List[str]:
+    if include_subscription:
+        return [
+            (
+                "id, phone, email, name, source, stripe_customer_id, "
+                "launch_subscription_id, launch_paid_at, card_saved_at"
+            ),
+            "id, phone, email, name, source, stripe_customer_id, launch_paid_at, card_saved_at",
+            "id, phone, email, name, source, stripe_customer_id, card_saved_at",
+        ]
+    return [
+        "id, phone, email, name, source, stripe_customer_id, launch_paid_at, card_saved_at",
+        "id, phone, email, name, source, stripe_customer_id, card_saved_at",
+    ]
 
-    Uses the same column fallbacks as ``coaching_2on1_blast.list_leads`` so a
-    partially migrated DB does not 500 the admin billing backfill.
-    """
+
+def _fetch_2on1_presale_card_down_rows(
+    *,
+    limit: int,
+    unpaid_only: bool = True,
+) -> List[Mapping[str, Any]]:
+    """Card-down presale leads, optionally excluding those already marked paid."""
     supa = get_coaching_supabase()
     cap = min(max(limit * 3, limit), 1500)
 
     def _eligible(row: Mapping[str, Any]) -> bool:
         if not row.get("card_saved_at"):
             return False
-        if row.get("launch_paid_at"):
+        if unpaid_only and row.get("launch_paid_at"):
             return False
-        return bool((row.get("stripe_customer_id") or "").strip())
+        return True
 
-    column_sets = [
-        (
-            "id, phone, email, name, source, stripe_customer_id, "
-            "launch_subscription_id, launch_paid_at, card_saved_at"
-        ),
-        "id, phone, email, name, source, stripe_customer_id, launch_paid_at, card_saved_at",
-        "id, phone, email, name, source, stripe_customer_id, card_saved_at",
-    ]
-
-    for columns in column_sets:
+    for columns in _2on1_presale_lead_columns():
         try:
             raw = (
                 supa.table("coaching_2on1_presale_leads")
                 .select(columns)
-                .not_.is_("card_saved_at", "null")
                 .limit(cap)
                 .execute()
                 .data
@@ -1768,7 +1774,7 @@ def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, A
             )
         except Exception:
             _LOG.warning(
-                "2on1 billing backfill: query failed for columns=%s",
+                "2on1 presale card-down query failed for columns=%s",
                 columns,
                 exc_info=True,
             )
@@ -1780,9 +1786,7 @@ def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, A
     try:
         raw = (
             supa.table("coaching_2on1_presale_leads")
-            .select(
-                "id, phone, email, name, source, stripe_customer_id, card_saved_at"
-            )
+            .select("id, phone, email, name, source, stripe_customer_id, card_saved_at")
             .order("card_saved_at", desc=True)
             .limit(cap)
             .execute()
@@ -1793,6 +1797,71 @@ def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, A
         raise ValueError(f"presale_billing_query_failed: {exc}") from exc
 
     return [r for r in raw if _eligible(r)][:limit]
+
+
+def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, Any]]:
+    """Card-down presale leads with Stripe customer id, not yet paid.
+
+    Uses the same column fallbacks as ``coaching_2on1_blast.list_leads`` so a
+    partially migrated DB does not 500 the admin billing backfill.
+    """
+    rows = _fetch_2on1_presale_card_down_rows(limit=limit, unpaid_only=True)
+    return [
+        row
+        for row in rows
+        if bool((row.get("stripe_customer_id") or "").strip())
+    ][:limit]
+
+
+def _stripe_sub_already_launch_paid(sub: Optional[Mapping[str, Any]]) -> bool:
+    """True when Stripe shows the launch charge already landed."""
+    return (sub or {}).get("status") == "active"
+
+
+def reconcile_2on1_presale_launch_paid(
+    *, limit: int = 500, dry_run: bool = False
+) -> Dict[str, Any]:
+    """Sync ``launch_paid_at`` from Stripe for card-down leads already billed.
+
+    Catches webhook misses: a card-down lead can have an active Stripe sub but
+    still show unpaid in the admin dashboard.
+    """
+    from app.services import coaching_2on1_launch as launch
+
+    rows = _fetch_2on1_presale_card_down_rows(limit=limit, unpaid_only=True)
+    already_paid = 0
+    synced = 0
+    errors: List[str] = []
+
+    for row in rows:
+        sub_id = (row.get("launch_subscription_id") or "").strip()
+        if not sub_id:
+            continue
+        sub = stripe_billing.retrieve_subscription(sub_id)
+        if not _stripe_sub_already_launch_paid(sub):
+            continue
+        already_paid += 1
+        if dry_run:
+            continue
+        phone = (row.get("phone") or "").strip()
+        email = (row.get("email") or "").strip().lower() or None
+        try:
+            launch.record_launch_paid(
+                phone=phone,
+                subscription_id=sub_id,
+                email=email,
+            )
+            synced += 1
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{row.get('id')}: sync paid: {exc}")
+
+    return {
+        "dry_run": dry_run,
+        "card_down": len(rows),
+        "already_paid": already_paid,
+        "synced": synced,
+        "errors": errors[:20],
+    }
 
 
 def _subscription_scheduled_to_cancel(sub: Mapping[str, Any]) -> bool:
@@ -1817,13 +1886,21 @@ def charge_2on1_presale_launch_subscriptions(
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
 
+    from app.services import coaching_2on1_launch as launch
+
+    card_down = len(
+        _fetch_2on1_presale_card_down_rows(limit=limit, unpaid_only=True)
+    )
+    reconcile = reconcile_2on1_presale_launch_paid(limit=limit, dry_run=dry_run)
+    already_paid = int(reconcile.get("already_paid") or 0)
+
     rows = _fetch_2on1_presale_billing_candidates(limit=limit)
     charged = 0
     reactivated = 0
     recreated = 0
     skipped = 0
     failed = 0
-    errors: List[str] = []
+    errors: List[str] = list(reconcile.get("errors") or [])
     supa = get_coaching_supabase()
 
     for row in rows:
@@ -1840,8 +1917,18 @@ def charge_2on1_presale_launch_subscriptions(
             sub = stripe_billing.retrieve_subscription(sub_id)
             status = (sub or {}).get("status")
 
-            if status == "active":
-                skipped += 1
+            if _stripe_sub_already_launch_paid(sub):
+                if not dry_run:
+                    phone = (row.get("phone") or "").strip()
+                    email = (row.get("email") or "").strip().lower() or None
+                    try:
+                        launch.record_launch_paid(
+                            phone=phone,
+                            subscription_id=sub_id,
+                            email=email,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append(f"{lead_id}: sync paid: {exc}")
                 continue
 
             if status == "trialing":
@@ -1890,6 +1977,8 @@ def charge_2on1_presale_launch_subscriptions(
 
     return {
         "dry_run": dry_run,
+        "card_down": card_down,
+        "already_paid": already_paid,
         "scanned": len(rows),
         "charged": charged,
         "reactivated": reactivated,
@@ -1898,7 +1987,7 @@ def charge_2on1_presale_launch_subscriptions(
         "failed": failed,
         "errors": errors[:20],
         "note": (
-            "Preview only — dry_run skips Stripe."
+            "Preview only — dry_run skips Stripe writes."
             if dry_run
             else "Stripe is invoicing now — leads flip to paid via webhook."
         ),

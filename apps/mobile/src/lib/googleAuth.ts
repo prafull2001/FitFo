@@ -1,9 +1,5 @@
-import {
-  GoogleSignin,
-  isErrorWithCode,
-  isSuccessResponse,
-  statusCodes,
-} from "@react-native-google-signin/google-signin";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import { NativeModules, Platform } from "react-native";
 
 /**
  * Flip to `true` once the backend `POST /auth/google` endpoint is live AND a
@@ -12,6 +8,8 @@ import {
  * half-work. Mirrors the Apple sign-in plumbing in `appleAuth.ts`.
  */
 export const GOOGLE_SIGN_IN_ENABLED = true;
+
+type GoogleSignInModule = typeof import("@react-native-google-signin/google-signin");
 
 // Web client ID is the verification anchor — the backend checks incoming ID
 // tokens against this `aud`, and the native SDK needs it to mint an ID token.
@@ -24,15 +22,45 @@ export interface GoogleCredentialPayload {
   idToken: string;
 }
 
+/** True when the native RNGoogleSignin module is linked in this binary. */
+export function isGoogleSignInAvailable(): boolean {
+  if (!GOOGLE_SIGN_IN_ENABLED) {
+    return false;
+  }
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
+    return false;
+  }
+  if (Platform.OS !== "ios" && Platform.OS !== "android") {
+    return false;
+  }
+  return Boolean(NativeModules.RNGoogleSignin);
+}
+
+let googleSignInModule: GoogleSignInModule | null | undefined;
 let configured = false;
 
-// Configure lazily (not at import time) so builds without the native module
-// linked don't touch native code until the user actually taps the button.
-function ensureConfigured() {
+async function loadGoogleSignIn(): Promise<GoogleSignInModule | null> {
+  if (googleSignInModule !== undefined) {
+    return googleSignInModule;
+  }
+  if (!isGoogleSignInAvailable()) {
+    googleSignInModule = null;
+    return null;
+  }
+  try {
+    googleSignInModule = await import("@react-native-google-signin/google-signin");
+    return googleSignInModule;
+  } catch {
+    googleSignInModule = null;
+    return null;
+  }
+}
+
+async function ensureConfigured(mod: GoogleSignInModule) {
   if (configured) {
     return;
   }
-  GoogleSignin.configure({
+  mod.GoogleSignin.configure({
     webClientId: WEB_CLIENT_ID,
     iosClientId: IOS_CLIENT_ID,
   });
@@ -42,19 +70,26 @@ function ensureConfigured() {
 /**
  * Trigger the native Google sign-in flow. Returns the ID token if the user
  * completes sign-in, or null if they cancel. Throws on real errors.
- *
- * The server verifies the ID token's signature and audience (the Web client
- * ID), so we only need to hand it the raw `idToken`.
  */
 export async function signInWithGoogle(): Promise<GoogleCredentialPayload | null> {
-  ensureConfigured();
+  const mod = await loadGoogleSignIn();
+  if (!mod) {
+    throw new Error(
+      "Google Sign-In is not available in this build. Update the app from TestFlight.",
+    );
+  }
+
+  const { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } = mod;
+  await ensureConfigured(mod);
 
   try {
-    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    // Android-only; skip on iOS so we never call Play Services APIs there.
+    if (Constants.platform?.android) {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    }
     const response = await GoogleSignin.signIn();
 
     if (!isSuccessResponse(response)) {
-      // User dismissed the Google sheet — silent no-op.
       return null;
     }
 

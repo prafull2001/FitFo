@@ -3,8 +3,9 @@
  * Idempotent Xcode setup for the Fitfo Live Activity / Widget extension.
  *
  * What this does:
- *  1. Adds the native module sources under `ios/Fitfo/LiveWorkoutActivity/` to the
- *     main `Fitfo` target so the RN bridge compiles.
+ *  1. Copies tracked templates from `native/live-activity/` into `ios/`, then adds
+ *     the host module sources under `ios/FitFo/LiveWorkoutActivity/` to the main
+ *     `FitFo` target so the RN bridge compiles.
  *  2. Registers a new `FitFoLiveActivity` Widget Extension target with the matching
  *     bundle id (`<main bundle>.FitFoLiveActivity`) using the same team / signing
  *     style as the host app, deployment target 16.2. The xcode helper also creates
@@ -23,14 +24,14 @@ const xcode = require("xcode");
 const pbxFile = require("xcode/lib/pbxFile");
 
 const IOS_DIR = path.resolve(__dirname, "..", "ios");
+const NATIVE_TEMPLATE_DIR = path.resolve(__dirname, "..", "native", "live-activity");
 const PROJECT_PATH = path.join(IOS_DIR, "Fitfo.xcodeproj", "project.pbxproj");
-const HOST_INFO_PLIST_PATH = path.join(IOS_DIR, "Fitfo", "Info.plist");
-const MAIN_TARGET_NAME = "Fitfo";
+const MAIN_TARGET_NAME = "FitFo";
 const WIDGET_TARGET_NAME = "FitFoLiveActivity";
 const WIDGET_DIR_NAME = "FitFoLiveActivity";
 const WIDGET_GROUP_PATH = "FitFoLiveActivity";
 
-const HOST_MODULE_DIR = "LiveWorkoutActivity"; // ios/Fitfo/LiveWorkoutActivity
+const HOST_MODULE_DIR = "LiveWorkoutActivity"; // ios/FitFo/LiveWorkoutActivity
 const HOST_MODULE_SOURCES = [
   "FitFoWorkoutAttributesShared.swift",
   "LiveWorkoutActivityModule.swift",
@@ -152,11 +153,42 @@ function getDevelopmentTeam(project) {
   return null;
 }
 
-function readHostInfoPlistString(key, fallback) {
-  if (!fs.existsSync(HOST_INFO_PLIST_PATH)) {
+function detectHostAppDir() {
+  for (const dir of ["FitFo", "Fitfo"]) {
+    if (fs.existsSync(path.join(IOS_DIR, dir, "AppDelegate.swift"))) {
+      return dir;
+    }
+  }
+  throw new Error("Could not locate host app folder (FitFo/Fitfo) in ios/.");
+}
+
+function copyDirRecursive(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+function syncNativeTemplates() {
+  if (!fs.existsSync(NATIVE_TEMPLATE_DIR)) {
+    throw new Error(`Missing native templates at ${NATIVE_TEMPLATE_DIR}`);
+  }
+  copyDirRecursive(NATIVE_TEMPLATE_DIR, IOS_DIR);
+  log(`Synced native Live Activity templates into ${IOS_DIR}.`);
+}
+
+function readHostInfoPlistString(hostAppDir, key, fallback) {
+  const infoPlistPath = path.join(IOS_DIR, hostAppDir, "Info.plist");
+  if (!fs.existsSync(infoPlistPath)) {
     return fallback;
   }
-  const xml = fs.readFileSync(HOST_INFO_PLIST_PATH, "utf8");
+  const xml = fs.readFileSync(infoPlistPath, "utf8");
   const match = xml.match(
     new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`, "m"),
   );
@@ -186,6 +218,41 @@ function findGroupByName(project, name) {
   return null;
 }
 
+function findMainAppGroup(project) {
+  const groups = project.hash.project.objects.PBXGroup || {};
+  const fileRefs = project.hash.project.objects.PBXFileReference || {};
+  for (const [key, entry] of Object.entries(groups)) {
+    if (key.endsWith("_comment") || !entry || typeof entry !== "object") continue;
+    for (const child of entry.children || []) {
+      const ref = fileRefs[child.value];
+      if (!ref) continue;
+      const refPath = unquote(ref.path || ref.name || "");
+      if (refPath.endsWith("AppDelegate.swift")) {
+        return { uuid: key, group: entry };
+      }
+    }
+  }
+  for (const name of ["FitFo", "Fitfo"]) {
+    const hit = findGroupByName(project, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function findChildGroup(project, parentUuid, name) {
+  const parent = project.hash.project.objects.PBXGroup[parentUuid];
+  if (!parent || !Array.isArray(parent.children)) return null;
+  const groups = project.hash.project.objects.PBXGroup || {};
+  for (const child of parent.children) {
+    const entry = groups[child.value];
+    if (!entry) continue;
+    if (unquote(entry.name || entry.path || "") === name) {
+      return { uuid: child.value, group: entry };
+    }
+  }
+  return null;
+}
+
 function fileAlreadyInGroup(project, groupUuid, fileName) {
   const group = project.hash.project.objects.PBXGroup[groupUuid];
   if (!group || !Array.isArray(group.children)) return false;
@@ -198,7 +265,7 @@ function fileAlreadyInGroup(project, groupUuid, fileName) {
 }
 
 function ensureChildGroup(project, parentUuid, name, relativePath) {
-  let existing = findGroupByName(project, name);
+  const existing = findChildGroup(project, parentUuid, name);
   if (existing) return existing;
 
   const uuid = project.pbxCreateGroup(name, relativePath);
@@ -211,22 +278,22 @@ function ensureChildGroup(project, parentUuid, name, relativePath) {
   return { uuid, group: project.hash.project.objects.PBXGroup[uuid] };
 }
 
-function addHostModuleSources(project) {
-  const fitfoGroup = findGroupByName(project, "Fitfo");
+function addHostModuleSources(project, hostAppDir) {
+  const fitfoGroup = findMainAppGroup(project);
   if (!fitfoGroup) {
-    throw new Error("Could not locate the main `Fitfo` group in the Xcode project.");
+    throw new Error("Could not locate the main FitFo app group in the Xcode project.");
   }
 
   const mainTarget = findTargetByName(project, MAIN_TARGET_NAME);
   if (!mainTarget) {
-    throw new Error("Could not locate the main `Fitfo` target.");
+    throw new Error(`Could not locate the main \`${MAIN_TARGET_NAME}\` target.`);
   }
 
   const subGroup = ensureChildGroup(
     project,
     fitfoGroup.uuid,
     HOST_MODULE_DIR,
-    `Fitfo/${HOST_MODULE_DIR}`,
+    `${hostAppDir}/${HOST_MODULE_DIR}`,
   );
 
   for (const fileName of HOST_MODULE_SOURCES) {
@@ -239,7 +306,7 @@ function addHostModuleSources(project) {
       { target: mainTarget.uuid },
       subGroup.uuid,
     );
-    log(`Added Fitfo/${HOST_MODULE_DIR}/${fileName} to ${MAIN_TARGET_NAME}.`);
+    log(`Added ${hostAppDir}/${HOST_MODULE_DIR}/${fileName} to ${MAIN_TARGET_NAME}.`);
   }
 }
 
@@ -420,20 +487,24 @@ function main() {
     process.exit(1);
   }
 
+  syncNativeTemplates();
+  const hostAppDir = detectHostAppDir();
+  log(`Host app folder: ${hostAppDir}`);
+
   const project = xcode.project(PROJECT_PATH);
   project.parseSync();
 
   const mainBundleId = getMainBundleIdentifier(project);
   const devTeam = getDevelopmentTeam(project);
   const versions = {
-    marketingVersion: readHostInfoPlistString("CFBundleShortVersionString", "1.0"),
-    buildNumber: readHostInfoPlistString("CFBundleVersion", "1"),
+    marketingVersion: readHostInfoPlistString(hostAppDir, "CFBundleShortVersionString", "1.0"),
+    buildNumber: readHostInfoPlistString(hostAppDir, "CFBundleVersion", "1"),
   };
   log(`Main bundle id: ${mainBundleId}`);
   log(`Host app version: ${versions.marketingVersion} (${versions.buildNumber})`);
   if (devTeam) log(`Development team: ${devTeam}`);
 
-  addHostModuleSources(project);
+  addHostModuleSources(project, hostAppDir);
   ensureWidgetTarget(project, mainBundleId, devTeam, versions);
 
   fs.writeFileSync(PROJECT_PATH, project.writeSync());
