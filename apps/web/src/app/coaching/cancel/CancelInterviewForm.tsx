@@ -28,7 +28,7 @@ const QUESTIONS: Question[] = [
     label: "When you first signed up, what did you think you were getting?",
     type: "radio",
     options: [
-      "1-on-1 coaching with Jesse",
+      "1-on-1 coaching",
       "A monthly subscription",
       "App access",
       "A one-time course",
@@ -63,7 +63,7 @@ const QUESTIONS: Question[] = [
   {
     id: "value_expectation",
     number: 4,
-    label: "What would you expect to receive for $100/month from Jesse?",
+    label: "What would you expect to receive for $100/month of coaching?",
     type: "textarea",
     placeholder: "e.g. custom program, weekly check-ins, form reviews…",
   },
@@ -125,7 +125,7 @@ const QUESTIONS: Question[] = [
     id: "save_down",
     number: 10,
     label:
-      "If full coaching was too much, would you still want a lower-access version with Jesse for $49/month?",
+      "If full coaching was too much, would you still want a lower-access version for $49/month?",
     type: "radio",
     options: ["Yes", "No", "Maybe"],
   },
