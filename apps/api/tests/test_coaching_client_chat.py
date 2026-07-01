@@ -76,6 +76,24 @@ class ClientChatServiceTests(unittest.TestCase):
         enroll.assert_not_called()
         sync_name.assert_called_once()
 
+    def test_shared_room_placeholder_enrolls_without_coach_email(self):
+        # Regression: reusing the coach's real inbox collapsed the placeholder
+        # onto the coach's own Whop account (Whop dedupes by email), so the
+        # shared-room DM ended up with a single participant and failed to create.
+        from app.services import coaching_client_chat as svc
+
+        with patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
+            return_value="user_placeholder",
+        ) as enroll:
+            out = _run(
+                _db(), lambda: svc._shared_room_placeholder("coach-1", "announcement")
+            )
+        self.assertEqual(out, "user_placeholder")
+        _, kwargs = enroll.call_args
+        self.assertIsNone(kwargs["email"])
+        self.assertEqual(kwargs["fitfo_id"], "shared:coach-1:announcement")
+
     def test_mint_token_requires_link(self):
         from app.services import coaching_client_chat as svc
 

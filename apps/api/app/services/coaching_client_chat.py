@@ -285,23 +285,16 @@ def ensure_standard_shared_rooms(coach_id: str) -> List[Dict[str, Any]]:
 
 
 def _shared_room_placeholder(coach_id: str, room_type: str) -> str:
-    coach = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select("email, brand_name, name")
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    coach_email = str(coach[0].get("email") or "") if coach else ""
-    local, separator, domain = coach_email.partition("@")
-    if not local or not separator or not domain:
-        raise whop_chat.WhopChatError("coach_email_missing_for_community")
+    """Distinct silent member that makes a shared room a loadable 2-member DM.
+
+    Enrolls with no email so Whop keys this placeholder by ``metadata.fitfo_id``.
+    Reusing the coach's real inbox would collapse it onto the coach's own
+    connected account (Whop dedupes by email), leaving the DM with a single
+    participant and breaking channel creation.
+    """
     spec = SHARED_ROOM_SPECS[room_type]
     return whop_chat.ensure_whop_user(
-        email=coach_email,
+        email=None,
         name=f"{spec['name']} Hub",
         fitfo_id=f"shared:{coach_id}:{room_type}",
     )
@@ -481,22 +474,10 @@ def _community_user_id(
     """Return the persistent silent third member that makes a community a group."""
     if existing_id and existing_id.startswith("user_"):
         return existing_id
-    coach = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select("email")
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    coach_email = str(coach[0].get("email") or "") if coach else ""
-    local, separator, domain = coach_email.partition("@")
-    if not local or not separator or not domain:
-        raise whop_chat.WhopChatError("coach_email_missing_for_community")
+    # No email: keyed by metadata.fitfo_id so it stays distinct from the coach's
+    # own connected account (Whop dedupes connected accounts by email).
     return whop_chat.ensure_whop_user(
-        email=coach_email,
+        email=None,
         name=f"{name.strip() or 'Member'} Community",
         fitfo_id=f"community:{coach_id}",
     )

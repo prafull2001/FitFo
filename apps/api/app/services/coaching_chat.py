@@ -236,23 +236,14 @@ def _coach_room_member(coach_id: str, *, slug: str) -> str:
     a DM by its exact participant set and requires at least two members. We mint
     one unique placeholder per room (``slug``) so the coach is a real member and
     each room stays a distinct channel.
+
+    Enrolled with no email so Whop keys it by ``metadata.fitfo_id`` — reusing the
+    coach's real inbox would collapse the placeholder onto the coach's own
+    connected account (Whop dedupes by email) and the DM would have a single
+    participant.
     """
-    coach = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select("email")
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    coach_email = str(coach[0].get("email") or "") if coach else ""
-    local, separator, domain = coach_email.partition("@")
-    if not local or not separator or not domain:
-        raise whop_chat.WhopChatError("coach_email_missing_for_room")
     return whop_chat.ensure_whop_user(
-        email=coach_email,
+        email=None,
         name="FitFo Room",
         fitfo_id=f"room:{coach_id}:{slug}",
     )
