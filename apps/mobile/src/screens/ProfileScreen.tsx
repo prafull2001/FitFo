@@ -715,9 +715,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     coachingCommunityName: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      lineHeight: 20,
+      color: theme.colors.primary,
+      fontSize: 17,
+      lineHeight: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       textAlign: "center",

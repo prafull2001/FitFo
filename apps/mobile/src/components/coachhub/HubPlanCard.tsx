@@ -16,10 +16,18 @@ interface HubPlanCardProps {
   state: PlanCardState;
   /** Week/session progress shown on the card when available. */
   progress?: PlanProgressSummary | null;
+  /** Coach name shown while the plan is being built/updated. */
+  coachName?: string | null;
   onViewPlan: () => void;
 }
 
-export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: HubPlanCardProps) {
+export function HubPlanCard({
+  themeMode,
+  state,
+  progress = null,
+  coachName = null,
+  onViewPlan,
+}: HubPlanCardProps) {
   const theme = getTheme(themeMode);
   const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
@@ -43,6 +51,16 @@ export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: H
   }
 
   const isBuilding = state.kind === "building";
+  const coachLabel = (coachName ?? "").trim();
+  const planTitle = isBuilding
+    ? state.revision
+      ? coachLabel
+        ? `${coachLabel} is updating your plan`
+        : "Updating your plan"
+      : coachLabel
+        ? `${coachLabel} is building your plan`
+        : "Building your plan"
+    : "Your plan";
   const cardProgress = state.kind === "ready" ? state.progress : progress;
   const weekPct =
     cardProgress && cardProgress.totalWeeks > 0
@@ -69,9 +87,7 @@ export function HubPlanCard({ themeMode, state, progress = null, onViewPlan }: H
           />
         </View>
         <View style={s.copy}>
-          <Text style={s.title}>
-            {isBuilding ? (state.revision ? "Updating your plan" : "Building your plan") : "Your plan"}
-          </Text>
+          <Text style={s.title}>{planTitle}</Text>
           {!isBuilding && cardProgress ? (
             <Text style={s.meta}>{cardProgress.programName}</Text>
           ) : null}

@@ -218,24 +218,6 @@ export function CoachHub({
     hasSubmitted: false,
   };
 
-  const openTestimonial = () => {
-    if (testimonial.hasSubmitted) {
-      setView({ name: "testimonial" });
-      return;
-    }
-    if (testimonial.locked || !testimonial.canSubmit) {
-      const days = testimonial.daysRemaining;
-      Alert.alert(
-        "Not available yet",
-        days > 0
-          ? `You can add a testimonial after 2 weeks of coaching. ${days} day${days === 1 ? "" : "s"} left.`
-          : "You can add a testimonial after 2 weeks of coaching.",
-      );
-      return;
-    }
-    setView({ name: "testimonial" });
-  };
-
   const checkInRingProgress = checkInSubmitted
     ? 100
     : checkIn.daysLeft != null
@@ -290,6 +272,7 @@ export function CoachHub({
           themeMode={themeMode}
           state={planState}
           progress={planProgress}
+          coachName={coachName}
           onViewPlan={() => setView({ name: "plan" })}
         />
 
@@ -319,18 +302,20 @@ export function CoachHub({
         <View style={s.linkList}>
           {[
             {
-              key: "announcements",
-              icon: "megaphone-outline" as const,
-              title: "Announcements",
-              kind: "announcement" as const,
-              onPress: () => openChat("announcement"),
-            },
-            {
               key: "general",
               icon: "chatbubbles-outline" as const,
               title: "General",
               kind: "general" as const,
               onPress: () => openChat("general"),
+              comingSoon: false,
+            },
+            {
+              key: "announcements",
+              icon: "megaphone-outline" as const,
+              title: "Announcements",
+              kind: "announcement" as const,
+              onPress: () => openChat("announcement"),
+              comingSoon: true,
             },
             {
               key: "ask",
@@ -338,6 +323,7 @@ export function CoachHub({
               title: "Ask",
               kind: "ask" as const,
               onPress: () => openChat("ask"),
+              comingSoon: true,
             },
             {
               key: "message",
@@ -345,6 +331,7 @@ export function CoachHub({
               title: "Message coach",
               kind: "direct" as const,
               onPress: () => openChat("direct"),
+              comingSoon: true,
             },
           ].map((row, index, rows) => (
             <HubLinkRow
@@ -352,9 +339,10 @@ export function CoachHub({
               themeMode={themeMode}
               icon={row.icon}
               title={row.title}
-              muted={isChannelMutedInMap(mutedChats, coachId, row.kind)}
+              muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
               onPress={row.onPress}
               isLast={index === rows.length - 1}
+              comingSoon={row.comingSoon}
             />
           ))}
         </View>
@@ -366,41 +354,6 @@ export function CoachHub({
         >
           <Ionicons name="card-outline" size={16} color={theme.colors.textSecondary} />
           <Text style={s.membershipText}>Membership</Text>
-          <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={openTestimonial}
-          style={({ pressed }) => [
-            s.membershipLink,
-            testimonial.locked && !testimonial.hasSubmitted ? s.membershipLinkLocked : null,
-            pressed ? s.pressed : null,
-          ]}
-        >
-          <Ionicons
-            name={
-              testimonial.hasSubmitted
-                ? "checkmark-circle-outline"
-                : testimonial.locked
-                  ? "lock-closed-outline"
-                  : "chatbox-ellipses-outline"
-            }
-            size={16}
-            color={
-              testimonial.locked && !testimonial.hasSubmitted
-                ? theme.colors.textMuted
-                : theme.colors.textSecondary
-            }
-          />
-          <Text
-            style={[
-              s.membershipText,
-              testimonial.locked && !testimonial.hasSubmitted ? s.membershipTextLocked : null,
-            ]}
-          >
-            {testimonial.hasSubmitted ? "Testimonial submitted" : "Add testimonial"}
-          </Text>
           <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
         </Pressable>
       </ScrollView>
@@ -548,6 +501,7 @@ function HubLinkRow({
   onPress,
   isLast = false,
   muted = false,
+  comingSoon = false,
 }: {
   themeMode: ThemeMode;
   icon: keyof typeof Ionicons.glyphMap;
@@ -555,34 +509,48 @@ function HubLinkRow({
   onPress: () => void;
   isLast?: boolean;
   muted?: boolean;
+  comingSoon?: boolean;
 }) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
+      accessibilityState={{ disabled: comingSoon }}
+      disabled={comingSoon}
+      onPress={comingSoon ? undefined : onPress}
       style={({ pressed }) => [
         s.linkRow,
         isLast ? s.linkRowLast : null,
-        pressed ? s.pressed : null,
+        !comingSoon && pressed ? s.pressed : null,
       ]}
     >
-      <View style={s.linkIcon}>
+      <View style={[s.linkIcon, comingSoon ? s.linkIconDisabled : null]}>
         <Ionicons name={icon} size={18} color={theme.colors.textMuted} />
       </View>
-      <Text style={s.linkTitle} numberOfLines={1}>
+      <Text
+        style={[s.linkTitle, comingSoon ? s.linkTitleDisabled : null]}
+        numberOfLines={1}
+      >
         {title}
       </Text>
-      {muted ? (
-        <Ionicons
-          name="notifications-off-outline"
-          size={16}
-          color={theme.colors.textMuted}
-          accessibilityLabel="Notifications muted"
-        />
-      ) : null}
-      <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+      {comingSoon ? (
+        <View style={s.comingSoonPill}>
+          <Text style={s.comingSoonText}>Coming soon</Text>
+        </View>
+      ) : (
+        <>
+          {muted ? (
+            <Ionicons
+              name="notifications-off-outline"
+              size={16}
+              color={theme.colors.textMuted}
+              accessibilityLabel="Notifications muted"
+            />
+          ) : null}
+          <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+        </>
+      )}
     </Pressable>
   );
 }
@@ -646,6 +614,25 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.bold,
       fontSize: 15,
       color: c.textPrimary,
+    },
+    linkTitleDisabled: {
+      color: c.textMuted,
+    },
+    linkIconDisabled: {
+      opacity: 0.6,
+    },
+    comingSoonPill: {
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+      borderRadius: 999,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    comingSoonText: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      color: c.textMuted,
     },
     membershipLink: {
       alignSelf: "stretch",

@@ -352,8 +352,8 @@ export function HubPlanScreen({
               <Text style={s.sectionTitle}>Not generated yet</Text>
             </View>
             <Text style={s.lockedBody}>
-              Complete your weekly check-in to unlock Week {weekNumber}. Your coach builds each week
-              from how you trained, recovered, and felt — not all at once upfront.
+              Finish your check-in to unlock Week {weekNumber}. Your coach builds it around how last
+              week actually went.
             </Text>
             {lockedWeeks.length > 1 ? (
               <Text style={s.lockedMeta}>
