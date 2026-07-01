@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -210,4 +210,56 @@ def test_charge_launch_end_trial():
     assert result["charged"] == 1
     assert result["reactivated"] == 1
     reactivate.assert_called_once_with("sub_trialing")
+    end_trial.assert_called_once_with("sub_trialing")
+
+
+def test_charge_launch_repairs_json_stripe_customer_id():
+    import json
+
+    customer_blob = json.dumps(
+        {
+            "id": "cus_Und57fHavBDSvW",
+            "object": "customer",
+            "email": "seahawksforlife57@gmail.com",
+        }
+    )
+    rows = [
+        {
+            "id": "lead-1",
+            "phone": "+15551234567",
+            "email": "n@test.com",
+            "name": "Nicholas",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": customer_blob,
+            "launch_subscription_id": "sub_trialing",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+    ]
+
+    trialing_sub = {"status": "trialing", "cancel_at_period_end": False}
+
+    with patch.dict(
+        os.environ,
+        {
+            "ADMIN_USERS_ENABLED": "1",
+            "ADMIN_API_TOKEN": "test-admin-token",
+            "COACHING_STRIPE_SECRET_KEY": "sk_test_x",
+        },
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=trialing_sub,
+    ), patch(
+        "app.services.stripe_billing.end_subscription_trial_now",
+        return_value={"id": "sub_trialing"},
+    ) as end_trial:
+        from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
+
+        result = charge_2on1_presale_launch_subscriptions(limit=500, dry_run=False)
+
+    assert result["charged"] == 1
     end_trial.assert_called_once_with("sub_trialing")

@@ -84,6 +84,12 @@ export default {
           ios: {
             deploymentTarget: "16.4",
             buildReactNativeFromSource: true,
+            extraPods: [
+              { name: "AppCheckCore", version: "11.2.0", modularHeaders: true },
+              { name: "GoogleUtilities/Environment", modularHeaders: true },
+              { name: "GoogleUtilities/UserDefaults", modularHeaders: true },
+              { name: "RecaptchaInterop", modularHeaders: true },
+            ],
           },
         },
       ],

@@ -119,6 +119,56 @@ def key_mode_mismatch() -> Optional[str]:
     return None
 
 
+def normalize_stripe_id(value: Any, *, prefix: str = "cus") -> Optional[str]:
+    """Extract a Stripe object id from API payloads or legacy bad DB values.
+
+    Checkout sessions retrieved with ``expand=["customer"]`` store the full
+    customer object — callers must persist only the ``cus_…`` id string.
+    """
+    import json
+
+    if value is None:
+        return None
+
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        if raw.startswith(f"{prefix}_"):
+            return raw
+        if raw.startswith("{"):
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                return None
+            if isinstance(parsed, dict):
+                obj_id = str(parsed.get("id") or "").strip()
+                if obj_id.startswith(f"{prefix}_"):
+                    return obj_id
+        return None
+
+    if isinstance(value, Mapping):
+        obj_id = str(value.get("id") or "").strip()
+        if obj_id.startswith(f"{prefix}_"):
+            return obj_id
+        return None
+
+    obj_id = getattr(value, "id", None)
+    if obj_id:
+        cleaned = str(obj_id).strip()
+        if cleaned.startswith(f"{prefix}_"):
+            return cleaned
+    return None
+
+
+def normalize_stripe_customer_id(value: Any) -> Optional[str]:
+    return normalize_stripe_id(value, prefix="cus")
+
+
+def normalize_stripe_subscription_id(value: Any) -> Optional[str]:
+    return normalize_stripe_id(value, prefix="sub")
+
+
 def default_coaching_price_cents() -> int:
     """Flat price (in cents) for the simple "Buy coaching" button when a coach
     hasn't configured priced offers. Overridable via COACHING_DEFAULT_PRICE_CENTS."""

@@ -1495,7 +1495,7 @@ def start_2on1_launch_checkout(
 
     phone = (lead.get("phone") or "").strip()
     email = (lead.get("email") or "").strip().lower() or None
-    customer_id = (lead.get("stripe_customer_id") or "").strip() or None
+    customer_id = _lead_stripe_customer_id(lead)
 
     metadata = {
         "2on1_launch": "true",
@@ -1629,7 +1629,6 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         _LOG.warning("2on1-setup: missing phone in session metadata: %s", session.get("id"))
         return
 
-    subscription_id = session.get("subscription")
     email = (
         metadata.get("buyer_email")
         or (session.get("customer_details") or {}).get("email")
@@ -1639,7 +1638,10 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
     name = (metadata.get("name") or "").strip() or None
     source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
     session_id = session.get("id")
-    customer_id = session.get("customer")
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    subscription_id = stripe_billing.normalize_stripe_subscription_id(
+        session.get("subscription")
+    )
     now = datetime.now(timezone.utc).isoformat()
 
     supa = get_coaching_supabase()
@@ -1653,7 +1655,7 @@ def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:
         "card_saved_at": now,
     }
     if subscription_id:
-        payload["launch_subscription_id"] = str(subscription_id)
+        payload["launch_subscription_id"] = subscription_id
     try:
         supa.table("coaching_2on1_presale_leads").upsert(
             payload, on_conflict="phone"
@@ -1728,6 +1730,33 @@ def _2on1_presale_subscription_metadata(lead: Mapping[str, Any]) -> Dict[str, st
         "buyer_email": email if email and "@" in email else "",
         "launch_at": TWOON1_PRESALE_LAUNCH_AT,
     }
+
+
+def _lead_stripe_customer_id(row: Mapping[str, Any]) -> Optional[str]:
+    return stripe_billing.normalize_stripe_customer_id(row.get("stripe_customer_id"))
+
+
+def _maybe_repair_lead_stripe_customer_id(
+    supa: Any, lead_id: str, row: Mapping[str, Any]
+) -> Optional[str]:
+    """Return normalized cus_ id; fix legacy rows that stored expanded customer JSON."""
+    normalized = _lead_stripe_customer_id(row)
+    if not normalized:
+        return None
+    raw = row.get("stripe_customer_id")
+    if raw == normalized:
+        return normalized
+    try:
+        supa.table("coaching_2on1_presale_leads").update(
+            {"stripe_customer_id": normalized}
+        ).eq("id", lead_id).execute()
+    except Exception:
+        _LOG.warning(
+            "2on1 presale: could not repair stripe_customer_id lead=%s",
+            lead_id,
+            exc_info=True,
+        )
+    return normalized
 
 
 def _2on1_presale_lead_columns(*, include_subscription: bool = True) -> List[str]:
@@ -1809,7 +1838,7 @@ def _fetch_2on1_presale_billing_candidates(*, limit: int) -> List[Mapping[str, A
     return [
         row
         for row in rows
-        if bool((row.get("stripe_customer_id") or "").strip())
+        if _lead_stripe_customer_id(row)
     ][:limit]
 
 
@@ -1834,7 +1863,9 @@ def reconcile_2on1_presale_launch_paid(
     errors: List[str] = []
 
     for row in rows:
-        sub_id = (row.get("launch_subscription_id") or "").strip()
+        sub_id = stripe_billing.normalize_stripe_subscription_id(
+            row.get("launch_subscription_id")
+        )
         if not sub_id:
             continue
         sub = stripe_billing.retrieve_subscription(sub_id)
@@ -1905,12 +1936,14 @@ def charge_2on1_presale_launch_subscriptions(
 
     for row in rows:
         lead_id = str(row["id"])
-        customer_id = (row.get("stripe_customer_id") or "").strip()
+        customer_id = _maybe_repair_lead_stripe_customer_id(supa, lead_id, row)
         if not customer_id:
             skipped += 1
             continue
 
-        sub_id = (row.get("launch_subscription_id") or "").strip()
+        sub_id = stripe_billing.normalize_stripe_subscription_id(
+            row.get("launch_subscription_id")
+        )
         metadata = _2on1_presale_subscription_metadata(row)
 
         if sub_id:
@@ -2018,10 +2051,12 @@ def backfill_2on1_presale_billing_subscriptions(
         reactivate_candidates = 0
         skipped = 0
         for row in rows:
-            if not (row.get("stripe_customer_id") or "").strip():
+            if not _lead_stripe_customer_id(row):
                 skipped += 1
                 continue
-            sub_id = (row.get("launch_subscription_id") or "").strip()
+            sub_id = stripe_billing.normalize_stripe_subscription_id(
+                row.get("launch_subscription_id")
+            )
             if sub_id:
                 reactivate_candidates += 1
             else:
@@ -2051,12 +2086,14 @@ def backfill_2on1_presale_billing_subscriptions(
 
     for row in rows:
         lead_id = str(row["id"])
-        customer_id = (row.get("stripe_customer_id") or "").strip()
+        customer_id = _maybe_repair_lead_stripe_customer_id(supa, lead_id, row)
         if not customer_id:
             skipped += 1
             continue
 
-        sub_id = (row.get("launch_subscription_id") or "").strip()
+        sub_id = stripe_billing.normalize_stripe_subscription_id(
+            row.get("launch_subscription_id")
+        )
         if sub_id:
             sub = stripe_billing.retrieve_subscription(sub_id)
             status = (sub or {}).get("status")

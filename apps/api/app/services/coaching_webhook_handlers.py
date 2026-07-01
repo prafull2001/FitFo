@@ -331,8 +331,12 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         # until the launch-day charge clears.
         "access_active": not is_reserve,
         "status": "reserved" if is_reserve else "active",
-        "stripe_customer_id": session.get("customer"),
-        "stripe_subscription_id": session.get("subscription"),
+        "stripe_customer_id": stripe_billing.normalize_stripe_customer_id(
+            session.get("customer")
+        ),
+        "stripe_subscription_id": stripe_billing.normalize_stripe_subscription_id(
+            session.get("subscription")
+        ),
         "stripe_checkout_session_id": session_id,
         "granted_at": None if is_reserve else now,
         "revoked_at": None,
