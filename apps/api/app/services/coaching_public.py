@@ -1764,6 +1764,11 @@ def _2on1_presale_lead_columns(*, include_subscription: bool = True) -> List[str
         return [
             (
                 "id, phone, email, name, source, stripe_customer_id, "
+                "launch_subscription_id, launch_paid_at, card_saved_at, "
+                "stripe_checkout_session_id"
+            ),
+            (
+                "id, phone, email, name, source, stripe_customer_id, "
                 "launch_subscription_id, launch_paid_at, card_saved_at"
             ),
             "id, phone, email, name, source, stripe_customer_id, launch_paid_at, card_saved_at",
@@ -1930,6 +1935,7 @@ def charge_2on1_presale_launch_subscriptions(
     reactivated = 0
     recreated = 0
     skipped = 0
+    no_payment_method = 0
     failed = 0
     errors: List[str] = list(reconcile.get("errors") or [])
     supa = get_coaching_supabase()
@@ -1944,10 +1950,15 @@ def charge_2on1_presale_launch_subscriptions(
         sub_id = stripe_billing.normalize_stripe_subscription_id(
             row.get("launch_subscription_id")
         )
+        checkout_session_id = (row.get("stripe_checkout_session_id") or "").strip() or None
         metadata = _2on1_presale_subscription_metadata(row)
+        sub: Optional[Mapping[str, Any]] = None
 
         if sub_id:
-            sub = stripe_billing.retrieve_subscription(sub_id)
+            sub = stripe_billing.retrieve_subscription(
+                sub_id,
+                expand=["default_payment_method"],
+            )
             status = (sub or {}).get("status")
 
             if _stripe_sub_already_launch_paid(sub):
@@ -1981,8 +1992,23 @@ def charge_2on1_presale_launch_subscriptions(
                     errors.append(f"{lead_id}: charge trialing {sub_id}: {exc}")
                 continue
 
-            if not dry_run:
-                stripe_billing.cancel_immediate_subscription(sub_id)
+        pm_id = stripe_billing.resolve_customer_payment_method(
+            customer_id,
+            subscription=sub,
+            checkout_session_id=checkout_session_id,
+        )
+        if not pm_id:
+            no_payment_method += 1
+            errors.append(f"{lead_id}: no payment method on file in Stripe")
+            continue
+
+        if (
+            sub_id
+            and sub
+            and (sub.get("status") not in (None, "trialing", "active"))
+            and not dry_run
+        ):
+            stripe_billing.cancel_immediate_subscription(sub_id)
 
         if dry_run:
             recreated += 1
@@ -1995,6 +2021,9 @@ def charge_2on1_presale_launch_subscriptions(
                 phone=metadata["phone"],
                 trial_end=None,
                 metadata=metadata,
+                payment_method_id=pm_id,
+                subscription=sub,
+                checkout_session_id=checkout_session_id,
             )
             supa.table("coaching_2on1_presale_leads").update(
                 {"launch_subscription_id": new_sub_id}
@@ -2017,6 +2046,7 @@ def charge_2on1_presale_launch_subscriptions(
         "reactivated": reactivated,
         "recreated": recreated,
         "skipped": skipped,
+        "no_payment_method": no_payment_method,
         "failed": failed,
         "errors": errors[:20],
         "note": (
@@ -2094,8 +2124,13 @@ def backfill_2on1_presale_billing_subscriptions(
         sub_id = stripe_billing.normalize_stripe_subscription_id(
             row.get("launch_subscription_id")
         )
+        checkout_session_id = (row.get("stripe_checkout_session_id") or "").strip() or None
+        sub = None
         if sub_id:
-            sub = stripe_billing.retrieve_subscription(sub_id)
+            sub = stripe_billing.retrieve_subscription(
+                sub_id,
+                expand=["default_payment_method"],
+            )
             status = (sub or {}).get("status")
             if status == "trialing":
                 if sub and _subscription_scheduled_to_cancel(sub):
@@ -2112,7 +2147,17 @@ def backfill_2on1_presale_billing_subscriptions(
                 skipped += 1
                 continue
 
-        if sub_id:
+        pm_id = stripe_billing.resolve_customer_payment_method(
+            customer_id,
+            subscription=sub,
+            checkout_session_id=checkout_session_id,
+        )
+        if not pm_id:
+            failed += 1
+            errors.append(f"{lead_id}: no payment method on file in Stripe")
+            continue
+
+        if sub_id and sub and (sub.get("status") not in (None, "trialing", "active")):
             stripe_billing.cancel_immediate_subscription(sub_id)
 
         try:
@@ -2122,6 +2167,9 @@ def backfill_2on1_presale_billing_subscriptions(
                 phone=metadata["phone"],
                 trial_end=trial_end,
                 metadata=metadata,
+                payment_method_id=pm_id,
+                subscription=sub,
+                checkout_session_id=checkout_session_id,
             )
             supa.table("coaching_2on1_presale_leads").update(
                 {"launch_subscription_id": new_sub_id}

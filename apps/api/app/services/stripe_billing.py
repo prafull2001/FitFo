@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 _LOG = logging.getLogger(__name__)
 
@@ -598,7 +598,11 @@ def _2on1_presale_price_id() -> str:
     return _2ON1_PRESALE_PRICE_ID_CACHE
 
 
-def retrieve_subscription(subscription_id: str) -> Optional[Dict[str, Any]]:
+def retrieve_subscription(
+    subscription_id: str,
+    *,
+    expand: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
     """Fetch a subscription on the platform account. None if missing/unconfigured."""
     if not subscription_id:
         return None
@@ -607,7 +611,10 @@ def retrieve_subscription(subscription_id: str) -> Optional[Dict[str, Any]]:
     except StripeNotConfiguredError:
         return None
     try:
-        sub = stripe.Subscription.retrieve(str(subscription_id))
+        kwargs: Dict[str, Any] = {}
+        if expand:
+            kwargs["expand"] = expand
+        sub = stripe.Subscription.retrieve(str(subscription_id), **kwargs)
         to_dict = getattr(sub, "to_dict", None)
         if callable(to_dict):
             return to_dict()
@@ -619,12 +626,140 @@ def retrieve_subscription(subscription_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _stripe_resource_id(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    if isinstance(value, Mapping):
+        cleaned = str(value.get("id") or "").strip()
+        return cleaned or None
+    cleaned = str(getattr(value, "id", "") or "").strip()
+    return cleaned or None
+
+
+def resolve_customer_payment_method(
+    customer_id: str,
+    *,
+    subscription: Optional[Mapping[str, Any]] = None,
+    checkout_session_id: Optional[str] = None,
+) -> Optional[str]:
+    """Find a chargeable card for a presale customer.
+
+    ``card_saved_at`` in our DB only means checkout completed — Stripe may not
+    have ``invoice_settings.default_payment_method`` set, especially when an
+    old presale flow cancelled the trialing hold sub after card capture.
+    """
+    if not customer_id:
+        return None
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return None
+
+    try:
+        customer = stripe.Customer.retrieve(
+            customer_id,
+            expand=["invoice_settings.default_payment_method"],
+        )
+        if isinstance(customer, dict):
+            inv = customer.get("invoice_settings") or {}
+        else:
+            inv = getattr(customer, "invoice_settings", None) or {}
+        pm = _stripe_resource_id(
+            inv.get("default_payment_method")
+            if isinstance(inv, dict)
+            else getattr(inv, "default_payment_method", None)
+        )
+        if pm:
+            return pm
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("customer PM lookup failed (%s): %s", customer_id, exc)
+
+    if subscription:
+        pm = _stripe_resource_id(subscription.get("default_payment_method"))
+        if pm:
+            return pm
+
+    if checkout_session_id:
+        session = retrieve_checkout_session(checkout_session_id)
+        if session:
+            for intent_key, retrieve in (
+                ("setup_intent", stripe.SetupIntent.retrieve),
+                ("payment_intent", stripe.PaymentIntent.retrieve),
+            ):
+                intent_ref = checkout_session_value(session, intent_key)
+                intent_id = _stripe_resource_id(intent_ref)
+                if not intent_id:
+                    continue
+                try:
+                    intent = retrieve(intent_id, expand=["payment_method"])
+                    pm = _stripe_resource_id(
+                        checkout_session_value(intent, "payment_method")
+                    )
+                    if pm:
+                        return pm
+                except Exception as exc:  # noqa: BLE001
+                    _LOG.info(
+                        "%s PM lookup failed (%s): %s",
+                        intent_key,
+                        intent_id,
+                        exc,
+                    )
+
+    try:
+        methods = stripe.PaymentMethod.list(customer=customer_id, type="card", limit=5)
+        for method in methods.data or []:
+            pm = _stripe_resource_id(method)
+            if pm:
+                return pm
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("payment method list failed (%s): %s", customer_id, exc)
+
+    return None
+
+
+def ensure_customer_default_payment_method(
+    customer_id: str,
+    *,
+    subscription: Optional[Mapping[str, Any]] = None,
+    checkout_session_id: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve a card and set it as the customer's default for invoicing."""
+    pm_id = resolve_customer_payment_method(
+        customer_id,
+        subscription=subscription,
+        checkout_session_id=checkout_session_id,
+    )
+    if not pm_id:
+        return None
+    try:
+        stripe = _stripe()
+        stripe.Customer.modify(
+            customer_id,
+            invoice_settings={"default_payment_method": pm_id},
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "default PM stamp failed customer=%s pm=%s: %s",
+            customer_id,
+            pm_id,
+            exc,
+        )
+        return pm_id
+    return pm_id
+
+
 def create_2on1_presale_subscription(
     *,
     customer_id: str,
     phone: str,
     trial_end: Optional[int] = None,
     metadata: Mapping[str, str],
+    payment_method_id: Optional[str] = None,
+    subscription: Optional[Mapping[str, Any]] = None,
+    checkout_session_id: Optional[str] = None,
 ) -> str:
     """Create a $100/mo subscription for a 2:1 presale lead.
 
@@ -632,13 +767,24 @@ def create_2on1_presale_subscription(
     bill immediately (launch-day catch-up for stale/canceled subs).
     """
     stripe = _stripe()
+    pm_id = payment_method_id or ensure_customer_default_payment_method(
+        customer_id,
+        subscription=subscription,
+        checkout_session_id=checkout_session_id,
+    )
+    if not pm_id:
+        raise ValueError("customer_missing_payment_method")
+
     params: Dict[str, Any] = {
         "customer": customer_id,
         "items": [{"price": _2on1_presale_price_id()}],
+        "default_payment_method": pm_id,
         "metadata": dict(metadata),
     }
     if trial_end is not None:
         params["trial_end"] = int(trial_end)
+    else:
+        params["payment_behavior"] = "error_if_incomplete"
     sub = stripe.Subscription.create(**params)
     return str(sub.id)
 

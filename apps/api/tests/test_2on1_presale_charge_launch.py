@@ -129,7 +129,7 @@ def test_charge_launch_dry_run_skips_already_paid_in_stripe():
         },
     ]
 
-    def fake_retrieve(sub_id: str):
+    def fake_retrieve(sub_id: str, **kwargs):
         if sub_id == "sub_active":
             return {"status": "active"}
         return {"status": "trialing", "cancel_at_period_end": False}
@@ -235,6 +235,7 @@ def test_create_2on1_presale_subscription_uses_price_id():
             phone="+15551234567",
             trial_end=None,
             metadata={"2on1_presale": "true", "phone": "+15551234567"},
+            payment_method_id="pm_test",
         )
 
     assert sub_id == "sub_new"
@@ -242,6 +243,8 @@ def test_create_2on1_presale_subscription_uses_price_id():
     params = fake_stripe.Subscription.create.call_args.kwargs
     assert params["customer"] == "cus_1"
     assert params["items"] == [{"price": "price_2on1"}]
+    assert params["default_payment_method"] == "pm_test"
+    assert params["payment_behavior"] == "error_if_incomplete"
     assert "trial_end" not in params
 
 
