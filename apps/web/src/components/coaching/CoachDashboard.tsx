@@ -32,6 +32,7 @@ import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
+import { findRosterClientMatch } from "@/lib/coachPersonalWelcome";
 import { ClientIntakePanel } from "./ClientIntakePanel";
 
 import {
@@ -74,7 +75,6 @@ import {
   type CohortOverview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
-import { isClientNeedingWelcome } from "@/lib/coachPersonalWelcome";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
@@ -83,7 +83,7 @@ import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
-import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
+import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
@@ -129,6 +129,28 @@ export function CoachDashboard() {
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
+
+  const openClientProfile = useCallback(
+    async (clientId: string, tab: ProfileTab = "intake") => {
+      if (!overview?.clients.length) return false;
+      let match = overview.clients.find((c) => c.id === clientId);
+      if (!match) {
+        try {
+          const deep = await fetchClientDeepDive(clientId);
+          const snapshot = deep.client as CohortClient;
+          match = findRosterClientMatch(overview.clients, snapshot) ?? snapshot;
+        } catch {
+          return false;
+        }
+      }
+      setProfileInitialTab(tab);
+      setSelected(match);
+      setView("overview");
+      return true;
+    },
+    [overview?.clients],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -153,6 +175,17 @@ export function CoachDashboard() {
   useEffect(() => {
     if (getCoachToken()) void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!overview || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const clientId = params.get("client_id")?.trim();
+    if (!clientId) return;
+    const tabParam = params.get("tab");
+    const tab: ProfileTab =
+      tabParam === "checkins" || tabParam === "check-ins" ? "checkins" : "intake";
+    void openClientProfile(clientId, tab);
+  }, [overview, openClientProfile]);
 
   const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -422,6 +455,9 @@ export function CoachDashboard() {
                 setSelected(null);
                 setView("messages");
               }}
+              onOpenClient={(clientId) => {
+                void openClientProfile(clientId, "checkins");
+              }}
             />
             <button
               type="button"
@@ -506,10 +542,15 @@ export function CoachDashboard() {
             {selected ? (
               <ClientProfileScreen
                 client={selected}
-                onBack={() => setSelected(null)}
+                initialTab={profileInitialTab}
+                onBack={() => {
+                  setSelected(null);
+                  setProfileInitialTab("intake");
+                }}
                 onBuildProgram={() => {
                   setProgramClientId(selected.id);
                   setSelected(null);
+                  setProfileInitialTab("intake");
                   setView("programs");
                 }}
               />
@@ -621,11 +662,13 @@ function NotificationsBell({
   unread,
   onViewClients,
   onOpenMessage,
+  onOpenClient,
 }: {
   items: CoachNotification[];
   unread: number;
   onViewClients: () => void;
   onOpenMessage?: (clientId: string) => void;
+  onOpenClient?: (clientId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [localUnread, setLocalUnread] = useState(unread);
@@ -685,7 +728,9 @@ function NotificationsBell({
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    if (n.kind === "new_client" && n.client_id && onOpenMessage) {
+                    if (n.kind === "weekly_checkin" && n.client_id && onOpenClient) {
+                      onOpenClient(n.client_id);
+                    } else if (n.kind === "new_client" && n.client_id && onOpenMessage) {
                       onOpenMessage(n.client_id);
                     } else if (n.kind === "new_client") {
                       onViewClients();
@@ -770,7 +815,6 @@ function ClientsTable({
             })}
             {clients.map((c) => {
               const unread = c.unread_message_count ?? 0;
-              const needsWelcome = isClientNeedingWelcome(c);
               return (
                 <tr
                   key={c.id}
@@ -811,8 +855,6 @@ function ClientsTable({
                           Reply
                         </button>
                       </div>
-                    ) : needsWelcome ? (
-                      <span className="text-xs font-medium text-text-muted">Queued</span>
                     ) : (
                       <span className="text-text-muted">—</span>
                     )}
@@ -882,15 +924,21 @@ function ClientProfileScreen({
   client,
   onBack,
   onBuildProgram,
+  initialTab = "intake",
 }: {
   client: CohortClient;
   onBack: () => void;
   onBuildProgram?: () => void;
+  initialTab?: ProfileTab;
 }) {
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ProfileTab>("intake");
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [client.id, initialTab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2248,7 +2296,7 @@ function CoachLiveChatPanel({
               >
                 <div className="flex items-center gap-2">
                   <span className={`text-xs font-bold ${isCoach ? "text-primary" : "text-text-muted"}`}>
-                    {item.display_name || (isCoach ? "Coach" : "Member")}
+                    {liveChatAuthorLabel(item)}
                   </span>
                   <button
                     type="button"

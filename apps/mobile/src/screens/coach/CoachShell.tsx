@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -10,9 +10,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import * as Clipboard from "expo-clipboard";
+import * as Notifications from "expo-notifications";
 
 import { getTheme, type ThemeMode } from "../../theme";
-import { clearCoachSession, type CoachChatRoom, type CoachSession, type CohortClient } from "../../lib/coachApi";
+import { findRosterClientMatch } from "../../lib/coachWelcome";
+import {
+  clearCoachSession,
+  getClientDeepDive,
+  getCohort,
+  type CoachChatRoom,
+  type CoachSession,
+  type CohortClient,
+} from "../../lib/coachApi";
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
 import { CoachClientScreen } from "../CoachClientScreen";
 import { CoachChatScreen } from "./CoachChatScreen";
@@ -23,6 +32,7 @@ import { CoachProfileScreen } from "./CoachProfileScreen";
 import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
 type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
+type ClientTab = "intake" | "checkins";
 
 const TABS: {
   key: CoachTab;
@@ -65,9 +75,49 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   const [tab, setTab] = useState<CoachTab>("home");
   const [client, setClient] = useState<CohortClient | null>(null);
+  const [clientInitialTab, setClientInitialTab] = useState<ClientTab>("intake");
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
   const [programWizardActive, setProgramWizardActive] = useState(false);
+
+  const openClientById = useCallback(
+    async (clientId: string, initialTab: ClientTab = "intake") => {
+      try {
+        const overview = await getCohort(session.token);
+        let match = overview.clients.find((row) => row.id === clientId);
+        if (!match) {
+          const deep = await getClientDeepDive(session.token, clientId);
+          match =
+            findRosterClientMatch(overview.clients, deep.client as CohortClient) ??
+            (deep.client as CohortClient);
+        }
+        setClientInitialTab(initialTab);
+        setClient(match);
+        setTab("home");
+      } catch {
+        /* best-effort deep link */
+      }
+    },
+    [session.token],
+  );
+
+  useEffect(() => {
+    const openFromPush = (data: Record<string, unknown> | undefined) => {
+      if (data?.type !== "coaching_weekly_checkin") return;
+      const clientId = typeof data.client_id === "string" ? data.client_id.trim() : "";
+      if (!clientId) return;
+      void openClientById(clientId, "checkins");
+    };
+
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      openFromPush(response?.notification?.request?.content?.data as Record<string, unknown>);
+    });
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      openFromPush(response.notification.request.content.data as Record<string, unknown>);
+    });
+    return () => sub.remove();
+  }, [openClientById]);
 
   const handleReengageClient = useCallback(async (client: CohortClient, message: string) => {
     const isReplyOnly = client.unread_message_count > 0;
@@ -114,7 +164,11 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       <CoachClientScreen
         session={session}
         client={client}
-        onBack={() => setClient(null)}
+        initialTab={clientInitialTab}
+        onBack={() => {
+          setClient(null);
+          setClientInitialTab("intake");
+        }}
         themeMode={themeMode}
       />
     );
@@ -126,7 +180,13 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         {tab === "home" ? (
           <CoachDashboardScreen
             session={session}
-            onOpenClient={setClient}
+            onOpenClient={(row) => {
+              setClientInitialTab("intake");
+              setClient(row);
+            }}
+            onOpenClientById={(clientId, initialTab = "intake") => {
+              void openClientById(clientId, initialTab);
+            }}
             onReengageClient={handleReengageClient}
             onSignOut={handleSignOut}
             themeMode={themeMode}

@@ -35,6 +35,16 @@ const TEAM = [
     bio: "Leads operations and business execution.",
   },
   {
+    name: "Jacob Oestreicher",
+    role: "Chief Coaching Officer",
+    bio: "Leads coaching programs and creator partnerships.",
+  },
+  {
+    name: "Nuno",
+    role: "Chief Brand Officer",
+    bio: "Leads brand growth and creator community.",
+  },
+  {
     name: "Ethan Wolk",
     role: "Head of Influencer Outreach",
     bio: "Leads outreach and influencer contact.",

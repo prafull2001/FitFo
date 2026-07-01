@@ -135,7 +135,7 @@ export default async function CheckoutPage({
           </p>
 
           <div className="mt-7">
-            <EmbeddedCoachingCheckout handle={store.handle} coachId={store.coach_id} />
+            <EmbeddedCoachingCheckout handle={handle} coachId={store.coach_id} />
           </div>
         </div>
       </section>

@@ -28,3 +28,77 @@ export function isClientNeedingWelcome(client: { created_at?: string | null; coa
   if (!Number.isFinite(created)) return false;
   return Date.now() - created < NEW_CLIENT_WINDOW_MS;
 }
+
+function normalizePersonName(raw?: string | null): string {
+  return (raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export function clientDedupeKey(client: {
+  id: string;
+  profile_id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  preferred_name?: string | null;
+  name?: string | null;
+}): string {
+  const profileId = client.profile_id?.trim();
+  if (profileId) return `profile:${profileId}`;
+  const email = client.email?.trim().toLowerCase();
+  if (email) return `email:${email}`;
+  const phone = client.phone?.trim();
+  if (phone) return `phone:${phone}`;
+  const personName = normalizePersonName(client.preferred_name || client.name);
+  if (personName) return `name:${personName}`;
+  return `id:${client.id}`;
+}
+
+/** Collapse duplicate roster rows (e.g. Jacob + Nuno 2:1) for welcome UI. */
+export function dedupeWelcomeClients<T extends {
+  id: string;
+  profile_id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  preferred_name?: string | null;
+  name?: string | null;
+  coach_welcome_sent_at?: string | null;
+}>(clients: T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const client of clients) {
+    const key = clientDedupeKey(client);
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, client);
+      continue;
+    }
+    const welcomed = prev.coach_welcome_sent_at || client.coach_welcome_sent_at;
+    byKey.set(key, welcomed ? { ...prev, coach_welcome_sent_at: welcomed } : prev);
+  }
+  return Array.from(byKey.values());
+}
+
+/** Match any roster row that shares identity with the given client snapshot. */
+export function findRosterClientMatch<
+  T extends {
+    id: string;
+    profile_id?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    preferred_name?: string | null;
+    name?: string | null;
+  },
+>(clients: T[], identity: T): T | undefined {
+  const direct = clients.find((client) => client.id === identity.id);
+  if (direct) return direct;
+  const key = clientDedupeKey(identity);
+  return clients.find((client) => clientDedupeKey(client) === key);
+}
+
+/** One-line status for coaches while auto-welcome is in flight. */
+export function formatWelcomePendingLabel(
+  clients: { preferred_name?: string | null; name?: string | null }[],
+): string {
+  const names = [...new Set(clients.map((client) => clientFirstName(client)))];
+  if (names.length === 1) return `Welcoming ${names[0]} in chat…`;
+  if (names.length === 2) return `Welcoming ${names[0]} and ${names[1]} in chat…`;
+  return `Welcoming ${names.length} new clients in chat…`;
+}

@@ -46,7 +46,7 @@ export async function generateMetadata({
   // the tab/share title should match — e.g. "Suraj & Justin Coaching".
   const duo =
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
-    coachingDuoFor(store.handle);
+    coachingDuoFor(handle);
   const isEqualDuo = Boolean(duo && (duo.layout ?? "equal") === "equal");
   const titleName = isEqualDuo && duo ? communityNameFor(duo) : store.brand_name;
   const title = `${titleName} Coaching`;
@@ -118,7 +118,7 @@ export default async function CoachStorefrontPage({
   // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
   const coachingDuo =
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
-    coachingDuoFor(store.handle);
+    coachingDuoFor(handle);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
@@ -136,10 +136,10 @@ export default async function CoachStorefrontPage({
       <>
         <TrackLandingPageOpened
           page="creator_storefront"
-          props={{ handle: store.handle, coach_id: store.coach_id, card_reserve: true }}
+          props={{ handle, coach_id: store.coach_id, card_reserve: true }}
         />
         <PresaleLanding
-          handle={store.handle}
+          handle={handle}
           coachId={store.coach_id}
           brandName={store.brand_name}
           displayName={displayName}
@@ -152,7 +152,7 @@ export default async function CoachStorefrontPage({
           currency={coachingCurrency}
           launchAt={launchAt}
           socialLinks={profile.social_links || {}}
-          bundledCreators={bundledCreatorsFor(store.handle)}
+          bundledCreators={bundledCreatorsFor(handle)}
           coachingDuo={coachingDuo}
           cardReserve
         />
@@ -164,7 +164,7 @@ export default async function CoachStorefrontPage({
   if (isPresale) {
     return (
       <PresaleLanding
-        handle={store.handle}
+        handle={handle}
         coachId={store.coach_id}
         brandName={store.brand_name}
         displayName={displayName}
@@ -176,7 +176,7 @@ export default async function CoachStorefrontPage({
         priceCents={coachingPriceCents || undefined}
         currency={coachingCurrency}
         socialLinks={profile.social_links || {}}
-        bundledCreators={bundledCreatorsFor(store.handle)}
+        bundledCreators={bundledCreatorsFor(handle)}
         coachingDuo={coachingDuo}
         launchAt={store.launch_at}
       />
@@ -189,10 +189,10 @@ export default async function CoachStorefrontPage({
       <>
         <TrackLandingPageOpened
           page="creator_storefront"
-          props={{ handle: store.handle, coach_id: store.coach_id, card_reserve: true }}
+          props={{ handle, coach_id: store.coach_id, card_reserve: true }}
         />
         <StorefrontLanding
-          handle={store.handle}
+          handle={handle}
           coachId={store.coach_id}
           brandName={store.brand_name}
           displayName={displayName}
@@ -217,7 +217,7 @@ export default async function CoachStorefrontPage({
     <main className="flex min-h-screen flex-col bg-bg pb-28">
         <TrackLandingPageOpened
           page="creator_storefront"
-          props={{ handle: store.handle, coach_id: store.coach_id }}
+          props={{ handle, coach_id: store.coach_id }}
         />
       {/* Hero */}
       <section className="mx-auto w-full max-w-3xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
@@ -432,7 +432,7 @@ export default async function CoachStorefrontPage({
       {/* Sticky one-click buy bar (suppressed in presale mode — the form is the CTA) */}
       {canBuy ? (
         <CoachingStickyBuy
-          handle={store.handle}
+          handle={handle}
           brandName={store.brand_name}
           priceCents={coachingPriceCents}
           currency={coachingCurrency}

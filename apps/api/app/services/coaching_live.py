@@ -9,6 +9,7 @@ entitlements.
 from __future__ import annotations
 
 import os
+import re
 import time
 import uuid
 import zlib
@@ -37,6 +38,10 @@ _CREATE_FIELDS = (
 _AGORA_PUBLISHER = 1
 _AGORA_SUBSCRIBER = 2
 _DEFAULT_TOKEN_TTL_SECONDS = 7200
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
 
 
 def _now() -> datetime:
@@ -491,11 +496,112 @@ def _clean_message_type(value: Optional[str]) -> str:
     return kind if kind in {"message", "reaction"} else "message"
 
 
+def _looks_like_uuid(value: Optional[str]) -> bool:
+    return bool(_UUID_RE.match(str(value or "").strip()))
+
+
+def _profile_display_name(profile_id: str) -> Optional[str]:
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        profile = get_profile_by_id(profile_id)
+        if not profile:
+            return None
+        for key in ("full_name", "username"):
+            value = str(profile.get(key) or "").strip()
+            if value and not _looks_like_uuid(value):
+                return value
+    except Exception:
+        pass
+    return None
+
+
+def _client_display_name_for_profile(profile_id: str) -> Optional[str]:
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("id, name, preferred_name, profile_id")
+            .eq("profile_id", profile_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            from app.services.coaching_client_chat import _client_chat_display_name
+
+            return _client_chat_display_name(rows[0])
+    except Exception:
+        pass
+    return _profile_display_name(profile_id)
+
+
+def _client_display_name_from_entitlement(entitlement: Dict[str, Any]) -> Optional[str]:
+    client_id = str(entitlement.get("client_id") or "").strip()
+    if client_id:
+        try:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_clients")
+                .select("id, name, preferred_name, profile_id")
+                .eq("id", client_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                from app.services.coaching_client_chat import _client_chat_display_name
+
+                return _client_chat_display_name(rows[0])
+        except Exception:
+            pass
+    profile_id = str(entitlement.get("profile_id") or "").strip()
+    if profile_id:
+        return _client_display_name_for_profile(profile_id)
+    return None
+
+
 def _member_display_name(entitlement: Dict[str, Any]) -> str:
+    resolved = _client_display_name_from_entitlement(entitlement)
+    if resolved:
+        return resolved
     email = str(entitlement.get("email") or "").strip()
     if email and "@" in email:
-        return email.split("@", 1)[0]
+        local = email.split("@", 1)[0].strip()
+        if local and not _looks_like_uuid(local):
+            return local
     return "Member"
+
+
+def _resolve_chat_display_name(message: Dict[str, Any]) -> str:
+    stored = str(message.get("display_name") or "").strip()
+    if stored and not _looks_like_uuid(stored):
+        return stored
+
+    role = str(message.get("sender_role") or "").strip().lower()
+    if role == "coach":
+        coach_id = str(message.get("coach_id") or "").strip()
+        return _coach_display_name(coach_id) if coach_id else "Coach"
+
+    user_id = str(message.get("user_id") or "").strip()
+    if user_id:
+        resolved = _client_display_name_for_profile(user_id)
+        if resolved:
+            return resolved
+    return "Member"
+
+
+def _enrich_chat_messages(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for message in messages:
+        resolved = _resolve_chat_display_name(message)
+        if resolved != message.get("display_name"):
+            out.append({**message, "display_name": resolved})
+        else:
+            out.append(message)
+    return out
 
 
 def list_chat_messages(profile_id: str, session_id: str) -> List[Dict[str, Any]]:
@@ -522,7 +628,9 @@ def _list_chat_messages_unchecked(session_id: str) -> List[Dict[str, Any]]:
         .order("created_at", desc=False)
         .execute()
     )
-    return [row for row in (res.data or []) if not row.get("deleted_at")]
+    return _enrich_chat_messages(
+        [row for row in (res.data or []) if not row.get("deleted_at")]
+    )
 
 
 def send_chat_message(

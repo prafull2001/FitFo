@@ -18,7 +18,7 @@ import Animated, {
   runOnJS,
 } from "react-native-reanimated";
 import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
-import { resolveWorkoutFormCue } from "../../lib/exerciseFormCues";
+import { resolveActiveSetCueLines } from "../../lib/exerciseFormCues";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
@@ -95,7 +95,7 @@ export default function WorkoutSetCard({
   const holdTimeInputRef = useRef<TextInput | null>(null);
   const weightInputRef = useRef<TextInput | null>(null);
   const repsInputRef = useRef<TextInput | null>(null);
-  const formCue = resolveWorkoutFormCue({
+  const formCueLines = resolveActiveSetCueLines({
     exerciseName: exercise.name,
     exerciseNotes: exercise.notes,
     targetReps: set.targetReps,
@@ -370,7 +370,7 @@ export default function WorkoutSetCard({
               value={set.rir ?? ""}
               onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
             />
-            {formCue ? <FormCueRow cue={formCue} /> : null}
+            {formCueLines.length > 0 ? <FormCueRow lines={formCueLines} /> : null}
           </View>
 
           {/* Bottom buttons */}
@@ -581,10 +581,10 @@ function RirInput({
   );
 }
 
-function FormCueRow({ cue }: { cue: string }) {
+function FormCueRow({ lines }: { lines: string[] }) {
   return (
     <View
-      accessibilityLabel={`Form cue: ${cue}`}
+      accessibilityLabel={`Form cue: ${lines.join(". ")}`}
       accessibilityRole="text"
       style={styles.formCueCard}
     >
@@ -593,7 +593,12 @@ function FormCueRow({ cue }: { cue: string }) {
       </View>
       <View style={styles.formCueCopy}>
         <Text style={styles.formCueLabel}>Form cue</Text>
-        <Text style={styles.formCueText}>{cue}</Text>
+        {lines.map((line) => (
+          <View key={line} style={styles.formCueLineRow}>
+            <View style={styles.formCueDot} />
+            <Text style={styles.formCueText}>{line}</Text>
+          </View>
+        ))}
       </View>
     </View>
   );
@@ -968,7 +973,19 @@ const styles = StyleSheet.create({
   },
   formCueCopy: {
     flex: 1,
-    gap: 2,
+    gap: 4,
+  },
+  formCueLineRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  formCueDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 999,
+    marginTop: 7,
+    backgroundColor: C.primaryBright,
   },
   formCueLabel: {
     fontFamily: F.bold,

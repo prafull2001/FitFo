@@ -75,9 +75,6 @@ import {
 // → HANDLE(4) → AUTH(5). Same data captured; backend payload is unchanged.
 const AUTH_SLIDE_INDEX = 5;
 const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
-const AGE_ITEM_WIDTH = 56;
-const AGE_ITEM_GAP = 8;
-const AGE_SNAP_INTERVAL = AGE_ITEM_WIDTH + AGE_ITEM_GAP;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -260,10 +257,6 @@ function getInitialWeightParts(payload?: SaveOnboardingRequest | null) {
   };
 }
 
-const ageOptions = Array.from(
-  { length: MAX_ONBOARDING_AGE - MIN_ONBOARDING_AGE + 1 },
-  (_, index) => index + MIN_ONBOARDING_AGE,
-);
 
 export function AuthLandingScreen({
   activeIndex,
@@ -298,7 +291,6 @@ export function AuthLandingScreen({
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
-  const ageScrollRef = useRef<ScrollView>(null);
   const themePromptCompletedRef = useRef(false);
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
@@ -421,23 +413,6 @@ export function AuthLandingScreen({
   const birthDateIso = hasValidBirthDate
     ? formatBirthDateIso(parsedBirthYear, parsedBirthMonth, parsedBirthDay)
     : null;
-
-  useEffect(() => {
-    if (computedAge == null) {
-      return;
-    }
-    const clamped = Math.max(
-      ageOptions[0],
-      Math.min(ageOptions[ageOptions.length - 1], computedAge),
-    );
-    const id = setTimeout(() => {
-      ageScrollRef.current?.scrollTo({
-        animated: true,
-        x: Math.max(0, ageOptions.indexOf(clamped)) * AGE_SNAP_INTERVAL,
-      });
-    }, 0);
-    return () => clearTimeout(id);
-  }, [computedAge]);
 
   const parsedHeightFeet = Number.parseInt(heightFeet, 10);
   const parsedHeightInches = Number.parseInt(heightInches, 10);
@@ -566,7 +541,6 @@ export function AuthLandingScreen({
     onOnboardingPayloadChange?.(onboardingPayload);
   }, [onOnboardingPayloadChange, onboardingPayload]);
 
-  const ageWheelSidePadding = Math.max(0, (width - 48 - AGE_ITEM_WIDTH) / 2);
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
     : authMode === "signup"
@@ -703,15 +677,14 @@ export function AuthLandingScreen({
             style={[
               styles.welcome,
               {
-                paddingTop: compactWelcome ? 6 : 10,
                 paddingBottom: Math.max(insets.bottom, 16) + 24,
               },
             ]}
           >
             <View
               style={[
-                styles.welcomeBody,
-                compactWelcome ? styles.welcomeBodyCompact : null,
+                styles.welcomeHeader,
+                { paddingTop: Math.max(insets.top, compactWelcome ? 8 : 12) },
               ]}
             >
               <View style={styles.wordmarkRow}>
@@ -732,6 +705,13 @@ export function AuthLandingScreen({
                   Fit<Text style={styles.wordmarkAccent}>Fo</Text>
                 </Text>
               </View>
+            </View>
+            <View
+              style={[
+                styles.welcomeBody,
+                compactWelcome ? styles.welcomeBodyCompact : null,
+              ]}
+            >
               <Text
                 style={[
                   styles.welcomeHeadline,
@@ -847,44 +827,43 @@ export function AuthLandingScreen({
           <View style={styles.birthDateCard}>
             <Text style={styles.fieldLabel}>Date of birth</Text>
             <View style={styles.birthDateRow}>
-              <StatInput label="Month" onChange={setBirthMonth} placeholder="MM" suffix="" value={birthMonth} />
-              <StatInput label="Day" onChange={setBirthDay} placeholder="DD" suffix="" value={birthDay} />
-              <StatInput label="Year" onChange={setBirthYear} placeholder={suggestedBirthYear} suffix="" value={birthYear} />
+              <StatInput
+                containerStyle={styles.birthDateFieldMonth}
+                label="Month"
+                maxLength={2}
+                onChange={setBirthMonth}
+                placeholder="MM"
+                suffix=""
+                value={birthMonth}
+              />
+              <StatInput
+                containerStyle={styles.birthDateFieldDay}
+                label="Day"
+                maxLength={2}
+                onChange={setBirthDay}
+                placeholder="DD"
+                suffix=""
+                value={birthDay}
+              />
+              <StatInput
+                containerStyle={styles.birthDateFieldYear}
+                label="Year"
+                maxLength={4}
+                onChange={setBirthYear}
+                placeholder={suggestedBirthYear}
+                suffix=""
+                value={birthYear}
+              />
             </View>
-          </View>
-          <View style={styles.ageCard}>
-            <Text style={styles.fieldLabel}>Age</Text>
-            <View style={styles.ageWheelWindow}>
-              <View pointerEvents="none" style={styles.ageWheelCenter} />
-              <ScrollView
-                ref={ageScrollRef}
-                contentContainerStyle={[
-                  styles.ageRow,
-                  { paddingHorizontal: ageWheelSidePadding },
-                ]}
-                decelerationRate="fast"
-                horizontal
-                pointerEvents="none"
-                scrollEnabled={false}
-                showsHorizontalScrollIndicator={false}
-                snapToInterval={AGE_SNAP_INTERVAL}
-                snapToAlignment="start"
-              >
-                {ageOptions.map((option) => {
-                  const selected = computedAge === option;
-                  return (
-                    <View
-                      key={option}
-                      style={[styles.ageWheelItem, selected && styles.ageWheelItemActive]}
-                    >
-                      <Text style={[styles.ageWheelText, selected && styles.ageWheelTextActive]}>
-                        {option}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </ScrollView>
+            <View style={styles.ageMetricRow}>
+              <Text style={styles.fieldLabel}>Age</Text>
+              <Text style={styles.ageMetricValue}>
+                {hasValidBirthDate && computedAge != null ? computedAge : "—"}
+              </Text>
             </View>
+            {!hasValidBirthDate && (birthMonth || birthDay || birthYear) ? (
+              <Text style={styles.ageMetricHint}>Enter a valid month, day, and year.</Text>
+            ) : null}
           </View>
         </StepSlide>
 
@@ -1759,32 +1738,38 @@ function DayFrequencySelector({
 }
 
 function StatInput({
+  containerStyle,
   decimal = false,
   label,
+  maxLength,
   onChange,
   placeholder,
   suffix,
   value,
 }: {
+  containerStyle?: object;
   decimal?: boolean;
   label: string;
+  maxLength?: number;
   onChange: (value: string) => void;
   placeholder?: string;
   suffix: string;
   value: string;
 }) {
   const { colors, styles } = useAuthTheme();
+  const limit = maxLength ?? (decimal ? 6 : 5);
   return (
-    <View style={styles.statInputGroup}>
+    <View style={[styles.statInputGroup, containerStyle]}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.statInputShell}>
         <TextInput
           keyboardType={decimal ? "decimal-pad" : "number-pad"}
+          maxLength={limit}
           onChangeText={(text) => {
             const sanitized = decimal
               ? text.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1")
               : text.replace(/[^0-9]/g, "");
-            onChange(sanitized.slice(0, decimal ? 6 : 5));
+            onChange(sanitized.slice(0, limit));
           }}
           placeholder={placeholder}
           placeholderTextColor={colors.inputPlaceholder}
@@ -1849,6 +1834,10 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
     paddingHorizontal: 26,
   },
+  welcomeHeader: {
+    alignItems: "center",
+    width: "100%",
+  },
   welcomeBody: {
     alignItems: "flex-start",
     flex: 1,
@@ -1865,6 +1854,7 @@ function createAuthStyles(colors: AuthColors) {
     alignItems: "center",
     flexDirection: "row",
     gap: 9,
+    justifyContent: "center",
   },
   wordmarkLogo: {
     width: 28,
@@ -2202,56 +2192,38 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     gap: 10,
   },
-  ageCard: {
+  birthDateFieldMonth: {
+    flex: 1,
+    minWidth: 0,
+  },
+  birthDateFieldDay: {
+    flex: 1,
+    minWidth: 0,
+  },
+  birthDateFieldYear: {
+    flex: 1.35,
+    minWidth: 0,
+  },
+  ageMetricRow: {
     alignItems: "center",
-    gap: 8,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingVertical: 12,
-    overflow: "hidden",
+    borderTopColor: colors.isDark ? "rgba(255,255,255,0.06)" : colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 4,
+    paddingTop: 12,
   },
-  ageWheelWindow: {
-    height: 58,
-    justifyContent: "center",
-    width: "100%",
-  },
-  ageWheelCenter: {
-    alignSelf: "center",
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accentBorderStrong,
-    borderRadius: 4,
-    borderWidth: 1,
-    height: 48,
-    position: "absolute",
-    width: AGE_ITEM_WIDTH,
-  },
-  ageRow: {
-    gap: AGE_ITEM_GAP,
-    alignItems: "center",
-  },
-  ageWheelItem: {
-    width: AGE_ITEM_WIDTH,
-    height: 46,
-    borderRadius: 4,
-    alignItems: "center",
-    justifyContent: "center",
-    opacity: 0.42,
-  },
-  ageWheelItemActive: {
-    opacity: 1,
-  },
-  ageWheelText: {
-    color: colors.textMuted,
-    fontFamily: F.black,
-    fontSize: 17,
-    lineHeight: 21,
-  },
-  ageWheelTextActive: {
+  ageMetricValue: {
     color: colors.accent,
-    fontSize: 24,
-    lineHeight: 28,
+    fontFamily: F.black,
+    fontSize: 28,
+    lineHeight: 32,
+  },
+  ageMetricHint: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 16,
   },
   mutedCaps: {
     color: colors.textMuted,
@@ -2714,6 +2686,7 @@ function createAuthStyles(colors: AuthColors) {
   statInputGroup: {
     flex: 1,
     gap: 8,
+    minWidth: 0,
   },
   usernameCard: {
     gap: 10,

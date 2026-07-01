@@ -90,6 +90,9 @@ def _patch(store):
     fake = _Supabase(store)
     stack = ExitStack()
     stack.enter_context(
+        patch("app.services.coaching_db.get_coaching_supabase", return_value=fake)
+    )
+    stack.enter_context(
         patch("app.services.coaching_auth.get_coaching_supabase", return_value=fake)
     )
     stack.enter_context(
@@ -97,6 +100,9 @@ def _patch(store):
     )
     stack.enter_context(
         patch("app.services.coaching_analytics.get_coaching_supabase", return_value=fake)
+    )
+    stack.enter_context(
+        patch("app.services.coaching_programs.get_coaching_supabase", return_value=fake)
     )
     return stack
 
@@ -106,6 +112,9 @@ class CoachingCohortTests(unittest.TestCase):
         self.client = TestClient(app)
         self._prev = os.environ.get("COACH_PASSCODE")
         os.environ["COACH_PASSCODE"] = "secret"
+        import app.services.coaching_cohort as cohort
+
+        cohort._jacob_nuno_coach_ids_cache = None
 
     def tearDown(self):
         if self._prev is None:
@@ -206,6 +215,51 @@ class CoachingCohortTests(unittest.TestCase):
         self.assertEqual(weekly[0]["weight_lbs"], 182.0)
         self.assertEqual(weekly[0]["notes"], "Kk")
         self.assertEqual(weekly[0]["week_start"], "2026-06-23")
+
+    def test_deep_dive_merges_sibling_client_checkins(self):
+        store = {
+            "coaching_coaches": [
+                COACH,
+                {"id": "coach-2", "handle": "nunoliftz", "name": "Nuno", "active": True},
+            ],
+            "coaching_clients": [
+                {
+                    "id": "c1",
+                    "coach_id": "coach-1",
+                    "name": "Rohan",
+                    "email": "rohan@example.com",
+                    "status": "active",
+                },
+                {
+                    "id": "c2",
+                    "coach_id": "coach-2",
+                    "name": "Rohan",
+                    "email": "rohan@example.com",
+                    "status": "active",
+                },
+            ],
+            "coaching_checkins": [
+                {
+                    "id": "chk-1",
+                    "client_id": "c2",
+                    "coach_id": "coach-2",
+                    "weight": 182,
+                    "notes": "Week 1",
+                    "photo_urls": [],
+                    "week_start_date": "2026-06-23",
+                    "submitted_at": "2026-06-28T22:57:00+00:00",
+                }
+            ],
+        }
+        with _patch(store):
+            resp = self.client.get(
+                "/coaching/me-cohort?client_id=c1",
+                headers={"X-Coach-Passcode": "secret"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        weekly = resp.json()["weekly_check_ins"]
+        self.assertEqual(len(weekly), 1)
+        self.assertEqual(weekly[0]["weight_lbs"], 182.0)
 
     def test_deep_dive_includes_account_and_coaching_onboarding(self):
         store = {

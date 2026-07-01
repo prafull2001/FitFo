@@ -235,5 +235,80 @@ class TwoOnOnePresaleCapacityTests(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "card_required")
 
 
+class StorefrontRoutePersonalizationTests(unittest.TestCase):
+    def test_reorder_duo_puts_url_coach_first(self):
+        from app.services.coaching_public import _reorder_duo_for_coach
+
+        duo = {
+            "layout": "equal",
+            "coaches": [
+                {"coachId": "nuno-id", "name": "Nuno"},
+                {"coachId": "jacob-id", "name": "Jacob"},
+            ],
+        }
+        reordered = _reorder_duo_for_coach(duo, "jacob-id")
+        self.assertEqual(reordered["coaches"][0]["name"], "Jacob")
+        self.assertEqual(reordered["coaches"][1]["name"], "Nuno")
+
+    def test_merge_route_profile_overlays_visiting_fields(self):
+        from app.services.coaching_public import _merge_route_profile
+
+        base = {
+            "display_name": "Nuno & Jacob",
+            "one_line_promise": "Let's get jacked",
+            "social_links": {"instagram_url": "https://instagram.com/nunoliftz"},
+        }
+        visiting = {
+            "display_name": "Jacob",
+            "one_line_promise": "Train with Jacob",
+            "profile_photo_url": "https://cdn.example/jacob.jpg",
+            "social_links": {"instagram_url": "https://instagram.com/jacob"},
+        }
+        merged = _merge_route_profile(base, visiting)
+        self.assertEqual(merged["display_name"], "Jacob")
+        self.assertEqual(merged["one_line_promise"], "Train with Jacob")
+        self.assertEqual(merged["profile_photo_url"], "https://cdn.example/jacob.jpg")
+        self.assertEqual(
+            merged["social_links"]["instagram_url"],
+            "https://instagram.com/jacob",
+        )
+
+    def test_finalize_storefront_for_route(self):
+        from app.services.coaching_public import _finalize_storefront_for_route
+
+        payload = {
+            "coach_id": "nuno-id",
+            "handle": "nunoliftz",
+            "coaching_duo": {
+                "layout": "equal",
+                "coaches": [
+                    {"coachId": "nuno-id", "name": "Nuno"},
+                    {"coachId": "jacob-id", "name": "Jacob"},
+                ],
+            },
+            "public_profile": {
+                "display_name": "Nuno",
+                "one_line_promise": "Nuno promise",
+            },
+            "share_photo_url": "https://cdn.example/nuno.jpg",
+        }
+        visiting = {
+            "display_name": "Jacob",
+            "one_line_promise": "Jacob promise",
+            "profile_photo_url": "https://cdn.example/jacob.jpg",
+        }
+        out = _finalize_storefront_for_route(
+            payload,
+            coach_id="jacob-id",
+            handle="jacoboestreichercoaching",
+            route_profile=visiting,
+        )
+        self.assertEqual(out["coach_id"], "jacob-id")
+        self.assertEqual(out["handle"], "jacoboestreichercoaching")
+        self.assertEqual(out["coaching_duo"]["coaches"][0]["name"], "Jacob")
+        self.assertEqual(out["public_profile"]["one_line_promise"], "Jacob promise")
+        self.assertEqual(out["share_photo_url"], "https://cdn.example/jacob.jpg")
+
+
 if __name__ == "__main__":
     unittest.main()

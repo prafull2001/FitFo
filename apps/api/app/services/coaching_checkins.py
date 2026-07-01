@@ -261,6 +261,42 @@ def submit(
         raise RuntimeError("Failed to save check-in")
     saved = rows[0]
     try:
+        from app.services import coaching_notifications
+        from app.services.coaching_cohort import (
+            _jacob_nuno_coach_ids,
+            _preferred_client_id_for_coach,
+        )
+
+        client_rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("name, preferred_name, coach_id")
+            .eq("id", client_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        client_row = client_rows[0] if client_rows else {}
+        cname = (
+            (client_row.get("preferred_name") or client_row.get("name") or "").strip()
+            or "A client"
+        )
+        coach_ids = {coach_id}
+        jn_ids = _jacob_nuno_coach_ids()
+        if jn_ids and str(client_row.get("coach_id") or "") in jn_ids:
+            coach_ids.update(jn_ids)
+        for notify_coach_id in coach_ids:
+            roster_client_id = _preferred_client_id_for_coach(notify_coach_id, client_id)
+            coaching_notifications.notify_coach_weekly_checkin(
+                coach_id=notify_coach_id,
+                client_id=roster_client_id,
+                client_name=cname,
+                weight=weight,
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from app.services.coaching_week_generator import maybe_generate_after_checkin
 
         maybe_generate_after_checkin(

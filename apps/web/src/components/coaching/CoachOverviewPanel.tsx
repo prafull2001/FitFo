@@ -838,7 +838,8 @@ function LaunchClientBillingCell({ client }: { client: CohortClient }) {
     </div>
   );
 }
- lead }: { lead: CohortLead }) {
+
+function LaunchLeadRow({ lead }: { lead: CohortLead }) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;

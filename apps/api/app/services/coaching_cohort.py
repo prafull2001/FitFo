@@ -54,12 +54,17 @@ def _normalize_hub_checkin(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _weekly_check_ins_for_client(
-    supa: Any, client_id: str, *, limit: int = 12
+    supa: Any,
+    client_id: str,
+    *,
+    limit: int = 12,
+    related_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
+    ids = list({*(related_ids or []), client_id})
     hub_rows = _safe_rows(
         lambda: supa.table("coaching_checkins")
         .select(_HUB_CHECKIN_COLS)
-        .eq("client_id", client_id)
+        .in_("client_id", ids)
         .order("week_start_date", desc=True)
         .limit(limit)
         .execute()
@@ -67,7 +72,7 @@ def _weekly_check_ins_for_client(
     legacy_rows = _safe_rows(
         lambda: supa.table("coaching_weekly_check_ins")
         .select(_LEGACY_WEEKLY_COLS)
-        .eq("client_id", client_id)
+        .in_("client_id", ids)
         .order("week_start", desc=True)
         .limit(limit)
         .execute()
@@ -117,21 +122,27 @@ def _progress_photos_for_client(supa: Any, client_id: str, *, limit: int = 24) -
 
 
 def _weekly_check_ins_by_client(
-    supa: Any, client_ids: List[str], *, limit_per_client: int = 12
+    supa: Any,
+    client_ids: List[str],
+    *,
+    limit_per_client: int = 12,
+    canonical_by_alias: Optional[Dict[str, str]] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     if not client_ids:
         return {}
+    canonical_by_alias = canonical_by_alias or {}
+    query_ids = list({*client_ids, *canonical_by_alias.keys()})
     hub_rows = _safe_rows(
         lambda: supa.table("coaching_checkins")
         .select(_HUB_CHECKIN_COLS)
-        .in_("client_id", client_ids)
+        .in_("client_id", query_ids)
         .order("week_start_date", desc=True)
         .execute()
     )
     legacy_rows = _safe_rows(
         lambda: supa.table("coaching_weekly_check_ins")
         .select(_LEGACY_WEEKLY_COLS)
-        .in_("client_id", client_ids)
+        .in_("client_id", query_ids)
         .order("week_start", desc=True)
         .execute()
     )
@@ -140,7 +151,8 @@ def _weekly_check_ins_by_client(
     hub_weeks_by_client: Dict[str, set[str]] = {cid: set() for cid in client_ids}
 
     for row in hub_rows:
-        cid = str(row.get("client_id") or "")
+        raw_cid = str(row.get("client_id") or "")
+        cid = canonical_by_alias.get(raw_cid, raw_cid)
         if cid not in by_client:
             continue
         week = str(row.get("week_start_date") or "")
@@ -148,7 +160,8 @@ def _weekly_check_ins_by_client(
         by_client[cid].append(_normalize_hub_checkin(row))
 
     for row in legacy_rows:
-        cid = str(row.get("client_id") or "")
+        raw_cid = str(row.get("client_id") or "")
+        cid = canonical_by_alias.get(raw_cid, raw_cid)
         if cid not in by_client:
             continue
         week = str(row.get("week_start") or "")
@@ -354,17 +367,103 @@ def _dedupe_jacob_nuno_clients(
     clients: List[Dict[str, Any]], *, prefer_coach_id: str
 ) -> List[Dict[str, Any]]:
     """One roster row per app user when they are linked to both launch coaches."""
-    by_profile: Dict[str, Dict[str, Any]] = {}
-    no_profile: List[Dict[str, Any]] = []
+    by_key: Dict[str, Dict[str, Any]] = {}
     for row in clients:
-        pid = str(row.get("profile_id") or "").strip()
-        if not pid:
-            no_profile.append(row)
+        key = _client_roster_dedupe_key(row)
+        prev = by_key.get(key)
+        if not prev:
+            by_key[key] = row
             continue
-        prev = by_profile.get(pid)
-        if not prev or str(row.get("coach_id") or "") == prefer_coach_id:
-            by_profile[pid] = row
-    return list(by_profile.values()) + no_profile
+        pick = prev
+        if row.get("coach_welcome_sent_at") and not prev.get("coach_welcome_sent_at"):
+            pick = row
+        elif str(row.get("coach_id") or "") == prefer_coach_id:
+            pick = row
+        merged = dict(pick)
+        welcomed = prev.get("coach_welcome_sent_at") or row.get("coach_welcome_sent_at")
+        if welcomed:
+            merged["coach_welcome_sent_at"] = welcomed
+        by_key[key] = merged
+    return list(by_key.values())
+
+
+def _client_roster_dedupe_key(row: Dict[str, Any]) -> str:
+    profile_id = str(row.get("profile_id") or "").strip()
+    if profile_id:
+        return f"profile:{profile_id}"
+    email = str(row.get("email") or "").strip().lower()
+    if email:
+        return f"email:{email}"
+    phone = str(row.get("phone") or "").strip()
+    if phone:
+        return f"phone:{phone}"
+    name = str(row.get("preferred_name") or row.get("name") or "").strip().lower()
+    if name:
+        return f"name:{name}"
+    return f"id:{row.get('id')}"
+
+
+def _related_client_ids(
+    supa: Any,
+    client: Dict[str, Any],
+    coach: Dict[str, Any],
+) -> List[str]:
+    """All coaching_clients rows for the same person visible to this coach."""
+    primary = str(client.get("id") or "").strip()
+    ids: set[str] = {primary} if primary else set()
+    if not _is_jacob_nuno_coach(coach):
+        return list(ids)
+
+    jn_ids = list(_jacob_nuno_coach_ids())
+    if not jn_ids:
+        return list(ids)
+
+    dedupe_key = _client_roster_dedupe_key(client)
+    if dedupe_key.startswith("id:"):
+        return list(ids)
+
+    for row in _safe_rows(
+        lambda: supa.table("coaching_clients")
+        .select("id, profile_id, email, phone, name, preferred_name")
+        .in_("coach_id", jn_ids)
+        .limit(200)
+        .execute()
+    ):
+        if _client_roster_dedupe_key(row) != dedupe_key:
+            continue
+        rid = str(row.get("id") or "").strip()
+        if rid:
+            ids.add(rid)
+    return list(ids)
+
+
+def _preferred_client_id_for_coach(coach_id: str, client_id: str) -> str:
+    """The roster row id a specific coach should deep-link to."""
+    supa = get_coaching_supabase()
+    rows = _safe_rows(
+        lambda: supa.table("coaching_clients")
+        .select("id, coach_id, profile_id, email, phone, name, preferred_name")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+    )
+    if not rows:
+        return client_id
+    client = rows[0]
+    jn_ids = _jacob_nuno_coach_ids()
+    if jn_ids and str(client.get("coach_id") or "") in jn_ids:
+        related = _related_client_ids(supa, client, {"id": coach_id})
+        for rid in related:
+            sibling = _safe_rows(
+                lambda rid=rid: supa.table("coaching_clients")
+                .select("id, coach_id")
+                .eq("id", rid)
+                .limit(1)
+                .execute()
+            )
+            if sibling and str(sibling[0].get("coach_id") or "") == coach_id:
+                return str(sibling[0]["id"])
+    return client_id
 
 
 def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
@@ -423,6 +522,13 @@ def get_cohort_overview(
     if jn_coach:
         clients = _dedupe_jacob_nuno_clients(clients, prefer_coach_id=str(coach["id"]))
     ids = [c["id"] for c in clients]
+
+    canonical_by_alias: Dict[str, str] = {}
+    if jn_coach:
+        for c in clients:
+            canonical = str(c["id"])
+            for rid in _related_client_ids(supa, c, coach_full):
+                canonical_by_alias[rid] = canonical
 
     # ── Per-client rollups (skip when roster empty) ───────────────────────
     adherence_by: Dict[str, Any] = {}
@@ -487,7 +593,9 @@ def get_cohort_overview(
             if c.get("date") == today:
                 checked_in_today_by[cid] = True
 
-        for cid, rows in _weekly_check_ins_by_client(supa, ids).items():
+        for cid, rows in _weekly_check_ins_by_client(
+            supa, ids, canonical_by_alias=canonical_by_alias or None
+        ).items():
             weekly_by[cid] = rows
 
         for cid, checkins in weekly_by.items():
@@ -751,18 +859,20 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     if not rows:
         return None
     client = rows[0]
+    related_ids = _related_client_ids(supa, client, coach)
 
-    by_client = lambda table, cols, order, n: _safe_rows(  # noqa: E731
-        lambda: supa.table(table)
-        .select(cols)
-        .eq("client_id", client_id)
-        .order(order, desc=True)
-        .limit(n)
-        .execute()
-    )
+    def by_related(table: str, cols: str, order: str, n: int) -> List[Dict[str, Any]]:
+        return _safe_rows(
+            lambda: supa.table(table)
+            .select(cols)
+            .in_("client_id", related_ids)
+            .order(order, desc=True)
+            .limit(n)
+            .execute()
+        )
 
-    cycles = by_client("coaching_client_cycles", "*", "cycle_number", 30)
-    workouts = by_client("coaching_workout_sessions", "*", "day", 90)
+    cycles = by_related("coaching_client_cycles", "*", "cycle_number", 30)
+    workouts = by_related("coaching_workout_sessions", "*", "day", 90)
     # The mobile coaching brief contains the client's stated goal, training
     # availability, nutrition preferences, limitations, and free-form notes.
     # It is deliberately loaded separately from the roster snapshot so the
@@ -775,43 +885,50 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
             "sessions_per_week, experience_level, injuries, food_restrictions, "
             "motivation, extra, completed_at"
         )
-        .eq("client_id", client_id)
+        .in_("client_id", related_ids)
         .order("completed_at", desc=True)
         .limit(1)
         .execute()
     )
 
+    progress_photos: List[Dict[str, Any]] = []
+    for rid in related_ids:
+        progress_photos.extend(_progress_photos_for_client(supa, rid))
+    progress_photos.sort(key=lambda row: str(row.get("taken_at") or ""), reverse=True)
+
     return {
         "client": client,
         "cycles": cycles,
-        "adherence": by_client("coaching_client_adherence", "*", "start_date", 30),
-        "checkins": by_client("coaching_daily_checkins", "*", "date", 60),
+        "adherence": by_related("coaching_client_adherence", "*", "start_date", 30),
+        "checkins": by_related("coaching_daily_checkins", "*", "date", 60),
         "workouts": workouts,
         # Set-by-set logs across recent sessions so the coach can drill into the
         # full training history (grouped by session_id on the client).
-        "workout_logs": by_client("coaching_workout_logs", "*", "created_at", 600),
-        "nutrition": by_client("coaching_nutrition_daily", "*", "date", 60),
-        "weight": by_client("coaching_weight_trend", "*", "date", 180),
-        "measurements": by_client("coaching_body_measurements", "*", "date", 20),
-        "prs": by_client("coaching_client_prs", "*", "created_at", 100),
-        "weekly_check_ins": _weekly_check_ins_for_client(supa, client_id, limit=12),
-        "consents": by_client("coaching_client_consents", "*", "consented_at", 50),
+        "workout_logs": by_related("coaching_workout_logs", "*", "created_at", 600),
+        "nutrition": by_related("coaching_nutrition_daily", "*", "date", 60),
+        "weight": by_related("coaching_weight_trend", "*", "date", 180),
+        "measurements": by_related("coaching_body_measurements", "*", "date", 20),
+        "prs": by_related("coaching_client_prs", "*", "created_at", 100),
+        "weekly_check_ins": _weekly_check_ins_for_client(
+            supa, client_id, limit=12, related_ids=related_ids
+        ),
+        "consents": by_related("coaching_client_consents", "*", "consented_at", 50),
         # Habit + adherence tracking: definitions, recent completions, streaks.
         "habits": _safe_rows(
             lambda: supa.table("coaching_habits")
             .select("*")
-            .eq("client_id", client_id)
+            .in_("client_id", related_ids)
             .order("is_active", desc=True)
             .order("created_at", desc=True)
             .limit(50)
             .execute()
         ),
-        "habit_logs": by_client("coaching_habit_logs", "*", "date", 400),
-        "habit_streaks": by_client("coaching_habit_streaks", "*", "habit_id", 50),
+        "habit_logs": by_related("coaching_habit_logs", "*", "date", 400),
+        "habit_streaks": by_related("coaching_habit_streaks", "*", "habit_id", 50),
         # Latest submitted coaching brief. `extra` holds the form's goal
         # timeframe, training days, nutrition preference, and additional note.
         "intake": intake_rows[0] if intake_rows else None,
-        "progress_photos": _progress_photos_for_client(supa, client_id),
+        "progress_photos": progress_photos[:24],
         # The current program (from the latest cycle's program_id), including its
         # full week-by-week structure so the coach sees what the client is running.
         "program": _current_program(supa, cycles, client_id),
@@ -829,14 +946,21 @@ def update_client_settings(
 ) -> Dict[str, Any]:
     """Coach-scoped client settings patch. Returns the updated client row."""
     supa = get_coaching_supabase()
-    rows = _safe_rows(
-        lambda: supa.table("coaching_clients")
-        .select("id, coach_id, check_in_interval_days")
-        .eq("id", client_id)
-        .eq("coach_id", coach["id"])
-        .limit(1)
-        .execute()
-    )
+    jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
+
+    def scoped_query():
+        query = (
+            supa.table("coaching_clients")
+            .select("id, coach_id, check_in_interval_days, profile_id, email, phone")
+            .eq("id", client_id)
+        )
+        if jn_ids:
+            query = query.in_("coach_id", list(jn_ids))
+        else:
+            query = query.eq("coach_id", coach["id"])
+        return query.limit(1).execute()
+
+    rows = _safe_rows(scoped_query)
     if not rows:
         raise LookupError("client_not_found")
 
@@ -847,17 +971,18 @@ def update_client_settings(
     if not patch:
         return rows[0]
 
+    target_ids = _related_client_ids(supa, rows[0], coach) if jn_ids else [client_id]
     updated = (
         supa.table("coaching_clients")
         .update(patch)
-        .eq("id", client_id)
-        .eq("coach_id", coach["id"])
+        .in_("id", target_ids)
         .execute()
     )
-    out = (updated.data or [None])[0]
-    if not out:
-        raise RuntimeError("Failed to update client settings")
-    return out
+    out_rows = updated.data or []
+    for row in out_rows:
+        if str(row.get("id")) == client_id:
+            return row
+    return out_rows[0] if out_rows else rows[0]
 
 
 def _current_program(

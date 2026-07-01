@@ -116,19 +116,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "600",
     },
     validHeader: {
-      flexDirection: "row",
       alignItems: "center",
+      flexDirection: "row",
       gap: 8,
     },
     validTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 14,
+      flex: 1,
       fontFamily: "Satoshi-Bold",
+      fontSize: 14,
       fontWeight: "800",
+      minWidth: 0,
     },
     validBody: {
+      alignItems: "flex-start",
       flexDirection: "row",
-      alignItems: "center",
       gap: 12,
     },
     avatar: {

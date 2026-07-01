@@ -151,6 +151,40 @@ def notify_coach_workout_completed(
         )
 
 
+def notify_coach_weekly_checkin(
+    *,
+    coach_id: str,
+    client_id: str,
+    client_name: str,
+    weight: Optional[float] = None,
+) -> None:
+    """Client submitted a weekly check-in — alert the coach."""
+    if not coach_id:
+        return
+    name = (client_name or "").strip() or "A client"
+    title = f"{name} checked in"
+    parts: List[str] = []
+    if weight is not None:
+        parts.append(f"{weight:g} lb")
+    body = " · ".join(parts) if parts else "New check-in ready to review."
+    create_notification(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="weekly_checkin",
+        title=title,
+        body=body,
+        link_path=f"/coaching/dashboard?client_id={client_id}&tab=checkins",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={"type": "coaching_weekly_checkin", "client_id": client_id},
+        )
+
+
 def notify_coach_plan_needs_review(
     *,
     coach_id: str,

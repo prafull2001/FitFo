@@ -14,6 +14,7 @@ import {
 import type { CoachingPlanDelivery, CoachingProgram, CoachingProgramWorkout } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
+import { PlanExerciseNotes } from "./PlanExerciseNotes";
 
 interface HubPlanScreenProps {
   themeMode: ThemeMode;
@@ -274,13 +275,16 @@ export function HubPlanScreen({
                           <View key={ei} style={s.exRow}>
                             <Text style={s.exName}>{ex.name}</Text>
                             {ex.sets || ex.reps ? (
-                              <Text style={s.exMeta}>
+                              <Text style={s.exPrescription}>
                                 {ex.sets || "?"} × {ex.reps || "?"}
-                                {ex.notes ? `  ·  ${ex.notes}` : ""}
                               </Text>
-                            ) : ex.notes ? (
-                              <Text style={s.exMeta}>{ex.notes}</Text>
                             ) : null}
+                            <PlanExerciseNotes
+                              notes={ex.notes}
+                              sets={ex.sets}
+                              reps={ex.reps}
+                              themeMode={themeMode}
+                            />
                           </View>
                         ))}
                       </View>
@@ -429,9 +433,10 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
     },
     startBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
-    exList: { gap: 6 },
-    exRow: { gap: 1 },
+    exList: { gap: 10 },
+    exRow: { gap: 2 },
     exName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
+    exPrescription: { fontFamily: F.bold, fontSize: 13, color: c.textMuted },
     exMeta: { fontFamily: F.regular, fontSize: 13, color: c.textMuted },
     pendingNote: {
       flexDirection: "row",

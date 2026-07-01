@@ -90,10 +90,25 @@ function normalizeExerciseName(name: string): string {
 }
 
 function splitNoteSegments(notes: string): string[] {
-  return notes
+  const initial = notes
     .split(/[\n.;]+/)
     .map((segment) => segment.trim())
     .filter(Boolean);
+
+  const expanded: string[] = [];
+  for (const segment of initial) {
+    if (segment.length > 96 && segment.includes(" — ")) {
+      expanded.push(
+        ...segment
+          .split(/\s+—\s+/)
+          .map((part) => part.trim())
+          .filter(Boolean),
+      );
+      continue;
+    }
+    expanded.push(segment);
+  }
+  return expanded;
 }
 
 function isGenericProgrammingSegment(segment: string): boolean {
@@ -114,6 +129,34 @@ export function extractCoachingSegments(
   return splitNoteSegments(exerciseNotes).filter(
     (segment) => !isGenericProgrammingSegment(segment),
   );
+}
+
+/** Coaching note lines for plan previews — hides prescription duplicated by sets × reps. */
+export function extractPlanCoachNotes(
+  exerciseNotes?: string | null,
+  options?: { sets?: string | number | null; reps?: string | null },
+): string[] {
+  const sets = options?.sets;
+  const reps = options?.reps;
+  return extractCoachingSegments(exerciseNotes).filter((segment) => {
+    const trimmed = segment.trim();
+    if (!trimmed) {
+      return false;
+    }
+    if (sets != null && reps != null && /^target\s/i.test(trimmed)) {
+      const compact = trimmed.replace(/\s+/g, "").toLowerCase();
+      const setsToken = String(sets).trim();
+      const repsToken = String(reps).trim().split("-")[0] ?? "";
+      if (
+        compact.includes(`${setsToken}×`) ||
+        compact.includes(`${setsToken}x`) ||
+        (repsToken && compact.includes(`×${repsToken}`))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 function stripGenericProgrammingFragments(text: string): string {
@@ -333,4 +376,123 @@ export function resolveCoachCueLines({
   }
 
   return formatCoachCueLines(cue, primaryTarget);
+}
+
+const ACTIVE_SET_SKIP_PATTERNS = [
+  /goal-anchor/i,
+  /keep this pattern every week/i,
+  /when you earn it/i,
+  /baseline week/i,
+  /based on your check-in/i,
+  /add load or reps next week/i,
+  /next week only/i,
+  /^advanced:/i,
+  /otherwise repeat/i,
+  /^beginner focus:/i,
+  /^target\s+\d/i,
+  /hit the top of the rep range/i,
+  /every set was pain-free/i,
+];
+
+const ACTIVE_SET_PRIORITY_PATTERNS = [
+  /\bRPE\b/i,
+  /rep(s)? in reserve/i,
+  /\bRIR\b/i,
+  /last set/i,
+  /rep shy/i,
+  /symptoms flare/i,
+  /reduce load/i,
+  /tempo/i,
+  /brace/i,
+  /pain-free/i,
+];
+
+function isActiveSetSkip(segment: string): boolean {
+  return ACTIVE_SET_SKIP_PATTERNS.some((pattern) => pattern.test(segment.trim()));
+}
+
+function activeSetPriority(segment: string): number {
+  if (ACTIVE_SET_PRIORITY_PATTERNS.some((pattern) => pattern.test(segment))) {
+    return 0;
+  }
+  if (segment.length <= 48) {
+    return 1;
+  }
+  if (segment.length <= 72) {
+    return 2;
+  }
+  return 3;
+}
+
+function expandInlineCueSegments(segments: string[]): string[] {
+  return segments.flatMap((segment) =>
+    segment
+      .split(/\s·\s/)
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
+}
+
+/** Short, in-set cues only — plan-level coaching notes stay on the plan screen. */
+export function resolveActiveSetCueLines({
+  exerciseName,
+  exerciseNotes,
+  targetReps = null,
+  targetDurationSec = null,
+}: {
+  exerciseName: string;
+  exerciseNotes?: string | null;
+  targetReps?: number | null;
+  targetDurationSec?: number | null;
+}): string[] {
+  const mechanical = getExerciseFormCue(exerciseName);
+  const segments = expandInlineCueSegments(
+    extractCoachingSegments(exerciseNotes)
+      .map((segment) => alignRepMentionsWithTarget(segment, targetReps))
+      .map((segment) => stripGenericProgrammingFragments(segment))
+      .filter(Boolean)
+      .filter((segment) => !isActiveSetSkip(segment)),
+  ).sort((a, b) => activeSetPriority(a) - activeSetPriority(b));
+
+  const lines: string[] = [];
+  const seen = new Set<string>();
+
+  const add = (line: string) => {
+    const trimmed = line.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    lines.push(trimmed);
+  };
+
+  if (mechanical) {
+    add(mechanical);
+  }
+
+  for (const segment of segments) {
+    if (lines.length >= 3) {
+      break;
+    }
+    if (
+      mechanical &&
+      segment.toLowerCase().includes(mechanical.toLowerCase().slice(0, 12))
+    ) {
+      continue;
+    }
+    add(segment);
+  }
+
+  if (targetDurationSec != null) {
+    const durationLine = `Hold steady for ${targetDurationSec}s`;
+    if (!lines.some((line) => line.includes(`${targetDurationSec}s`))) {
+      if (lines.length >= 3) {
+        lines.pop();
+      }
+      add(durationLine);
+    }
+  }
+
+  return lines.slice(0, 3);
 }

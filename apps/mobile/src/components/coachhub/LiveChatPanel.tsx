@@ -16,7 +16,7 @@ import {
   sendLiveChatMessage,
   type CoachingLiveChatMessage,
 } from "../../lib/api";
-import { getTheme, type ThemeMode } from "../../theme";
+import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
 
 interface LiveChatPanelProps {
   accessToken: string;
@@ -98,7 +98,7 @@ export function LiveChatPanel({
     return (
       <View style={[s.messageRow, isCoach ? s.messageRowCoach : null]}>
         <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
-          {item.display_name || (isCoach ? "Coach" : "Member")}
+          {liveChatAuthorLabel(item)}
         </Text>
         <Text style={s.message}>{item.message}</Text>
       </View>

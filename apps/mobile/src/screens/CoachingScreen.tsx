@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
+import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
 import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
@@ -460,13 +461,16 @@ export function CoachingScreen({
                             <View key={ei} style={styles.exerciseRow}>
                               <Text style={styles.exerciseName}>{ex.name}</Text>
                               {ex.sets || ex.reps ? (
-                                <Text style={styles.exerciseMeta}>
+                                <Text style={styles.exercisePrescription}>
                                   {ex.sets || "?"} × {ex.reps || "?"}
-                                  {ex.notes ? `  ·  ${ex.notes}` : ""}
                                 </Text>
-                              ) : ex.notes ? (
-                                <Text style={styles.exerciseMeta}>{ex.notes}</Text>
                               ) : null}
+                              <PlanExerciseNotes
+                                notes={ex.notes}
+                                sets={ex.sets}
+                                reps={ex.reps}
+                                themeMode={themeMode}
+                              />
                             </View>
                           ))}
                         </View>
@@ -962,11 +966,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     doneBtnTextDone: { color: theme.colors.success },
-    exerciseList: { gap: 6 },
-    exerciseRow: { gap: 1 },
+    exerciseList: { gap: 8 },
+    exerciseRow: { gap: 2 },
     exerciseName: {
       color: theme.colors.textPrimary,
       fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    exercisePrescription: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
     },

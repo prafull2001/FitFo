@@ -187,6 +187,56 @@ class LiveServiceTests(unittest.TestCase):
         out = _run(db, lambda: svc.list_chat_messages("prof-1", "s1"))
         self.assertEqual([m["message"] for m in out], ["Great cue"])
 
+    def test_member_display_name_skips_profile_id_placeholder_email(self):
+        from app.services import coaching_live as svc
+
+        ent = {
+            "profile_id": "35094212-9b02-49ff-a572-f7d48fd335c5",
+            "client_id": "client-1",
+            "email": "35094212-9b02-49ff-a572-f7d48fd335c5@app.fitfo",
+        }
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "profile_id": "35094212-9b02-49ff-a572-f7d48fd335c5",
+                        "preferred_name": "Rohan",
+                    }
+                ]
+            }
+        )
+        with patch("app.services.coaching_live.get_coaching_supabase", return_value=db):
+            name = svc._member_display_name(ent)
+        self.assertEqual(name, "Rohan")
+
+    def test_enrich_chat_messages_replaces_uuid_display_name(self):
+        from app.services import coaching_live as svc
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "profile_id": "35094212-9b02-49ff-a572-f7d48fd335c5",
+                        "name": "Rohan",
+                    }
+                ]
+            }
+        )
+        rows = [
+            {
+                "id": "m1",
+                "sender_role": "audience",
+                "user_id": "35094212-9b02-49ff-a572-f7d48fd335c5",
+                "display_name": "35094212-9b02-49ff-a572-f7d48fd335c5",
+                "message": "Lets go",
+            }
+        ]
+        with patch("app.services.coaching_live.get_coaching_supabase", return_value=db):
+            out = svc._enrich_chat_messages(rows)
+        self.assertEqual(out[0]["display_name"], "Rohan")
+
 
 class LiveClientRouterTests(unittest.TestCase):
     def setUp(self):

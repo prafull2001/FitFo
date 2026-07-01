@@ -17,10 +17,9 @@ import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
-  buildPersonalWelcomeMessage,
+  dedupeWelcomeClients,
+  formatWelcomePendingLabel,
   isClientNeedingWelcome,
-  PERSONAL_WELCOME_HEADLINE,
-  PERSONAL_WELCOME_NOTE,
 } from "../lib/coachWelcome";
 import {
   buildReengagementMessage,
@@ -34,7 +33,9 @@ import { getTheme, type ThemeMode } from "../theme";
 import {
   CoachApiError,
   getCohort,
+  markCoachNotificationsRead,
   sendAutoWelcome,
+  type CoachNotification,
   type CohortClient,
   type CohortLead,
   type CohortOverview,
@@ -46,6 +47,7 @@ interface CoachDashboardScreenProps {
   session: CoachSession;
   onSignOut: () => void;
   onOpenClient?: (client: CohortClient) => void;
+  onOpenClientById?: (clientId: string, tab?: "intake" | "checkins") => void;
   onReengageClient?: (client: CohortClient, message: string) => void;
   themeMode?: ThemeMode;
 }
@@ -74,6 +76,7 @@ export function CoachDashboardScreen({
   session,
   onSignOut,
   onOpenClient,
+  onOpenClientById,
   onReengageClient,
   themeMode = "dark",
 }: CoachDashboardScreenProps) {
@@ -87,6 +90,7 @@ export function CoachDashboardScreen({
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [visibleLeadCount, setVisibleLeadCount] = useState(LEADS_PAGE_SIZE);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
@@ -114,6 +118,7 @@ export function CoachDashboardScreen({
   }, [load]);
 
   const clients = overview?.clients ?? [];
+  const welcomeClients = useMemo(() => dedupeWelcomeClients(clients), [clients]);
   const leads = overview?.leads ?? [];
   const launch = overview?.stats?.launch;
   const channels = overview?.community_channels ?? [];
@@ -151,18 +156,8 @@ export function CoachDashboardScreen({
   );
 
   const needingWelcome = useMemo(
-    () => clients.filter(isClientNeedingWelcome),
-    [clients],
-  );
-
-  const displayNewClients = useMemo(
-    () =>
-      clients.filter((c) => {
-        if (!c.created_at) return false;
-        const created = new Date(c.created_at).getTime();
-        return Number.isFinite(created) && Date.now() - created < 14 * 86400000;
-      }),
-    [clients],
+    () => welcomeClients.filter(isClientNeedingWelcome),
+    [welcomeClients],
   );
 
   const inactiveClients = useMemo(() => getInactiveClients(clients), [clients]);
@@ -173,8 +168,6 @@ export function CoachDashboardScreen({
     return map;
   }, [inactiveClients]);
 
-  const exampleWelcome = buildPersonalWelcomeMessage("bro");
-
   return (
     <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.header}>
@@ -182,6 +175,35 @@ export function CoachDashboardScreen({
           <Text style={styles.title}>Overview</Text>
         </View>
         <View style={styles.headerActions}>
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              setNotificationsOpen((open) => {
+                const next = !open;
+                if (next && (overview?.notifications_unread ?? 0) > 0) {
+                  void markCoachNotificationsRead(session.token).then(() => {
+                    setOverview((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications_unread: 0,
+                            notifications: prev.notifications?.map((n) => ({
+                              ...n,
+                              read_at: n.read_at ?? new Date().toISOString(),
+                            })),
+                          }
+                        : prev,
+                    );
+                  });
+                }
+                return next;
+              });
+            }}
+            style={styles.signOut}
+          >
+            <Ionicons color={theme.colors.textMuted} name="notifications-outline" size={20} />
+            {(overview?.notifications_unread ?? 0) > 0 ? <View style={styles.notifDot} /> : null}
+          </Pressable>
           <Pressable onPress={() => setShowAdd(true)} hitSlop={8} style={styles.signOut}>
             <Ionicons color={theme.colors.primary} name="person-add-outline" size={20} />
           </Pressable>
@@ -190,6 +212,33 @@ export function CoachDashboardScreen({
           </Pressable>
         </View>
       </View>
+
+      {notificationsOpen ? (
+        <View style={styles.notifPanel}>
+          <Text style={styles.notifTitle}>Notifications</Text>
+          {(overview?.notifications?.length ?? 0) === 0 ? (
+            <Text style={styles.notifEmpty}>Nothing yet. Client check-ins show up here.</Text>
+          ) : (
+            overview?.notifications?.map((notification) => (
+              <CoachNotificationRow
+                key={notification.id}
+                notification={notification}
+                onPress={() => {
+                  setNotificationsOpen(false);
+                  if (
+                    notification.kind === "weekly_checkin" &&
+                    notification.client_id &&
+                    onOpenClientById
+                  ) {
+                    onOpenClientById(notification.client_id, "checkins");
+                  }
+                }}
+                theme={theme}
+              />
+            ))
+          )}
+        </View>
+      ) : null}
 
       <AddClientModal
         token={session.token}
@@ -243,39 +292,17 @@ export function CoachDashboardScreen({
           </View>
         ) : (
           <>
-            {displayNewClients.length > 0 ? (
-              <View style={styles.welcomeCard}>
-                <Text translate={false} style={styles.welcomeHeadline}>
-                  {PERSONAL_WELCOME_HEADLINE.toUpperCase()}
-                </Text>
-                <Text style={styles.welcomeNote}>{PERSONAL_WELCOME_NOTE}</Text>
-                <Text style={styles.welcomeExample}>&ldquo;{exampleWelcome}&rdquo;</Text>
-                <Text translate={false} style={styles.welcomeSub}>
-                  {needingWelcome.length > 0
-                    ? `Sending welcome to ${needingWelcome.length} new client${needingWelcome.length === 1 ? "" : "s"}…`
-                    : `${displayNewClients.length} recent client${displayNewClients.length === 1 ? "" : "s"} welcomed in chat`}
-                </Text>
-                {displayNewClients.slice(0, 5).map((client) => {
-                  const name = client.preferred_name || client.name || "Client";
-                  const welcomed = Boolean(client.coach_welcome_sent_at);
-                  return (
-                    <View key={client.id} style={styles.welcomeRow}>
-                      <Text numberOfLines={1} style={styles.welcomeName}>
-                        {name}
-                      </Text>
-                      <View style={styles.welcomeStatusPill}>
-                        <Ionicons
-                          color={welcomed ? theme.colors.primary : theme.colors.textMuted}
-                          name={welcomed ? "checkmark-circle" : "time-outline"}
-                          size={14}
-                        />
-                        <Text translate={false} style={styles.welcomeStatusText}>
-                          {welcomed ? "Welcomed" : "Queued"}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
+            {needingWelcome.length > 0 ? (
+              <View style={styles.welcomeBanner}>
+                <View style={styles.welcomeIcon}>
+                  <Ionicons color={theme.colors.primary} name="chatbubble-outline" size={18} />
+                </View>
+                <View style={styles.welcomeCopy}>
+                  <Text translate={false} style={styles.welcomeTitle}>
+                    {formatWelcomePendingLabel(needingWelcome)}
+                  </Text>
+                  <Text style={styles.welcomeSub}>Automatic — nothing for you to do</Text>
+                </View>
               </View>
             ) : null}
 
@@ -501,6 +528,31 @@ function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof g
   );
 }
 
+function CoachNotificationRow({
+  notification,
+  onPress,
+  theme,
+}: {
+  notification: CoachNotification;
+  onPress: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <Pressable onPress={onPress} style={styles.notifRow}>
+      <View style={[styles.notifUnread, notification.read_at ? styles.notifRead : null]} />
+      <View style={styles.notifBody}>
+        <Text style={styles.notifRowTitle}>{notification.title}</Text>
+        {notification.body ? (
+          <Text numberOfLines={2} style={styles.notifRowSub}>
+            {notification.body}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
 function ClientRow({
   client,
   onPress,
@@ -528,30 +580,36 @@ function ClientRow({
       : client.goal_statement || client.email || "No recent activity");
 
   return (
-    <Pressable
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-    >
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{initial}</Text>
-      </View>
-      <View style={styles.rowBody}>
-        <View style={styles.rowTop}>
-          <Text numberOfLines={1} style={styles.rowName}>
-            {name}
+    <View style={styles.row}>
+      <Pressable
+        disabled={!onPress}
+        onPress={onPress}
+        style={({ pressed }) => [styles.rowMain, pressed ? styles.rowPressed : null]}
+      >
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initial}</Text>
+        </View>
+        <View style={styles.rowBody}>
+          <View style={styles.rowTop}>
+            <Text numberOfLines={1} style={styles.rowName}>
+              {name}
+            </Text>
+            {client.hit_yesterday ? <View style={styles.dot} /> : null}
+          </View>
+          <Text numberOfLines={1} style={[styles.rowSub, inactive ? styles.rowSubWarn : null]}>
+            {subtitle}
           </Text>
-          {client.hit_yesterday ? <View style={styles.dot} /> : null}
         </View>
-        <Text numberOfLines={1} style={[styles.rowSub, inactive ? styles.rowSubWarn : null]}>
-          {subtitle}
-        </Text>
-      </View>
-      {client.unread_message_count > 0 ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{client.unread_message_count}</Text>
-        </View>
-      ) : onReengage ? (
+        {client.unread_message_count > 0 ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{client.unread_message_count}</Text>
+          </View>
+        ) : null}
+        {onPress ? (
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+        ) : null}
+      </Pressable>
+      {onReengage ? (
         <Pressable
           onPress={onReengage}
           style={({ pressed }) => [styles.inactivePill, pressed ? styles.welcomeBtnPressed : null]}
@@ -561,10 +619,7 @@ function ClientRow({
           </Text>
         </Pressable>
       ) : null}
-      {onPress ? (
-        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-      ) : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -600,6 +655,74 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       flexDirection: "row",
       gap: 8,
+    },
+    notifDot: {
+      backgroundColor: colors.primary,
+      borderRadius: 4,
+      height: 8,
+      position: "absolute",
+      right: 2,
+      top: 2,
+      width: 8,
+    },
+    notifPanel: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      marginHorizontal: 20,
+      marginTop: 10,
+      overflow: "hidden",
+    },
+    notifTitle: {
+      borderBottomColor: colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    notifEmpty: {
+      color: colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 13,
+      paddingHorizontal: 14,
+      paddingVertical: 20,
+      textAlign: "center",
+    },
+    notifRow: {
+      alignItems: "flex-start",
+      borderBottomColor: colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    notifUnread: {
+      backgroundColor: colors.primary,
+      borderRadius: 4,
+      height: 8,
+      marginTop: 6,
+      width: 8,
+    },
+    notifRead: {
+      backgroundColor: "transparent",
+    },
+    notifBody: {
+      flex: 1,
+      gap: 2,
+    },
+    notifRowTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 14,
+    },
+    notifRowSub: {
+      color: colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 13,
     },
     statsRow: {
       flexDirection: "row",
@@ -692,6 +815,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderColor: colors.borderSoft,
       borderRadius: 4,
       borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 8,
+      overflow: "hidden",
+    },
+    rowMain: {
+      alignItems: "center",
+      flex: 1,
       flexDirection: "row",
       gap: 10,
       paddingHorizontal: 12,
@@ -794,63 +925,42 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 13,
     },
-    welcomeCard: {
-      backgroundColor: `${colors.primary}12`,
-      borderColor: `${colors.primary}40`,
-      borderRadius: 8,
-      borderWidth: 1,
-      gap: 8,
-      marginBottom: 18,
-      marginHorizontal: 20,
-      padding: 16,
-    },
-    welcomeHeadline: {
-      color: colors.primary,
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.6,
-    },
-    welcomeNote: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 19,
-    },
-    welcomeExample: {
+    welcomeBanner: {
+      alignItems: "center",
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 6,
+      borderRadius: 12,
       borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      marginBottom: 18,
+      marginHorizontal: 20,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    welcomeIcon: {
+      alignItems: "center",
+      backgroundColor: `${colors.primary}18`,
+      borderRadius: 999,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    welcomeCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    welcomeTitle: {
       color: colors.textPrimary,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 19,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      fontFamily: F.bold,
+      fontSize: 14,
+      lineHeight: 20,
     },
     welcomeSub: {
       color: colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 11,
-      marginTop: 4,
-    },
-    welcomeRow: {
-      alignItems: "center",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 6,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "space-between",
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-    },
-    welcomeName: {
-      color: colors.textPrimary,
-      flex: 1,
-      fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 12,
+      lineHeight: 16,
     },
     welcomeBtn: {
       alignItems: "center",
@@ -869,21 +979,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 11,
     },
-    welcomeStatusPill: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 4,
-      paddingHorizontal: 4,
-    },
-    welcomeStatusText: {
-      color: colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
     inactivePill: {
       borderColor: `${colors.error}55`,
       borderRadius: 999,
       borderWidth: 1,
+      marginRight: 10,
       paddingHorizontal: 10,
       paddingVertical: 4,
     },

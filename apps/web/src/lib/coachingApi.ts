@@ -1260,6 +1260,7 @@ export interface CohortClient {
   name: string | null;
   preferred_name: string | null;
   email: string | null;
+  phone?: string | null;
   profile_id?: string | null;
   status: string | null;
   tier: string | null;

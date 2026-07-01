@@ -306,6 +306,89 @@ def _hydrate_duo_photos(supa, coaches: list) -> None:
             c["photoUrl"] = resolved
 
 
+def _load_coach_onboarding_row(supa, coach_id: str) -> Dict[str, Any]:
+    try:
+        ob = _first_row(
+            supa.table("coaching_coach_onboarding")
+            .select(
+                "coach_public_profile, offers, coach_offer, one_line_promise, "
+                "ideal_client, primary_result, training_specialties, best_for, "
+                "testimonials"
+            )
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        return ob if isinstance(ob, dict) else {}
+    except Exception:
+        return {}
+
+
+def _reorder_duo_for_coach(
+    duo: Optional[Dict[str, Any]], coach_id: str
+) -> Optional[Dict[str, Any]]:
+    """Put the URL coach first so hero names/photos read 'Them & Partner'."""
+    if not isinstance(duo, dict):
+        return duo
+    coaches = duo.get("coaches") or []
+    if not isinstance(coaches, list) or len(coaches) < 2:
+        return duo
+    lead_idx = None
+    for i, entry in enumerate(coaches):
+        if isinstance(entry, dict) and str(entry.get("coachId") or "") == str(coach_id):
+            lead_idx = i
+            break
+    if lead_idx is None or lead_idx == 0:
+        return duo
+    lead = coaches[lead_idx]
+    rest = [c for j, c in enumerate(coaches) if j != lead_idx]
+    return {**duo, "coaches": [lead, *rest]}
+
+
+def _merge_route_profile(
+    base: Optional[Mapping[str, Any]],
+    visiting: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Overlay the URL coach's personal hero fields onto a shared community page."""
+    merged = dict(base or {})
+    if not visiting:
+        return merged
+    for key in (
+        "display_name",
+        "bio",
+        "one_line_promise",
+        "profile_photo_url",
+        "proof_line",
+        "social_links",
+    ):
+        if visiting.get(key):
+            merged[key] = visiting[key]
+    return merged
+
+
+def _finalize_storefront_for_route(
+    payload: Dict[str, Any],
+    *,
+    coach_id: str,
+    handle: str,
+    route_profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    out = dict(payload)
+    out["coach_id"] = coach_id
+    out["handle"] = handle
+    duo = out.get("coaching_duo")
+    if isinstance(duo, dict):
+        out["coaching_duo"] = _reorder_duo_for_coach(duo, coach_id)
+    if route_profile is not None:
+        out["public_profile"] = _merge_route_profile(
+            out.get("public_profile"), route_profile
+        )
+        photo = route_profile.get("profile_photo_url")
+        if photo:
+            out["share_photo_url"] = photo
+    return out
+
+
 def _read_storefront_duo(supa, coach_id: str) -> Optional[Dict[str, Any]]:
     """The coach's own community/2-on-1 snapshot, or None. Isolated in its own
     try so a missing column / older DB never breaks the sales page."""
@@ -790,45 +873,25 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
 
     coach_id = coach["id"]
 
-    # Community mirroring: if this coach is *only* a partner in another coach's
-    # equal co-host community (i.e. they don't own a community of their own),
-    # their route should render the exact same page as the community owner —
-    # same name, photos, pricing, and presale/live state. Serve the owner's
-    # storefront so /partner and /owner are identical.
-    # Hide pending/declined invitees: the page only goes "community" once a
-    # partner accepts, otherwise it renders as the owner solo.
+    # Community mirroring: partners in an equal co-host community share pricing
+    # and checkout config with the owner, but the URL coach stays first in the
+    # hero (name order, photos, motto, socials, checkout attribution).
     own_duo = _visible_duo(_read_storefront_duo(supa, coach_id), coach_id)
     if not _is_enabled_duo(own_duo):
         owner_handle = _find_community_owner_handle(supa, coach_id, explicit)
         if owner_handle:
             mirrored = get_coach_storefront(owner_handle)
             if mirrored:
-                # Page content mirrors the owner, but the share image should stay
-                # *this* coach (the URL owner) — use their own photo when they have
-                # one, otherwise fall back to the owner's photo already on the
-                # mirrored payload (so the preview is never empty).
-                own_photo = _coach_share_photo(supa, coach_id, coach.get("photo_url"))
-                if own_photo:
-                    mirrored = {**mirrored, "share_photo_url": own_photo}
-                return mirrored
+                visiting_onboarding = _load_coach_onboarding_row(supa, coach_id)
+                visiting_profile = _build_public_profile(coach, visiting_onboarding)
+                return _finalize_storefront_for_route(
+                    mirrored,
+                    coach_id=coach_id,
+                    handle=explicit,
+                    route_profile=visiting_profile,
+                )
 
-    # Pull the whole onboarding row: the rich public profile jsonb is the source
-    # of truth for the sales page, and the offers/legacy drafts let us lazily
-    # commit billable offers if the coach hasn't explicitly hit "publish" yet.
-    onboarding: Dict[str, Any] = {}
-    try:
-        ob = _first_row(
-            supa.table("coaching_coach_onboarding")
-            .select("coach_public_profile, offers, coach_offer, one_line_promise, "
-                    "ideal_client, primary_result, training_specialties, best_for, "
-                    "testimonials")
-            .eq("coach_id", coach_id)
-            .limit(1)
-            .execute()
-        )
-        onboarding = ob if isinstance(ob, dict) else {}
-    except Exception:
-        onboarding = {}
+    onboarding = _load_coach_onboarding_row(supa, coach_id)
 
     public_profile = _build_public_profile(coach, onboarding)
 
@@ -865,23 +928,26 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             pass
         coaching_duo = own_duo
 
-    return {
-        "coach_id": coach_id,
-        "handle": coach.get("handle"),
-        "brand_name": coach.get("brand_name") or coach.get("name") or "Coaching",
-        "name": coach.get("name"),
-        "public_profile": public_profile,
-        "offers": offers,
-        "checkout_enabled": checkout_enabled,
-        "coaching_price_cents": coaching_price_cents,
-        "coaching_currency": coaching_currency,
-        "presale_enabled": bool(coach.get("presale_enabled")),
-        "launch_at": coach.get("launch_at"),
-        "coaching_duo": coaching_duo,
-        # Per-route share image: this coach's own photo (mirror overrides it with
-        # the URL coach's photo so /partner shows the partner, not the owner).
-        "share_photo_url": public_profile.get("profile_photo_url"),
-    }
+    return _finalize_storefront_for_route(
+        {
+            "coach_id": coach_id,
+            "handle": coach.get("handle"),
+            "brand_name": coach.get("brand_name") or coach.get("name") or "Coaching",
+            "name": coach.get("name"),
+            "public_profile": public_profile,
+            "offers": offers,
+            "checkout_enabled": checkout_enabled,
+            "coaching_price_cents": coaching_price_cents,
+            "coaching_currency": coaching_currency,
+            "presale_enabled": bool(coach.get("presale_enabled")),
+            "launch_at": coach.get("launch_at"),
+            "coaching_duo": coaching_duo,
+            "share_photo_url": public_profile.get("profile_photo_url"),
+        },
+        coach_id=coach_id,
+        handle=explicit,
+        route_profile=public_profile,
+    )
 
 
 _PRIMARY_RESULT_LABELS = {

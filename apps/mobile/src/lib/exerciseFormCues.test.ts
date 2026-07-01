@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   alignRepMentionsWithTarget,
   extractCoachingSegments,
+  extractPlanCoachNotes,
   formatCoachCueLines,
   getExerciseFormCue,
+  resolveActiveSetCueLines,
   resolveCoachCueLines,
   resolveWorkoutFormCue,
 } from "./exerciseFormCues";
@@ -22,6 +24,18 @@ describe("exerciseFormCues", () => {
         "Target 6-8 reps for each working set. Pause on chest for 1s",
       ),
     ).toEqual(["Pause on chest for 1s"]);
+  });
+
+  it("splits long goal-anchor notes into readable plan lines", () => {
+    const note =
+      "This is a goal-anchor movement for your horizontal press work — we keep this pattern every week. " +
+      "Target 3×5-9 at RPE 8-9. Leave 1 rep in reserve on the last set. " +
+      "Add load next week only if every set was pain-free.";
+    const lines = extractPlanCoachNotes(note, { sets: 3, reps: "5-9" });
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.some((line) => /goal-anchor/i.test(line))).toBe(true);
+    expect(lines.some((line) => /leave 1 rep/i.test(line))).toBe(true);
+    expect(lines.every((line) => !/^target\s3/i.test(line))).toBe(true);
   });
 
   it("replaces contradictory rep ranges with the set target", () => {
@@ -105,5 +119,24 @@ describe("exerciseFormCues", () => {
         sets: [{ targetReps: 8 }],
       }),
     ).toEqual(["Lead with elbows, no swinging"]);
+  });
+
+  it("keeps active-set cues short and drops plan-level coaching paragraphs", () => {
+    const note =
+      "This is a goal-anchor movement for your horizontal push work — we keep this pattern every week. " +
+      "Target 3×5-9 at RPE 8-9. Last set to 1 rep shy — dial in form and loads. " +
+      "Advanced: push the top set when all working sets are clean; otherwise repeat. " +
+      "Baseline week: log every set — we progress from here based on your check-in.";
+    const lines = resolveActiveSetCueLines({
+      exerciseName: "Barbell Bench Press",
+      exerciseNotes: note,
+      targetReps: 5,
+    });
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
+    expect(lines.some((line) => /last set|rep shy/i.test(line))).toBe(true);
+    expect(lines.every((line) => !/goal-anchor|baseline week|advanced:/i.test(line))).toBe(
+      true,
+    );
   });
 });

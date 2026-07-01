@@ -135,6 +135,18 @@ export interface CohortOverview {
   leads?: CohortLead[];
   community_channels?: CommunityChannel[];
   stats: CohortStats;
+  notifications?: CoachNotification[];
+  notifications_unread?: number;
+}
+
+export interface CoachNotification {
+  id: string;
+  kind: string;
+  title: string;
+  body?: string | null;
+  client_id?: string | null;
+  created_at?: string | null;
+  read_at?: string | null;
 }
 
 type Row = Record<string, unknown>;
@@ -265,6 +277,14 @@ export function getClientDeepDive(token: string, clientId: string): Promise<Clie
     `/me-cohort?client_id=${encodeURIComponent(clientId)}`,
     { token },
   );
+}
+
+export function markCoachNotificationsRead(token: string): Promise<{ ok: boolean }> {
+  return coachRequest<{ ok: boolean }>("/me/notifications/read", {
+    method: "POST",
+    token,
+    body: {},
+  });
 }
 
 /** Update coach-scoped client settings (e.g. check-in cadence). */

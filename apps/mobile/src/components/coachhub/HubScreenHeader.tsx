@@ -29,6 +29,20 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
         <Pressable accessibilityRole="button" onPress={onBack} style={s.sideBtn} hitSlop={10}>
           <Ionicons name="chevron-back" size={24} color={theme.colors.textPrimary} />
         </Pressable>
+        {showTitle ? (
+          <View style={s.titleSlot} pointerEvents="none">
+            <Text
+              style={s.title}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              accessibilityRole="header"
+            >
+              {title}
+            </Text>
+          </View>
+        ) : (
+          <View style={s.flexSpacer} />
+        )}
         {rightAction ? (
           <Pressable
             accessibilityRole="button"
@@ -39,22 +53,10 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
           >
             <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
           </Pressable>
-        ) : showTitle ? (
+        ) : (
           <View style={s.sideBtn} />
-        ) : null}
+        )}
       </View>
-      {showTitle ? (
-        <View style={s.titleRow}>
-          <Text
-            style={s.title}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            accessibilityRole="header"
-          >
-            {title}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -74,7 +76,6 @@ function createStyles(mode: ThemeMode) {
       width: "100%",
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
       minHeight: SIDE_BTN,
       paddingHorizontal: 4,
     },
@@ -84,12 +85,12 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
       justifyContent: "center",
     },
-    titleRow: {
-      width: "100%",
+    flexSpacer: { flex: 1 },
+    titleSlot: {
+      flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 20,
-      paddingBottom: 12,
+      paddingHorizontal: 4,
     },
     title: {
       fontFamily: F.bold,
@@ -97,6 +98,7 @@ function createStyles(mode: ThemeMode) {
       lineHeight: 22,
       letterSpacing: -0.3,
       color: theme.colors.textPrimary,
+      textAlign: "center",
     },
   });
 }

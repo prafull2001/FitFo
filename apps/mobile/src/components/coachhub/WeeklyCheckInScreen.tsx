@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Image,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +20,6 @@ import {
   submitWeeklyCheckIn,
   updateWeeklyCheckIn,
   type WeeklyCheckInQuestionnaire,
-  type WeeklyCheckInRecord,
   type WeeklyCheckInStatus,
 } from "../../lib/api";
 import { checkInFrequencyLabel } from "../../lib/coachHub";
@@ -79,7 +77,7 @@ function RatingRow({
   const s = createStyles(themeMode);
   return (
     <View style={s.ratingRow}>
-      <Text style={s.ratingLabel}>{label}</Text>
+      <Text style={s.fieldLabel}>{label}</Text>
       <View style={s.ratingBtns}>
         {[1, 2, 3, 4, 5].map((n) => (
           <Pressable
@@ -96,6 +94,70 @@ function RatingRow({
   );
 }
 
+function FormSection({
+  title,
+  children,
+  themeMode,
+}: {
+  title?: string;
+  children: ReactNode;
+  themeMode: ThemeMode;
+}) {
+  const s = createStyles(themeMode);
+  return (
+    <View style={s.section}>
+      {title ? <Text style={s.sectionTitle}>{title}</Text> : null}
+      <View style={s.sectionBody}>{children}</View>
+    </View>
+  );
+}
+
+function Field({
+  label,
+  children,
+  themeMode,
+}: {
+  label: string;
+  children: ReactNode;
+  themeMode: ThemeMode;
+}) {
+  const s = createStyles(themeMode);
+  return (
+    <View style={s.field}>
+      <Text style={s.fieldLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+function SelectOption({
+  label,
+  selected,
+  onPress,
+  disabled,
+  themeMode,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  themeMode: ThemeMode;
+}) {
+  const s = createStyles(themeMode);
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={onPress}
+      style={[s.optionRow, selected ? s.optionRowActive : null]}
+    >
+      <View style={[s.optionRadio, selected ? s.optionRadioActive : null]}>
+        {selected ? <View style={s.optionRadioDot} /> : null}
+      </View>
+      <Text style={[s.optionLabel, selected ? s.optionLabelActive : null]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export function WeeklyCheckInScreen({
   accessToken,
   coachId,
@@ -107,7 +169,7 @@ export function WeeklyCheckInScreen({
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
+  const bottomInset = insets.bottom;
 
   const [status, setStatus] = useState<WeeklyCheckInStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,8 +219,6 @@ export function WeeklyCheckInScreen({
   const intervalDays = status?.interval_days ?? 7;
   const screenTitle =
     intervalDays === 7 ? "Weekly Check-In" : `${checkInFrequencyLabel(intervalDays)} Check-In`;
-  const last = status?.last_checkin ?? null;
-  const canSubmitNew = status?.can_submit_new ?? true;
 
   const resetForm = () => {
     setWeight("");
@@ -189,32 +249,6 @@ export function WeeklyCheckInScreen({
     next_week_focus: nextWeekFocus.trim() || undefined,
   });
 
-  const applyQuestionnaire = (q?: WeeklyCheckInQuestionnaire) => {
-    if (!q) return;
-    if (q.workout_completion) setWorkoutCompletion(q.workout_completion);
-    if (q.pain_this_week?.length) setPainFlags(q.pain_this_week);
-    if (q.fatigue_level) setFatigueLevel(q.fatigue_level);
-    if (q.soreness_level) setSorenessLevel(q.soreness_level);
-    if (q.energy_level) setEnergyLevel(q.energy_level);
-    if (q.schedule_changes) setScheduleChanges(q.schedule_changes);
-    if (q.next_week_focus) setNextWeekFocus(q.next_week_focus);
-    const fb = q.exercise_feedback?.[0]?.feedback;
-    if (fb) setExerciseFeedback(fb);
-  };
-
-  const prefillFromCheckin = (checkin: WeeklyCheckInRecord) => {
-    setEditingId(checkin.id);
-    setWeight(checkin.weight != null ? String(checkin.weight) : "");
-    setNotes(checkin.notes ?? "");
-    applyQuestionnaire(checkin.questionnaire);
-    setPhotos(
-      (checkin.photo_urls ?? []).map((uri) => ({
-        uri,
-        remote: true,
-      })),
-    );
-  };
-
   const togglePain = (id: string) => {
     if (id === "none") {
       setPainFlags(["none"]);
@@ -226,19 +260,6 @@ export function WeeklyCheckInScreen({
         ? withoutNone.filter((p) => p !== id)
         : [...withoutNone, id];
     });
-  };
-
-  const openCreate = () => {
-    resetForm();
-    setFormKind("create");
-    setScreenMode("form");
-  };
-
-  const openEdit = () => {
-    if (!last) return;
-    prefillFromCheckin(last);
-    setFormKind("edit");
-    setScreenMode("form");
   };
 
   const addPhoto = async () => {
@@ -287,7 +308,7 @@ export function WeeklyCheckInScreen({
       const message =
         e instanceof Error && e.message ? e.message : "Couldn't save your check-in. Try again.";
       if (message.includes("already_submitted_today")) {
-        setError("You already submitted a check-in today. Edit today's check-in instead.");
+        setError("You already submitted a check-in today.");
       } else {
         setError(message);
       }
@@ -296,48 +317,24 @@ export function WeeklyCheckInScreen({
     }
   };
 
-  const formTitle =
-    formKind === "edit"
-      ? "Edit check-in"
-      : last
-        ? "New check-in"
-        : screenTitle;
-
   return (
     <View style={s.container}>
       <HubScreenHeader
         themeMode={themeMode}
-        title={screenMode === "form" ? formTitle : screenTitle}
-        onBack={
-          screenMode === "form" && status?.submitted_this_week
-            ? () => {
-                resetForm();
-                setScreenMode("summary");
-              }
-            : onBack
-        }
+        title={screenTitle}
+        onBack={onBack}
       />
       <ScrollView
-        contentContainerStyle={[
-          s.content,
-          androidBottomInset > 0 ? { paddingBottom: 60 + androidBottomInset } : null,
-        ]}
+        contentContainerStyle={[s.content, { paddingBottom: 28 + bottomInset }]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {loading ? (
           <View style={s.center}>
             <ActivityIndicator color={theme.colors.primary} />
           </View>
         ) : screenMode === "summary" && status?.submitted_this_week ? (
-          <SubmittedView
-            themeMode={themeMode}
-            status={status}
-            last={last}
-            intervalDays={intervalDays}
-            canSubmitNew={canSubmitNew}
-            onEdit={openEdit}
-            onNew={openCreate}
-          />
+          <SubmittedView themeMode={themeMode} onDone={onBack} />
         ) : (
           <>
             <Text style={s.lead}>
@@ -350,135 +347,151 @@ export function WeeklyCheckInScreen({
                   } check-in.`}
             </Text>
 
-            <Text style={s.label}>Current weight</Text>
-            <View style={s.weightRow}>
-              <TextInput
-                value={weight}
-                onChangeText={setWeight}
-                placeholder="e.g. 182"
-                placeholderTextColor={theme.colors.textMuted}
-                keyboardType="decimal-pad"
-                style={s.input}
-                editable={!submitting}
-              />
-              <Text style={s.unit}>lbs</Text>
-            </View>
-
-            <Text style={s.label}>Progress photos</Text>
-            <View style={s.photoGrid}>
-              {photos.map((photo, index) => (
-                <View key={`${photo.uri}-${index}`} style={s.photoThumb}>
-                  <Image source={{ uri: photo.uri }} style={s.photoImg} />
-                  <Pressable style={s.photoRemove} onPress={() => removePhoto(index)}>
-                    <Ionicons name="close" size={14} color="#fff" />
-                  </Pressable>
+            <FormSection themeMode={themeMode}>
+              <Field label="Current weight" themeMode={themeMode}>
+                <View style={s.inputWithSuffix}>
+                  <TextInput
+                    value={weight}
+                    onChangeText={setWeight}
+                    placeholder="e.g. 182"
+                    placeholderTextColor={theme.colors.textMuted}
+                    keyboardType="decimal-pad"
+                    style={s.inputInner}
+                    editable={!submitting}
+                  />
+                  <Text style={s.inputSuffix}>lbs</Text>
                 </View>
-              ))}
-              {photos.length < MAX_PHOTOS ? (
-                <Pressable style={s.photoAdd} onPress={() => void addPhoto()}>
-                  <Ionicons name="camera-outline" size={22} color={theme.colors.primary} />
-                  <Text style={s.photoAddText}>Add</Text>
-                </Pressable>
-              ) : null}
-            </View>
+              </Field>
 
-            <Text style={s.label}>How did training go this week?</Text>
-            <View style={s.chipRow}>
-              {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
-                <Pressable
-                  key={opt.id}
-                  disabled={submitting}
-                  onPress={() => setWorkoutCompletion(opt.id)}
-                  style={[s.chip, workoutCompletion === opt.id ? s.chipActive : null]}
-                >
-                  <Text style={[s.chipText, workoutCompletion === opt.id ? s.chipTextActive : null]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+              <Field label="Progress photos" themeMode={themeMode}>
+                <View style={s.photoGrid}>
+                  {photos.map((photo, index) => (
+                    <View key={`${photo.uri}-${index}`} style={s.photoThumb}>
+                      <Image source={{ uri: photo.uri }} style={s.photoImg} />
+                      <Pressable style={s.photoRemove} onPress={() => removePhoto(index)}>
+                        <Ionicons name="close" size={14} color="#fff" />
+                      </Pressable>
+                    </View>
+                  ))}
+                  {photos.length < MAX_PHOTOS ? (
+                    <Pressable style={s.photoAdd} onPress={() => void addPhoto()}>
+                      <Ionicons name="camera-outline" size={22} color={theme.colors.primary} />
+                      <Text style={s.photoAddText}>Add</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </Field>
+            </FormSection>
 
-            <Text style={s.label}>Pain or discomfort this week</Text>
-            <View style={s.chipRow}>
-              {PAIN_OPTIONS.map((opt) => {
-                const active =
-                  opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
-                return (
-                  <Pressable
-                    key={opt.id}
-                    disabled={submitting}
-                    onPress={() => togglePain(opt.id)}
-                    style={[s.chip, active ? s.chipActive : null]}
-                  >
-                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{opt.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <FormSection title="This week" themeMode={themeMode}>
+              <Field label="How did training go?" themeMode={themeMode}>
+                <View style={s.optionList}>
+                  {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
+                    <SelectOption
+                      key={opt.id}
+                      label={opt.label}
+                      selected={workoutCompletion === opt.id}
+                      disabled={submitting}
+                      themeMode={themeMode}
+                      onPress={() => setWorkoutCompletion(opt.id)}
+                    />
+                  ))}
+                </View>
+              </Field>
 
-            <RatingRow
-              label="Fatigue"
-              value={fatigueLevel}
-              onChange={setFatigueLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-            <RatingRow
-              label="Soreness"
-              value={sorenessLevel}
-              onChange={setSorenessLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-            <RatingRow
-              label="Energy"
-              value={energyLevel}
-              onChange={setEnergyLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
+              <Field label="Pain or discomfort" themeMode={themeMode}>
+                <View style={s.chipGrid}>
+                  {PAIN_OPTIONS.map((opt) => {
+                    const active =
+                      opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        disabled={submitting}
+                        onPress={() => togglePain(opt.id)}
+                        style={[s.chip, active ? s.chipActive : null]}
+                      >
+                        <Text style={[s.chipText, active ? s.chipTextActive : null]}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Field>
+            </FormSection>
 
-            <Text style={s.label}>Schedule changes</Text>
-            <TextInput
-              value={scheduleChanges}
-              onChangeText={setScheduleChanges}
-              placeholder="Travel, missed days, gym access changes…"
-              placeholderTextColor={theme.colors.textMuted}
-              style={s.input}
-              editable={!submitting}
-            />
+            <FormSection title="How you felt" themeMode={themeMode}>
+              <RatingRow
+                label="Fatigue"
+                value={fatigueLevel}
+                onChange={setFatigueLevel}
+                themeMode={themeMode}
+                disabled={submitting}
+              />
+              <RatingRow
+                label="Soreness"
+                value={sorenessLevel}
+                onChange={setSorenessLevel}
+                themeMode={themeMode}
+                disabled={submitting}
+              />
+              <RatingRow
+                label="Energy"
+                value={energyLevel}
+                onChange={setEnergyLevel}
+                themeMode={themeMode}
+                disabled={submitting}
+              />
+            </FormSection>
 
-            <Text style={s.label}>Exercise feedback</Text>
-            <TextInput
-              value={exerciseFeedback}
-              onChangeText={setExerciseFeedback}
-              placeholder="Lifts that felt great, awkward, or painful…"
-              placeholderTextColor={theme.colors.textMuted}
-              multiline
-              style={[s.input, s.notesInput]}
-              editable={!submitting}
-            />
+            <FormSection title="For your coach" themeMode={themeMode}>
+              <Field label="Schedule changes" themeMode={themeMode}>
+                <TextInput
+                  value={scheduleChanges}
+                  onChangeText={setScheduleChanges}
+                  placeholder="Travel, missed days, gym access changes…"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={s.input}
+                  editable={!submitting}
+                />
+              </Field>
 
-            <Text style={s.label}>Focus for next week</Text>
-            <TextInput
-              value={nextWeekFocus}
-              onChangeText={setNextWeekFocus}
-              placeholder="What should we prioritize next week?"
-              placeholderTextColor={theme.colors.textMuted}
-              style={s.input}
-              editable={!submitting}
-            />
+              <Field label="Exercise feedback" themeMode={themeMode}>
+                <TextInput
+                  value={exerciseFeedback}
+                  onChangeText={setExerciseFeedback}
+                  placeholder="Lifts that felt great, awkward, or painful…"
+                  placeholderTextColor={theme.colors.textMuted}
+                  multiline
+                  style={[s.input, s.notesInput]}
+                  editable={!submitting}
+                />
+              </Field>
 
-            <Text style={s.label}>Notes & questions</Text>
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="How did the week go? Anything for your coach?"
-              placeholderTextColor={theme.colors.textMuted}
-              multiline
-              style={[s.input, s.notesInput]}
-              editable={!submitting}
-            />
+              <Field label="Focus for next week" themeMode={themeMode}>
+                <TextInput
+                  value={nextWeekFocus}
+                  onChangeText={setNextWeekFocus}
+                  placeholder="What should we prioritize next week?"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={s.input}
+                  editable={!submitting}
+                />
+              </Field>
+
+              <Field label="Notes & questions" themeMode={themeMode}>
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="How did the week go? Anything for your coach?"
+                  placeholderTextColor={theme.colors.textMuted}
+                  multiline
+                  style={[s.input, s.notesInput]}
+                  editable={!submitting}
+                />
+              </Field>
+            </FormSection>
 
             {error ? <Text style={s.error}>{error}</Text> : null}
 
@@ -504,27 +517,12 @@ export function WeeklyCheckInScreen({
 
 function SubmittedView({
   themeMode,
-  status,
-  last,
-  intervalDays,
-  canSubmitNew,
-  onEdit,
-  onNew,
+  onDone,
 }: {
   themeMode: ThemeMode;
-  status: WeeklyCheckInStatus | null;
-  last: WeeklyCheckInRecord | null;
-  intervalDays: number;
-  canSubmitNew: boolean;
-  onEdit: () => void;
-  onNew: () => void;
+  onDone: () => void;
 }) {
   const s = createStyles(themeMode);
-  const opens = status?.next_opens_at ? new Date(status.next_opens_at) : null;
-  const nextLabel =
-    intervalDays === 7
-      ? "week's update"
-      : `${checkInFrequencyLabel(intervalDays).toLowerCase()} update`;
 
   return (
     <View style={s.submittedCard}>
@@ -532,47 +530,11 @@ function SubmittedView({
         <Ionicons name="checkmark" size={28} color="#fff" />
       </View>
       <Text style={s.submittedTitle}>Check-in complete</Text>
-      <Text style={s.submittedBody}>
-        Your coach has this {nextLabel}.
-        {opens
-          ? ` Your next scheduled check-in opens ${opens.toLocaleDateString(undefined, {
-              weekday: "long",
-              month: "short",
-              day: "numeric",
-            })}.`
-          : ""}
-      </Text>
-      {last ? (
-        <View style={s.lastBlock}>
-          {last.weight != null ? (
-            <Text style={s.lastLine}>Weight: {last.weight} lbs</Text>
-          ) : null}
-          {last.photo_urls?.length ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.lastPhotos}>
-              {last.photo_urls.map((url) => (
-                <Image key={url} source={{ uri: url }} style={s.lastPhoto} />
-              ))}
-            </ScrollView>
-          ) : null}
-          {last.notes ? <Text style={s.lastNotes}>{last.notes}</Text> : null}
-        </View>
-      ) : null}
+      <Text style={s.submittedBody}>Your coach has your update.</Text>
 
-      <View style={s.actionRow}>
-        <Pressable onPress={onEdit} style={s.secondaryBtn}>
-          <Text style={s.secondaryBtnText}>Edit</Text>
-        </Pressable>
-        <Pressable
-          onPress={onNew}
-          disabled={!canSubmitNew}
-          style={[s.primaryOutlineBtn, !canSubmitNew ? s.submitBtnDisabled : null]}
-        >
-          <Text style={s.primaryOutlineBtnText}>New check-in</Text>
-        </Pressable>
-      </View>
-      {!canSubmitNew ? (
-        <Text style={s.limitNote}>You can submit one check-in per day. Edit today&apos;s instead.</Text>
-      ) : null}
+      <Pressable onPress={onDone} style={s.doneBtn}>
+        <Text style={s.doneBtnText}>Done</Text>
+      </Pressable>
     </View>
   );
 }
@@ -582,26 +544,53 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    content: { padding: 20, paddingBottom: 60, gap: 12 },
+    content: { paddingHorizontal: 20, paddingTop: 8, gap: 20 },
     center: { paddingVertical: 60, alignItems: "center" },
     lead: {
       fontFamily: F.regular,
       fontSize: 15,
       lineHeight: 22,
       color: c.textSecondary,
-      marginBottom: 8,
     },
-    label: {
+    section: { gap: 12 },
+    sectionTitle: {
       fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.6,
+      fontSize: 17,
+      letterSpacing: -0.2,
+      color: c.textPrimary,
+    },
+    sectionBody: { gap: 16 },
+    field: { gap: 8 },
+    fieldLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.8,
       textTransform: "uppercase",
       color: c.textMuted,
-      marginTop: 8,
     },
-    weightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-    input: {
+    inputWithSuffix: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: theme.radii.medium,
+      paddingRight: 16,
+    },
+    inputInner: {
       flex: 1,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      fontFamily: F.medium,
+      fontSize: 16,
+      color: c.textPrimary,
+    },
+    inputSuffix: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      color: c.textMuted,
+    },
+    input: {
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
@@ -612,8 +601,7 @@ function createStyles(mode: ThemeMode) {
       fontSize: 16,
       color: c.textPrimary,
     },
-    unit: { fontFamily: F.semiBold, fontSize: 15, color: c.textSecondary },
-    notesInput: { minHeight: 110, textAlignVertical: "top", paddingTop: 14 },
+    notesInput: { minHeight: 96, textAlignVertical: "top", paddingTop: 14 },
     photoGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
     photoThumb: { width: 84, height: 104, borderRadius: 14, overflow: "hidden" },
     photoImg: { width: "100%", height: "100%" },
@@ -642,7 +630,7 @@ function createStyles(mode: ThemeMode) {
     photoAddText: { fontFamily: F.semiBold, fontSize: 12, color: c.primary },
     error: { fontFamily: F.medium, fontSize: 13, color: c.error, marginTop: 8 },
     submitBtn: {
-      marginTop: 18,
+      marginTop: 4,
       backgroundColor: c.primary,
       borderRadius: 999,
       paddingVertical: 16,
@@ -677,62 +665,93 @@ function createStyles(mode: ThemeMode) {
       color: c.textSecondary,
       textAlign: "center",
     },
-    lastBlock: { width: "100%", gap: 8, marginTop: 12 },
-    lastLine: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
-    lastPhotos: { flexDirection: "row" },
-    lastPhoto: { width: 92, height: 116, borderRadius: 12, marginRight: 8 },
-    lastNotes: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
-    actionRow: {
-      flexDirection: "row",
-      gap: 10,
-      marginTop: 18,
+    doneBtn: {
+      marginTop: 20,
       width: "100%",
-    },
-    secondaryBtn: {
-      flex: 1,
+      backgroundColor: c.primary,
       borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      paddingVertical: 14,
+      paddingVertical: 16,
       alignItems: "center",
-      backgroundColor: c.surfaceMuted,
+      ...theme.shadows.primary,
     },
-    secondaryBtnText: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    primaryOutlineBtn: {
-      flex: 1,
-      borderRadius: 999,
-      borderWidth: 1.5,
-      borderColor: c.primary,
-      paddingVertical: 14,
-      alignItems: "center",
+    doneBtnText: {
+      fontFamily: F.bold,
+      fontSize: 16,
+      color: mode === "dark" ? "#1a1208" : "#fff",
     },
-    primaryOutlineBtnText: { fontFamily: F.bold, fontSize: 15, color: c.primary },
-    limitNote: {
-      fontFamily: F.regular,
-      fontSize: 13,
-      lineHeight: 18,
-      color: c.textMuted,
-      textAlign: "center",
-      marginTop: 4,
+    chipGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
     },
-    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     chip: {
-      borderRadius: 999,
+      width: "48%",
+      flexGrow: 1,
+      flexBasis: "46%",
+      borderRadius: theme.radii.medium,
       borderWidth: 1,
       borderColor: c.borderSoft,
       paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingVertical: 11,
       backgroundColor: c.surfaceMuted,
+      alignItems: "center",
     },
-    chipActive: { borderColor: c.primary, backgroundColor: mode === "dark" ? "rgba(255,111,34,0.15)" : "rgba(71,88,240,0.08)" },
-    chipText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
+    chipActive: {
+      borderColor: c.primary,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.15)" : "rgba(71,88,240,0.08)",
+    },
+    chipText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textSecondary,
+      textAlign: "center",
+    },
     chipTextActive: { color: c.primary, fontFamily: F.bold },
-    ratingRow: { gap: 8, marginTop: 4 },
-    ratingLabel: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.5, textTransform: "uppercase", color: c.textMuted },
-    ratingBtns: { flexDirection: "row", gap: 8 },
+    optionList: { gap: 8 },
+    optionRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: theme.radii.medium,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+    },
+    optionRowActive: {
+      borderColor: c.primary,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.06)",
+    },
+    optionRadio: {
+      width: 20,
+      height: 20,
+      borderRadius: 999,
+      borderWidth: 2,
+      borderColor: c.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    optionRadioActive: { borderColor: c.primary },
+    optionRadioDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 999,
+      backgroundColor: c.primary,
+    },
+    optionLabel: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      color: c.textSecondary,
+    },
+    optionLabelActive: { color: c.textPrimary, fontFamily: F.semiBold },
+    ratingRow: { gap: 10 },
+    ratingBtns: { flexDirection: "row", gap: 6 },
     ratingBtn: {
-      width: 36,
-      height: 36,
+      flex: 1,
+      height: 42,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: c.borderSoft,

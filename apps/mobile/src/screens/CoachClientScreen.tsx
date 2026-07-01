@@ -75,6 +75,7 @@ interface CoachClientScreenProps {
   client: CohortClient;
   onBack: () => void;
   themeMode?: ThemeMode;
+  initialTab?: Tab;
 }
 
 /**
@@ -87,6 +88,7 @@ export function CoachClientScreen({
   client,
   onBack,
   themeMode = "dark",
+  initialTab = "intake",
 }: CoachClientScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -95,7 +97,11 @@ export function CoachClientScreen({
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("intake");
+  const [tab, setTab] = useState<Tab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [client.id, initialTab]);
 
   const load = useCallback(async () => {
     setLoading(true);
