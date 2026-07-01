@@ -141,6 +141,19 @@ class UsernameTakenError(RuntimeError):
     pass
 
 
+class EmailInUseError(RuntimeError):
+    pass
+
+
+_PLACEHOLDER_PROFILE_EMAIL_DOMAIN = "app.fitfo"
+
+
+def is_placeholder_profile_email(email: Optional[str]) -> bool:
+    """FitFo-internal roster placeholders — not valid member inboxes."""
+    clean = (email or "").strip().lower()
+    return not clean or clean.endswith(f"@{_PLACEHOLDER_PROFILE_EMAIL_DOMAIN}")
+
+
 @lru_cache
 def _client() -> Client:
     _load_env_if_missing()
@@ -1527,6 +1540,29 @@ def update_profile_full_name(profile_id: str, *, full_name: str) -> Dict[str, An
     result = (
         supa.table("profiles")
         .update({"full_name": clean})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def update_profile_email(profile_id: str, *, email: str) -> Dict[str, Any]:
+    """Set the member's inbox for coaching chat and account recovery."""
+    clean = (email or "").strip().lower()
+    if not clean or "@" not in clean or is_placeholder_profile_email(clean):
+        raise ValueError("invalid_email")
+    if len(clean) > 320:
+        raise ValueError("invalid_email")
+    existing = get_profile_by_email(clean)
+    if existing is not None and str(existing.get("id")) != profile_id:
+        raise EmailInUseError("email_in_use")
+
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"email": clean})
         .eq("id", profile_id)
         .execute()
     )

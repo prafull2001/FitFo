@@ -367,6 +367,16 @@ export interface PatchProfileRequest {
   full_name: string;
 }
 
+export interface SaveEmailRequest {
+  email: string;
+}
+
+export interface SaveEmailResponse {
+  ok: boolean;
+  profile: UserProfile;
+  message: string;
+}
+
 export interface SaveUsernameRequest {
   username: string;
 }

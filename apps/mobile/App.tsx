@@ -2536,6 +2536,19 @@ export default function App() {
     }
   }, [accessToken]);
 
+  const handleProfileEmailSaved = useCallback((email: string) => {
+    setCurrentUser((profile) => {
+      if (!profile) {
+        return profile;
+      }
+      const next = { ...profile, email };
+      if (accessToken) {
+        void storeAuthSession(accessToken, next);
+      }
+      return next;
+    });
+  }, [accessToken]);
+
   // Single source of truth for redeeming a code: a coach claim code links to a
   // specific coach; a 2:1 launch access code (JN-XXXXXX from the launch receipt)
   // is redeemed separately. We try the coach claim first, then fall back to the
@@ -6829,6 +6842,8 @@ export default function App() {
             onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser.id}
+            userEmail={currentUser.email ?? null}
+            onProfileEmailSaved={handleProfileEmailSaved}
             userAvatarUrl={currentUser.avatar_url ?? null}
             userDisplayName={currentUser.full_name ?? null}
             availableEquipment={currentUser.onboarding?.available_equipment ?? null}
@@ -7321,6 +7336,8 @@ export default function App() {
           ) : pendingCommunityJoin ? (
             <JoinCommunityScreen
               accessToken={accessToken}
+              userEmail={currentUser?.email ?? null}
+              onEmailSaved={handleProfileEmailSaved}
               error={communityJoinError}
               isSubmitting={isClaimingCommunity}
               onClaim={handleClaimCommunityCode}

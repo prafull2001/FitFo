@@ -1057,24 +1057,20 @@ export function AuthLandingScreen({
                 (isAppleAvailable ||
                   (GOOGLE_SIGN_IN_ENABLED && Boolean(onGoogleSignIn))) ? (
                   <>
-                    <View style={styles.socialRow}>
+                    <View style={styles.socialButtons}>
                       {isAppleAvailable ? (
-                        <View style={styles.socialSlot}>
-                          <AppleSignInButton
-                            disabled={isSubmitting || isAppleSubmitting}
-                            onPress={onAppleSignIn}
-                            themeMode={themeMode}
-                          />
-                        </View>
+                        <AppleSignInButton
+                          disabled={isSubmitting || isAppleSubmitting}
+                          onPress={onAppleSignIn}
+                          themeMode={themeMode}
+                        />
                       ) : null}
                       {GOOGLE_SIGN_IN_ENABLED && onGoogleSignIn ? (
-                        <View style={styles.socialSlot}>
-                          <GoogleSignInButton
-                            disabled={isSubmitting || isGoogleSubmitting}
-                            onPress={onGoogleSignIn}
-                            themeMode={themeMode}
-                          />
-                        </View>
+                        <GoogleSignInButton
+                          disabled={isSubmitting || isGoogleSubmitting}
+                          onPress={onGoogleSignIn}
+                          themeMode={themeMode}
+                        />
                       ) : null}
                     </View>
                     <View style={styles.orRow}>
@@ -3955,14 +3951,9 @@ function createAuthStyles(colors: AuthColors) {
     marginTop: 20,
     padding: 22,
   },
-  socialRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 10,
+  socialButtons: {
+    gap: 12,
     width: "100%",
-  },
-  socialSlot: {
-    flex: 1,
   },
   orRow: {
     alignItems: "center",

@@ -15,12 +15,20 @@ import {
   ApiError,
   getCoachClaimPreview,
   previewLaunchCommunityCode,
+  saveProfileEmail,
   type CoachClaimPreview,
 } from "../lib/api";
+import {
+  emailSaveErrorMessage,
+  hasRealEmail,
+  isValidEmailInput,
+} from "../lib/profileEmail";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface JoinCommunityScreenProps {
   accessToken: string | null;
+  userEmail?: string | null;
+  onEmailSaved?: (email: string) => void;
   error?: string | null;
   isSubmitting?: boolean;
   onClaim: (code: string) => void;
@@ -99,6 +107,8 @@ async function resolvePreview(
 
 export function JoinCommunityScreen({
   accessToken,
+  userEmail = null,
+  onEmailSaved,
   error,
   isSubmitting = false,
   onClaim,
@@ -108,10 +118,19 @@ export function JoinCommunityScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const [code, setCode] = useState("");
+  const [emailDraft, setEmailDraft] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [savingEmail, setSavingEmail] = useState(false);
   const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
 
   const cleanCode = useMemo(() => normalizeCode(code), [code]);
-  const canSubmit = cleanCode.length >= 4 && preview.status === "found" && !isSubmitting;
+  const needsEmail = !hasRealEmail(userEmail);
+  const canSubmit =
+    cleanCode.length >= 4 &&
+    preview.status === "found" &&
+    !isSubmitting &&
+    !savingEmail &&
+    (!needsEmail || isValidEmailInput(emailDraft));
 
   // Debounced preview lookup so the user sees who they're joining before claim.
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,10 +163,29 @@ export function JoinCommunityScreen({
     coach.brand_name || coach.name || "your coach";
 
   const handleSubmit = () => {
-    if (!canSubmit) {
-      return;
-    }
-    onClaim(cleanCode);
+    void (async () => {
+      if (!canSubmit || !accessToken) {
+        return;
+      }
+      if (needsEmail) {
+        const cleanEmail = emailDraft.trim().toLowerCase();
+        if (!isValidEmailInput(cleanEmail)) {
+          return;
+        }
+        setSavingEmail(true);
+        setEmailError(null);
+        try {
+          await saveProfileEmail(accessToken, { email: cleanEmail });
+          onEmailSaved?.(cleanEmail);
+        } catch (cause: unknown) {
+          setEmailError(emailSaveErrorMessage(cause));
+          return;
+        } finally {
+          setSavingEmail(false);
+        }
+      }
+      onClaim(cleanCode);
+    })();
   };
 
   return (
@@ -178,6 +216,30 @@ export function JoinCommunityScreen({
           Enter the access code your coach sent you to unlock your coaching and start
           training together.
         </Text>
+
+        {needsEmail ? (
+          <>
+            <Text style={styles.emailHint}>
+              Add your email so group chat can connect your account.
+            </Text>
+            <View style={styles.inputShell}>
+              <TextInput
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSubmitting && !savingEmail}
+                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                keyboardType="email-address"
+                onChangeText={setEmailDraft}
+                placeholder="you@example.com"
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.input, styles.emailInput]}
+                textContentType="emailAddress"
+                value={emailDraft}
+              />
+            </View>
+            {emailError ? <Text style={styles.emailError}>{emailError}</Text> : null}
+          </>
+        ) : null}
 
         <View style={styles.inputShell}>
           <TextInput
@@ -252,7 +314,7 @@ export function JoinCommunityScreen({
             pressed && styles.primaryButtonPressed,
           ]}
         >
-          {isSubmitting ? (
+          {isSubmitting || savingEmail ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
             <>
@@ -341,6 +403,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
+    emailHint: {
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    emailError: {
+      color: theme.colors.error,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
     inputShell: {
       minHeight: 58,
       borderRadius: 18,
@@ -361,6 +437,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 4,
       paddingVertical: 12,
+    },
+    emailInput: {
+      fontSize: 16,
+      letterSpacing: 0,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     previewRow: {
       flexDirection: "row",

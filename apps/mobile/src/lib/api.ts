@@ -27,6 +27,8 @@ import type {
   SaveInstagramHandleResponse,
   SaveOnboardingRequest,
   SaveOnboardingResponse,
+  SaveEmailRequest,
+  SaveEmailResponse,
   SaveUsernameRequest,
   SaveUsernameResponse,
   SavedWorkoutRecord,
@@ -882,6 +884,17 @@ export async function saveUsername(
   body: SaveUsernameRequest,
 ): Promise<SaveUsernameResponse> {
   return request<SaveUsernameResponse>("/auth/username", {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function saveProfileEmail(
+  accessToken: string,
+  body: SaveEmailRequest,
+): Promise<SaveEmailResponse> {
+  return request<SaveEmailResponse>("/auth/email", {
     method: "PUT",
     accessToken,
     body: JSON.stringify(body),

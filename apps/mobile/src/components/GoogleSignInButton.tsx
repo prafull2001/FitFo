@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { Text } from "./LocalizedText";
 import { GOOGLE_SIGN_IN_ENABLED } from "../lib/googleAuth";
+import { F } from "../lib/fonts";
 
 interface GoogleSignInButtonProps {
   onPress: () => void;
@@ -44,8 +45,13 @@ export function GoogleSignInButton({
           pressed ? styles.buttonPressed : null,
         ]}
       >
-        <Ionicons color={foreground} name="logo-google" size={18} />
-        <Text style={[styles.label, { color: foreground }]}>
+        <Ionicons color={foreground} name="logo-google" size={17} />
+        <Text
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          numberOfLines={1}
+          style={[styles.label, { color: foreground }]}
+        >
           Continue with Google
         </Text>
       </Pressable>
@@ -55,26 +61,30 @@ export function GoogleSignInButton({
 
 const styles = StyleSheet.create({
   wrapper: {
+    minWidth: 0,
+    overflow: "hidden",
     width: "100%",
   },
   wrapperDisabled: {
     opacity: 0.55,
   },
   button: {
-    width: "100%",
-    height: 52,
+    alignItems: "center",
     borderRadius: 16,
     flexDirection: "row",
-    alignItems: "center",
+    gap: 8,
+    height: 52,
     justifyContent: "center",
-    gap: 10,
+    paddingHorizontal: 16,
+    width: "100%",
   },
   buttonPressed: {
     opacity: 0.85,
   },
   label: {
-    fontSize: 16,
-    fontFamily: "Satoshi-Bold",
-    fontWeight: "700",
+    flexShrink: 1,
+    fontFamily: F.bold,
+    fontSize: 15,
+    letterSpacing: -0.2,
   },
 });

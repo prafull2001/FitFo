@@ -55,6 +55,8 @@ interface CoachingTabScreenProps {
   onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
   userId: string;
+  userEmail?: string | null;
+  onProfileEmailSaved?: (email: string) => void;
   userAvatarUrl?: string | null;
   userDisplayName?: string | null;
   availableEquipment?: string[] | null;
@@ -82,6 +84,8 @@ export function CoachingTabScreen({
   onStartSession,
   themeMode = "dark",
   userId,
+  userEmail = null,
+  onProfileEmailSaved,
   userAvatarUrl = null,
   userDisplayName = null,
   availableEquipment = null,
@@ -249,6 +253,8 @@ export function CoachingTabScreen({
         onOpenDiscover={() => onSectionChange("discover")}
         onViewCoachProfile={hubCoachProfileHandler}
         userId={userId}
+        userEmail={userEmail}
+        onProfileEmailSaved={onProfileEmailSaved}
         pendingChat={pendingCoachingChat}
         onPendingChatHandled={onPendingCoachingChatHandled}
       />

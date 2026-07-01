@@ -22,9 +22,15 @@ import {
   getCoachingChatMessages,
   sendCoachingChatMessage,
   sendCoachingChatMessageWithMedia,
+  saveProfileEmail,
   type CoachingChatKind,
   type CoachingChatMessage,
 } from "../../lib/api";
+import {
+  emailSaveErrorMessage,
+  hasRealEmail,
+  isValidEmailInput,
+} from "../../lib/profileEmail";
 import {
   pickAskChatMediaFromLibrary,
   takeAskChatPhotoFromCamera,
@@ -45,6 +51,8 @@ interface NativeCoachChatScreenProps {
   kind: CoachingChatKind;
   themeMode: ThemeMode;
   userId: string;
+  userEmail?: string | null;
+  onEmailSaved?: (email: string) => void;
   onBack: () => void;
 }
 
@@ -68,6 +76,9 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   media_too_large: "That file is too large. Try a shorter video or smaller photo.",
 };
 
+const CHAT_EMAIL_ERROR_MESSAGE =
+  "Chat couldn't connect your account yet. Add your email below, then try again.";
+
 function formatCoachingChatError(error: unknown): string {
   const raw =
     error instanceof Error && error.message.trim()
@@ -76,6 +87,13 @@ function formatCoachingChatError(error: unknown): string {
 
   const mapped = CHAT_ERROR_MESSAGES[raw];
   if (mapped) return mapped;
+
+  const rewriteInvalidEmail = (message: string): string | null => {
+    if (/invalid email address/i.test(message)) {
+      return CHAT_EMAIL_ERROR_MESSAGE;
+    }
+    return null;
+  };
 
   const withoutPrefix = raw.replace(/^whop_error_\d+:\s*/i, "");
   if (withoutPrefix !== raw) {
@@ -87,6 +105,8 @@ function formatCoachingChatError(error: unknown): string {
       const nested = parsed.error?.message ?? parsed.message;
       if (typeof nested === "string" && nested.trim()) {
         const nestedText = nested.trim();
+        const invalidEmail = rewriteInvalidEmail(nestedText);
+        if (invalidEmail) return invalidEmail;
         if (/company|business profile|whop/i.test(nestedText)) {
           return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
         }
@@ -95,6 +115,8 @@ function formatCoachingChatError(error: unknown): string {
     } catch {
       // fall through
     }
+    const invalidEmail = rewriteInvalidEmail(withoutPrefix);
+    if (invalidEmail) return invalidEmail;
     if (/company|business profile|whop/i.test(withoutPrefix)) {
       return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
     }
@@ -105,9 +127,8 @@ function formatCoachingChatError(error: unknown): string {
     return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
   }
 
-  if (/invalid email address/i.test(raw)) {
-    return "Chat couldn't connect your account yet. Pull to refresh, or sign out and back in if it keeps failing.";
-  }
+  const invalidEmail = rewriteInvalidEmail(raw);
+  if (invalidEmail) return invalidEmail;
 
   return raw;
 }
@@ -166,6 +187,8 @@ export function NativeCoachChatScreen({
   kind,
   themeMode,
   userId,
+  userEmail = null,
+  onEmailSaved,
   onBack,
 }: NativeCoachChatScreenProps) {
   const theme = getTheme(themeMode);
@@ -175,7 +198,7 @@ export function NativeCoachChatScreen({
   const [messages, setMessages] = useState<CoachingChatMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
   const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => hasRealEmail(userEmail));
   const [refreshing, setRefreshing] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,8 +207,13 @@ export function NativeCoachChatScreen({
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
+  const [forceEmailGate, setForceEmailGate] = useState(false);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [emailGateError, setEmailGateError] = useState<string | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
+  const needsEmailCapture = !hasRealEmail(userEmail) || forceEmailGate;
 
   useEffect(() => {
     let cancelled = false;
@@ -278,7 +306,18 @@ export function NativeCoachChatScreen({
         markLatestSeen(result.messages);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
-        setError(formatCoachingChatError(cause));
+        const raw =
+          cause instanceof Error && cause.message.trim() ? cause.message.trim() : "";
+        const formatted = formatCoachingChatError(cause);
+        if (
+          /invalid email address/i.test(raw) ||
+          formatted === CHAT_EMAIL_ERROR_MESSAGE
+        ) {
+          setForceEmailGate(true);
+          setError(null);
+        } else {
+          setError(formatted);
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -287,11 +326,33 @@ export function NativeCoachChatScreen({
     [accessToken, coachId, kind, markLatestSeen, normalizedKind, scrollToBottom],
   );
 
+  const submitEmail = useCallback(async () => {
+    const clean = emailDraft.trim().toLowerCase();
+    if (!isValidEmailInput(clean) || savingEmail) return;
+
+    setSavingEmail(true);
+    setEmailGateError(null);
+    try {
+      await saveProfileEmail(accessToken, { email: clean });
+      setForceEmailGate(false);
+      onEmailSaved?.(clean);
+      await load();
+    } catch (cause: unknown) {
+      setEmailGateError(emailSaveErrorMessage(cause));
+    } finally {
+      setSavingEmail(false);
+    }
+  }, [accessToken, emailDraft, load, onEmailSaved, savingEmail]);
+
   useEffect(() => {
+    if (needsEmailCapture) {
+      setLoading(false);
+      return;
+    }
     void load();
     const interval = setInterval(() => void load(true), 8_000);
     return () => clearInterval(interval);
-  }, [load]);
+  }, [load, needsEmailCapture]);
 
   const send = useCallback(async () => {
     const content = draft.trim();
@@ -345,6 +406,52 @@ export function NativeCoachChatScreen({
   const canSend = Boolean(draft.trim() || pendingMedia);
 
   const body = useMemo(() => {
+    if (needsEmailCapture) {
+      const canSaveEmail = isValidEmailInput(emailDraft) && !savingEmail;
+      return (
+        <View style={s.errorState}>
+          <View style={s.errorIconWrap}>
+            <Ionicons name="mail-outline" size={26} color={theme.colors.textSecondary} />
+          </View>
+          <Text style={s.errorTitle}>Add your email</Text>
+          <Text style={s.errorText}>
+            Group chat needs an email to connect your account. We only use it for coaching
+            chat — not marketing spam.
+          </Text>
+          <TextInput
+            {...hiddenInputAccessoryProps()}
+            value={emailDraft}
+            onChangeText={setEmailDraft}
+            placeholder="you@example.com"
+            placeholderTextColor={theme.colors.textMuted}
+            style={s.emailInput}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="emailAddress"
+            editable={!savingEmail}
+            onSubmitEditing={() => void submitEmail()}
+          />
+          {emailGateError ? <Text style={s.emailGateError}>{emailGateError}</Text> : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canSaveEmail}
+            onPress={() => void submitEmail()}
+            style={({ pressed }) => [
+              s.saveEmailButton,
+              !canSaveEmail ? s.saveEmailButtonDisabled : null,
+              pressed && canSaveEmail ? s.retryButtonPressed : null,
+            ]}
+          >
+            {savingEmail ? (
+              <ActivityIndicator size="small" color={theme.colors.primarySoftText} />
+            ) : (
+              <Text style={s.saveEmailButtonText}>Continue to chat</Text>
+            )}
+          </Pressable>
+        </View>
+      );
+    }
     if (loading) {
       return (
         <View style={s.center}>
@@ -435,7 +542,24 @@ export function NativeCoachChatScreen({
         )}
       </ScrollView>
     );
-  }, [coachName, currentUserId, error, kind, load, loading, messages, s, scrollToBottom, theme.colors]);
+  }, [
+    coachName,
+    currentUserId,
+    emailDraft,
+    emailGateError,
+    error,
+    kind,
+    load,
+    loading,
+    messages,
+    needsEmailCapture,
+    normalizedKind,
+    s,
+    savingEmail,
+    scrollToBottom,
+    submitEmail,
+    theme.colors,
+  ]);
 
   return (
     <KeyboardAvoidingView
@@ -467,7 +591,7 @@ export function NativeCoachChatScreen({
       </View>
       {body}
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
-      {!loading && !(error && messages.length === 0) && canPost ? (
+      {!loading && !needsEmailCapture && !(error && messages.length === 0) && canPost ? (
       <View style={s.composerShell}>
         {pendingMedia ? (
           <View style={s.pendingMediaRow}>
@@ -532,7 +656,7 @@ export function NativeCoachChatScreen({
         </View>
       </View>
       ) : null}
-      {!loading && !(error && messages.length === 0) && !canPost ? (
+      {!loading && !needsEmailCapture && !(error && messages.length === 0) && !canPost ? (
         <View style={s.readOnlyBanner}>
           <Text style={s.readOnlyText}>Read only — your coach posts here.</Text>
         </View>
@@ -608,6 +732,39 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     },
     retryButtonPressed: { opacity: 0.88 },
     retryText: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
+    emailInput: {
+      width: "100%",
+      maxWidth: 300,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      marginBottom: 12,
+      fontFamily: F.regular,
+      fontSize: 15,
+      color: c.textPrimary,
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(18,18,18,0.04)",
+    },
+    emailGateError: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.error,
+      textAlign: "center",
+      marginBottom: 12,
+      maxWidth: 300,
+    },
+    saveEmailButton: {
+      minWidth: 180,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 13,
+      paddingHorizontal: 22,
+      borderRadius: 14,
+      backgroundColor: c.primary,
+    },
+    saveEmailButtonDisabled: { opacity: 0.45 },
+    saveEmailButtonText: { fontFamily: F.bold, fontSize: 14, color: c.primarySoftText },
     messages: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 20, gap: 14 },
     emptyMessages: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     emptyState: { alignItems: "center", maxWidth: 290 },

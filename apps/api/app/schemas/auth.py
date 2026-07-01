@@ -120,6 +120,16 @@ class UsernameCheckResponse(BaseModel):
     message: str
 
 
+class SaveEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+
+
+class SaveEmailResponse(BaseModel):
+    ok: bool
+    profile: UserProfileResponse
+    message: str
+
+
 class SaveUsernameRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=20)
 

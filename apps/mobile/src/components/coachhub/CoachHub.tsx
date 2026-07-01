@@ -61,6 +61,8 @@ interface CoachHubProps {
   onDownloadNutrition?: () => void;
   onViewWorkoutLogs?: (sessionId: string) => void;
   userId?: string;
+  userEmail?: string | null;
+  onProfileEmailSaved?: (email: string) => void;
   pendingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingChatHandled?: () => void;
 }
@@ -93,6 +95,8 @@ export function CoachHub({
   onDownloadNutrition,
   onViewWorkoutLogs,
   userId = "",
+  userEmail = null,
+  onProfileEmailSaved,
   pendingChat = null,
   onPendingChatHandled,
 }: CoachHubProps) {
@@ -443,6 +447,8 @@ export function CoachHub({
             kind={view.kind}
             themeMode={themeMode}
             userId={userId}
+            userEmail={userEmail}
+            onEmailSaved={onProfileEmailSaved}
             onBack={goHub}
           />
         ) : null}

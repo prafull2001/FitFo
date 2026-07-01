@@ -227,6 +227,32 @@ def _propagate_intake_to_profile_clients(
         )
 
 
+def sync_profile_email_to_coaching(profile_id: str, email: str) -> None:
+    """Mirror a saved profile inbox onto roster rows and reset stale Whop ids."""
+    clean = (email or "").strip().lower()
+    if not clean:
+        return
+    supa = get_coaching_supabase()
+    clients = (
+        supa.table("coaching_clients")
+        .select("id, email, whop_user_id")
+        .eq("profile_id", profile_id)
+        .execute()
+        .data
+        or []
+    )
+    for client in clients:
+        old_email = str(client.get("email") or "").strip().lower()
+        patch: Dict[str, Any] = {"email": clean}
+        if old_email != clean and client.get("whop_user_id"):
+            patch["whop_user_id"] = None
+        supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
+
+    supa.table("coaching_entitlements").update({"email": clean}).eq(
+        "profile_id", profile_id
+    ).execute()
+
+
 def sync_profile_intake_to_client(profile_id: str, client_id: str) -> None:
     """Copy an existing profile-level brief onto a newly linked coach roster row."""
     clients = _clients_for_profile(profile_id)

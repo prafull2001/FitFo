@@ -26,6 +26,8 @@ from app.schemas.auth import (
     StartFreeAccessResponse,
     SaveOnboardingRequest,
     SaveOnboardingResponse,
+    SaveEmailRequest,
+    SaveEmailResponse,
     SaveUsernameRequest,
     SaveUsernameResponse,
     SendOtpRequest,
@@ -36,6 +38,7 @@ from app.schemas.auth import (
 )
 from app.services import (
     apple_auth,
+    coaching_client,
     google_auth,
     jwt_auth,
     supabase_db,
@@ -47,6 +50,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 USERNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 INSTAGRAM_HANDLE_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$")
 
 
@@ -113,6 +117,16 @@ def _clean_username(username: str) -> str:
                 "Username must be 3-20 characters using lowercase letters, "
                 "numbers, and underscores, and cannot start or end with an underscore."
             ),
+        )
+    return clean
+
+
+def _clean_email(email: str) -> str:
+    clean = (email or "").strip().lower()
+    if not EMAIL_RE.fullmatch(clean) or supabase_db.is_placeholder_profile_email(clean):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid email address.",
         )
     return clean
 
@@ -754,6 +768,41 @@ def save_username(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to save username: {exc}"
+        ) from exc
+
+
+@router.put("/email", response_model=SaveEmailResponse)
+def save_email(
+    body: SaveEmailRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> SaveEmailResponse:
+    clean = _clean_email(body.email)
+    try:
+        profile = supabase_db.update_profile_email(profile_id, email=clean)
+        coaching_client.sync_profile_email_to_coaching(profile_id, clean)
+        return SaveEmailResponse(
+            ok=True,
+            profile=embed_fitfo_pro_bypass(profile),
+            message="Email saved.",
+        )
+    except supabase_db.EmailInUseError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="That email is already linked to another Fitfo account.",
+        ) from exc
+    except ValueError as exc:
+        if str(exc) == "invalid_email":
+            raise HTTPException(status_code=400, detail="Enter a valid email address.") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to save email: {exc}"
         ) from exc
 
 
