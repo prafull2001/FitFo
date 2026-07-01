@@ -292,22 +292,79 @@ def _launch_stats_for_leads(leads: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Funnel counts for Jacob & Nuno 2:1 launch rows on the coach overview."""
     rows = [l for l in leads if l.get("kind") == "2on1_presale"]
     paid = sum(1 for l in rows if l.get("launch_paid_at"))
+    joined = sum(1 for l in rows if l.get("code_redeemed_at"))
     needs_help = sum(1 for l in rows if l.get("pipeline_status") == "needs_help")
     need_first_text = sum(
         1 for l in rows if not l.get("texted_in_at") and not l.get("launch_paid_at")
     )
     in_conversation = sum(
-        1 for l in rows if l.get("texted_in_at") and not l.get("launch_paid_at")
+        1
+        for l in rows
+        if l.get("texted_in_at")
+        and not l.get("launch_paid_at")
+        and not l.get("code_redeemed_at")
     )
     return {
         "total": len(rows),
         "paid": paid,
+        "joined": joined,
         "needs_help": needs_help,
         "need_first_text": need_first_text,
         "in_conversation": in_conversation,
         "collected_mrr_cents": paid * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
         "projected_mrr_cents": len(rows) * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
     }
+
+
+def _launch_billing_by_profiles(profile_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Batch billing snapshots for joined launch members (coach roster)."""
+    ids = [str(pid).strip() for pid in profile_ids if pid]
+    if not ids:
+        return {}
+    try:
+        from app.services.coaching_2on1_launch import (
+            get_lead_by_profile_id,
+            launch_billing_status_for_profile,
+        )
+    except Exception:
+        return {}
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for pid in ids:
+        try:
+            snap = launch_billing_status_for_profile(pid)
+            if snap:
+                out[pid] = snap
+                continue
+            lead = get_lead_by_profile_id(pid)
+            if lead:
+                out[pid] = {
+                    "status": "no_billing",
+                    "launch_paid_at": lead.get("launch_paid_at"),
+                    "launch_subscription_id": lead.get("launch_subscription_id"),
+                    "cancel_at_period_end": False,
+                    "current_period_end": None,
+                }
+        except Exception:
+            continue
+    return out
+
+
+def _dedupe_jacob_nuno_clients(
+    clients: List[Dict[str, Any]], *, prefer_coach_id: str
+) -> List[Dict[str, Any]]:
+    """One roster row per app user when they are linked to both launch coaches."""
+    by_profile: Dict[str, Dict[str, Any]] = {}
+    no_profile: List[Dict[str, Any]] = []
+    for row in clients:
+        pid = str(row.get("profile_id") or "").strip()
+        if not pid:
+            no_profile.append(row)
+            continue
+        prev = by_profile.get(pid)
+        if not prev or str(row.get("coach_id") or "") == prefer_coach_id:
+            by_profile[pid] = row
+    return list(by_profile.values()) + no_profile
 
 
 def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
@@ -333,15 +390,26 @@ def get_cohort_overview(
     today = _today()
     week_ago = _days_ago(7)
     yesterday = _days_ago(1)
+    jn_coach = _is_jacob_nuno_coach(coach_full)
+    jn_coach_ids = _jacob_nuno_coach_ids() if jn_coach else frozenset()
+
+    if jn_coach:
+        try:
+            from app.services.coaching_2on1_launch import backfill_shared_launch_clients
+
+            backfill_shared_launch_clients()
+        except Exception:
+            _LOG.warning("cohort: launch client backfill failed", exc_info=True)
 
     # ── Roster ────────────────────────────────────────────────────────────
-    # Always scope to the authenticated coach so each coach only ever sees
-    # their own clients (multi-tenant). Relationships are created via the
-    # coaching_clients.coach_id link (claim code / paid auto-link / manual).
+    # Jacob & Nuno share one launch community — both coaches see the same
+    # redeemed members (JN- code). Everyone else only sees their own roster.
     def roster_query():
-        query = supa.table("coaching_clients").select(ROSTER_COLS).eq(
-            "coach_id", coach["id"]
-        )
+        query = supa.table("coaching_clients").select(ROSTER_COLS)
+        if jn_coach and jn_coach_ids:
+            query = query.in_("coach_id", list(jn_coach_ids))
+        else:
+            query = query.eq("coach_id", coach["id"])
         if q:
             safe = q.replace("%", " ").replace("_", " ").replace(",", " ")
             query = query.or_(
@@ -352,6 +420,8 @@ def get_cohort_overview(
         return query.execute()
 
     clients = _safe_rows(roster_query)
+    if jn_coach:
+        clients = _dedupe_jacob_nuno_clients(clients, prefer_coach_id=str(coach["id"]))
     ids = [c["id"] for c in clients]
 
     # ── Per-client rollups (skip when roster empty) ───────────────────────
@@ -510,6 +580,19 @@ def get_cohort_overview(
         for c in clients
     ]
 
+    if jn_coach:
+        billing_by_profile = _launch_billing_by_profiles(
+            [str(c.get("profile_id") or "") for c in clients]
+        )
+        if billing_by_profile:
+            enriched = [
+                {
+                    **row,
+                    "launch_billing": billing_by_profile.get(str(row.get("profile_id") or "")),
+                }
+                for row in enriched
+            ]
+
     # ── A few high-value secondary arrays ─────────────────────────────────
     pending_reviews = _safe_rows(
         lambda: supa.table("coaching_reviews")
@@ -595,6 +678,23 @@ def get_cohort_overview(
         except Exception:
             launch_stats["sendblue_configured"] = False
             launch_stats["sendblue_number"] = None
+        billing_rows = [
+            c.get("launch_billing")
+            for c in enriched
+            if isinstance(c.get("launch_billing"), dict)
+        ]
+        launch_stats["recurring"] = sum(
+            1 for b in billing_rows if b.get("status") == "active"
+        )
+        launch_stats["cancel_pending"] = sum(
+            1 for b in billing_rows if b.get("status") == "cancel_pending"
+        )
+        launch_stats["no_billing"] = sum(
+            1 for b in billing_rows if b.get("status") == "no_billing"
+        )
+        launch_stats["lapsed"] = sum(
+            1 for b in billing_rows if b.get("status") == "lapsed"
+        )
 
     client_count = len(clients) + len(leads)
     projected_sales_cents = coaching_price_cents * client_count
@@ -639,14 +739,12 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     supa = get_coaching_supabase()
 
     def client_query():
-        # Scope to the owning coach so a coach can never load another
-        # coach's client by guessing an id.
-        query = (
-            supa.table("coaching_clients")
-            .select("*")
-            .eq("id", client_id)
-            .eq("coach_id", coach["id"])
-        )
+        jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
+        query = supa.table("coaching_clients").select("*").eq("id", client_id)
+        if jn_ids:
+            query = query.in_("coach_id", list(jn_ids))
+        else:
+            query = query.eq("coach_id", coach["id"])
         return query.limit(1).execute()
 
     rows = _safe_rows(client_query)

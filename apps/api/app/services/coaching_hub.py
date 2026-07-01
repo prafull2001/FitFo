@@ -117,9 +117,62 @@ def _clients_by_id(client_ids: List[str]) -> Dict[str, Dict[str, Any]]:
     return {row["id"]: row for row in (res.data or []) if row.get("id")}
 
 
+from app.services.coaching_db import get_coaching_supabase
+
+
+def _is_launch_coach_id(coach_id: Optional[str]) -> bool:
+    if not coach_id:
+        return False
+    try:
+        from app.services.coaching_2on1_launch import launch_coach_ids
+
+        return str(coach_id) in set(launch_coach_ids())
+    except Exception:
+        return False
+
+
+def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
+    """Billing state for hub manage-membership UI."""
+    is_launch = _is_launch_coach_id(ent.get("coach_id"))
+    has_stripe = bool((ent.get("stripe_subscription_id") or "").strip())
+    is_subscription = has_stripe or is_launch
+    billing_active = has_stripe and bool(ent.get("access_active"))
+    billing_required = is_launch and not has_stripe
+
+    checkout_url = None
+    if is_launch and (billing_required or not billing_active):
+        try:
+            from app.services.coaching_2on1_launch import launch_checkout_url_for_profile
+
+            checkout_url = launch_checkout_url_for_profile(profile_id)
+        except Exception:
+            checkout_url = None
+
+    block: Dict[str, Any] = {
+        "isSubscription": is_subscription,
+        "billingActive": billing_active,
+        "billingRequired": billing_required,
+        "canManageBilling": billing_active,
+        "launchCheckoutUrl": checkout_url,
+        "priceCents": 10_000 if is_launch else None,
+        "interval": "month" if is_launch else None,
+        "status": ent.get("status"),
+        "cancelAtPeriodEnd": bool(ent.get("cancel_at_period_end")),
+        "currentPeriodEnd": ent.get("current_period_end"),
+    }
+    return block
+
+
 def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     today = now.date()
+
+    try:
+        from app.services.coaching_2on1_launch import sync_launch_billing_for_profile
+
+        sync_launch_billing_for_profile(profile_id)
+    except Exception:
+        pass
 
     entitlements = coaching_entitlements.get_active_entitlements(profile_id)
     clients = _clients_by_id([ent.get("client_id") for ent in entitlements if ent.get("client_id")])
@@ -150,12 +203,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                 "offer": (
                     {"id": offer["id"], "title": offer.get("name")} if offer else None
                 ),
-                "subscription": {
-                    "isSubscription": bool(ent.get("stripe_subscription_id")),
-                    "status": ent.get("status"),
-                    "cancelAtPeriodEnd": bool(ent.get("cancel_at_period_end")),
-                    "currentPeriodEnd": ent.get("current_period_end"),
-                },
+                "subscription": _subscription_block(profile_id, ent),
                 "checkIn": _checkin_block(client_id, today),
                 "communityRoom": {"id": community["id"]} if community else {},
                 "directRoom": {"id": direct["id"]} if direct else {},

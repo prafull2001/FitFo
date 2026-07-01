@@ -1330,6 +1330,15 @@ function intakeCompatibilityNote(submission: CoachingIntakeSubmission): string {
   return lines.join("\n").slice(0, 1900);
 }
 
+export async function getCoachingIntake(
+  accessToken: string,
+): Promise<{ intake: CoachingIntakeSubmission | null }> {
+  return request<{ intake: CoachingIntakeSubmission | null }>("/coaching/client/intake", {
+    method: "GET",
+    accessToken,
+  });
+}
+
 export async function submitCoachingIntake(
   accessToken: string,
   body: CoachingIntakeSubmission,
@@ -1669,6 +1678,12 @@ export interface CoachingHubRoomRef {
 
 export interface CoachingHubSubscription {
   isSubscription: boolean;
+  billingActive?: boolean;
+  billingRequired?: boolean;
+  canManageBilling?: boolean;
+  launchCheckoutUrl?: string | null;
+  priceCents?: number | null;
+  interval?: string | null;
   status: string | null;
   cancelAtPeriodEnd: boolean;
   currentPeriodEnd: string | null;
@@ -2064,6 +2079,33 @@ export interface ChatRoomRef {
 
 export type CoachingChatKind = "announcement" | "general" | "ask" | "direct" | "community";
 
+export interface CoachingChatSnapshotChannel {
+  coach_id: string;
+  coach_name: string;
+  kind: CoachingChatKind;
+  message_id: string;
+  created_at?: string | null;
+  author_id: string;
+  author_name: string;
+  preview: string;
+  is_mine: boolean;
+  room_title: string;
+}
+
+export interface CoachingChatSnapshotResponse {
+  channels: CoachingChatSnapshotChannel[];
+}
+
+export interface CoachingChatMuteEntry {
+  coach_id: string;
+  chat_kind: CoachingChatKind;
+  muted: boolean;
+}
+
+export interface CoachingChatMutesResponse {
+  mutes: CoachingChatMuteEntry[];
+}
+
 export interface CoachingChatAttachment {
   id: string;
   url: string;
@@ -2125,6 +2167,35 @@ export async function openDirectRoom(
     method: "POST",
     accessToken,
     body: JSON.stringify({ coach_id: coachId }),
+  });
+}
+
+export async function getCoachingChatSnapshot(
+  accessToken: string,
+): Promise<CoachingChatSnapshotResponse> {
+  return request<CoachingChatSnapshotResponse>("/coaching/client/chat/snapshot", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function getCoachingChatMutes(
+  accessToken: string,
+): Promise<CoachingChatMutesResponse> {
+  return request<CoachingChatMutesResponse>("/coaching/client/chat/mutes", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function setCoachingChatMute(
+  accessToken: string,
+  body: { coach_id: string; chat_kind: CoachingChatKind; muted: boolean },
+): Promise<CoachingChatMuteEntry> {
+  return request<CoachingChatMuteEntry>("/coaching/client/chat/mutes", {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
   });
 }
 

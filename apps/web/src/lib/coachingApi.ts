@@ -1276,6 +1276,14 @@ export interface CohortClient {
   pending_message_preview?: string | null;
   pending_message_at?: string | null;
   private_chat_room_id?: string | null;
+  launch_billing?: {
+    status: string;
+    launch_paid_at?: string | null;
+    launch_subscription_id?: string | null;
+    cancel_at_period_end?: boolean;
+    current_period_end?: string | null;
+    checkout_url?: string | null;
+  } | null;
 }
 
 /** Presale waitlist or pipeline lead surfaced on the coach dashboard roster. */
@@ -1300,11 +1308,17 @@ export interface CohortLead {
   android_clicked_at?: string | null;
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
+  redeemed_profile_id?: string | null;
 }
 
 export interface LaunchOverviewStats {
   total: number;
   paid: number;
+  joined: number;
+  recurring?: number;
+  cancel_pending?: number;
+  no_billing?: number;
+  lapsed?: number;
   needs_help: number;
   need_first_text: number;
   in_conversation: number;

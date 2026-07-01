@@ -43,6 +43,261 @@ def get_client_by_profile(
     return rows[0] if rows else None
 
 
+def _clients_for_profile(profile_id: str) -> List[Dict[str, Any]]:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select(CLIENT_COLS)
+        .eq("profile_id", profile_id)
+        .execute()
+    )
+    return res.data or []
+
+
+def _profile_intake_completed_at(profile_id: str) -> Optional[str]:
+    completed = [
+        str(row["intake_completed_at"])
+        for row in _clients_for_profile(profile_id)
+        if row.get("intake_completed_at")
+    ]
+    return max(completed) if completed else None
+
+
+def _intake_dict_from_row(row: Dict[str, Any], client: Dict[str, Any]) -> Dict[str, Any]:
+    extra = row.get("extra") if isinstance(row.get("extra"), dict) else {}
+    food_restrictions = extra.get("food_restrictions")
+    if isinstance(row.get("food_restrictions"), list) and row["food_restrictions"]:
+        food_restrictions = row["food_restrictions"][0]
+    return {
+        "primary_goal": row.get("primary_goal"),
+        "goal_detail": extra.get("goal_detail") or row.get("motivation"),
+        "goal_timeframe": extra.get("goal_timeframe"),
+        "experience_level": row.get("experience_level"),
+        "training_days": extra.get("training_days") or [],
+        "time_per_session": row.get("time_per_session"),
+        "equipment": row.get("equipment") or [],
+        "nutrition_support": extra.get("nutrition_support") or "no_nutrition_guidance",
+        "food_restrictions": food_restrictions,
+        "injuries": row.get("injuries"),
+        "extra_notes": extra.get("extra_notes"),
+        "extra": {
+            key: extra.get(key)
+            for key in client_training_profile.PROFILE_EXTRA_KEYS
+            if key in extra
+        },
+        "completed_at": row.get("completed_at") or client.get("intake_completed_at"),
+    }
+
+
+def _latest_intake_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    clients = _clients_for_profile(profile_id)
+    if not clients:
+        return None
+    client_ids = [str(row["id"]) for row in clients]
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_intake_responses")
+        .select("*")
+        .in_("client_id", client_ids)
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    client = next((item for item in clients if str(item["id"]) == str(row.get("client_id"))), clients[0])
+    return _intake_dict_from_row(row, client)
+
+
+def _upsert_intake_response(
+    supa: Any,
+    *,
+    client_id: str,
+    response: Dict[str, Any],
+    is_update: bool,
+    existing_intake_id: Optional[str],
+) -> Dict[str, Any]:
+    payload = {key: value for key, value in response.items() if key != "id"}
+    payload["client_id"] = client_id
+    if is_update and existing_intake_id:
+        supa.table("coaching_intake_responses").update(payload).eq("id", existing_intake_id).execute()
+        return {**payload, "id": existing_intake_id}
+    intake_result = supa.table("coaching_intake_responses").insert(payload).execute()
+    if not intake_result.data:
+        raise RuntimeError("Failed to save coaching intake")
+    return intake_result.data[0]
+
+
+def _apply_intake_client_fields(
+    supa: Any,
+    *,
+    client: Dict[str, Any],
+    goal_detail: str,
+    baseline: Dict[str, Any],
+    schedule: Dict[str, Any],
+    training_days: List[Any],
+    completed_at: str,
+) -> None:
+    supa.table("coaching_clients").update(
+        {
+            "goal_statement": goal_detail,
+            "baseline": baseline,
+            "schedule": schedule,
+            "training_days": training_days,
+            "intake_completed_at": client.get("intake_completed_at") or completed_at,
+            "source": "intake",
+        }
+    ).eq("id", client["id"]).execute()
+
+
+def _maybe_queue_plan_for_client(
+    profile_id: str,
+    client: Dict[str, Any],
+    stored_intake: Dict[str, Any],
+    *,
+    is_update: bool,
+) -> None:
+    program = _active_program(client["id"])
+    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
+    delivery_status = (delivery or {}).get("status")
+    should_queue = not program and (
+        not is_update
+        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
+    )
+    if should_queue:
+        coaching_plan_delivery.queue_plan(
+            profile_id=profile_id,
+            client=client,
+            intake=stored_intake,
+        )
+
+
+def _propagate_intake_to_profile_clients(
+    profile_id: str,
+    *,
+    primary_client_id: str,
+    stored_intake: Dict[str, Any],
+    goal_detail: str,
+    baseline: Dict[str, Any],
+    schedule: Dict[str, Any],
+    training_days: List[Any],
+    completed_at: str,
+    is_update: bool,
+) -> None:
+    """Mirror a submitted brief onto every coach roster row for this member."""
+    supa = get_coaching_supabase()
+    for client in _clients_for_profile(profile_id):
+        if str(client["id"]) == str(primary_client_id):
+            continue
+        _apply_intake_client_fields(
+            supa,
+            client=client,
+            goal_detail=goal_detail,
+            baseline=baseline,
+            schedule=schedule,
+            training_days=training_days,
+            completed_at=completed_at,
+        )
+        existing_rows = (
+            supa.table("coaching_intake_responses")
+            .select("id")
+            .eq("client_id", client["id"])
+            .order("completed_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        sibling_update = bool(client.get("intake_completed_at") and existing_rows)
+        sibling_intake = _upsert_intake_response(
+            supa,
+            client_id=str(client["id"]),
+            response=stored_intake,
+            is_update=sibling_update,
+            existing_intake_id=str(existing_rows[0]["id"]) if existing_rows else None,
+        )
+        _maybe_queue_plan_for_client(
+            profile_id,
+            client,
+            sibling_intake,
+            is_update=sibling_update,
+        )
+
+
+def sync_profile_intake_to_client(profile_id: str, client_id: str) -> None:
+    """Copy an existing profile-level brief onto a newly linked coach roster row."""
+    clients = _clients_for_profile(profile_id)
+    target = next((row for row in clients if str(row["id"]) == str(client_id)), None)
+    if not target or target.get("intake_completed_at"):
+        return
+
+    source_client = next(
+        (
+            row
+            for row in clients
+            if row.get("intake_completed_at") and row.get("goal_statement")
+        ),
+        next((row for row in clients if row.get("intake_completed_at")), None),
+    )
+    if not source_client:
+        return
+
+    supa = get_coaching_supabase()
+    source_rows = (
+        supa.table("coaching_intake_responses")
+        .select("*")
+        .eq("client_id", source_client["id"])
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not source_rows:
+        return
+
+    source_row = source_rows[0]
+    completed_at = str(
+        source_row.get("completed_at")
+        or source_client.get("intake_completed_at")
+        or datetime.now(timezone.utc).isoformat()
+    )
+    baseline = dict(source_client.get("baseline") or {})
+    schedule = dict(source_client.get("schedule") or {})
+    training_days = schedule.get("training_days") or []
+    goal_detail = str(source_client.get("goal_statement") or "").strip()
+
+    _apply_intake_client_fields(
+        supa,
+        client=target,
+        goal_detail=goal_detail,
+        baseline=baseline,
+        schedule=schedule,
+        training_days=training_days,
+        completed_at=completed_at,
+    )
+    stored_intake = _upsert_intake_response(
+        supa,
+        client_id=str(target["id"]),
+        response=source_row,
+        is_update=False,
+        existing_intake_id=None,
+    )
+    _maybe_queue_plan_for_client(profile_id, target, stored_intake, is_update=False)
+
+
+def ensure_profile_intake_synced(profile_id: str) -> None:
+    """Backfill sibling coach roster rows when the member already completed intake once."""
+    if not _profile_intake_completed_at(profile_id):
+        return
+    for client in _clients_for_profile(profile_id):
+        if not client.get("intake_completed_at"):
+            sync_profile_intake_to_client(profile_id, str(client["id"]))
+
+
 def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
     if not coach_id:
         return None
@@ -83,6 +338,9 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
     if not client:
         return {"linked": False, "my_username": my_username}
 
+    ensure_profile_intake_synced(profile_id)
+    client = get_client_by_profile(profile_id) or client
+
     cid = client["id"]
     program = _active_program(cid)
 
@@ -119,7 +377,8 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
             "preferred_name": client.get("preferred_name"),
             "status": client.get("status"),
             "tier": client.get("tier"),
-            "intake_completed_at": client.get("intake_completed_at"),
+            "intake_completed_at": _profile_intake_completed_at(profile_id)
+            or client.get("intake_completed_at"),
         },
         "program": program,
         "plan_delivery": coaching_plan_delivery.get_plan_delivery(cid),
@@ -337,14 +596,7 @@ def update_workout_log(
     return updated.data[0]
 
 
-def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist a client's first-program brief and mirror the useful highlights
-    onto their cohort row so the coach can scan them without opening the full
-    intake response."""
-    client = get_client_by_profile(profile_id)
-    if not client:
-        raise PermissionError("not_linked")
-
+def _build_intake_response(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     def clean_list(value: Any, *, limit: int) -> List[str]:
         if not isinstance(value, list):
             return []
@@ -374,20 +626,6 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         time_per_session = 0
 
-    if not all(
-        (
-            primary_goal,
-            goal_detail,
-            goal_timeframe,
-            experience_level,
-            nutrition_support,
-            15 <= time_per_session <= 240,
-        )
-    ):
-        raise ValueError("invalid_intake")
-
-    # Persist the new questionnaire fields (weak points, recovery, intensity,
-    # pain_flags, etc.) into intake.extra, whitelisted so only known keys land.
     incoming_extra = body.get("extra") if isinstance(body.get("extra"), dict) else {}
     profile_extra = {
         key: incoming_extra[key]
@@ -395,9 +633,8 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         if key in incoming_extra and incoming_extra[key] not in (None, "", [], {})
     }
 
-    now = datetime.now(timezone.utc).isoformat()
-    response = {
-        "client_id": client["id"],
+    return {
+        "client_id": client_id,
         "goals": [primary_goal],
         "primary_goal": primary_goal,
         "equipment": equipment,
@@ -419,18 +656,88 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
             **profile_extra,
         },
     }
-    intake_result = (
-        get_coaching_supabase().table("coaching_intake_responses").insert(response).execute()
+
+
+def _validate_intake_body(body: Dict[str, Any]) -> None:
+    primary_goal = str(body.get("primary_goal") or "").strip()
+    goal_detail = str(body.get("goal_detail") or "").strip()
+    goal_timeframe = str(body.get("goal_timeframe") or "").strip()
+    experience_level = str(body.get("experience_level") or "").strip()
+    nutrition_support = str(body.get("nutrition_support") or "").strip()
+    try:
+        time_per_session = int(body.get("time_per_session"))
+    except (TypeError, ValueError):
+        time_per_session = 0
+    if not all(
+        (
+            primary_goal,
+            goal_detail,
+            goal_timeframe,
+            experience_level,
+            nutrition_support,
+            15 <= time_per_session <= 240,
+        )
+    ):
+        raise ValueError("invalid_intake")
+
+
+def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Return the member's latest intake brief for edit/resume flows."""
+    if not _clients_for_profile(profile_id):
+        raise PermissionError("not_linked")
+
+    return _latest_intake_for_profile(profile_id)
+
+
+def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist a client's training brief and queue their first program when needed."""
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    _validate_intake_body(body)
+
+    goal_detail = str(body.get("goal_detail") or "").strip()[:2000]
+    nutrition_support = str(body.get("nutrition_support") or "no_nutrition_guidance").strip()[:120]
+    injuries = str(body.get("injuries") or "").strip()[:2000]
+    try:
+        time_per_session = int(body.get("time_per_session"))
+    except (TypeError, ValueError):
+        time_per_session = 0
+
+    response = _build_intake_response(client["id"], body)
+    response["completed_at"] = datetime.now(timezone.utc).isoformat()
+    training_days = response["extra"].get("training_days") or []
+    equipment = response.get("equipment") or []
+
+    supa = get_coaching_supabase()
+    existing_rows = (
+        supa.table("coaching_intake_responses")
+        .select("id")
+        .eq("client_id", client["id"])
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
     )
-    if not intake_result.data:
-        raise RuntimeError("Failed to save coaching intake")
-    stored_intake = intake_result.data[0]
+    is_update = _profile_intake_completed_at(profile_id) is not None
+    if is_update and existing_rows:
+        supa.table("coaching_intake_responses").update(response).eq(
+            "id", existing_rows[0]["id"]
+        ).execute()
+        stored_intake = {**response, "id": existing_rows[0]["id"]}
+    else:
+        intake_result = supa.table("coaching_intake_responses").insert(response).execute()
+        if not intake_result.data:
+            raise RuntimeError("Failed to save coaching intake")
+        stored_intake = intake_result.data[0]
 
     existing_baseline = client.get("baseline")
     baseline = dict(existing_baseline) if isinstance(existing_baseline, dict) else {}
     baseline.update(
         {
-            "experience_level": experience_level,
+            "experience_level": str(body.get("experience_level") or "").strip()[:80],
             "equipment": equipment,
             "time_per_session": time_per_session,
             "injuries": injuries,
@@ -441,26 +748,48 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     schedule = dict(existing_schedule) if isinstance(existing_schedule, dict) else {}
     schedule.update({"training_days": training_days})
 
-    get_coaching_supabase().table("coaching_clients").update(
-        {
-            "goal_statement": goal_detail,
-            "baseline": baseline,
-            "schedule": schedule,
-            "training_days": training_days,
-            "intake_completed_at": now,
-            "source": "intake",
-        }
-    ).eq("id", client["id"]).execute()
-
-    delivery = coaching_plan_delivery.queue_plan(
-        profile_id=profile_id,
+    now = datetime.now(timezone.utc).isoformat()
+    _apply_intake_client_fields(
+        supa,
         client=client,
-        intake=stored_intake,
+        goal_detail=goal_detail,
+        baseline=baseline,
+        schedule=schedule,
+        training_days=training_days,
+        completed_at=now,
     )
+
+    _propagate_intake_to_profile_clients(
+        profile_id,
+        primary_client_id=str(client["id"]),
+        stored_intake=stored_intake,
+        goal_detail=goal_detail,
+        baseline=baseline,
+        schedule=schedule,
+        training_days=training_days,
+        completed_at=now,
+        is_update=is_update,
+    )
+
+    program = _active_program(client["id"])
+    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
+    delivery_status = (delivery or {}).get("status")
+    should_queue = not program and (
+        not is_update
+        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
+    )
+    if should_queue:
+        coaching_plan_delivery.queue_plan(
+            profile_id=profile_id,
+            client=client,
+            intake=stored_intake,
+        )
+
     return {
         "intake_completed": True,
+        "updated": is_update,
         "plan_delivery": coaching_plan_delivery.get_plan_delivery(client["id"])
-        or {"status": delivery.get("status"), "deliver_at": delivery.get("deliver_at")},
+        or ({"status": delivery_status} if delivery else None),
     }
 
 
@@ -621,6 +950,8 @@ def attach_entitlement_to_profile(
         created = supa.table("coaching_clients").insert(insert).execute().data
         client = created[0] if created else None
         newly_linked = True
+        if client:
+            sync_profile_intake_to_client(profile_id, str(client["id"]))
     elif not client.get("coach_id") and coach_id:
         supa.table("coaching_clients").update({"coach_id": coach_id}).eq(
             "id", client["id"]
@@ -813,6 +1144,7 @@ def create_client_for_coach(
     if not created:
         raise RuntimeError("client_create_failed")
     row = created[0]
+    sync_profile_intake_to_client(resolved_id, str(row["id"]))
 
     try:
         from app.services import coaching_community

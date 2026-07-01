@@ -31,6 +31,11 @@ import {
   type PickedAskChatMedia,
 } from "../../lib/pickAskChatMedia";
 import { getTheme, type ThemeMode } from "../../theme";
+import {
+  markCoachingChatSeen,
+  setActiveCoachingChat,
+} from "../../lib/coachingChatNotifications";
+import { isCoachingChatMuted, setCoachingChatMuted } from "../../lib/coachingChatMute";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface NativeCoachChatScreenProps {
@@ -39,6 +44,7 @@ interface NativeCoachChatScreenProps {
   coachName: string;
   kind: CoachingChatKind;
   themeMode: ThemeMode;
+  userId: string;
   onBack: () => void;
 }
 
@@ -99,6 +105,10 @@ function formatCoachingChatError(error: unknown): string {
     return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
   }
 
+  if (/invalid email address/i.test(raw)) {
+    return "Chat couldn't connect your account yet. Pull to refresh, or sign out and back in if it keeps failing.";
+  }
+
   return raw;
 }
 
@@ -155,6 +165,7 @@ export function NativeCoachChatScreen({
   coachName,
   kind,
   themeMode,
+  userId,
   onBack,
 }: NativeCoachChatScreenProps) {
   const theme = getTheme(themeMode);
@@ -171,8 +182,61 @@ export function NativeCoachChatScreen({
   const [canPost, setCanPost] = useState(true);
   const [allowUploads, setAllowUploads] = useState(false);
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
+  const [notificationsMuted, setNotificationsMuted] = useState(false);
+  const [muteLoading, setMuteLoading] = useState(true);
 
   const normalizedKind = kind === "community" ? "general" : kind;
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      setMuteLoading(true);
+      const muted = await isCoachingChatMuted(userId, coachId, normalizedKind);
+      if (!cancelled) {
+        setNotificationsMuted(muted);
+        setMuteLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [coachId, normalizedKind, userId]);
+
+  const toggleNotificationsMuted = useCallback(() => {
+    void (async () => {
+      const next = !notificationsMuted;
+      setNotificationsMuted(next);
+      try {
+        await setCoachingChatMuted({
+          accessToken,
+          userId,
+          coachId,
+          kind: normalizedKind,
+          muted: next,
+        });
+      } catch {
+        setNotificationsMuted(!next);
+      }
+    })();
+  }, [accessToken, coachId, normalizedKind, notificationsMuted, userId]);
+
+  useEffect(() => {
+    setActiveCoachingChat({ coachId, kind: normalizedKind });
+    return () => {
+      setActiveCoachingChat(null);
+    };
+  }, [coachId, normalizedKind]);
+
+  const markLatestSeen = useCallback(
+    (rows: CoachingChatMessage[]) => {
+      const latest = rows.at(-1);
+      if (latest?.id && userId) {
+        void markCoachingChatSeen(userId, coachId, normalizedKind, latest.id);
+      }
+    },
+    [coachId, normalizedKind, userId],
+  );
+
   const title =
     normalizedKind === "announcement"
       ? "Announcements"
@@ -184,15 +248,17 @@ export function NativeCoachChatScreen({
             ? `Message ${coachName}`
             : coachName;
   const subtitle =
-    normalizedKind === "announcement"
-      ? "Coach updates · read only"
-      : normalizedKind === "general"
-        ? "Everyone can chat · text only"
-        : normalizedKind === "ask"
-          ? "Form videos & progress pics welcome"
-          : normalizedKind === "direct"
-            ? "Private with your coach"
-            : "Coaching members";
+    notificationsMuted
+      ? "Notifications muted"
+      : normalizedKind === "announcement"
+        ? "Coach updates · read only"
+        : normalizedKind === "general"
+          ? "Everyone can chat · text only"
+          : normalizedKind === "ask"
+            ? "Form videos & progress pics welcome"
+            : normalizedKind === "direct"
+              ? "Private with your coach"
+              : "Coaching members";
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -209,6 +275,7 @@ export function NativeCoachChatScreen({
         setCanPost(result.can_post ?? normalizedKind !== "announcement");
         setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
         setError(null);
+        markLatestSeen(result.messages);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
         setError(formatCoachingChatError(cause));
@@ -217,7 +284,7 @@ export function NativeCoachChatScreen({
         setRefreshing(false);
       }
     },
-    [accessToken, coachId, kind, normalizedKind, scrollToBottom],
+    [accessToken, coachId, kind, markLatestSeen, normalizedKind, scrollToBottom],
   );
 
   useEffect(() => {
@@ -380,6 +447,17 @@ export function NativeCoachChatScreen({
         themeMode={themeMode}
         title={title}
         onBack={onBack}
+        rightAction={
+          muteLoading
+            ? undefined
+            : {
+                icon: notificationsMuted ? "notifications-off-outline" : "notifications-outline",
+                onPress: toggleNotificationsMuted,
+                accessibilityLabel: notificationsMuted
+                  ? "Unmute chat notifications"
+                  : "Mute chat notifications",
+              }
+        }
       />
       <View style={s.subheaderWrap}>
         <View style={s.subheader}>

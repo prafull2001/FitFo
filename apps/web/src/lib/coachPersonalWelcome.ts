@@ -18,7 +18,7 @@ export function clientFirstName(client: {
 
 export function buildPersonalWelcomeMessage(firstName?: string | null): string {
   const name = (firstName || "bro").trim() || "bro";
-  return `Welcome ${name}. We're hyped to have you in here. Fill out the intake, post your starting point, and we'll get you moving this week.`;
+  return `Welcome ${name}. We're hyped to have you in here. Fill out the intake, and we'll get you moving this week.`;
 }
 
 export function isClientNeedingWelcome(client: { created_at?: string | null; coach_welcome_sent_at?: string | null }): boolean {

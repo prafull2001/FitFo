@@ -13,6 +13,8 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { F } from "../lib/fonts";
+import { getCoachingIntake } from "../lib/api";
+import type { CoachingChatKind } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useCoachingHub } from "../hooks/useCoachingHub";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -22,6 +24,7 @@ import type {
   CoachingClientMe,
   CoachingIntakeSubmission,
   SavedRoutinePreview,
+  UserOnboarding,
 } from "../types";
 import { CreatorWorkoutsScreen } from "./CreatorWorkoutsScreen";
 
@@ -52,6 +55,9 @@ interface CoachingTabScreenProps {
   userAvatarUrl?: string | null;
   userDisplayName?: string | null;
   availableEquipment?: string[] | null;
+  onboarding?: UserOnboarding | null;
+  pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
+  onPendingCoachingChatHandled?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -76,6 +82,9 @@ export function CoachingTabScreen({
   userAvatarUrl = null,
   userDisplayName = null,
   availableEquipment = null,
+  onboarding = null,
+  pendingCoachingChat = null,
+  onPendingCoachingChatHandled,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -89,6 +98,14 @@ export function CoachingTabScreen({
     hubEntitlements.length > 0 || (hub?.communities?.length ?? 0) > 0;
   const planDelivery = me.plan_delivery ?? null;
   const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
+  const needsIntakeGate = Boolean(me.client?.id) && !me.client?.intake_completed_at;
+  const waitingForIntakeStatus =
+    coachingLoading && hasHub && !me.client?.intake_completed_at && !me.client?.id;
+
+  const loadSavedIntake = useCallback(async () => {
+    const result = await getCoachingIntake(accessToken);
+    return result.intake;
+  }, [accessToken]);
 
   const waitingForHub = hubLoading && hub === null && !hubError;
 
@@ -237,6 +254,9 @@ export function CoachingTabScreen({
         onRefresh={refreshAll}
         onOpenDiscover={() => onSectionChange("discover")}
         onViewCoachProfile={hubCoachProfileHandler}
+        userId={userId}
+        pendingChat={pendingCoachingChat}
+        onPendingChatHandled={onPendingCoachingChatHandled}
       />
     );
   };
@@ -256,6 +276,9 @@ export function CoachingTabScreen({
             coachName={coachName}
             completed={Boolean(me.client?.intake_completed_at)}
             onSubmit={onSubmitIntake}
+            onLoadIntake={loadSavedIntake}
+            onCompleted={refreshAll}
+            onboardingPrefill={onboarding}
             themeMode={themeMode}
           />
         </ScrollView>
@@ -308,6 +331,34 @@ export function CoachingTabScreen({
       />
     );
   };
+
+  if (waitingForIntakeStatus) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator color={theme.colors.primary} />
+        <Text style={styles.loadingText}>Loading…</Text>
+      </View>
+    );
+  }
+
+  if (needsIntakeGate) {
+    return (
+      <View style={styles.container}>
+        <CoachingIntakeCard
+          clientId={me.client?.id}
+          coachName={coachName}
+          completed={false}
+          onSubmit={onSubmitIntake}
+          onLoadIntake={loadSavedIntake}
+          onCompleted={refreshAll}
+          blocking
+          forceOpen
+          onboardingPrefill={onboarding}
+          themeMode={themeMode}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>

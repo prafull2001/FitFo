@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -22,6 +22,11 @@ import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
 import type { CoachingChatKind } from "../../lib/api";
+import {
+  getMutedCoachingChats,
+  isChannelMutedInMap,
+  syncCoachingChatMutesFromServer,
+} from "../../lib/coachingChatMute";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
@@ -55,6 +60,9 @@ interface CoachHubProps {
   onRequestPlanChanges?: (request: string) => Promise<void>;
   onDownloadNutrition?: () => void;
   onViewWorkoutLogs?: (sessionId: string) => void;
+  userId?: string;
+  pendingChat?: { coachId: string; kind: CoachingChatKind } | null;
+  onPendingChatHandled?: () => void;
 }
 
 type SubView =
@@ -84,6 +92,9 @@ export function CoachHub({
   onRequestPlanChanges,
   onDownloadNutrition,
   onViewWorkoutLogs,
+  userId = "",
+  pendingChat = null,
+  onPendingChatHandled,
 }: CoachHubProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -92,6 +103,7 @@ export function CoachHub({
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<SubView>({ name: "hub" });
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
+  const [mutedChats, setMutedChats] = useState<Record<string, true>>({});
   const onImmersiveChangeRef = useRef(onImmersiveChange);
   onImmersiveChangeRef.current = onImmersiveChange;
 
@@ -118,6 +130,48 @@ export function CoachHub({
       cancelled = true;
     };
   }, [accessToken]);
+
+  const refreshMutedChats = useCallback(async () => {
+    if (!userId.trim()) {
+      setMutedChats({});
+      return;
+    }
+    if (accessToken.trim()) {
+      const merged = await syncCoachingChatMutesFromServer({ accessToken, userId });
+      setMutedChats(merged);
+      return;
+    }
+    setMutedChats(await getMutedCoachingChats(userId));
+  }, [accessToken, userId]);
+
+  useEffect(() => {
+    void refreshMutedChats();
+  }, [refreshMutedChats]);
+
+  useEffect(() => {
+    if (view.name === "hub") {
+      void refreshMutedChats();
+    }
+  }, [refreshMutedChats, view.name]);
+
+  useEffect(() => {
+    if (!pendingChat) {
+      return;
+    }
+    const index = entitlements.findIndex((entry) => entry.coach.id === pendingChat.coachId);
+    if (index >= 0) {
+      setSelected(index);
+    }
+    if (chatEnabled === false) {
+      onPendingChatHandled?.();
+      return;
+    }
+    if (chatEnabled !== true) {
+      return;
+    }
+    setView({ name: "chat", kind: pendingChat.kind });
+    onPendingChatHandled?.();
+  }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
   const coachName = active.coach.name ?? "Your coach";
@@ -270,24 +324,28 @@ export function CoachHub({
               key: "announcements",
               icon: "megaphone-outline" as const,
               title: "Announcements",
+              kind: "announcement" as const,
               onPress: () => openChat("announcement"),
             },
             {
               key: "general",
               icon: "chatbubbles-outline" as const,
               title: "General",
+              kind: "general" as const,
               onPress: () => openChat("general"),
             },
             {
               key: "ask",
               icon: "help-circle-outline" as const,
               title: "Ask",
+              kind: "ask" as const,
               onPress: () => openChat("ask"),
             },
             {
               key: "message",
               icon: "chatbubble-outline" as const,
               title: "Message coach",
+              kind: "direct" as const,
               onPress: () => openChat("direct"),
             },
           ].map((row, index, rows) => (
@@ -296,6 +354,7 @@ export function CoachHub({
               themeMode={themeMode}
               icon={row.icon}
               title={row.title}
+              muted={isChannelMutedInMap(mutedChats, coachId, row.kind)}
               onPress={row.onPress}
               isLast={index === rows.length - 1}
             />
@@ -389,6 +448,7 @@ export function CoachHub({
             coachName={coachName}
             kind={view.kind}
             themeMode={themeMode}
+            userId={userId}
             onBack={goHub}
           />
         ) : null}
@@ -487,12 +547,14 @@ function HubLinkRow({
   title,
   onPress,
   isLast = false,
+  muted = false,
 }: {
   themeMode: ThemeMode;
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   onPress: () => void;
   isLast?: boolean;
+  muted?: boolean;
 }) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -512,6 +574,14 @@ function HubLinkRow({
       <Text style={s.linkTitle} numberOfLines={1}>
         {title}
       </Text>
+      {muted ? (
+        <Ionicons
+          name="notifications-off-outline"
+          size={16}
+          color={theme.colors.textMuted}
+          accessibilityLabel="Notifications muted"
+        />
+      ) : null}
       <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
     </Pressable>
   );

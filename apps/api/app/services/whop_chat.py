@@ -170,13 +170,29 @@ def _company_title(*, display_name: str, fitfo_id: str) -> str:
     return title
 
 
+_PLACEHOLDER_EMAIL_DOMAIN = "app.fitfo"
+_WHOP_SYNTHETIC_DOMAIN = "fitfo.app"
+
+
+def _is_internal_placeholder_email(email: str) -> bool:
+    """FitFo DB placeholders — valid for our tables, not for Whop enrollment."""
+    clean = email.strip().lower()
+    return clean.endswith(f"@{_PLACEHOLDER_EMAIL_DOMAIN}")
+
+
+def _synthetic_whop_email(fitfo_id: str) -> str:
+    """Stable Whop login when the member has no real inbox (phone signup, etc.)."""
+    return f"member-{_fitfo_id_slug(fitfo_id)}@{_WHOP_SYNTHETIC_DOMAIN}"
+
+
 def _enrollment_email(email: Optional[str], fitfo_id: str) -> Optional[str]:
     """Give each FitFo row its own Whop login, even when coach/client share one inbox."""
-    if not email or "@" not in email:
-        return email
-    local, _, domain = email.strip().lower().partition("@")
+    raw = (email or "").strip().lower()
+    if not raw or "@" not in raw or _is_internal_placeholder_email(raw):
+        return _synthetic_whop_email(fitfo_id)
+    local, _, domain = raw.partition("@")
     if not local or not domain:
-        return email
+        return _synthetic_whop_email(fitfo_id)
     slug = _fitfo_id_slug(fitfo_id)
     return f"{local}+fitfo-{slug}@{domain}"
 

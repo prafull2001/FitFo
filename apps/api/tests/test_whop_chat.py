@@ -82,6 +82,31 @@ class WhopChatTests(unittest.TestCase):
             params={"company_id": "biz_1"},
         )
 
+    def test_enrollment_email_maps_internal_placeholder_to_fitfo_app(self):
+        client_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
+        out = whop_chat._enrollment_email(f"{client_id}@app.fitfo", client_id)
+        self.assertEqual(out, whop_chat._synthetic_whop_email(client_id))
+
+    def test_enrollment_email_maps_missing_email_to_fitfo_app(self):
+        out = whop_chat._enrollment_email(None, "client-1")
+        self.assertEqual(out, "member-client1@fitfo.app")
+
+    def test_ensure_whop_user_with_placeholder_email(self):
+        client_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_request", return_value={"owner_user": {"id": "user_phone"}}
+        ) as request, patch.object(whop_chat, "sync_user_display_name"):
+            user_id = whop_chat.ensure_whop_user(
+                email=f"{client_id}@app.fitfo",
+                name="Rohan",
+                fitfo_id=client_id,
+            )
+        self.assertEqual(user_id, "user_phone")
+        self.assertEqual(
+            request.call_args.kwargs["json"]["email"],
+            whop_chat._synthetic_whop_email(client_id),
+        )
+
     def test_ensure_whop_user_uses_unique_company_title(self):
         with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
             whop_chat, "_request", return_value={"owner_user": {"id": "user_1"}}
@@ -102,7 +127,7 @@ class WhopChatTests(unittest.TestCase):
         long_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
         title = whop_chat._company_title(display_name="Rohan", fitfo_id=long_id)
         self.assertLessEqual(len(title), 40)
-        self.assertIn("92618534", title)
+        self.assertIn(whop_chat._fitfo_id_slug(long_id), title)
 
     def test_ensure_whop_user_recovers_duplicate_company_by_fitfo_id(self):
         duplicate = whop_chat.WhopChatError(

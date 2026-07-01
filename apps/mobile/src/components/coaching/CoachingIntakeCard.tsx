@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -8,15 +9,23 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Text } from "../LocalizedText";
-import type { CoachingIntakeSubmission } from "../../types";
+import type { CoachingIntakeSubmission, UserOnboarding } from "../../types";
+import { F } from "../../lib/fonts";
+import {
+  EMPTY_INTAKE_PREFILL,
+  getFirstIncompleteIntakeStep,
+  mergeIntakeFormPrefill,
+  mapOnboardingToIntakePrefill,
+  type IntakeFormPrefill,
+} from "../../lib/coachingIntakePrefill";
 import { getTheme, type ThemeMode } from "../../theme";
 
 type Choice = { label: string; value: string };
@@ -217,70 +226,44 @@ interface CoachingIntakeCardProps {
   coachName: string;
   completed: boolean;
   onSubmit: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
+  onCompleted?: () => void;
+  blocking?: boolean;
+  forceOpen?: boolean;
+  onboardingPrefill?: UserOnboarding | null;
   themeMode?: ThemeMode;
 }
 
-interface IntakeForm {
-  primaryGoal: string;
-  goalDetail: string;
-  goalTimeframe: string;
-  programCommitment: string;
-  experienceLevel: string;
-  recentConsistency: string;
-  intensityComfort: string;
-  trainingDays: string[];
-  daysPerWeek: string;
-  sessionLength: string;
-  equipment: string[];
-  exercisesToAvoid: string[];
-  height: string;
-  currentWeight: string;
-  age: string;
-  sleep: string;
-  stress: string;
-  soreness: string;
-  painFlags: string[];
-  painNotes: string;
-  weakPoints: string[];
-  cardioPreference: string;
-  currentSteps: string;
-  nutritionSupport: string;
-  nutritionPhase: string;
-  trackingWillingness: string[];
-  foodRestrictions: string;
-  extraNotes: string;
-}
+type IntakeForm = IntakeFormPrefill;
 
-const EMPTY_FORM: IntakeForm = {
-  primaryGoal: "",
-  goalDetail: "",
-  goalTimeframe: "",
-  programCommitment: "",
-  experienceLevel: "",
-  recentConsistency: "",
-  intensityComfort: "",
-  trainingDays: [],
-  daysPerWeek: "",
-  sessionLength: "",
-  equipment: [],
-  exercisesToAvoid: [],
-  height: "",
-  currentWeight: "",
-  age: "",
-  sleep: "",
-  stress: "",
-  soreness: "",
-  painFlags: [],
-  painNotes: "",
-  weakPoints: [],
-  cardioPreference: "",
-  currentSteps: "",
-  nutritionSupport: "",
-  nutritionPhase: "",
-  trackingWillingness: [],
-  foodRestrictions: "",
-  extraNotes: "",
-};
+const EMPTY_FORM: IntakeForm = EMPTY_INTAKE_PREFILL;
+
+const STEP_COPY: { title: string; subtitle: string }[] = [
+  {
+    title: "Start with the destination.",
+    subtitle: "These answers give your coach a clear target to program toward.",
+  },
+  {
+    title: "Your training background.",
+    subtitle: "Help your coach understand where you're starting from.",
+  },
+  {
+    title: "Make it fit real life.",
+    subtitle: "Consistency beats a perfect plan that doesn't fit your week.",
+  },
+  {
+    title: "Equipment & exercises.",
+    subtitle: "Your coach will build around what you actually have access to.",
+  },
+  {
+    title: "Body & recovery.",
+    subtitle: "Recovery details help your coach dial in volume and intensity.",
+  },
+  {
+    title: "Personalize your plan.",
+    subtitle: "A few final details help your plan work from day one.",
+  },
+];
 
 function labelFor(choices: Choice[], value: string): string {
   return choices.find((choice) => choice.value === value)?.label ?? value;
@@ -311,6 +294,7 @@ function ChoiceGrid({
             accessibilityState={{ selected: isSelected }}
             key={choice.value}
             onPress={() => {
+              Keyboard.dismiss();
               if (!multiselect) {
                 onChange(choice.value);
                 return;
@@ -378,52 +362,137 @@ const SESSION_TO_MINUTES: Record<string, number> = {
   seventyfive_to_90: 85,
 };
 
+function minutesToSessionLength(minutes: number | null | undefined): string {
+  if (minutes == null) return "";
+  const match = Object.entries(SESSION_TO_MINUTES).find(([, value]) => value === minutes);
+  if (match) return match[0];
+  if (minutes <= 45) return "under_45";
+  if (minutes <= 60) return "fortyfive_to_60";
+  if (minutes <= 75) return "sixty_to_75";
+  return "seventyfive_to_90";
+}
+
+function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeForm {
+  const extra = submission.extra ?? {};
+  const recovery =
+    extra.recovery && typeof extra.recovery === "object"
+      ? (extra.recovery as { sleep?: string; stress?: string; soreness?: string })
+      : {};
+  const bodyData =
+    extra.body_data && typeof extra.body_data === "object"
+      ? (extra.body_data as { height_inches?: string; weight_lbs?: string; age?: string })
+      : {};
+  const painFlags = Array.isArray(extra.pain_flags) ? extra.pain_flags.map(String) : [];
+  return {
+    primaryGoal: submission.primary_goal ?? "",
+    goalDetail: submission.goal_detail ?? "",
+    goalTimeframe: submission.goal_timeframe ?? "",
+    programCommitment: String(extra.program_commitment ?? ""),
+    experienceLevel: submission.experience_level ?? "",
+    recentConsistency: String(extra.recent_consistency ?? ""),
+    intensityComfort: String(extra.intensity_comfort ?? ""),
+    trainingDays: submission.training_days ?? [],
+    daysPerWeek: String(extra.days_per_week ?? ""),
+    sessionLength:
+      String(extra.session_length ?? "") || minutesToSessionLength(submission.time_per_session),
+    equipment: submission.equipment ?? [],
+    exercisesToAvoid: Array.isArray(extra.avoid_exercises)
+      ? extra.avoid_exercises.map(String)
+      : [],
+    height: String(bodyData.height_inches ?? ""),
+    currentWeight: String(bodyData.weight_lbs ?? ""),
+    age: String(bodyData.age ?? ""),
+    sleep: String(recovery.sleep ?? ""),
+    stress: String(recovery.stress ?? ""),
+    soreness: String(recovery.soreness ?? ""),
+    painFlags: painFlags.length ? painFlags : ["none"],
+    painNotes: String(extra.pain_notes ?? submission.injuries ?? ""),
+    weakPoints: Array.isArray(extra.weak_points) ? extra.weak_points.map(String) : [],
+    cardioPreference: String(extra.cardio_preference ?? ""),
+    currentSteps: String(extra.current_steps ?? ""),
+    nutritionSupport: submission.nutrition_support ?? "",
+    nutritionPhase: String(extra.nutrition_phase ?? ""),
+    trackingWillingness: Array.isArray(extra.tracking_willingness)
+      ? extra.tracking_willingness.map(String)
+      : [],
+    foodRestrictions: submission.food_restrictions ?? "",
+    extraNotes: submission.extra_notes ?? "",
+  };
+}
+
 export function CoachingIntakeCard({
   clientId = null,
   coachName,
   completed,
   onSubmit,
+  onLoadIntake,
+  onCompleted,
+  blocking = false,
+  forceOpen = false,
+  onboardingPrefill = null,
   themeMode = "dark",
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetHeight = Math.round(windowHeight * 0.92);
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [locallyCompleted, setLocallyCompleted] = useState(false);
+  const [isLoadingIntake, setIsLoadingIntake] = useState(false);
+  const didForcePrefillRef = useRef(false);
 
-  const completionKey = clientId ? `fitfo.coaching-intake-complete:${clientId}` : null;
+  const hydrateForm = async (options: { fromOnboarding: boolean; loadSaved: boolean }) => {
+    let next = mergeIntakeFormPrefill(
+      { ...EMPTY_FORM },
+      options.fromOnboarding ? mapOnboardingToIntakePrefill(onboardingPrefill) : null,
+    );
+
+    if (options.loadSaved && onLoadIntake) {
+      setIsLoadingIntake(true);
+      try {
+        const saved = await onLoadIntake();
+        if (saved) {
+          next = mergeIntakeFormPrefill(next, mapSubmissionToForm(saved));
+        }
+      } catch {
+        // Keep onboarding defaults when saved intake cannot be loaded.
+      } finally {
+        setIsLoadingIntake(false);
+      }
+    }
+
+    setForm(next);
+    setStep(getFirstIncompleteIntakeStep(next));
+  };
 
   useEffect(() => {
-    let active = true;
-    setLocallyCompleted(false);
-    if (!completionKey) {
-      return () => {
-        active = false;
-      };
+    if (!forceOpen || completed || didForcePrefillRef.current) {
+      return;
     }
-    void AsyncStorage.getItem(completionKey).then((value) => {
-      if (active && value === "true") {
-        setLocallyCompleted(true);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [completionKey]);
+    didForcePrefillRef.current = true;
+    setIsOpen(true);
+    void hydrateForm({ fromOnboarding: true, loadSaved: false });
+  }, [completed, forceOpen, onboardingPrefill]);
+
+  const openIntake = async (prefill = false) => {
+    setError(null);
+    await hydrateForm({ fromOnboarding: true, loadSaved: prefill });
+    setIsOpen(true);
+  };
+
+  const close = () => {
+    if (!isSubmitting && !blocking) {
+      setIsOpen(false);
+    }
+  };
 
   const updateForm = <Key extends keyof IntakeForm>(key: Key, value: IntakeForm[Key]) => {
     setForm((current) => ({ ...current, [key]: value }));
     setError(null);
-  };
-
-  const close = () => {
-    if (!isSubmitting) {
-      setIsOpen(false);
-    }
   };
 
   const validateStep = (): string | null => {
@@ -457,7 +526,12 @@ export function CoachingIntakeCard({
       return;
     }
     if (step < 5) {
-      setStep((current) => current + 1);
+      Keyboard.dismiss();
+      let next = step + 1;
+      while (next < 5 && getFirstIncompleteIntakeStep(form) > next) {
+        next += 1;
+      }
+      setStep(next);
       setError(null);
       return;
     }
@@ -513,11 +587,8 @@ export function CoachingIntakeCard({
           current_steps: form.currentSteps || undefined,
         },
       });
-      setLocallyCompleted(true);
-      if (completionKey) {
-        void AsyncStorage.setItem(completionKey, "true");
-      }
       setIsOpen(false);
+      onCompleted?.();
     } catch (submissionError) {
       setError(
         submissionError instanceof Error
@@ -535,168 +606,236 @@ export function CoachingIntakeCard({
     if (step === 0) {
       return (
         <>
-          <Text style={styles.question}>What would you like to work toward?</Text>
-          <ChoiceGrid
-            choices={GOALS}
-            onChange={(value) => updateForm("primaryGoal", value as string)}
-            selected={form.primaryGoal}
-            styles={styles}
-          />
-          <Field
-            label="What would success look like for you?"
-            multiline
-            onChangeText={(value) => updateForm("goalDetail", value)}
-            placeholder="For example: feel confident in the gym, lose 20 lb, or hit a 225 lb bench."
-            styles={styles}
-            value={form.goalDetail}
-          />
-          <Text style={styles.question}>What&apos;s your timeframe?</Text>
-          <ChoiceGrid
-            choices={TIMEFRAMES}
-            onChange={(value) => updateForm("goalTimeframe", value as string)}
-            selected={form.goalTimeframe}
-            styles={styles}
-          />
-          <Text style={styles.question}>How long do you want to commit to a program?</Text>
-          <ChoiceGrid
-            choices={PROGRAM_COMMITMENT}
-            onChange={(value) => updateForm("programCommitment", value as string)}
-            selected={form.programCommitment}
-            styles={styles}
-          />
+          {!form.primaryGoal ? (
+            <>
+              <Text style={styles.question}>What would you like to work toward?</Text>
+              <ChoiceGrid
+                choices={GOALS}
+                onChange={(value) => updateForm("primaryGoal", value as string)}
+                selected={form.primaryGoal}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.goalDetail.trim() ? (
+            <Field
+              label="What would success look like for you?"
+              multiline
+              onChangeText={(value) => updateForm("goalDetail", value)}
+              placeholder="For example: feel confident in the gym, lose 20 lb, or hit a 225 lb bench."
+              styles={styles}
+              value={form.goalDetail}
+            />
+          ) : null}
+          {!form.goalTimeframe ? (
+            <>
+              <Text style={styles.question}>What&apos;s your timeframe?</Text>
+              <ChoiceGrid
+                choices={TIMEFRAMES}
+                onChange={(value) => updateForm("goalTimeframe", value as string)}
+                selected={form.goalTimeframe}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.programCommitment ? (
+            <>
+              <Text style={styles.question}>How long do you want to commit to a program?</Text>
+              <ChoiceGrid
+                choices={PROGRAM_COMMITMENT}
+                onChange={(value) => updateForm("programCommitment", value as string)}
+                selected={form.programCommitment}
+                styles={styles}
+              />
+            </>
+          ) : null}
         </>
       );
     }
     if (step === 1) {
       return (
         <>
-          <Text style={styles.question}>How would you describe your training experience?</Text>
-          <ChoiceGrid
-            choices={EXPERIENCE}
-            onChange={(value) => updateForm("experienceLevel", value as string)}
-            selected={form.experienceLevel}
-            styles={styles}
-          />
-          <Text style={styles.question}>How often have you been training recently?</Text>
-          <ChoiceGrid
-            choices={RECENT_CONSISTENCY}
-            onChange={(value) => updateForm("recentConsistency", value as string)}
-            selected={form.recentConsistency}
-            styles={styles}
-          />
-          <Text style={styles.question}>How comfortable are you pushing to failure?</Text>
-          <ChoiceGrid
-            choices={INTENSITY_COMFORT}
-            onChange={(value) => updateForm("intensityComfort", value as string)}
-            selected={form.intensityComfort}
-            styles={styles}
-          />
+          {!form.experienceLevel ? (
+            <>
+              <Text style={styles.question}>How would you describe your training experience?</Text>
+              <ChoiceGrid
+                choices={EXPERIENCE}
+                onChange={(value) => updateForm("experienceLevel", value as string)}
+                selected={form.experienceLevel}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.recentConsistency ? (
+            <>
+              <Text style={styles.question}>How often have you been training recently?</Text>
+              <ChoiceGrid
+                choices={RECENT_CONSISTENCY}
+                onChange={(value) => updateForm("recentConsistency", value as string)}
+                selected={form.recentConsistency}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.intensityComfort ? (
+            <>
+              <Text style={styles.question}>How comfortable are you pushing to failure?</Text>
+              <ChoiceGrid
+                choices={INTENSITY_COMFORT}
+                onChange={(value) => updateForm("intensityComfort", value as string)}
+                selected={form.intensityComfort}
+                styles={styles}
+              />
+            </>
+          ) : null}
         </>
       );
     }
     if (step === 2) {
       return (
         <>
-          <Text style={styles.question}>Which days can you reliably train?</Text>
-          <ChoiceGrid
-            choices={DAYS}
-            multiselect
-            onChange={(value) => updateForm("trainingDays", value as string[])}
-            selected={form.trainingDays}
-            styles={styles}
-          />
-          <Text style={styles.question}>How many days per week?</Text>
-          <ChoiceGrid
-            choices={DAYS_PER_WEEK}
-            onChange={(value) => updateForm("daysPerWeek", value as string)}
-            selected={form.daysPerWeek}
-            styles={styles}
-          />
-          <Text style={styles.question}>How much time do you have per session?</Text>
-          <ChoiceGrid
-            choices={SESSION_LENGTH}
-            onChange={(value) => updateForm("sessionLength", value as string)}
-            selected={form.sessionLength}
-            styles={styles}
-          />
+          {form.trainingDays.length === 0 ? (
+            <>
+              <Text style={styles.question}>Which days can you reliably train?</Text>
+              <ChoiceGrid
+                choices={DAYS}
+                multiselect
+                onChange={(value) => updateForm("trainingDays", value as string[])}
+                selected={form.trainingDays}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.daysPerWeek ? (
+            <>
+              <Text style={styles.question}>How many days per week?</Text>
+              <ChoiceGrid
+                choices={DAYS_PER_WEEK}
+                onChange={(value) => updateForm("daysPerWeek", value as string)}
+                selected={form.daysPerWeek}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.sessionLength ? (
+            <>
+              <Text style={styles.question}>How much time do you have per session?</Text>
+              <ChoiceGrid
+                choices={SESSION_LENGTH}
+                onChange={(value) => updateForm("sessionLength", value as string)}
+                selected={form.sessionLength}
+                styles={styles}
+              />
+            </>
+          ) : null}
         </>
       );
     }
     if (step === 3) {
       return (
         <>
-          <Text style={styles.question}>What equipment can you use consistently?</Text>
-          <ChoiceGrid
-            choices={EQUIPMENT}
-            multiselect
-            onChange={(value) => updateForm("equipment", value as string[])}
-            selected={form.equipment}
-            styles={styles}
-          />
-          <Text style={styles.question}>Any exercises you want to avoid?</Text>
-          <ChoiceGrid
-            choices={EXERCISES_TO_AVOID}
-            multiselect
-            onChange={(value) => updateForm("exercisesToAvoid", value as string[])}
-            selected={form.exercisesToAvoid}
-            styles={styles}
-          />
+          {form.equipment.length === 0 ? (
+            <>
+              <Text style={styles.question}>What equipment can you use consistently?</Text>
+              <ChoiceGrid
+                choices={EQUIPMENT}
+                multiselect
+                onChange={(value) => updateForm("equipment", value as string[])}
+                selected={form.equipment}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {form.exercisesToAvoid.length === 0 ? (
+            <>
+              <Text style={styles.question}>Any exercises you want to avoid?</Text>
+              <ChoiceGrid
+                choices={EXERCISES_TO_AVOID}
+                multiselect
+                onChange={(value) => updateForm("exercisesToAvoid", value as string[])}
+                selected={form.exercisesToAvoid}
+                styles={styles}
+              />
+            </>
+          ) : null}
         </>
       );
     }
     if (step === 4) {
       return (
         <>
-          <Field
-            label="Height (inches)"
-            onChangeText={(value) => updateForm("height", value)}
-            placeholder="Optional — e.g. 70"
-            styles={styles}
-            value={form.height}
-          />
-          <Field
-            label="Current weight (lbs)"
-            onChangeText={(value) => updateForm("currentWeight", value)}
-            placeholder="Optional — e.g. 185"
-            styles={styles}
-            value={form.currentWeight}
-          />
-          <Field
-            label="Age"
-            onChangeText={(value) => updateForm("age", value)}
-            placeholder="Optional — e.g. 28"
-            styles={styles}
-            value={form.age}
-          />
-          <Text style={styles.question}>How much sleep do you get?</Text>
-          <ChoiceGrid
-            choices={SLEEP}
-            onChange={(value) => updateForm("sleep", value as string)}
-            selected={form.sleep}
-            styles={styles}
-          />
-          <Text style={styles.question}>What&apos;s your current stress level?</Text>
-          <ChoiceGrid
-            choices={STRESS}
-            onChange={(value) => updateForm("stress", value as string)}
-            selected={form.stress}
-            styles={styles}
-          />
-          <Text style={styles.question}>How do you handle soreness?</Text>
-          <ChoiceGrid
-            choices={SORENESS}
-            onChange={(value) => updateForm("soreness", value as string)}
-            selected={form.soreness}
-            styles={styles}
-          />
-          <Text style={styles.question}>Any pain or joint issues?</Text>
-          <ChoiceGrid
-            choices={PAIN_FLAGS}
-            multiselect
-            onChange={(value) => updateForm("painFlags", value as string[])}
-            selected={form.painFlags}
-            styles={styles}
-          />
+          {!form.height.trim() ? (
+            <Field
+              label="Height (inches)"
+              onChangeText={(value) => updateForm("height", value)}
+              placeholder="Optional — e.g. 70"
+              styles={styles}
+              value={form.height}
+            />
+          ) : null}
+          {!form.currentWeight.trim() ? (
+            <Field
+              label="Current weight (lbs)"
+              onChangeText={(value) => updateForm("currentWeight", value)}
+              placeholder="Optional — e.g. 185"
+              styles={styles}
+              value={form.currentWeight}
+            />
+          ) : null}
+          {!form.age.trim() ? (
+            <Field
+              label="Age"
+              onChangeText={(value) => updateForm("age", value)}
+              placeholder="Optional — e.g. 28"
+              styles={styles}
+              value={form.age}
+            />
+          ) : null}
+          {!form.sleep ? (
+            <>
+              <Text style={styles.question}>How much sleep do you get?</Text>
+              <ChoiceGrid
+                choices={SLEEP}
+                onChange={(value) => updateForm("sleep", value as string)}
+                selected={form.sleep}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.stress ? (
+            <>
+              <Text style={styles.question}>What&apos;s your current stress level?</Text>
+              <ChoiceGrid
+                choices={STRESS}
+                onChange={(value) => updateForm("stress", value as string)}
+                selected={form.stress}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {!form.soreness ? (
+            <>
+              <Text style={styles.question}>How do you handle soreness?</Text>
+              <ChoiceGrid
+                choices={SORENESS}
+                onChange={(value) => updateForm("soreness", value as string)}
+                selected={form.soreness}
+                styles={styles}
+              />
+            </>
+          ) : null}
+          {form.painFlags.length === 0 ? (
+            <>
+              <Text style={styles.question}>Any pain or joint issues?</Text>
+              <ChoiceGrid
+                choices={PAIN_FLAGS}
+                multiselect
+                onChange={(value) => updateForm("painFlags", value as string[])}
+                selected={form.painFlags}
+                styles={styles}
+              />
+            </>
+          ) : null}
           {hasPainSelection ? (
             <Field
               label="Tell us more about the pain or injury"
@@ -712,47 +851,125 @@ export function CoachingIntakeCard({
     }
     return (
       <>
-        <Text style={styles.question}>Any weak points you want to bring up?</Text>
-        <ChoiceGrid
-          choices={WEAK_POINTS}
-          multiselect
-          onChange={(value) => {
-            const next = value as string[];
-            if (next.length > 3 && next.length > form.weakPoints.length) {
-              return;
-            }
-            updateForm("weakPoints", next);
-          }}
-          selected={form.weakPoints}
-          styles={styles}
-        />
-        <Text style={styles.question}>What&apos;s your cardio preference?</Text>
-        <ChoiceGrid
-          choices={CARDIO_PREFERENCE}
-          onChange={(value) => updateForm("cardioPreference", value as string)}
-          selected={form.cardioPreference}
-          styles={styles}
-        />
-        <Text style={styles.question}>How many steps do you get per day?</Text>
-        <ChoiceGrid
-          choices={CURRENT_STEPS}
-          onChange={(value) => updateForm("currentSteps", value as string)}
-          selected={form.currentSteps}
-          styles={styles}
-        />
-        <Field
-          label="Anything else your coach should know?"
-          multiline
-          onChangeText={(value) => updateForm("extraNotes", value)}
-          placeholder="Schedule constraints, preferences, past plans, or anything else."
-          styles={styles}
-          value={form.extraNotes}
-        />
+        {form.weakPoints.length === 0 ? (
+          <>
+            <Text style={styles.question}>Any weak points you want to bring up?</Text>
+            <ChoiceGrid
+              choices={WEAK_POINTS}
+              multiselect
+              onChange={(value) => {
+                const next = value as string[];
+                if (next.length > 3 && next.length > form.weakPoints.length) {
+                  return;
+                }
+                updateForm("weakPoints", next);
+              }}
+              selected={form.weakPoints}
+              styles={styles}
+            />
+          </>
+        ) : null}
+        {!form.cardioPreference ? (
+          <>
+            <Text style={styles.question}>What&apos;s your cardio preference?</Text>
+            <ChoiceGrid
+              choices={CARDIO_PREFERENCE}
+              onChange={(value) => updateForm("cardioPreference", value as string)}
+              selected={form.cardioPreference}
+              styles={styles}
+            />
+          </>
+        ) : null}
+        {!form.currentSteps ? (
+          <>
+            <Text style={styles.question}>How many steps do you get per day?</Text>
+            <ChoiceGrid
+              choices={CURRENT_STEPS}
+              onChange={(value) => updateForm("currentSteps", value as string)}
+              selected={form.currentSteps}
+              styles={styles}
+            />
+          </>
+        ) : null}
+        {!form.extraNotes.trim() ? (
+          <Field
+            label="Anything else your coach should know?"
+            multiline
+            onChangeText={(value) => updateForm("extraNotes", value)}
+            placeholder="Schedule constraints, preferences, past plans, or anything else."
+            styles={styles}
+            value={form.extraNotes}
+          />
+        ) : null}
       </>
     );
   })();
 
-  if (completed || locallyCompleted) {
+  const stepCopy = STEP_COPY[step] ?? STEP_COPY[0];
+
+  const renderProgressRow = () => (
+    <View style={styles.progressRow}>
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <View
+          key={index}
+          style={[styles.progressSegment, index <= step ? styles.progressSegmentActive : null]}
+        />
+      ))}
+    </View>
+  );
+
+  const renderStepContent = () => (
+    <>
+      <Text style={styles.modalTitle}>{stepCopy.title}</Text>
+      <Text style={styles.modalSubtitle}>{stepCopy.subtitle}</Text>
+      <View style={styles.questions}>{stepBody}</View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </>
+  );
+
+  const renderFooter = () => (
+    <View
+      style={[
+        styles.actions,
+        { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
+      ]}
+    >
+      {step > 0 ? (
+        <Pressable
+          accessibilityLabel="Previous intake step"
+          accessibilityRole="button"
+          disabled={isSubmitting}
+          onPress={() => {
+            setStep((current) => current - 1);
+            setError(null);
+          }}
+          style={styles.backButton}
+        >
+          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={18} />
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
+      ) : (
+        <View />
+      )}
+      <Pressable
+        accessibilityLabel={step === 5 ? "Send coaching brief" : "Continue intake"}
+        accessibilityRole="button"
+        disabled={isSubmitting}
+        onPress={() => void continueFlow()}
+        style={[styles.continueButton, isSubmitting ? styles.continueButtonDisabled : null]}
+      >
+        {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
+        <Text style={styles.continueButtonText}>
+          {isSubmitting ? "Sending..." : step === 5 ? "Send to coach" : "Continue"}
+        </Text>
+        {!isSubmitting ? (
+          <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
+        ) : null}
+      </Pressable>
+    </View>
+  );
+
+  if (completed && !isOpen) {
     return (
       <LinearGradient
         colors={
@@ -768,22 +985,76 @@ export function CoachingIntakeCard({
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>BRIEF RECEIVED</Text>
           <Text style={styles.completeTitle}>Your plan is being prepared</Text>
-            <Text style={styles.completeBody}>
-            {coachName} has your answers. Your coach will review your program and send it when it&apos;s ready.
+          <Text style={styles.completeBody}>
+            {coachName} has your answers. Your coach will review your program and send it when
+            it&apos;s ready.
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit coaching brief"
+            onPress={() => void openIntake(true)}
+            style={({ pressed }) => [styles.editButton, pressed ? styles.editButtonPressed : null]}
+          >
+            <Ionicons color={theme.colors.primary} name="create-outline" size={16} />
+            <Text style={styles.editButtonText}>Update my brief</Text>
+          </Pressable>
         </View>
       </LinearGradient>
     );
   }
 
+  if (blocking && !completed) {
+    return (
+      <Modal
+        animationType="slide"
+        presentationStyle="fullScreen"
+        visible
+        onRequestClose={close}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={insets.top}
+          style={[styles.modalRoot, styles.modalRootBlocking]}
+        >
+          <View style={[styles.modalSheetBlocking, { paddingTop: insets.top + 12 }]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeaderCopy}>
+                <Text style={styles.modalEyebrow}>WELCOME</Text>
+                <Text style={styles.blockingTitle}>
+                  Tell {coachName.split(" ")[0] || "your coach"} about you
+                </Text>
+                <Text style={styles.blockingSubtitle}>
+                  Complete this brief so your coach can build your program. About 5 minutes.
+                </Text>
+                <Text style={styles.modalProgress}>Step {step + 1} of 6</Text>
+              </View>
+            </View>
+            {renderProgressRow()}
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalBody}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {renderStepContent()}
+            </ScrollView>
+            {renderFooter()}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    );
+  }
+
   return (
     <>
-      <Pressable
-        accessibilityLabel="Start your coaching intake"
-        accessibilityRole="button"
-        onPress={() => setIsOpen(true)}
-        style={({ pressed }) => [styles.intakeCard, pressed ? styles.intakeCardPressed : null]}
-      >
+      {!isOpen ? (
+        <Pressable
+          accessibilityLabel="Start your coaching intake"
+          accessibilityRole="button"
+          onPress={() => void openIntake(false)}
+          style={({ pressed }) => [styles.intakeCard, pressed ? styles.intakeCardPressed : null]}
+        >
         <LinearGradient
           colors={
             theme.mode === "dark"
@@ -815,13 +1086,15 @@ export function CoachingIntakeCard({
           </View>
         </View>
       </Pressable>
+      ) : null}
 
       <Modal animationType="slide" transparent visible={isOpen} onRequestClose={close}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={insets.top}
           style={styles.modalRoot}
         >
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { height: sheetHeight }]}>
             <View style={styles.modalHeader}>
               <View style={styles.modalHeaderCopy}>
                 <Text style={styles.modalEyebrow}>COACHING BRIEF</Text>
@@ -838,91 +1111,17 @@ export function CoachingIntakeCard({
                 <Ionicons color={theme.colors.textMuted} name="close" size={21} />
               </Pressable>
             </View>
-            <View style={styles.progressRow}>
-              {[0, 1, 2, 3, 4, 5].map((index) => (
-                <View
-                  key={index}
-                  style={[styles.progressSegment, index <= step ? styles.progressSegmentActive : null]}
-                />
-              ))}
-            </View>
-
+            {renderProgressRow()}
             <ScrollView
+              style={styles.modalScroll}
               contentContainerStyle={styles.modalBody}
+              keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              <Text style={styles.modalTitle}>
-                {step === 0
-                  ? "Start with the destination."
-                  : step === 1
-                    ? "Your training background."
-                    : step === 2
-                      ? "Make it fit real life."
-                      : step === 3
-                        ? "Equipment & exercises."
-                        : step === 4
-                          ? "Body & recovery."
-                          : "Personalize your plan."}
-              </Text>
-              <Text style={styles.modalSubtitle}>
-                {step === 0
-                  ? "These answers give your coach a clear target to program toward."
-                  : step === 1
-                    ? "Help your coach understand where you're starting from."
-                    : step === 2
-                      ? "Consistency beats a perfect plan that doesn't fit your week."
-                      : step === 3
-                        ? "Your coach will build around what you actually have access to."
-                        : step === 4
-                          ? "Recovery details help your coach dial in volume and intensity."
-                          : "A few final details help your plan work from day one."}
-              </Text>
-              <View style={styles.questions}>{stepBody}</View>
-              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+              {renderStepContent()}
             </ScrollView>
-
-            <View
-              style={[
-                styles.actions,
-                Platform.OS === "android"
-                  ? { paddingBottom: 18 + insets.bottom }
-                  : null,
-              ]}
-            >
-              {step > 0 ? (
-                <Pressable
-                  accessibilityLabel="Previous intake step"
-                  accessibilityRole="button"
-                  disabled={isSubmitting}
-                  onPress={() => {
-                    setStep((current) => current - 1);
-                    setError(null);
-                  }}
-                  style={styles.backButton}
-                >
-                  <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={18} />
-                  <Text style={styles.backButtonText}>Back</Text>
-                </Pressable>
-              ) : (
-                <View />
-              )}
-              <Pressable
-                accessibilityLabel={step === 5 ? "Send coaching brief" : "Continue intake"}
-                accessibilityRole="button"
-                disabled={isSubmitting}
-                onPress={() => void continueFlow()}
-                style={[styles.continueButton, isSubmitting ? styles.continueButtonDisabled : null]}
-              >
-                {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
-                <Text style={styles.continueButtonText}>
-                  {isSubmitting ? "Sending..." : step === 5 ? "Send to coach" : "Continue"}
-                </Text>
-                {!isSubmitting ? (
-                  <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
-                ) : null}
-              </Pressable>
-            </View>
+            {renderFooter()}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1061,11 +1260,58 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: -0.3,
     },
     completeBody: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
       color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 12,
-      lineHeight: 17,
+    },
+    editButton: {
+      marginTop: 14,
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    editButtonPressed: { opacity: 0.88 },
+    editButtonText: {
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      color: theme.colors.primary,
+    },
+    modalRootBlocking: {
+      backgroundColor: theme.colors.background,
+    },
+    modalSheetBlocking: {
+      flex: 1,
+      flexDirection: "column",
+      borderTopLeftRadius: 0,
+      borderTopRightRadius: 0,
+      backgroundColor: theme.colors.background,
+    },
+    blockingTitle: {
+      fontFamily: F.display,
+      fontSize: 28,
+      lineHeight: 32,
+      color: theme.colors.textPrimary,
+      marginTop: 6,
+    },
+    blockingSubtitle: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.colors.textSecondary,
+      marginTop: 8,
+    },
+    loadingWrap: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
     },
     modalRoot: {
       flex: 1,
@@ -1073,8 +1319,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.overlay,
     },
     modalSheet: {
-      maxHeight: "92%",
-      minHeight: "74%",
+      width: "100%",
+      flexDirection: "column",
       borderTopLeftRadius: 30,
       borderTopRightRadius: 30,
       backgroundColor: theme.colors.background,
@@ -1082,6 +1328,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderBottomWidth: 0,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+    },
+    modalScroll: {
+      flex: 1,
     },
     modalHeader: {
       flexDirection: "row",
@@ -1224,6 +1473,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
+      flexShrink: 0,
       borderTopWidth: 1,
       borderTopColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.08)",
       paddingHorizontal: 20,
