@@ -207,13 +207,23 @@ export function NativeCoachChatScreen({
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
-  const [forceEmailGate, setForceEmailGate] = useState(false);
+  const [confirmedEmail, setConfirmedEmail] = useState<string | null>(() =>
+    hasRealEmail(userEmail) ? userEmail!.trim().toLowerCase() : null,
+  );
+  const confirmedEmailRef = useRef(confirmedEmail);
+  confirmedEmailRef.current = confirmedEmail;
   const [emailDraft, setEmailDraft] = useState("");
   const [savingEmail, setSavingEmail] = useState(false);
   const [emailGateError, setEmailGateError] = useState<string | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
-  const needsEmailCapture = !hasRealEmail(userEmail) || forceEmailGate;
+  const needsEmailCapture = !hasRealEmail(confirmedEmail);
+
+  useEffect(() => {
+    if (hasRealEmail(userEmail)) {
+      setConfirmedEmail(userEmail!.trim().toLowerCase());
+    }
+  }, [userEmail]);
 
   useEffect(() => {
     let cancelled = false;
@@ -313,8 +323,11 @@ export function NativeCoachChatScreen({
           /invalid email address/i.test(raw) ||
           formatted === CHAT_EMAIL_ERROR_MESSAGE
         ) {
-          setForceEmailGate(true);
-          setError(null);
+          if (hasRealEmail(confirmedEmailRef.current)) {
+            setError(formatted);
+          } else {
+            setError(null);
+          }
         } else {
           setError(formatted);
         }
@@ -333,9 +346,11 @@ export function NativeCoachChatScreen({
     setSavingEmail(true);
     setEmailGateError(null);
     try {
-      await saveProfileEmail(accessToken, { email: clean });
-      setForceEmailGate(false);
-      onEmailSaved?.(clean);
+      const saved = await saveProfileEmail(accessToken, { email: clean });
+      const persisted = saved.profile.email?.trim().toLowerCase() || clean;
+      setConfirmedEmail(persisted);
+      setEmailDraft(persisted);
+      onEmailSaved?.(persisted);
       await load();
     } catch (cause: unknown) {
       setEmailGateError(emailSaveErrorMessage(cause));
