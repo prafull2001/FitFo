@@ -41,8 +41,9 @@ export function CancelationForm() {
       /\S+@\S+\.\S+/.test(email.trim()) &&
       phone.trim().length > 0 &&
       what.length > 0 &&
-      reason.length > 0,
-    [name, email, phone, what, reason],
+      reason.length > 0 &&
+      details.trim().length > 0,
+    [name, email, phone, what, reason, details],
   );
 
   const submit = async () => {
@@ -69,14 +70,10 @@ export function CancelationForm() {
               question: "Why are you canceling?",
               value: reason,
             },
-            ...(details.trim()
-              ? {
-                  details: {
-                    question: "Anything else we should know?",
-                    value: details.trim(),
-                  },
-                }
-              : {}),
+            details: {
+              question: "Anything else we should know?",
+              value: details.trim(),
+            },
           },
         }),
       });
@@ -141,7 +138,7 @@ export function CancelationForm() {
               className={inputClass}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Noah Smith"
+              placeholder="Your full name"
               autoComplete="name"
             />
           </Field>
@@ -212,7 +209,7 @@ export function CancelationForm() {
           ))}
         </div>
 
-        <Field label="Anything else we should know? (optional)">
+        <Field label="Anything else we should know?" required>
           <textarea
             className={`${inputClass} mt-4 min-h-[96px] resize-y`}
             value={details}
@@ -239,8 +236,8 @@ export function CancelationForm() {
         </button>
         {!valid && (
           <p className="text-xs text-[var(--text-muted)]">
-            Add your name, a valid email, your phone number, and pick what
-            you&apos;re canceling and why.
+            All fields are required — add your details, pick what you&apos;re
+            canceling and why, and add a short note.
           </p>
         )}
       </div>
