@@ -8,12 +8,15 @@ uploads are allowed.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import re
 from typing import Any, Dict, List, Optional, TypedDict
 
 from app.services import coaching_chat, whop_chat
 from app.services.coaching_chat import _coach_chat_display_name
 from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
 
 _ROOM_SELECT = (
     "id, coach_id, client_id, name, room_type, whop_channel_type, "
@@ -116,14 +119,32 @@ def ensure_client_whop_user(client: Dict[str, Any]) -> str:
     first time and persisting it on coaching_clients."""
     existing = (client.get("whop_user_id") or "").strip()
     display_name = _client_chat_display_name(client)
+    client_email = str(client.get("email") or "").strip().lower()
     if existing:
+        _LOG.info(
+            "chat_whop_user_reuse client_id=%s whop_user_id=%s email=%s",
+            client.get("id"),
+            existing,
+            client_email,
+        )
         whop_chat.sync_user_display_name(user_id=existing, name=display_name)
         return existing
 
+    _LOG.info(
+        "chat_whop_user_enroll_start client_id=%s email=%s name=%s",
+        client.get("id"),
+        client_email,
+        display_name,
+    )
     whop_user_id = whop_chat.ensure_whop_user(
         email=client.get("email"),
         name=display_name,
         fitfo_id=str(client["id"]),
+    )
+    _LOG.info(
+        "chat_whop_user_enroll_ok client_id=%s whop_user_id=%s",
+        client.get("id"),
+        whop_user_id,
     )
     get_coaching_supabase().table("coaching_clients").update(
         {"whop_user_id": whop_user_id}

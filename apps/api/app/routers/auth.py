@@ -780,6 +780,11 @@ def save_email(
     try:
         profile = supabase_db.update_profile_email(profile_id, email=clean)
         coaching_client.sync_profile_email_to_coaching(profile_id, clean)
+        logger.info(
+            "profile_email_saved profile_id=%s email=%s",
+            profile_id,
+            clean,
+        )
         return SaveEmailResponse(
             ok=True,
             profile=embed_fitfo_pro_bypass(profile),

@@ -82,14 +82,22 @@ class WhopChatTests(unittest.TestCase):
             params={"company_id": "biz_1"},
         )
 
-    def test_enrollment_email_maps_internal_placeholder_to_fitfo_app(self):
+    def test_enrollment_email_maps_internal_placeholder_to_none(self):
         client_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
         out = whop_chat._enrollment_email(f"{client_id}@app.fitfo", client_id)
-        self.assertEqual(out, whop_chat._synthetic_whop_email(client_id))
+        self.assertIsNone(out)
 
-    def test_enrollment_email_maps_missing_email_to_fitfo_app(self):
+    def test_enrollment_email_maps_missing_email_to_none(self):
         out = whop_chat._enrollment_email(None, "client-1")
-        self.assertEqual(out, "member-client1@fitfo.app")
+        self.assertIsNone(out)
+
+    def test_enrollment_email_omits_fitfo_app_coach_inbox(self):
+        out = whop_chat._enrollment_email("coach@fitfo.app", "coach-1")
+        self.assertIsNone(out)
+
+    def test_enrollment_email_uses_real_inbox_without_plus_alias(self):
+        out = whop_chat._enrollment_email("member@example.com", "client-1")
+        self.assertEqual(out, "member@example.com")
 
     def test_ensure_whop_user_with_placeholder_email(self):
         client_id = "92618534-9ab0-44ff-8dd5-39bf8bd342a5"
@@ -102,10 +110,8 @@ class WhopChatTests(unittest.TestCase):
                 fitfo_id=client_id,
             )
         self.assertEqual(user_id, "user_phone")
-        self.assertEqual(
-            request.call_args.kwargs["json"]["email"],
-            whop_chat._synthetic_whop_email(client_id),
-        )
+        payload = request.call_args.kwargs["json"]
+        self.assertNotIn("email", payload)
 
     def test_ensure_whop_user_uses_unique_company_title(self):
         with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
@@ -120,7 +126,7 @@ class WhopChatTests(unittest.TestCase):
         payload = request.call_args.kwargs["json"]
         self.assertEqual(payload["title"], "Rohan · coach1")
         self.assertEqual(payload["metadata"]["fitfo_id"], "coach-1")
-        self.assertEqual(payload["email"], "coach+fitfo-coach1@fitfo.app")
+        self.assertNotIn("email", payload)
         sync_name.assert_called_once_with(user_id="user_1", name="Rohan")
 
     def test_company_title_respects_whop_max_length(self):

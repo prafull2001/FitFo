@@ -172,6 +172,12 @@ def _company_title(*, display_name: str, fitfo_id: str) -> str:
 
 _PLACEHOLDER_EMAIL_DOMAIN = "app.fitfo"
 _WHOP_SYNTHETIC_DOMAIN = "fitfo.app"
+_WHOP_INTERNAL_EMAIL_DOMAINS = frozenset(
+    {
+        "fitfo.app",
+        "signup.fitfo.app",
+    }
+)
 
 
 def _is_internal_placeholder_email(email: str) -> bool:
@@ -180,21 +186,34 @@ def _is_internal_placeholder_email(email: str) -> bool:
     return clean.endswith(f"@{_PLACEHOLDER_EMAIL_DOMAIN}")
 
 
+def _is_whop_acceptable_inbox(email: Optional[str]) -> bool:
+    """Whop only accepts real external inboxes — not FitFo-owned or DB placeholders."""
+    raw = (email or "").strip().lower()
+    if not raw or "@" not in raw or _is_internal_placeholder_email(raw):
+        return False
+    local, _, domain = raw.partition("@")
+    if not local or not domain:
+        return False
+    if domain in _WHOP_INTERNAL_EMAIL_DOMAINS or domain.endswith(".fitfo.app"):
+        return False
+    return True
+
+
 def _synthetic_whop_email(fitfo_id: str) -> str:
-    """Stable Whop login when the member has no real inbox (phone signup, etc.)."""
+    """Legacy synthetic address — Whop rejects these; kept for tests/docs only."""
     return f"member-{_fitfo_id_slug(fitfo_id)}@{_WHOP_SYNTHETIC_DOMAIN}"
 
 
 def _enrollment_email(email: Optional[str], fitfo_id: str) -> Optional[str]:
-    """Give each FitFo row its own Whop login, even when coach/client share one inbox."""
-    raw = (email or "").strip().lower()
-    if not raw or "@" not in raw or _is_internal_placeholder_email(raw):
-        return _synthetic_whop_email(fitfo_id)
-    local, _, domain = raw.partition("@")
-    if not local or not domain:
-        return _synthetic_whop_email(fitfo_id)
-    slug = _fitfo_id_slug(fitfo_id)
-    return f"{local}+fitfo-{slug}@{domain}"
+    """Email to send Whop on connected-account create, or None to omit the field.
+
+    Whop rejects plus-address aliases, ``@app.fitfo`` roster placeholders, synthetic
+    ``@fitfo.app`` addresses, and coach platform inboxes like ``coach@fitfo.app``.
+    When None, enrollment relies on ``metadata.fitfo_id`` for idempotent recovery.
+    """
+    if _is_whop_acceptable_inbox(email):
+        return (email or "").strip().lower()
+    return None
 
 
 def _owner_user_id_from_company(data: Dict[str, Any]) -> Optional[str]:
@@ -283,11 +302,23 @@ def ensure_whop_user(*, email: Optional[str], name: Optional[str], fitfo_id: str
     }
     if enrollment_email:
         payload["email"] = enrollment_email
+    _LOG.info(
+        "whop_user_enroll fitfo_id=%s email=%s title=%s",
+        stable_id,
+        enrollment_email,
+        payload["title"],
+    )
 
     try:
         data = _request("POST", "/companies", json=payload)
     except WhopChatError as exc:
         if not _is_duplicate_company_name_error(exc):
+            _LOG.warning(
+                "whop_user_enroll_failed fitfo_id=%s email=%s error=%s",
+                stable_id,
+                enrollment_email,
+                exc,
+            )
             raise
         existing = _find_enrolled_user_id(
             fitfo_id=stable_id,

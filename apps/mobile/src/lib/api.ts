@@ -894,11 +894,23 @@ export async function saveProfileEmail(
   accessToken: string,
   body: SaveEmailRequest,
 ): Promise<SaveEmailResponse> {
-  return request<SaveEmailResponse>("/auth/email", {
-    method: "PUT",
-    accessToken,
-    body: JSON.stringify(body),
-  });
+  const { logChatDebug, logChatError } = await import("./chatDebug");
+  logChatDebug("api.saveProfileEmail.start", { email: body.email });
+  try {
+    const response = await request<SaveEmailResponse>("/auth/email", {
+      method: "PUT",
+      accessToken,
+      body: JSON.stringify(body),
+    });
+    logChatDebug("api.saveProfileEmail.ok", {
+      email: response.profile.email,
+      profileId: response.profile.id,
+    });
+    return response;
+  } catch (error) {
+    logChatError("api.saveProfileEmail.failed", error, { email: body.email });
+    throw error;
+  }
 }
 
 export async function saveInstagramHandle(
@@ -2217,10 +2229,25 @@ export async function getCoachingChatMessages(
   coachId: string,
   kind: CoachingChatKind,
 ): Promise<CoachingChatMessagesResponse> {
-  return request<CoachingChatMessagesResponse>(
-    `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
-    { method: "GET", accessToken },
-  );
+  const { logChatDebug, logChatError } = await import("./chatDebug");
+  const path = `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`;
+  logChatDebug("api.getCoachingChatMessages.start", { coachId, kind, path });
+  try {
+    const response = await request<CoachingChatMessagesResponse>(path, {
+      method: "GET",
+      accessToken,
+    });
+    logChatDebug("api.getCoachingChatMessages.ok", {
+      coachId,
+      kind,
+      messageCount: response.messages.length,
+      currentUserId: response.current_user_id,
+    });
+    return response;
+  } catch (error) {
+    logChatError("api.getCoachingChatMessages.failed", error, { coachId, kind, path });
+    throw error;
+  }
 }
 
 export async function sendCoachingChatMessage(

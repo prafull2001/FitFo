@@ -31,6 +31,7 @@ import {
   hasRealEmail,
   isValidEmailInput,
 } from "../../lib/profileEmail";
+import { logChatDebug, logChatError } from "../../lib/chatDebug";
 import {
   pickAskChatMediaFromLibrary,
   takeAskChatPhotoFromCamera,
@@ -220,6 +221,17 @@ export function NativeCoachChatScreen({
   const needsEmailCapture = !hasRealEmail(confirmedEmail);
 
   useEffect(() => {
+    logChatDebug("screen.state", {
+      kind,
+      coachId,
+      userEmail,
+      confirmedEmail,
+      needsEmailCapture,
+      userId,
+    });
+  }, [coachId, confirmedEmail, kind, needsEmailCapture, userEmail, userId]);
+
+  useEffect(() => {
     if (hasRealEmail(userEmail)) {
       setConfirmedEmail(userEmail!.trim().toLowerCase());
     }
@@ -306,28 +318,52 @@ export function NativeCoachChatScreen({
     async (background = false) => {
       if (background) setRefreshing(true);
       else setLoading(true);
+      logChatDebug(background ? "load.start.background" : "load.start", {
+        kind,
+        coachId,
+        confirmedEmail,
+      });
       try {
         const result = await getCoachingChatMessages(accessToken, coachId, kind);
+        logChatDebug("load.ok", {
+          kind,
+          coachId,
+          messageCount: result.messages.length,
+          currentUserId: result.current_user_id,
+        });
         setMessages(result.messages);
         setCurrentUserId(result.current_user_id);
         setCanPost(result.can_post ?? normalizedKind !== "announcement");
         setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
         setError(null);
+        setEmailGateError(null);
         markLatestSeen(result.messages);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
         const raw =
           cause instanceof Error && cause.message.trim() ? cause.message.trim() : "";
         const formatted = formatCoachingChatError(cause);
-        if (
+        const isEmailError =
           /invalid email address/i.test(raw) ||
-          formatted === CHAT_EMAIL_ERROR_MESSAGE
-        ) {
-          if (hasRealEmail(confirmedEmailRef.current)) {
-            setError(formatted);
-          } else {
-            setError(null);
-          }
+          formatted === CHAT_EMAIL_ERROR_MESSAGE;
+        logChatError("load.failed", cause, {
+          kind,
+          coachId,
+          raw,
+          formatted,
+          isEmailError,
+          confirmedEmail: confirmedEmailRef.current,
+        });
+        if (isEmailError) {
+          const previous = confirmedEmailRef.current;
+          setConfirmedEmail(null);
+          setEmailDraft(previous ?? emailDraft);
+          setEmailGateError(
+            previous
+              ? `${formatted} Save your email again after restarting the API.`
+              : formatted,
+          );
+          setError(null);
         } else {
           setError(formatted);
         }
@@ -336,7 +372,7 @@ export function NativeCoachChatScreen({
         setRefreshing(false);
       }
     },
-    [accessToken, coachId, kind, markLatestSeen, normalizedKind, scrollToBottom],
+    [accessToken, coachId, emailDraft, kind, markLatestSeen, normalizedKind, scrollToBottom],
   );
 
   const submitEmail = useCallback(async () => {
@@ -345,14 +381,17 @@ export function NativeCoachChatScreen({
 
     setSavingEmail(true);
     setEmailGateError(null);
+    logChatDebug("email.save.start", { email: clean, kind, coachId });
     try {
       const saved = await saveProfileEmail(accessToken, { email: clean });
       const persisted = saved.profile.email?.trim().toLowerCase() || clean;
+      logChatDebug("email.save.ok", { persisted, profileId: saved.profile.id });
       setConfirmedEmail(persisted);
       setEmailDraft(persisted);
       onEmailSaved?.(persisted);
       await load();
     } catch (cause: unknown) {
+      logChatError("email.save.failed", cause, { email: clean, kind, coachId });
       setEmailGateError(emailSaveErrorMessage(cause));
     } finally {
       setSavingEmail(false);

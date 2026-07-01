@@ -242,10 +242,7 @@ def sync_profile_email_to_coaching(profile_id: str, email: str) -> None:
         or []
     )
     for client in clients:
-        old_email = str(client.get("email") or "").strip().lower()
-        patch: Dict[str, Any] = {"email": clean}
-        if old_email != clean and client.get("whop_user_id"):
-            patch["whop_user_id"] = None
+        patch: Dict[str, Any] = {"email": clean, "whop_user_id": None}
         supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
 
     supa.table("coaching_entitlements").update({"email": clean}).eq(
