@@ -51,15 +51,8 @@ function Hero() {
           </p>
 
           <div
-            className="animate-blur-fade-up mt-7 flex justify-center"
-            style={{ animationDelay: "220ms" }}
-          >
-            <SeeTheAppLink className="text-[13px] font-medium text-white/55 transition-colors hover:text-white/85 hover:text-primary-bright hover:underline focus-visible:text-primary-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-bright/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black" />
-          </div>
-
-          <div
             className="animate-blur-fade-up mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row"
-            style={{ animationDelay: "300ms" }}
+            style={{ animationDelay: "260ms" }}
           >
             <a
               href={APP_STORE_URL}
@@ -80,6 +73,13 @@ function Hero() {
                 strokeWidth={2.5}
               />
             </Link>
+          </div>
+
+          <div
+            className="animate-blur-fade-up mt-6 flex justify-center"
+            style={{ animationDelay: "340ms" }}
+          >
+            <SeeTheAppLink className="glass-pill rounded-full px-3.5 py-2 text-[13px] font-medium text-white/70 transition-colors hover:bg-white/8 hover:text-white/90 focus-visible:text-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-bright/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black" />
           </div>
         </div>
       </div>
