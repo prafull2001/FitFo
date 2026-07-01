@@ -36,55 +36,61 @@ def build_personal_welcome_message(
 
 def _client_identity_key(row: Dict[str, Any]) -> str:
     """Stable key for one real person across duplicate coaching_clients rows."""
-    profile_id = str(row.get("profile_id") or "").strip()
-    if profile_id:
-        return f"profile:{profile_id}"
-    email = str(row.get("email") or "").strip().lower()
-    if email:
-        return f"email:{email}"
-    phone = str(row.get("phone") or "").strip()
-    if phone:
-        return f"phone:{phone}"
-    return f"id:{row.get('id')}"
+    from app.services.coaching_cohort import _client_roster_dedupe_key
+
+    return _client_roster_dedupe_key(row)
+
+
+def _sibling_client_ids(client: Dict[str, Any]) -> List[str]:
+    """All coaching_clients rows for the same person (Jacob/Nuno roster duplicates)."""
+    from app.services.coaching_cohort import (
+        _client_roster_dedupe_key,
+        _jacob_nuno_coach_ids,
+    )
+
+    primary = str(client.get("id") or "").strip()
+    ids: set[str] = {primary} if primary else set()
+    dedupe_key = _client_roster_dedupe_key(client)
+    if dedupe_key.startswith("id:"):
+        return list(ids)
+
+    coach_id = str(client.get("coach_id") or "")
+    jn_ids = _jacob_nuno_coach_ids()
+    coach_ids = sorted(jn_ids) if coach_id in jn_ids else ([coach_id] if coach_id else [])
+    if not coach_ids:
+        return list(ids)
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_clients")
+        .select("id, coach_id, profile_id, email, phone, name, preferred_name")
+        .in_("coach_id", coach_ids)
+        .limit(200)
+        .execute()
+        .data
+        or []
+    )
+    for row in rows:
+        if _client_roster_dedupe_key(row) != dedupe_key:
+            continue
+        rid = str(row.get("id") or "").strip()
+        if rid:
+            ids.add(rid)
+    return list(ids)
 
 
 def _propagate_welcome_sent(client: Dict[str, Any], sent_at: str) -> None:
     """Mark welcome sent on sibling rows for the same person (2:1 dual-coach rows)."""
     supa = get_coaching_supabase()
-    supa.table("coaching_clients").update({"coach_welcome_sent_at": sent_at}).eq(
-        "id", client["id"]
-    ).execute()
-
-    profile_id = str(client.get("profile_id") or "").strip()
-    if profile_id:
-        (
-            supa.table("coaching_clients")
-            .update({"coach_welcome_sent_at": sent_at})
-            .eq("profile_id", profile_id)
-            .is_("coach_welcome_sent_at", "null")
-            .execute()
-        )
+    sibling_ids = _sibling_client_ids(client)
+    if not sibling_ids:
         return
-
-    email = str(client.get("email") or "").strip().lower()
-    if email:
-        (
-            supa.table("coaching_clients")
-            .update({"coach_welcome_sent_at": sent_at})
-            .ilike("email", email)
-            .is_("coach_welcome_sent_at", "null")
-            .execute()
-        )
-
-    phone = str(client.get("phone") or "").strip()
-    if phone:
-        (
-            supa.table("coaching_clients")
-            .update({"coach_welcome_sent_at": sent_at})
-            .eq("phone", phone)
-            .is_("coach_welcome_sent_at", "null")
-            .execute()
-        )
+    (
+        supa.table("coaching_clients")
+        .update({"coach_welcome_sent_at": sent_at})
+        .in_("id", sibling_ids)
+        .execute()
+    )
 
 
 def _dedupe_pending_welcome_rows(
@@ -107,51 +113,22 @@ def _dedupe_pending_welcome_rows(
 def _existing_welcome_timestamp(client: Dict[str, Any]) -> Optional[str]:
     """If a sibling row for this person was already welcomed, return its timestamp."""
     supa = get_coaching_supabase()
-    profile_id = str(client.get("profile_id") or "").strip()
-    if profile_id:
-        rows = (
-            supa.table("coaching_clients")
-            .select("coach_welcome_sent_at")
-            .eq("profile_id", profile_id)
-            .not_.is_("coach_welcome_sent_at", "null")
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if rows:
-            return str(rows[0].get("coach_welcome_sent_at") or "") or None
-
-    email = str(client.get("email") or "").strip().lower()
-    if email:
-        rows = (
-            supa.table("coaching_clients")
-            .select("coach_welcome_sent_at")
-            .ilike("email", email)
-            .not_.is_("coach_welcome_sent_at", "null")
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if rows:
-            return str(rows[0].get("coach_welcome_sent_at") or "") or None
-
-    phone = str(client.get("phone") or "").strip()
-    if phone:
-        rows = (
-            supa.table("coaching_clients")
-            .select("coach_welcome_sent_at")
-            .eq("phone", phone)
-            .not_.is_("coach_welcome_sent_at", "null")
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if rows:
-            return str(rows[0].get("coach_welcome_sent_at") or "") or None
-
+    sibling_ids = _sibling_client_ids(client)
+    if not sibling_ids:
+        return None
+    rows = (
+        supa.table("coaching_clients")
+        .select("coach_welcome_sent_at")
+        .in_("id", sibling_ids)
+        .not_.is_("coach_welcome_sent_at", "null")
+        .order("coach_welcome_sent_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if rows:
+        return str(rows[0].get("coach_welcome_sent_at") or "") or None
     return None
 
 
@@ -217,7 +194,8 @@ def send_pending_welcomes(coach_id: str) -> Dict[str, Any]:
     rows = (
         supa.table("coaching_clients")
         .select(
-            "id, coach_id, profile_id, email, phone, coach_welcome_sent_at, created_at"
+            "id, coach_id, profile_id, email, phone, name, preferred_name, "
+            "coach_welcome_sent_at, created_at"
         )
         .in_("coach_id", coach_ids)
         .is_("coach_welcome_sent_at", "null")

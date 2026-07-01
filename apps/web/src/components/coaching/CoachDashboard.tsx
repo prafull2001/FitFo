@@ -32,7 +32,7 @@ import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
-import { findRosterClientMatch } from "@/lib/coachPersonalWelcome";
+import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
 import {
   buildClientWorkoutActivity,
   coachingSessionTitle,
@@ -161,8 +161,14 @@ export function CoachDashboard() {
     setLoading(true);
     setError(null);
     try {
-      await sendAutoWelcome().catch(() => undefined);
+      const welcomeResult = await sendAutoWelcome().catch(() => ({
+        sent: 0,
+        client_ids: [] as string[],
+      }));
       const data = await fetchCohort();
+      if (welcomeResult.sent > 0) {
+        data.clients = applyWelcomeSentToClients(data.clients, welcomeResult.client_ids);
+      }
       setOverview(data);
       setAuthed(true);
     } catch (e) {

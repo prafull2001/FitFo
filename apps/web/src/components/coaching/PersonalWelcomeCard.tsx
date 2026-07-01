@@ -22,7 +22,7 @@ export function PersonalWelcomeCard({ clients }: { clients: CohortClient[] }) {
         <p className="text-sm font-semibold text-text-primary">
           {formatWelcomePendingLabel(pending)}
         </p>
-        <p className="mt-0.5 text-xs text-text-muted">Automatic — nothing for you to do</p>
+        <p className="mt-0.5 text-xs text-text-muted">Automatic. Nothing for you to do.</p>
       </div>
     </div>
   );

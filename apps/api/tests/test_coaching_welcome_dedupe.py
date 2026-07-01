@@ -18,6 +18,10 @@ class WelcomeDedupeTests(unittest.TestCase):
         row = {"id": "a", "email": "Rohan@Example.com"}
         self.assertEqual(_client_identity_key(row), "email:rohan@example.com")
 
+    def test_identity_key_falls_back_to_name(self):
+        row = {"id": "a", "name": "Rohan"}
+        self.assertEqual(_client_identity_key(row), "name:rohan")
+
     def test_dedupe_pending_welcome_rows_one_per_person(self):
         rows = [
             {"id": "c1", "coach_id": "coach-j", "email": "rohan@x.com"},
@@ -26,6 +30,17 @@ class WelcomeDedupeTests(unittest.TestCase):
         out = _dedupe_pending_welcome_rows(rows, prefer_coach_id="coach-j")
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["id"], "c1")
+
+    def test_dedupe_pending_welcome_rows_collapses_by_name(self):
+        rows = [
+            {"id": "c1", "coach_id": "coach-j", "name": "Rohan"},
+            {"id": "c2", "coach_id": "coach-n", "name": "Rohan"},
+            {"id": "c3", "coach_id": "coach-j", "name": "Rohan"},
+            {"id": "c4", "coach_id": "coach-n", "name": "Rohan"},
+        ]
+        out = _dedupe_pending_welcome_rows(rows, prefer_coach_id="coach-j")
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["coach_id"], "coach-j")
 
     def test_dedupe_jacob_nuno_clients_merges_welcome_status(self):
         rows = [

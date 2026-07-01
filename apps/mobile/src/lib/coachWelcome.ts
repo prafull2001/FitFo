@@ -92,6 +92,34 @@ export function findRosterClientMatch<
   return clients.find((client) => clientDedupeKey(client) === key);
 }
 
+export function applyWelcomeSentToClients<T extends {
+  id: string;
+  profile_id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  preferred_name?: string | null;
+  name?: string | null;
+  coach_welcome_sent_at?: string | null;
+}>(
+  clients: T[],
+  sentClientIds: string[],
+  sentAt = new Date().toISOString(),
+): T[] {
+  if (sentClientIds.length === 0) return clients;
+  const touchedKeys = new Set<string>();
+  for (const id of sentClientIds) {
+    const row = clients.find((client) => client.id === id);
+    touchedKeys.add(row ? clientDedupeKey(row) : `id:${id}`);
+  }
+  return clients.map((client) => {
+    if (client.coach_welcome_sent_at) return client;
+    if (touchedKeys.has(clientDedupeKey(client)) || sentClientIds.includes(client.id)) {
+      return { ...client, coach_welcome_sent_at: sentAt };
+    }
+    return client;
+  });
+}
+
 export function formatWelcomePendingLabel(
   clients: { preferred_name?: string | null; name?: string | null }[],
 ): string {

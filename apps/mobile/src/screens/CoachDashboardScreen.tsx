@@ -20,6 +20,7 @@ import {
   dedupeWelcomeClients,
   formatWelcomePendingLabel,
   isClientNeedingWelcome,
+  applyWelcomeSentToClients,
 } from "../lib/coachWelcome";
 import {
   buildReengagementMessage,
@@ -98,8 +99,14 @@ export function CoachDashboardScreen({
       else setLoading(true);
       setError(null);
       try {
-        await sendAutoWelcome(session.token).catch(() => undefined);
+        const welcomeResult = await sendAutoWelcome(session.token).catch(() => ({
+          sent: 0,
+          client_ids: [] as string[],
+        }));
         const data = await getCohort(session.token);
+        if (welcomeResult.sent > 0) {
+          data.clients = applyWelcomeSentToClients(data.clients, welcomeResult.client_ids);
+        }
         setOverview(data);
       } catch (err) {
         setError(
@@ -300,7 +307,7 @@ export function CoachDashboardScreen({
                   <Text translate={false} style={styles.welcomeTitle}>
                     {formatWelcomePendingLabel(needingWelcome)}
                   </Text>
-                  <Text style={styles.welcomeSub}>Automatic — nothing for you to do</Text>
+                  <Text style={styles.welcomeSub}>Automatic. Nothing for you to do.</Text>
                 </View>
               </View>
             ) : null}
