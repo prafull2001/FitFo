@@ -71,3 +71,26 @@ def test_issue_access_code_force_new_rotates_redeemed(monkeypatch):
     assert updates[0]["community_access_code"] == "JN-NEW456"
     assert updates[0]["code_redeemed_at"] is None
     assert updates[0]["redeemed_profile_id"] is None
+
+
+def test_launch_link_result_mints_fresh_access_code(monkeypatch):
+    lead = {"id": "lead-1", "community_access_code": "JN-OLD123", "launch_token": "tok1"}
+    issued: list[bool] = []
+
+    def _issue(_lead, *, force_new=False):
+        issued.append(force_new)
+        return "JN-NEW456"
+
+    monkeypatch.setattr(launch, "issue_access_code", _issue)
+    monkeypatch.setattr(launch, "ensure_launch_token", lambda _lead: "tok1")
+    monkeypatch.setattr(launch, "launch_link", lambda token: f"https://fitfo.app/launch?u={token}")
+
+    result = launch._launch_link_result(lead)
+
+    assert issued == [True]
+    assert result == {
+        "lead_id": "lead-1",
+        "link": "https://fitfo.app/launch?u=tok1",
+        "name": None,
+        "has_card": False,
+    }

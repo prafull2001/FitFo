@@ -89,7 +89,7 @@ function launchLinkMessage(
   return (
     `${opener}. stoked you're in.\n\n` +
     `the call is 8PM EST on Thursday.\n\n` +
-    `lock your spot here (save your card, no charge until launch):\n${link.trim()}\n\n` +
+    `get you access code here:\n${link.trim()}\n\n` +
     `questions about pricing, the app, or the Thursday call?\n` +
     `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll answer anything.\n\n` +
     `billing or anything bigger:\n${SUPPORT_EMAIL}`

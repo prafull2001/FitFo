@@ -392,6 +392,8 @@ def issue_access_code_for_phone(
 
 
 def _launch_link_result(lead: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    # Manual SMS launch links should always show a freshly minted access code.
+    issue_access_code(lead, force_new=True)
     token = ensure_launch_token(lead)
     if not token:
         return None
@@ -439,6 +441,7 @@ def resolve_launch_link_for_lead_id(lead_id: str) -> Optional[Dict[str, Any]]:
 
 def resolve_launch_link_for_phone(phone: str) -> Optional[Dict[str, Any]]:
     """Resolve a phone to its personal launch link for manual SMS outreach."""
+    issue_access_code_for_phone(phone, force_new=True)
     info = get_or_create_link_by_phone(phone)
     if not info or not info.get("link"):
         return None
