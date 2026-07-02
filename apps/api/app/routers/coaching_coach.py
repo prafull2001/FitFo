@@ -1548,6 +1548,7 @@ def update_program(
 @router.get("/me/plan-reviews")
 def list_plan_reviews(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     try:
+        coaching_plan_delivery.process_due_plan_jobs(limit=10)
         return {"reviews": coaching_plan_delivery.list_plan_reviews(coach["id"])}
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

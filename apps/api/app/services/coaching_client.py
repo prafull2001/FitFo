@@ -455,6 +455,24 @@ def _current_week(program: Optional[Dict[str, Any]]) -> Optional[int]:
     return 1
 
 
+def _client_visible_program(client_id: str) -> Optional[Dict[str, Any]]:
+    """Program the member may train on. Unapproved drafts stay hidden."""
+    delivery = coaching_plan_delivery.get_plan_delivery(client_id)
+    program = coaching_programs._active_program(client_id)
+    if not program:
+        return None
+    if not delivery:
+        return program
+    status = delivery.get("status")
+    if status == "ready":
+        return program
+    if status in ("queued", "generating", "pending_review"):
+        if delivery.get("change_pending"):
+            return program
+        return None
+    return program
+
+
 def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
     client = get_client_by_profile(profile_id)
     if not client:
@@ -464,7 +482,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
     client = get_client_by_profile(profile_id) or client
 
     cid = client["id"]
-    program = _active_program(cid)
+    program = _client_visible_program(cid)
 
     sessions = (
         get_coaching_supabase()

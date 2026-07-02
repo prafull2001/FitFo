@@ -106,13 +106,27 @@ describe("planCardState", () => {
     ).toEqual({ kind: "building", revision: true, expectedAt: null });
   });
 
-  it("is ready when a program exists even if delivery is still queued", () => {
+  it("is building during intake even if a stale program row exists", () => {
     expect(
       planCardState({ status: "queued", kind: "initial" }, program(10, 4), 3, []),
-    ).toMatchObject({ kind: "ready", nutritionReady: false });
+    ).toMatchObject({ kind: "building", revision: false });
     expect(
-      planCardState({ status: "generating", kind: "revision" }, program(10, 4), 3, []),
-    ).toMatchObject({ kind: "ready" });
+      planCardState({ status: "generating", kind: "initial" }, program(10, 4), 3, []),
+    ).toMatchObject({ kind: "building" });
+    expect(
+      planCardState({ status: "pending_review", kind: "initial" }, program(10, 4), 3, []),
+    ).toMatchObject({ kind: "building" });
+  });
+
+  it("stays ready during a revision while change_pending is true", () => {
+    expect(
+      planCardState(
+        { status: "pending_review", kind: "revision", change_pending: true },
+        program(10, 4),
+        3,
+        [],
+      ),
+    ).toMatchObject({ kind: "ready", nutritionReady: false });
   });
 
   it("is ready with program progress once delivered", () => {

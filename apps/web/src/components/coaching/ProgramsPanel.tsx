@@ -365,6 +365,17 @@ export function ProgramsPanel({
 
   useEffect(() => {
     void loadReviews();
+    const id = window.setInterval(() => {
+      void loadReviews();
+    }, 20_000);
+    const onFocus = () => {
+      void loadReviews();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   const communitySize = clients.length;

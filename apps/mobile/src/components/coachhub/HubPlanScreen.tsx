@@ -109,6 +109,11 @@ export function HubPlanScreen({
   const [schedulingWeek, setSchedulingWeek] = useState(false);
 
   const changePending = Boolean(planDelivery?.change_pending);
+  const awaitingCoachReview =
+    !program &&
+    (planDelivery?.status === "queued" ||
+      planDelivery?.status === "generating" ||
+      planDelivery?.status === "pending_review");
 
   const scheduleWeek = async () => {
     if (!onScheduleWeek || schedulingWeek) return;
@@ -172,6 +177,27 @@ export function HubPlanScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
+        {awaitingCoachReview ? (
+          <View style={s.waitingCard}>
+            <View style={s.waitingIcon}>
+              <Ionicons name="hourglass-outline" size={22} color={c.primary} />
+            </View>
+            <Text style={s.waitingTitle}>
+              {planDelivery?.status === "pending_review"
+                ? "Your coach is reviewing your plan"
+                : "Your plan is being built"}
+            </Text>
+            <Text style={s.waitingBody}>
+              {planDelivery?.status === "pending_review"
+                ? `${coachName} is reviewing your program now. You'll get a notification when it's ready to train.`
+                : `${coachName} is building your program from your questionnaire. Check back soon.`}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={onRefresh} style={s.ghostBtn}>
+              <Text style={s.ghostBtnText}>Check status</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {thisWeek && !weekLocked ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
@@ -284,7 +310,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {onSubmitIntake && onLoadIntake ? (
+        {onSubmitIntake && onLoadIntake && !awaitingCoachReview ? (
           <View style={s.section}>
             {changePending ? (
               <View style={s.pendingNote}>
@@ -469,6 +495,30 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.medium,
     },
     changeError: { fontFamily: F.medium, fontSize: 12, color: c.error },
+    waitingCard: {
+      ...shared.card,
+      gap: 10,
+      alignItems: "flex-start",
+    },
+    waitingIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    waitingTitle: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      color: c.textPrimary,
+    },
+    waitingBody: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 21,
+      color: c.textSecondary,
+    },
     empty: {
       ...shared.card,
       ...shared.cardMuted,

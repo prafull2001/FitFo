@@ -393,6 +393,32 @@ class LinkServiceTests(unittest.TestCase):
         self.assertEqual(new_client["profile_id"], "profile-new")
 
 
+class ClientVisibleProgramTests(unittest.TestCase):
+    def test_hides_program_while_pending_coach_review(self):
+        active_program = {"id": "prog-1", "status": "active", "weeks": [{"week": 1, "workouts": []}]}
+        with patch(
+            "app.services.coaching_client.coaching_programs._active_program",
+            return_value=active_program,
+        ), patch(
+            "app.services.coaching_client.coaching_plan_delivery.get_plan_delivery",
+            return_value={"status": "pending_review", "change_pending": False},
+        ):
+            hidden = coaching_client._client_visible_program("client-1")
+        self.assertIsNone(hidden)
+
+    def test_keeps_program_visible_during_revision(self):
+        active_program = {"id": "prog-1", "status": "active", "weeks": [{"week": 1, "workouts": []}]}
+        with patch(
+            "app.services.coaching_client.coaching_programs._active_program",
+            return_value=active_program,
+        ), patch(
+            "app.services.coaching_client.coaching_plan_delivery.get_plan_delivery",
+            return_value={"status": "pending_review", "change_pending": True},
+        ):
+            visible = coaching_client._client_visible_program("client-1")
+        self.assertEqual(visible, active_program)
+
+
 class ProfileIntakeSyncTests(unittest.TestCase):
     def test_profile_intake_completed_at_uses_any_coach_row(self):
         with patch(

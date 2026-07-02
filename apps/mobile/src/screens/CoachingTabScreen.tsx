@@ -213,7 +213,12 @@ export function CoachingTabScreen({
     if (section !== "hub" && section !== "plan") {
       return;
     }
-    const preparing = !me.program && !planDelivery;
+    const preparing =
+      !me.program &&
+      (!planDelivery ||
+        planDelivery.status === "queued" ||
+        planDelivery.status === "generating" ||
+        planDelivery.status === "pending_review");
     const intervalMs =
       section === "plan" && preparing ? 15_000 : section === "hub" && preparing ? 20_000 : 30_000;
     const id = setInterval(() => refreshAllRef.current(), intervalMs);

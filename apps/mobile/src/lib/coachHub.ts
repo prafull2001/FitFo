@@ -211,9 +211,7 @@ export function planCardState(
 
   if (plan) {
     if (plan.status === "queued" || plan.status === "generating" || plan.status === "pending_review") {
-      // Coach-assigned programs are live even if an old automated delivery job
-      // is still queued from intake.
-      if (hasProgram) {
+      if (hasProgram && plan.change_pending) {
         return {
           kind: "ready",
           progress,
