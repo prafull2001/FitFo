@@ -1,11 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PublicLiveCommunityAd } from "@/components/live/PublicLiveCommunityAd";
+import { PublicLiveLaunchCountdown } from "@/components/live/PublicLiveLaunchCountdown";
 import {
   fetchPublicLiveBySlug,
+  getFirstPublicCallAt,
   getOrCreateGuestId,
   guestJoinPublicLive,
   PUBLIC_LIVE_PAGE_COPY,
@@ -47,6 +49,8 @@ export function PublicLiveWatch({
   phaseRef.current = phase;
 
   const isLive = status.status === "live" && Boolean(status.session?.id);
+  const firstCallAt = useMemo(() => getFirstPublicCallAt(), []);
+  const showLaunchCountdown = !isLive && phase !== "watching" && Boolean(firstCallAt);
   const liveTitle =
     status.session?.title?.trim() ||
     `${status.coach_name || copy.title} is live`;
@@ -249,7 +253,11 @@ export function PublicLiveWatch({
           <div className="relative aspect-[9/16] max-h-[72vh] w-full bg-black md:max-h-none">
             <div ref={videoShellRef} className="absolute inset-0 h-full w-full" />
 
-            {!isLive && phase !== "watching" ? (
+            {showLaunchCountdown ? (
+              <PublicLiveLaunchCountdown slug={slug} coachTitle={copy.title} />
+            ) : null}
+
+            {!isLive && phase !== "watching" && !showLaunchCountdown ? (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 px-8 text-center">
                 <span className="rounded-full border border-border-soft bg-surface-muted px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-text-muted">
                   Offline
@@ -323,6 +331,11 @@ export function PublicLiveWatch({
               >
                 {phase === "watching" ? "Rejoin stream" : "Join live free"}
               </button>
+            ) : showLaunchCountdown ? (
+              <p className="text-center text-xs leading-relaxed text-text-muted">
+                Countdown to the first call. This page connects automatically when the
+                room goes live.
+              </p>
             ) : (
               <button
                 type="button"

@@ -138,3 +138,42 @@ export function getOrCreateGuestId(): string {
     return crypto.randomUUID();
   }
 }
+
+/** ISO 8601 — first public launch call (story /live page countdown). */
+export function getFirstPublicCallAt(): Date | null {
+  const raw =
+    process.env.NEXT_PUBLIC_JACOB_NUNO_FIRST_CALL_AT?.trim() ||
+    "2026-07-02T20:00:00-04:00";
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatFirstCallSchedule(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+export type CountdownParts = {
+  totalMs: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+};
+
+export function getCountdownParts(target: Date, now = new Date()): CountdownParts {
+  const totalMs = Math.max(0, target.getTime() - now.getTime());
+  const totalSec = Math.floor(totalMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  return { totalMs, days, hours, minutes, seconds };
+}
