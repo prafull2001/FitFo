@@ -436,51 +436,29 @@ export type TwoOnOnePresaleStats = {
   full: boolean;
 };
 
-async function fetch2on1PresaleStatsFromUrl(
-  url: string,
-  init?: RequestInit,
-): Promise<TwoOnOnePresaleStats | null> {
-  const res = await fetch(url, init);
-  if (!res.ok) return null;
-  return (await res.json()) as TwoOnOnePresaleStats;
-}
-
-/** Live signup count for the 2:1 presale (e.g. 391 people in). */
+/** Live signup count for the 2:1 presale (e.g. 351 / 360). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
-  const urls =
+  // Browser calls same-origin proxy — avoids cross-origin failures on the presale page.
+  const url =
     typeof window !== "undefined"
-      ? ["/api/coaching/2on1-presale/stats", `${COACHING_API_BASE}/2on1-presale/stats`]
-      : [`${COACHING_API_BASE}/2on1-presale/stats`];
-
-  for (const url of urls) {
-    try {
-      const stats = await fetch2on1PresaleStatsFromUrl(url, { cache: "no-store" });
-      if (stats) return stats;
-    } catch {
-      /* try next URL */
-    }
-  }
-  throw new CoachingApiError(502, "stats_failed");
+      ? "/api/coaching/2on1-presale/stats"
+      : `${COACHING_API_BASE}/2on1-presale/stats`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new CoachingApiError(res.status, `HTTP ${res.status}`);
+  return res.json() as Promise<TwoOnOnePresaleStats>;
 }
 
 /** Server-side stats for SSR on the 2:1 presale page (returns null on failure). */
 export async function fetch2on1PresaleStatsServer(): Promise<TwoOnOnePresaleStats | null> {
-  const { SITE_URL } = await import("./siteUrls");
-  const origin = SITE_URL.replace(/\/$/, "");
-  const urls = [
-    `${origin}/api/coaching/2on1-presale/stats`,
-    `${COACHING_API_BASE}/2on1-presale/stats`,
-  ];
-
-  for (const url of urls) {
-    try {
-      const stats = await fetch2on1PresaleStatsFromUrl(url, { next: { revalidate: 15 } });
-      if (stats) return stats;
-    } catch {
-      /* try next URL */
-    }
+  try {
+    const res = await fetch(`${COACHING_API_BASE}/2on1-presale/stats`, {
+      next: { revalidate: 15 },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as TwoOnOnePresaleStats;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export async function fetchCheckoutStatus(sessionId: string): Promise<{
