@@ -24,7 +24,8 @@ from app.services.coaching_public import community_member_coach_ids
 _SESSION_COLS = (
     "id, coach_id, offer_id, title, description, scheduled_start_at, "
     "scheduled_end_at, status, join_url, replay_url, provider, "
-    "provider_channel_id, started_at, ended_at, recording_url, created_at, updated_at"
+    "provider_channel_id, started_at, ended_at, recording_url, is_public, "
+    "created_at, updated_at"
 )
 _QUESTION_COLS = "id, session_id, client_id, profile_id, body, answer_body, answered_at, created_at"
 _CHAT_COLS = (
@@ -36,6 +37,7 @@ _CREATE_FIELDS = (
     "title", "description", "offer_id", "scheduled_start_at",
     "scheduled_end_at", "status", "join_url", "replay_url",
     "provider", "provider_channel_id", "started_at", "ended_at", "recording_url",
+    "is_public",
 )
 _AGORA_PUBLISHER = 1
 _AGORA_SUBSCRIBER = 2
@@ -405,8 +407,15 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
     return rows[0]
 
 
-def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, Any]:
-    """Create or reuse a live provider-backed room and return a host token."""
+def start_live_session(
+    coach_id: str, title: Optional[str] = None, *, is_public: bool = False
+) -> Dict[str, Any]:
+    """Create or reuse a live provider-backed room and return a host token.
+
+    When ``is_public`` is set, a new room is joinable/chattable by any logged-in
+    member without a coaching entitlement (free public coaching call). Reusing an
+    existing community live keeps whatever visibility that room already has.
+    """
     existing = _get_current_live_across_community(coach_id)
     if existing:
         _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
@@ -427,6 +436,7 @@ def start_live_session(coach_id: str, title: Optional[str] = None) -> Dict[str, 
         "provider_channel_id": channel,
         "started_at": now_iso,
         "scheduled_start_at": now_iso,
+        "is_public": bool(is_public),
     }
     res = get_coaching_supabase().table("coaching_live_sessions").insert(payload).execute()
     rows = res.data or []
@@ -457,6 +467,88 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
     _require_live_entitlement(profile_id, str(session["coach_id"]))
     _record_attendee(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
+
+
+# ── Public (free) livestreams ────────────────────────────────────────────
+#
+# Public lives are joinable/chattable by any logged-in member with no coaching
+# entitlement. Every public helper below asserts the session is actually flagged
+# public before issuing a token or accepting chat, so the public route can never
+# be used to bypass paid gating on a private coaching live.
+
+
+def _assert_public(session: Dict[str, Any]) -> None:
+    if not bool(session.get("is_public")):
+        raise PermissionError("not_public")
+
+
+def list_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """All public lives currently on air, newest first, with derived status."""
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_sessions")
+        .select(_SESSION_COLS)
+        .eq("is_public", True)
+        .eq("status", "live")
+        .order("started_at", desc=True)
+        .execute()
+    )
+    out: List[Dict[str, Any]] = []
+    for s in res.data or []:
+        status = derive_status(s, now)
+        if status != "live":
+            continue
+        row = dict(s)
+        row["status"] = status
+        out.append(row)
+    return out
+
+
+def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    if derive_status(session) != "live":
+        raise ValueError("session_not_live")
+    _record_attendee(session_id, role="audience", actor_id=profile_id)
+    return _join_payload(session, role="audience", actor_id=profile_id)
+
+
+def list_public_chat_messages(session_id: str) -> List[Dict[str, Any]]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    return _list_chat_messages_unchecked(session_id)
+
+
+def send_public_chat_message(
+    profile_id: str,
+    session_id: str,
+    body: str,
+    *,
+    message_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    if derive_status(session) == "ended":
+        raise ValueError("session_ended")
+    payload = {
+        "session_id": session_id,
+        "user_id": profile_id,
+        "sender_role": "audience",
+        "display_name": _client_display_name_for_profile(profile_id) or "Guest",
+        "message": _clean_chat_body(body),
+        "message_type": _clean_message_type(message_type),
+    }
+    res = get_coaching_supabase().table("coaching_live_chat_messages").insert(payload).execute()
+    rows = res.data or []
+    if not rows:
+        raise RuntimeError("Failed to send live chat message")
+    return rows[0]
 
 
 def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:

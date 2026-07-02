@@ -84,6 +84,84 @@ def join_live_session(
         raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
 
 
+@router.get("/public/live-sessions")
+def list_public_live_sessions() -> Dict[str, List[Dict[str, Any]]]:
+    """Public (free) lives currently on air — no entitlement required.
+
+    Note: no auth dependency so the list can render for any logged-in member;
+    joining/chatting still requires a FitFo profile JWT below.
+    """
+    try:
+        return {"sessions": coaching_live.list_public_live_sessions()}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load public lives: {exc}") from exc
+
+
+@router.post("/public/live-sessions/{session_id}/join")
+def join_public_live_session(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.join_public_session(profile_id, session_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_public")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="session_not_live")
+    except RuntimeError as exc:
+        raise _provider_error(exc)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
+
+
+@router.get("/public/live-sessions/{session_id}/chat")
+def list_public_live_chat(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"messages": coaching_live.list_public_chat_messages(session_id)}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_public")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load chat: {exc}") from exc
+
+
+@router.post("/public/live-sessions/{session_id}/chat", status_code=201)
+def send_public_live_chat(
+    session_id: str,
+    body: LiveChatMessageRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.send_public_chat_message(
+            profile_id,
+            session_id,
+            body.message,
+            message_type=body.message_type,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_public")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send chat: {exc}") from exc
+
+
 @router.post("/live-sessions/{session_id}/questions", status_code=201)
 def ask_question(
     session_id: str,

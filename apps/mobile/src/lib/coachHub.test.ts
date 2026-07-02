@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary } from "./coachHub";
+import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary, resolveHubEntitlements } from "./coachHub";
+import type { CoachingHubResponse } from "./api";
 import type { CoachingProgram } from "../types";
 
 const program = (weeks: number, workoutsPerWeek: number): CoachingProgram => ({
@@ -127,5 +128,49 @@ describe("planCardState", () => {
 
   it("is ready from a program alone with no delivery record", () => {
     expect(planCardState(null, program(6, 3), 2)).toMatchObject({ kind: "ready", nutritionReady: false });
+  });
+});
+
+describe("resolveHubEntitlements", () => {
+  it("returns active entitlements when present", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "ent-1",
+          coach: { id: "coach-1", name: "Rohan", handle: "rohan", avatarUrl: null },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: {},
+          live: { status: "none" },
+        },
+      ],
+    };
+    expect(resolveHubEntitlements(hub)).toHaveLength(1);
+    expect(resolveHubEntitlements(hub)[0]?.id).toBe("ent-1");
+  });
+
+  it("synthesizes entitlements from communities when active list is empty", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [],
+      communities: [
+        {
+          id: "comm-1",
+          name: "Jacob & Nuno",
+          coachId: "coach-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+        },
+      ],
+    };
+    const resolved = resolveHubEntitlements(hub);
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]?.id).toBe("community:comm-1");
+    expect(resolved[0]?.coach.id).toBe("coach-1");
   });
 });

@@ -657,8 +657,16 @@ export function getCurrentLive(token: string): Promise<CoachLiveCurrent> {
   return coachRequest<CoachLiveCurrent>("/live/current", { token });
 }
 
-export function startLive(token: string, title: string): Promise<CoachLiveStart> {
-  return coachRequest<CoachLiveStart>("/live/start", { method: "POST", token, body: { title } });
+export function startLive(
+  token: string,
+  title: string,
+  isPublic = false,
+): Promise<CoachLiveStart> {
+  return coachRequest<CoachLiveStart>("/live/start", {
+    method: "POST",
+    token,
+    body: { title, is_public: isPublic },
+  });
 }
 
 export function endLive(token: string, sessionId: string): Promise<Row> {

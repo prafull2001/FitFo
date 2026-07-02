@@ -1802,6 +1802,7 @@ class LiveSessionUpdate(BaseModel):
 
 class LiveStartRequest(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
+    is_public: bool = Field(default=False)
 
 
 class LiveChatMessageRequest(BaseModel):
@@ -1821,7 +1822,9 @@ def start_live_stream(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     try:
-        return coaching_live.start_live_session(str(coach["id"]), title=body.title)
+        return coaching_live.start_live_session(
+            str(coach["id"]), title=body.title, is_public=body.is_public
+        )
     except RuntimeError as exc:
         raise _live_provider_error(exc)
     except SupabaseNotConfiguredError as exc:

@@ -66,6 +66,10 @@ class _Query:
         self._filters.append(("__isnull__", col))
         return self
 
+    def in_(self, col: str, vals: List[Any]) -> "_Query":
+        self._filters.append(("__in__", col, list(vals)))
+        return self
+
     def order(self, *_a, **_k) -> "_Query":
         return self
 
@@ -78,11 +82,14 @@ class _Query:
         return self.db.tables.setdefault(self.name, [])
 
     def _matches(self, row: Dict[str, Any]) -> bool:
-        for col, val in self._filters:
-            if col == "__isnull__":
-                if row.get(val) is not None:
+        for item in self._filters:
+            if item[0] == "__isnull__":
+                if row.get(item[1]) is not None:
                     return False
-            elif row.get(col) != val:
+            elif item[0] == "__in__":
+                if row.get(item[1]) not in item[2]:
+                    return False
+            elif row.get(item[0]) != item[1]:
                 return False
         return True
 

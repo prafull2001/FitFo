@@ -13,7 +13,9 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import {
   getLiveChatMessages,
+  getPublicLiveChatMessages,
   sendLiveChatMessage,
+  sendPublicLiveChatMessage,
   type CoachingLiveChatMessage,
 } from "../../lib/api";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
@@ -24,6 +26,8 @@ interface LiveChatPanelProps {
   sessionId: string;
   themeMode: ThemeMode;
   compact?: boolean;
+  /** Use the public (no-entitlement) chat endpoints for a free public live. */
+  isPublic?: boolean;
 }
 
 const REACTIONS = ["100", "Strong", "Lets go"];
@@ -33,6 +37,7 @@ export function LiveChatPanel({
   sessionId,
   themeMode,
   compact = false,
+  isPublic = false,
 }: LiveChatPanelProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -47,7 +52,9 @@ export function LiveChatPanel({
   const load = async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const next = await getLiveChatMessages(accessToken, sessionId);
+      const next = isPublic
+        ? await getPublicLiveChatMessages(accessToken, sessionId)
+        : await getLiveChatMessages(accessToken, sessionId);
       setMessages(next);
       setError(null);
     } catch (err) {
@@ -69,7 +76,7 @@ export function LiveChatPanel({
       cancelled = true;
       clearInterval(id);
     };
-  }, [accessToken, sessionId]);
+  }, [accessToken, sessionId, isPublic]);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -83,7 +90,9 @@ export function LiveChatPanel({
     if (!body || sending) return;
     setSending(true);
     try {
-      const sent = await sendLiveChatMessage(accessToken, sessionId, body, messageType);
+      const sent = isPublic
+        ? await sendPublicLiveChatMessage(accessToken, sessionId, body, messageType)
+        : await sendLiveChatMessage(accessToken, sessionId, body, messageType);
       setMessages((prev) => [...prev, sent]);
       if (messageType === "message") setText("");
       setError(null);

@@ -20,6 +20,7 @@ _SUPA_TARGETS = [
     "app.services.coaching_client_chat.get_coaching_supabase",
     "app.services.coaching_hub.get_coaching_supabase",
     "app.services.coaching_2on1_launch.get_coaching_supabase",
+    "app.services.coaching_client_testimonials.get_coaching_supabase",
 ]
 
 
@@ -60,6 +61,7 @@ def _db(**overrides):
             {"id": "room-d1", "coach_id": "coach-1", "client_id": "client-1",
              "room_type": "private", "whop_channel_id": "chat_feed_d1"},
         ],
+        "coaching_client_testimonials": [],
     }
     tables.update(overrides)
     return FakeSupabase(tables)
@@ -107,6 +109,32 @@ class HubServiceTests(unittest.TestCase):
         db = _db(coaching_entitlements=[])
         out = _run(db, lambda: svc.get_hub("prof-1", now=NOW))
         self.assertEqual(out["activeEntitlements"], [])
+
+    def test_hub_community_only_member_gets_synthetic_entitlement(self):
+        from app.services import coaching_hub as svc
+
+        db = _db(
+            coaching_entitlements=[],
+            coaching_community_members=[
+                {
+                    "community_id": "comm-1",
+                    "profile_id": "prof-1",
+                    "status": "active",
+                }
+            ],
+            coaching_communities=[
+                {"id": "comm-1", "name": "Jacob & Nuno", "coach_id": "coach-1"},
+            ],
+        )
+        out = _run(db, lambda: svc.get_hub("prof-1", now=NOW))
+        self.assertEqual(len(out["activeEntitlements"]), 1)
+        ent = out["activeEntitlements"][0]
+        self.assertEqual(ent["id"], "community:comm-1")
+        self.assertEqual(ent["coach"]["id"], "coach-1")
+        self.assertEqual(ent["coach"]["name"], "Rohan")
+        self.assertEqual(ent["communityRoom"]["id"], "room-c1")
+        self.assertEqual(ent["directRoom"], {})
+        self.assertFalse(ent["checkIn"]["submittedThisWeek"])
 
 
 class HubRouterTests(unittest.TestCase):

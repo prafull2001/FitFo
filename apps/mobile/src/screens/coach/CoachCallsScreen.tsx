@@ -39,6 +39,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
   const [current, setCurrent] = useState<CoachLiveCurrent | null>(null);
   const [live, setLive] = useState<CoachLiveStart | null>(null);
   const [title, setTitle] = useState("Live coaching");
+  const [isPublic, setIsPublic] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
       const payload =
         current?.id && current.status === "live"
           ? await joinLiveAsHost(session.token, current.id)
-          : await startLive(session.token, title.trim() || "Live coaching");
+          : await startLive(session.token, title.trim() || "Live coaching", isPublic);
       setLive(payload);
       await load();
     } catch (err) {
@@ -136,6 +137,24 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
                   style={styles.input}
                   value={title}
                 />
+                <Pressable
+                  onPress={() => setIsPublic((v) => !v)}
+                  style={styles.toggleRow}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: isPublic }}
+                >
+                  <View style={[styles.checkbox, isPublic ? styles.checkboxOn : null]}>
+                    {isPublic ? (
+                      <Ionicons color={theme.colors.background} name="checkmark" size={15} />
+                    ) : null}
+                  </View>
+                  <View style={styles.toggleTextWrap}>
+                    <Text style={styles.toggleTitle}>Public live (free)</Text>
+                    <Text style={styles.toggleSub}>
+                      Anyone in the app can join — no coaching subscription needed.
+                    </Text>
+                  </View>
+                </Pressable>
                 <Pressable
                   disabled={busy}
                   onPress={goLive}
@@ -222,6 +241,20 @@ function createStyles(theme: Theme) {
       minHeight: 46,
       paddingHorizontal: 12,
     },
+    toggleRow: { alignItems: "center", flexDirection: "row", gap: 12 },
+    checkbox: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: 5,
+      borderWidth: 1.5,
+      height: 24,
+      justifyContent: "center",
+      width: 24,
+    },
+    checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    toggleTextWrap: { flex: 1, gap: 2 },
+    toggleTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    toggleSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 12, lineHeight: 16 },
     goBtn: {
       alignItems: "center",
       backgroundColor: colors.primary,

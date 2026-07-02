@@ -178,6 +178,14 @@ export function CoachHub({
   }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
+  if (!active) {
+    return (
+      <View style={[s.container, s.emptyState]}>
+        <Text style={s.emptyTitle}>Almost ready</Text>
+        <Text style={s.emptyBody}>Your hub will appear here automatically.</Text>
+      </View>
+    );
+  }
   const coachName = active.coach.name ?? "Your coach";
   const coachId = active.coach.id;
 
@@ -660,5 +668,24 @@ function createStyles(mode: ThemeMode) {
       color: c.textMuted,
     },
     pressed: { opacity: 0.88 },
+    emptyState: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 24,
+      gap: 10,
+    },
+    emptyTitle: {
+      fontFamily: F.bold,
+      fontSize: 22,
+      color: c.textPrimary,
+      textAlign: "center",
+    },
+    emptyBody: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+      textAlign: "center",
+    },
   });
 }

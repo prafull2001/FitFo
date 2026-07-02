@@ -5,6 +5,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
+import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
+import { PublicLivesScreen } from "../components/coachhub/PublicLivesScreen";
 import {
   CoachingSectionNav,
   type CoachingSection,
@@ -22,6 +24,7 @@ import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
+import { resolveHubEntitlements } from "../lib/coachHub";
 import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -100,10 +103,20 @@ export function CoachingTabScreen({
   const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
+  const [showPublicLives, setShowPublicLives] = useState(false);
 
-  const hubEntitlements = hub?.activeEntitlements ?? [];
-  const hasHub =
-    hubEntitlements.length > 0 || (hub?.communities?.length ?? 0) > 0;
+  const openPublicLives = useCallback(() => {
+    setShowPublicLives(true);
+    onCoachingImmersiveChange?.(true);
+  }, [onCoachingImmersiveChange]);
+
+  const closePublicLives = useCallback(() => {
+    setShowPublicLives(false);
+    onCoachingImmersiveChange?.(hubImmersive);
+  }, [onCoachingImmersiveChange, hubImmersive]);
+
+  const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
+  const hasHub = hubEntitlements.length > 0;
   const planDelivery = me.plan_delivery ?? null;
   const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
   const needsIntakeGate = Boolean(me.client?.id) && !me.client?.intake_completed_at;
@@ -333,6 +346,18 @@ export function CoachingTabScreen({
     );
   };
 
+  if (showPublicLives) {
+    return (
+      <View style={styles.container}>
+        <PublicLivesScreen
+          accessToken={accessToken}
+          themeMode={themeMode}
+          onBack={closePublicLives}
+        />
+      </View>
+    );
+  }
+
   if (waitingForIntakeStatus) {
     return (
       <View style={[styles.container, styles.center]}>
@@ -368,6 +393,13 @@ export function CoachingTabScreen({
           section={section}
           onSectionChange={onSectionChange}
           themeMode={themeMode}
+        />
+      ) : null}
+      {!hubImmersive ? (
+        <PublicLiveBanner
+          accessToken={accessToken}
+          themeMode={themeMode}
+          onOpen={openPublicLives}
         />
       ) : null}
       <View style={styles.body}>

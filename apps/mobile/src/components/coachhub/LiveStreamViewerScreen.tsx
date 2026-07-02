@@ -9,6 +9,7 @@ import { F } from "../../lib/fonts";
 import { loadAgoraNative, type AgoraNativeModule } from "../../lib/agoraNative";
 import {
   joinCoachLiveSession,
+  joinPublicLiveSession,
   type CoachingLiveJoinResponse,
   type CoachingLiveSession,
 } from "../../lib/api";
@@ -22,6 +23,8 @@ interface LiveStreamViewerScreenProps {
   coachName: string;
   themeMode: ThemeMode;
   onBack: () => void;
+  /** Join via the public (no-entitlement) endpoints for a free public live. */
+  isPublic?: boolean;
 }
 
 export function LiveStreamViewerScreen({
@@ -30,6 +33,7 @@ export function LiveStreamViewerScreen({
   coachName,
   themeMode,
   onBack,
+  isPublic = false,
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -67,7 +71,9 @@ export function LiveStreamViewerScreen({
       setLoading(true);
       setError(null);
       try {
-        const payload = await joinCoachLiveSession(accessToken, session.id);
+        const payload = isPublic
+          ? await joinPublicLiveSession(accessToken, session.id)
+          : await joinCoachLiveSession(accessToken, session.id);
         if (cancelled) return;
         if (payload.provider !== "agora") {
           throw new Error("This live provider is not supported in this build yet.");
@@ -147,7 +153,7 @@ export function LiveStreamViewerScreen({
       cancelled = true;
       cleanup();
     };
-  }, [accessToken, session.id]);
+  }, [accessToken, session.id, isPublic]);
 
   return (
     <View style={s.container}>
@@ -209,6 +215,7 @@ export function LiveStreamViewerScreen({
           sessionId={session.id}
           themeMode={themeMode}
           compact
+          isPublic={isPublic}
         />
       </ScrollView>
     </View>

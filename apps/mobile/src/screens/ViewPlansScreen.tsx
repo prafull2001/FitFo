@@ -267,7 +267,12 @@ export function ViewPlansScreen({
 
   return (
     <View style={styles.root}>
-      <View style={styles.topBar}>
+      <View
+        style={[
+          styles.topBar,
+          { paddingTop: Math.max(insets.top, Platform.OS === "ios" ? 4 : 8) },
+        ]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
@@ -446,8 +451,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: 8,
-      paddingTop: 8,
       paddingBottom: 4,
+      zIndex: 2,
     },
     backBtn: {
       width: 44,

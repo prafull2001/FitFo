@@ -1992,6 +1992,7 @@ export interface CoachingLiveSession {
   started_at?: string | null;
   ended_at?: string | null;
   recording_url?: string | null;
+  is_public?: boolean | null;
 }
 
 export interface CoachingLiveQuestion {
@@ -2089,6 +2090,55 @@ export async function sendLiveChatMessage(
 ): Promise<CoachingLiveChatMessage> {
   return request<CoachingLiveChatMessage>(
     `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ message, message_type: messageType }),
+    },
+  );
+}
+
+// ─── Public (free) livestreams — joinable by any logged-in member ────────────
+
+export async function getPublicLiveSessions(
+  accessToken: string,
+): Promise<CoachingLiveSession[]> {
+  const payload = await request<{ sessions: CoachingLiveSession[] }>(
+    `/coaching/client/public/live-sessions`,
+    { method: "GET", accessToken },
+  );
+  return payload.sessions ?? [];
+}
+
+export async function joinPublicLiveSession(
+  accessToken: string,
+  sessionId: string,
+): Promise<CoachingLiveJoinResponse> {
+  return request<CoachingLiveJoinResponse>(
+    `/coaching/client/public/live-sessions/${encodeURIComponent(sessionId)}/join`,
+    { method: "POST", accessToken },
+  );
+}
+
+export async function getPublicLiveChatMessages(
+  accessToken: string,
+  sessionId: string,
+): Promise<CoachingLiveChatMessage[]> {
+  const payload = await request<{ messages: CoachingLiveChatMessage[] }>(
+    `/coaching/client/public/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    { method: "GET", accessToken },
+  );
+  return payload.messages ?? [];
+}
+
+export async function sendPublicLiveChatMessage(
+  accessToken: string,
+  sessionId: string,
+  message: string,
+  messageType: "message" | "reaction" = "message",
+): Promise<CoachingLiveChatMessage> {
+  return request<CoachingLiveChatMessage>(
+    `/coaching/client/public/live-sessions/${encodeURIComponent(sessionId)}/chat`,
     {
       method: "POST",
       accessToken,

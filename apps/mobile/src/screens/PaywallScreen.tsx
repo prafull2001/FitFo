@@ -602,29 +602,36 @@ export function PaywallScreen({
 
   return (
     <View style={styles.page}>
+      {onBackToOnboarding ? (
+        <View
+          style={[
+            styles.topBar,
+            { paddingTop: Math.max(insets.top, Platform.OS === "ios" ? 4 : 8) },
+          ]}
+        >
+          <Pressable
+            accessibilityLabel="Back"
+            accessibilityRole="button"
+            hitSlop={12}
+            onPress={onBackToOnboarding}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed ? styles.backButtonPressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
+          </Pressable>
+          <Text style={styles.topBarTitle}>Fitfo Pro</Text>
+          <View style={styles.topBarSpacer} />
+        </View>
+      ) : null}
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
-      {onBackToOnboarding ? (
-        <View style={styles.topBar}>
-          <Pressable
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onBackToOnboarding}
-            style={({ pressed }) => [
-              styles.closeButton,
-              pressed ? styles.closeButtonPressed : null,
-            ]}
-          >
-            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
-          </Pressable>
-        </View>
-      ) : null}
-
       <View style={styles.headerBlock}>
         <View style={styles.heroIcon}>
           <Image
@@ -1046,10 +1053,30 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 2,
     },
     topBar: {
-      minHeight: 32,
-      alignItems: "flex-end",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 8,
+      paddingBottom: 4,
+      zIndex: 2,
+    },
+    backButton: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
       justifyContent: "center",
-      marginBottom: -4,
+    },
+    backButtonPressed: {
+      opacity: 0.7,
+    },
+    topBarTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    topBarSpacer: {
+      width: 44,
     },
     closeButton: {
       width: 32,

@@ -4,7 +4,61 @@
  */
 
 import type { CoachingHubLive } from "./api";
+import type { CoachingHubCommunity, CoachingHubEntitlement, CoachingHubResponse } from "./api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
+
+const EMPTY_CHECK_IN: CoachingHubEntitlement["checkIn"] = {
+  submittedThisWeek: false,
+  dueAt: null,
+  nextOpensAt: null,
+  lastSubmittedAt: null,
+  daysLeft: null,
+};
+
+function entitlementFromCommunity(community: CoachingHubCommunity): CoachingHubEntitlement | null {
+  const coach = community.coach;
+  const coachId = coach?.id ?? community.coachId;
+  if (!coachId) {
+    return null;
+  }
+
+  return {
+    id: `community:${community.id}`,
+    coach: {
+      id: coachId,
+      name: coach?.name ?? null,
+      handle: coach?.handle ?? null,
+      avatarUrl: coach?.avatarUrl ?? null,
+    },
+    offer: null,
+    checkIn: EMPTY_CHECK_IN,
+    communityRoom: {},
+    directRoom: {},
+    live: { status: "none" },
+  };
+}
+
+/** Active entitlements, falling back to community membership when the hub has none. */
+export function resolveHubEntitlements(
+  hub: CoachingHubResponse | null | undefined,
+): CoachingHubEntitlement[] {
+  const active = hub?.activeEntitlements ?? [];
+  if (active.length > 0) {
+    return active;
+  }
+
+  const synthetic: CoachingHubEntitlement[] = [];
+  const seenCoachIds = new Set<string>();
+  for (const community of hub?.communities ?? []) {
+    const entitlement = entitlementFromCommunity(community);
+    if (!entitlement || seenCoachIds.has(entitlement.coach.id)) {
+      continue;
+    }
+    seenCoachIds.add(entitlement.coach.id);
+    synthetic.push(entitlement);
+  }
+  return synthetic;
+}
 
 export function checkInFrequencyLabel(intervalDays = 7): string {
   if (intervalDays === 7) return "Weekly";

@@ -117,9 +117,6 @@ def _clients_by_id(client_ids: List[str]) -> Dict[str, Dict[str, Any]]:
     return {row["id"]: row for row in (res.data or []) if row.get("id")}
 
 
-from app.services.coaching_db import get_coaching_supabase
-
-
 def _is_launch_coach_id(coach_id: Optional[str]) -> bool:
     if not coach_id:
         return False
@@ -161,6 +158,59 @@ def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
         "currentPeriodEnd": ent.get("current_period_end"),
     }
     return block
+
+
+def _community_subscription_block() -> Dict[str, Any]:
+    """Billing placeholder for community-only hub rows (no paid entitlement)."""
+    return {
+        "isSubscription": False,
+        "billingActive": False,
+        "billingRequired": False,
+        "canManageBilling": False,
+        "launchCheckoutUrl": None,
+        "priceCents": None,
+        "interval": None,
+        "status": None,
+        "cancelAtPeriodEnd": False,
+        "currentPeriodEnd": None,
+    }
+
+
+def _entitlement_from_community(
+    community: Dict[str, Any],
+    *,
+    today,
+    now: datetime,
+) -> Optional[Dict[str, Any]]:
+    """Synthetic hub row when the member is in a community but has no active entitlement."""
+    coach = community.get("coach") or {}
+    coach_id = coach.get("id") or community.get("coachId")
+    if not coach_id:
+        return None
+    coach_id = str(coach_id)
+    community_id = str(community.get("id") or "")
+    if not community_id:
+        return None
+
+    community_room = coaching_client_chat.find_community_room(coach_id)
+    synthetic_ent = {"coach_id": coach_id, "client_id": None}
+
+    return {
+        "id": f"community:{community_id}",
+        "coach": {
+            "id": coach_id,
+            "name": coach.get("name"),
+            "handle": coach.get("handle"),
+            "avatarUrl": coach.get("avatarUrl"),
+        },
+        "offer": None,
+        "subscription": _community_subscription_block(),
+        "checkIn": _checkin_block(None, today),
+        "communityRoom": {"id": community_room["id"]} if community_room else {},
+        "directRoom": {},
+        "live": coaching_live.summary_for_coach(coach_id, now=now),
+        "testimonial": coaching_client_testimonials.hub_block(synthetic_ent, now=now),
+    }
 
 
 def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -216,4 +266,19 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
             }
         )
 
-    return {"activeEntitlements": out, "communities": _member_communities(profile_id)}
+    communities = _member_communities(profile_id)
+    covered_coach_ids = {
+        str(entry["coach"]["id"])
+        for entry in out
+        if isinstance(entry.get("coach"), dict) and entry["coach"].get("id")
+    }
+    for community in communities:
+        coach_id = community.get("coachId") or (community.get("coach") or {}).get("id")
+        if not coach_id or str(coach_id) in covered_coach_ids:
+            continue
+        synthetic = _entitlement_from_community(community, today=today, now=now)
+        if synthetic:
+            out.append(synthetic)
+            covered_coach_ids.add(str(coach_id))
+
+    return {"activeEntitlements": out, "communities": communities}
