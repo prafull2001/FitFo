@@ -124,7 +124,7 @@ export function FollowedCoachesSection({
             style={({ pressed }) => [styles.emptyCta, pressed ? styles.pressed : null]}
           >
             <Text style={styles.emptyCtaText}>Browse coaches</Text>
-            <Ionicons color={theme.colors.surface} name="arrow-forward" size={14} />
+            <Ionicons color="#FFFFFF" name="arrow-forward" size={14} />
           </Pressable>
         </View>
       ) : (
@@ -216,7 +216,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.primary,
     },
     emptyCtaText: {
-      color: theme.colors.surface,
+      color: "#FFFFFF",
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

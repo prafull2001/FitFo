@@ -36,7 +36,7 @@ export function PublicLiveCommunityAd({
   }, []);
 
   return (
-    <section className="mt-6 overflow-hidden rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/[0.14] via-surface to-surface shadow-[0_20px_60px_rgba(255,90,20,0.12)]">
+    <section className="overflow-hidden rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/[0.14] via-surface to-surface shadow-[0_20px_60px_rgba(255,90,20,0.12)] md:sticky md:top-8">
       <div className="border-b border-primary/15 px-5 py-4">
         {memberCount != null && memberCount > 0 ? (
           <div className="inline-flex items-baseline gap-2 rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1.5">
@@ -58,7 +58,7 @@ export function PublicLiveCommunityAd({
           Download FitFo. Join Jacob &amp; Nuno.
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-          Watch free here — then get the app to train with their community, follow
+          Watch free here. Then get the app to train with their community, follow
           the program, and show up to the next live.
         </p>
       </div>

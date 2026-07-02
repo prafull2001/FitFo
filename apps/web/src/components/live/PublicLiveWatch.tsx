@@ -35,11 +35,16 @@ export function PublicLiveWatch({
   const [status, setStatus] = useState<PublicLiveSlugStatus>(initial);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
 
   const videoShellRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
-  const joinRef = useRef<PublicLiveGuestJoin | null>(null);
   const sessionIdRef = useRef<string | null>(initial.session?.id ?? null);
+  const phaseRef = useRef<Phase>("idle");
+  const joiningRef = useRef(false);
+
+  phaseRef.current = phase;
 
   const isLive = status.status === "live" && Boolean(status.session?.id);
   const liveTitle =
@@ -49,9 +54,9 @@ export function PublicLiveWatch({
   const cleanupAgora = useCallback(async () => {
     const client = clientRef.current;
     clientRef.current = null;
-    joinRef.current = null;
     if (!client) return;
     try {
+      client.removeAllListeners();
       await client.leave();
     } catch {
       /* ignore */
@@ -59,13 +64,55 @@ export function PublicLiveWatch({
     if (videoShellRef.current) {
       videoShellRef.current.innerHTML = "";
     }
+    setHasRemoteVideo(false);
   }, []);
+
+  const playRemote = useCallback(
+    (user: AgoraRemoteUser, mediaType: "audio" | "video") => {
+      if (mediaType === "video" && user.videoTrack && videoShellRef.current) {
+        try {
+          user.videoTrack.play(videoShellRef.current, { fit: "cover" });
+          setHasRemoteVideo(true);
+          setNeedsTapToPlay(false);
+        } catch {
+          setNeedsTapToPlay(true);
+        }
+      }
+      if (mediaType === "audio" && user.audioTrack) {
+        try {
+          user.audioTrack.play();
+        } catch {
+          setNeedsTapToPlay(true);
+        }
+      }
+    },
+    [],
+  );
+
+  const subscribeRemoteUsers = useCallback(
+    async (client: AgoraClient) => {
+      for (const user of client.remoteUsers) {
+        if (user.hasVideo) {
+          await client.subscribe(user, "video");
+          playRemote(user, "video");
+        }
+        if (user.hasAudio) {
+          await client.subscribe(user, "audio");
+          playRemote(user, "audio");
+        }
+      }
+    },
+    [playRemote],
+  );
 
   const connectViewer = useCallback(
     async (sessionId: string) => {
-      if (phase === "joining") return;
+      if (joiningRef.current) return;
+      joiningRef.current = true;
       setPhase("joining");
       setError(null);
+      setHasRemoteVideo(false);
+
       try {
         await cleanupAgora();
         const guestId = getOrCreateGuestId();
@@ -81,16 +128,6 @@ export function PublicLiveWatch({
 
         const client = AgoraRTC.createClient({ mode: "live", codec: "h264" });
         clientRef.current = client;
-        joinRef.current = payload;
-
-        const playRemote = (user: AgoraRemoteUser, mediaType: "audio" | "video") => {
-          if (mediaType === "video" && user.videoTrack && videoShellRef.current) {
-            user.videoTrack.play(videoShellRef.current, { fit: "contain" });
-          }
-          if (mediaType === "audio" && user.audioTrack) {
-            void user.audioTrack.play();
-          }
-        };
 
         client.on("user-published", async (user, mediaType) => {
           if (mediaType !== "audio" && mediaType !== "video") return;
@@ -98,36 +135,31 @@ export function PublicLiveWatch({
           playRemote(user, mediaType);
         });
 
-        client.on("user-unpublished", (user) => {
-          if (user.uid && videoShellRef.current) {
-            const node = videoShellRef.current.querySelector(`[id="${user.uid}"]`);
-            node?.remove();
-          }
+        client.on("user-unpublished", () => {
+          setHasRemoteVideo(client.remoteUsers.some((user) => user.hasVideo));
+        });
+
+        client.on("user-left", () => {
+          setHasRemoteVideo(client.remoteUsers.some((user) => user.hasVideo));
         });
 
         await client.setClientRole("audience");
         await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
-
-        for (const user of client.remoteUsers) {
-          if (user.hasVideo) {
-            await client.subscribe(user, "video");
-            playRemote(user, "video");
-          }
-          if (user.hasAudio) {
-            await client.subscribe(user, "audio");
-            playRemote(user, "audio");
-          }
-        }
-
+        await subscribeRemoteUsers(client);
         setPhase("watching");
       } catch (err) {
         await cleanupAgora();
         setPhase("error");
         setError(err instanceof Error ? err.message : "Could not join live.");
+      } finally {
+        joiningRef.current = false;
       }
     },
-    [cleanupAgora, phase],
+    [cleanupAgora, playRemote, subscribeRemoteUsers],
   );
+
+  const connectViewerRef = useRef(connectViewer);
+  connectViewerRef.current = connectViewer;
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -143,52 +175,62 @@ export function PublicLiveWatch({
         return;
       }
 
-      if (nextId !== prevId || phase === "idle" || phase === "error") {
-        void connectViewer(nextId);
+      const currentPhase = phaseRef.current;
+      if (nextId !== prevId || currentPhase === "idle" || currentPhase === "error") {
+        await connectViewerRef.current(nextId);
       }
     } catch {
       /* keep last known state */
     }
-  }, [cleanupAgora, connectViewer, phase, slug]);
+  }, [cleanupAgora, slug]);
 
   useEffect(() => {
     if (initial.status === "live" && initial.session?.id) {
-      void connectViewer(initial.session.id);
+      void connectViewerRef.current(initial.session.id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initial.session?.id, initial.status]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
       void refreshStatus();
     }, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [refreshStatus]);
+
+  useEffect(() => {
     return () => {
-      window.clearInterval(id);
       void cleanupAgora();
     };
-  }, [cleanupAgora, refreshStatus]);
+  }, [cleanupAgora]);
+
+  const handleTapToPlay = () => {
+    const client = clientRef.current;
+    if (!client) return;
+    void subscribeRemoteUsers(client).then(() => setNeedsTapToPlay(false));
+  };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 pb-10 pt-8">
-      <header className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Image
-            src={SITE_LOGO_SRC}
-            alt="FitFo"
-            width={40}
-            height={40}
-            className="rounded-xl"
-          />
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
-              FitFo Live
-            </p>
-            <h1 className="text-lg font-bold tracking-tight text-text-primary">
-              {copy.title}
-            </h1>
-          </div>
+    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-5 pb-10 pt-8">
+      <header className="flex flex-wrap items-center gap-3 sm:gap-4">
+        <Image
+          src={SITE_LOGO_SRC}
+          alt="FitFo"
+          width={40}
+          height={40}
+          className="shrink-0 rounded-xl"
+        />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
+            FitFo Live
+          </p>
+          <span aria-hidden className="hidden text-text-muted sm:inline">
+            ·
+          </span>
+          <h1 className="text-lg font-bold tracking-tight text-text-primary">
+            {copy.title}
+          </h1>
         </div>
-        <div className="flex -space-x-2">
+        <div className="flex shrink-0 -space-x-2">
           {copy.photos.map((photo) => (
             <Image
               key={photo}
@@ -202,84 +244,103 @@ export function PublicLiveWatch({
         </div>
       </header>
 
-      <section className="mt-6 overflow-hidden rounded-3xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
-        <div className="relative aspect-[9/16] w-full bg-black">
-          <div ref={videoShellRef} className="absolute inset-0 h-full w-full" />
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 md:grid-cols-2 md:gap-8">
+        <section className="overflow-hidden rounded-3xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+          <div className="relative aspect-[9/16] max-h-[72vh] w-full bg-black md:max-h-none">
+            <div ref={videoShellRef} className="absolute inset-0 h-full w-full" />
 
-          {!isLive && phase !== "watching" ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center">
-              <span className="rounded-full border border-border-soft bg-surface-muted px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-text-muted">
-                Offline
-              </span>
-              <p className="text-lg font-semibold text-text-primary">
-                Not live right now
-              </p>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                When {copy.title} goes live, this page updates automatically.
-                Keep this tab open or come back when you get the story ping.
-              </p>
-            </div>
-          ) : null}
-
-          {isLive && (phase === "joining" || phase === "idle") ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-8 text-center">
-              <span className="inline-flex items-center gap-2 rounded-full bg-red-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-red-200">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
-                Live now
-              </span>
-              <p className="text-sm text-text-secondary">Connecting you to the stream…</p>
-            </div>
-          ) : null}
-
-          {isLive ? (
-            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-4 pb-10 pt-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-red-300">
-                    Live · Free
-                  </p>
-                  <p className="mt-1 line-clamp-2 text-sm font-semibold text-white">
-                    {liveTitle}
-                  </p>
-                </div>
+            {!isLive && phase !== "watching" ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 px-8 text-center">
+                <span className="rounded-full border border-border-soft bg-surface-muted px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+                  Offline
+                </span>
+                <p className="text-lg font-semibold text-text-primary">
+                  Not live right now
+                </p>
+                <p className="text-sm leading-relaxed text-text-secondary">
+                  When {copy.title} goes live, this page updates automatically.
+                  Keep this tab open or come back when you get the story ping.
+                </p>
               </div>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
 
-        <div className="space-y-4 border-t border-border-soft p-5">
-          {error ? (
-            <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-              {error}
-            </div>
-          ) : null}
+            {isLive && phase === "joining" ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/70 px-8 text-center">
+                <span className="inline-flex items-center gap-2 rounded-full bg-red-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-red-200">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" />
+                  Live now
+                </span>
+                <p className="text-sm text-text-secondary">Connecting you to the stream…</p>
+              </div>
+            ) : null}
 
-          {isLive ? (
-            <button
-              type="button"
-              onClick={() => status.session?.id && void connectViewer(status.session.id)}
-              disabled={phase === "joining"}
-              className="w-full rounded-2xl bg-primary px-5 py-3.5 text-center text-base font-bold text-black transition hover:bg-primary-bright disabled:opacity-60"
-            >
-              {phase === "watching" ? "Rejoin stream" : "Join live free"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void refreshStatus()}
-              className="w-full rounded-2xl border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-semibold text-text-primary transition hover:border-primary/40"
-            >
-              Check again
-            </button>
-          )}
+            {isLive && phase === "watching" && !hasRemoteVideo ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/75 px-8 text-center">
+                <span className="inline-flex items-center gap-2 rounded-full bg-red-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-red-200">
+                  Live now
+                </span>
+                <p className="text-sm text-text-secondary">
+                  Waiting for the coach video feed…
+                </p>
+              </div>
+            ) : null}
 
-          <p className="text-center text-xs leading-relaxed text-text-muted">
-            {copy.subtitle}. No account needed to watch from this link.
-          </p>
-        </div>
-      </section>
+            {needsTapToPlay ? (
+              <button
+                type="button"
+                onClick={handleTapToPlay}
+                className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 px-8 text-center text-sm font-semibold text-white"
+              >
+                Tap to start video &amp; audio
+              </button>
+            ) : null}
 
-      <PublicLiveCommunityAd initialMemberCount={initialMemberCount} />
+            {error ? (
+              <div className="absolute inset-x-4 bottom-4 z-20 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+                {error}
+              </div>
+            ) : null}
+
+            {isLive ? (
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/70 to-transparent px-4 pb-10 pt-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-red-300">
+                  Live · Free
+                </p>
+                <p className="mt-1 line-clamp-2 text-sm font-semibold text-white">
+                  {liveTitle}
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-4 border-t border-border-soft p-5">
+            {isLive ? (
+              <button
+                type="button"
+                onClick={() => status.session?.id && void connectViewer(status.session.id)}
+                disabled={phase === "joining"}
+                className="w-full rounded-2xl bg-primary px-5 py-3.5 text-center text-base font-bold text-white transition hover:bg-primary-bright disabled:opacity-60"
+              >
+                {phase === "watching" ? "Rejoin stream" : "Join live free"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void refreshStatus()}
+                className="w-full rounded-2xl border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-semibold text-text-primary transition hover:border-primary/40"
+              >
+                Check again
+              </button>
+            )}
+
+            <p className="text-center text-xs leading-relaxed text-text-muted">
+              {copy.subtitle}. No account needed to watch from this link.
+            </p>
+          </div>
+        </section>
+
+        <PublicLiveCommunityAd initialMemberCount={initialMemberCount} />
+      </div>
     </main>
   );
 }

@@ -66,35 +66,63 @@ export const PUBLIC_LIVE_PAGE_COPY: Record<
 export async function fetchPublicLiveBySlug(
   slug: string,
 ): Promise<PublicLiveSlugStatus> {
-  const res = await fetch(
-    `${COACHING_API_BASE}/public/live/${encodeURIComponent(slug)}`,
-    { cache: "no-store" },
-  );
-  if (!res.ok) {
-    throw new Error(`Could not load live status (${res.status})`);
+  const urls =
+    typeof window !== "undefined"
+      ? [`/api/coaching/public/live/${encodeURIComponent(slug)}`]
+      : [
+          `${COACHING_API_BASE}/public/live/${encodeURIComponent(slug)}`,
+        ];
+
+  let lastError: Error | null = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        lastError = new Error(`Could not load live status (${res.status})`);
+        continue;
+      }
+      return (await res.json()) as PublicLiveSlugStatus;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("Could not load live status");
+    }
   }
-  return res.json() as Promise<PublicLiveSlugStatus>;
+  throw lastError ?? new Error("Could not load live status");
 }
 
 export async function guestJoinPublicLive(
   sessionId: string,
   guestId: string,
 ): Promise<PublicLiveGuestJoin> {
-  const res = await fetch(
-    `${COACHING_API_BASE}/public/live-sessions/${encodeURIComponent(sessionId)}/guest-join`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guest_id: guestId }),
-    },
-  );
-  const payload = (await res.json().catch(() => ({}))) as {
-    error?: string;
-  } & Partial<PublicLiveGuestJoin>;
-  if (!res.ok) {
-    throw new Error(payload.error || `Could not join live (${res.status})`);
+  const urls =
+    typeof window !== "undefined"
+      ? [
+          `/api/coaching/public/live-sessions/${encodeURIComponent(sessionId)}/guest-join`,
+        ]
+      : [
+          `${COACHING_API_BASE}/public/live-sessions/${encodeURIComponent(sessionId)}/guest-join`,
+        ];
+
+  let lastError: Error | null = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guest_id: guestId }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      } & Partial<PublicLiveGuestJoin>;
+      if (!res.ok) {
+        lastError = new Error(payload.error || `Could not join live (${res.status})`);
+        continue;
+      }
+      return payload as PublicLiveGuestJoin;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("Could not join live");
+    }
   }
-  return payload as PublicLiveGuestJoin;
+  throw lastError ?? new Error("Could not join live");
 }
 
 export function getOrCreateGuestId(): string {

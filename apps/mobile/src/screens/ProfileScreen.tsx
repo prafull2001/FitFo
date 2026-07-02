@@ -785,7 +785,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "left",
     },
     coachingCommunityName: {
-      color: theme.colors.primary,
+      color: theme.mode === "dark" ? "#FFFFFF" : theme.colors.textPrimary,
       fontSize: 17,
       lineHeight: 22,
       fontFamily: "Satoshi-Bold",
