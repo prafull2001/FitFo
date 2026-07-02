@@ -439,6 +439,18 @@ def start_live_session(
     """
     existing = _get_current_live_across_community(coach_id)
     if existing:
+        if is_public and not bool(existing.get("is_public")):
+            sid = str(existing["id"])
+            res = (
+                get_coaching_supabase()
+                .table("coaching_live_sessions")
+                .update({"is_public": True})
+                .eq("id", sid)
+                .execute()
+            )
+            rows = res.data or []
+            if rows:
+                existing = rows[0]
         _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
         return _join_payload(existing, role="host", actor_id=coach_id)
 
@@ -497,7 +509,8 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise LookupError("session_not_found")
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
-    _require_live_entitlement(profile_id, str(session["coach_id"]))
+    if not bool(session.get("is_public")):
+        _require_live_entitlement(profile_id, str(session["coach_id"]))
     _record_attendee(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 

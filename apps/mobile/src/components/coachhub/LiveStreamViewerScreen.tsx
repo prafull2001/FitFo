@@ -48,6 +48,8 @@ export function LiveStreamViewerScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const usePublicEndpoints = isPublic || Boolean(session.is_public);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -71,7 +73,7 @@ export function LiveStreamViewerScreen({
       setLoading(true);
       setError(null);
       try {
-        const payload = isPublic
+        const payload = usePublicEndpoints
           ? await joinPublicLiveSession(accessToken, session.id)
           : await joinCoachLiveSession(accessToken, session.id);
         if (cancelled) return;
@@ -167,7 +169,7 @@ export function LiveStreamViewerScreen({
       cancelled = true;
       cleanup();
     };
-  }, [accessToken, session.id, isPublic]);
+  }, [accessToken, session.id, usePublicEndpoints]);
 
   return (
     <View style={s.container}>
@@ -236,7 +238,7 @@ export function LiveStreamViewerScreen({
           sessionId={session.id}
           themeMode={themeMode}
           compact
-          isPublic={isPublic}
+          isPublic={usePublicEndpoints}
         />
       </ScrollView>
     </View>

@@ -1,11 +1,12 @@
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { CoachingHubCoach } from "../../lib/api";
-import { COACHING_PAGE } from "../coaching/coachingTabStyles";
+import { COACHING_PAGE, coachingHubGradientColors } from "../coaching/coachingTabStyles";
 
 interface HubCoachHeaderProps {
   coach: CoachingHubCoach;
@@ -51,18 +52,27 @@ export function HubCoachHeader({
 
       <View style={s.trailing}>
         <View style={s.statusPill}>
-          <View style={s.statusDot} />
-          <Text style={s.statusText}>{statusLabel}</Text>
+          <View style={[s.statusDot, { backgroundColor: theme.colors.success }]} />
+          <Text style={[s.statusText, { color: theme.colors.success }]}>{statusLabel}</Text>
         </View>
         {onPress ? (
-          <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+          <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={16} />
         ) : null}
       </View>
     </>
   );
 
   if (!onPress) {
-    return <View style={[s.bubble, s.row]}>{content}</View>;
+    return (
+      <LinearGradient
+        colors={[...coachingHubGradientColors(themeMode)]}
+        end={{ x: 1, y: 1 }}
+        start={{ x: 0, y: 0 }}
+        style={[s.bubble, s.row]}
+      >
+        {content}
+      </LinearGradient>
+    );
   }
 
   return (
@@ -70,40 +80,46 @@ export function HubCoachHeader({
       accessibilityRole="button"
       accessibilityLabel={`View ${name}'s coaching profile`}
       onPress={onPress}
-      style={({ pressed }) => [s.bubble, s.row, pressed ? s.pressed : null]}
+      style={({ pressed }) => [pressed ? s.pressed : null]}
     >
-      {content}
+      <LinearGradient
+        colors={[...coachingHubGradientColors(themeMode)]}
+        end={{ x: 1, y: 1 }}
+        start={{ x: 0, y: 0 }}
+        style={[s.bubble, s.row]}
+      >
+        {content}
+      </LinearGradient>
     </Pressable>
   );
 }
 
 function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
-  const c = theme.colors;
   return StyleSheet.create({
     bubble: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      marginBottom: 6,
-      paddingVertical: 12,
+      gap: 12,
+      marginBottom: 0,
+      paddingVertical: 10,
       paddingHorizontal: COACHING_PAGE.cardPad,
       borderRadius: COACHING_PAGE.cardRadius,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
+      overflow: "hidden",
       ...theme.shadows.card,
     },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
+      gap: 12,
     },
     avatar: {
       width: 52,
       height: 52,
       borderRadius: 26,
-      backgroundColor: c.surfaceMuted,
+      backgroundColor: "rgba(255, 255, 255, 0.18)",
+      borderWidth: 2,
+      borderColor: "rgba(255, 255, 255, 0.28)",
     },
     avatarFallback: {
       width: 52,
@@ -111,12 +127,14 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 26,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: c.primary,
+      backgroundColor: "rgba(255, 255, 255, 0.18)",
+      borderWidth: 2,
+      borderColor: "rgba(255, 255, 255, 0.28)",
     },
     avatarInitials: {
       fontFamily: F.bold,
       fontSize: 18,
-      color: mode === "dark" ? "#1a1208" : "#fff",
+      color: "#FFFFFF",
     },
     copy: {
       flex: 1,
@@ -128,14 +146,14 @@ function createStyles(mode: ThemeMode) {
       fontSize: 11,
       letterSpacing: 1.2,
       textTransform: "uppercase",
-      color: c.primary,
+      color: "rgba(255, 255, 255, 0.82)",
     },
     name: {
       fontFamily: F.bold,
       fontSize: 22,
       lineHeight: 26,
       letterSpacing: -0.5,
-      color: c.textPrimary,
+      color: "#FFFFFF",
     },
     trailing: {
       alignItems: "flex-end",
@@ -148,19 +166,17 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 999,
       paddingHorizontal: 12,
       paddingVertical: 7,
-      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(18,18,18,0.06)",
+      backgroundColor: "#FFFFFF",
     },
     statusDot: {
       width: 7,
       height: 7,
       borderRadius: 999,
-      backgroundColor: c.success,
     },
     statusText: {
       fontFamily: F.bold,
       fontSize: 12,
-      color: c.success,
     },
-    pressed: { opacity: 0.9 },
+    pressed: { opacity: 0.92 },
   });
 }

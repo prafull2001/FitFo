@@ -5,16 +5,20 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 export const COACHING_PAGE = {
   padH: 16,
-  padTop: 8,
-  /** Space between the Hub/Plan/Discover nav and the page header. */
-  navBottom: 10,
-  /** Space between the page header and the first card. */
-  headerBottom: 14,
-  gap: 10,
-  cardRadius: 24,
-  cardPad: 14,
-  iconSize: 42,
-  iconRadius: 14,
+  padTop: 6,
+  /** Uniform spacing between coaching hub sections. */
+  gap: 8,
+  /** Space between the Hub/Plan/Discover nav and page content. */
+  navBottom: 8,
+  /** Space between page headers and the first card. */
+  headerBottom: 8,
+  cardRadius: 14,
+  cardPad: 12,
+  iconSize: 40,
+  iconRadius: 10,
+  navRadius: 10,
+  navItemRadius: 8,
+  btnRadius: 10,
 } as const;
 
 export function coachingCardBorder(theme: ReturnType<typeof getTheme>) {
@@ -27,6 +31,15 @@ export function coachingCardGlowColors(mode: ThemeMode): [string, string] {
   return mode === "dark"
     ? ["rgba(255, 111, 34, 0.24)", "rgba(255, 111, 34, 0.06)"]
     : ["rgba(71, 88, 240, 0.16)", "rgba(71, 88, 240, 0.05)"];
+}
+
+const HUB_ORANGE_GRADIENT = ["#FF853D", "#FF6F22", "#E05612"] as const;
+const HUB_BLUE_GRADIENT = ["#6B76F6", "#4758F0", "#3A48D6"] as const;
+
+export function coachingHubGradientColors(
+  mode: ThemeMode,
+): readonly [string, string, string] {
+  return mode === "dark" ? HUB_ORANGE_GRADIENT : HUB_BLUE_GRADIENT;
 }
 
 export function createCoachingPageStyles(theme: ReturnType<typeof getTheme>) {
@@ -77,7 +90,7 @@ export function createCoachingPageStyles(theme: ReturnType<typeof getTheme>) {
     card: {
       borderRadius: COACHING_PAGE.cardRadius,
       padding: COACHING_PAGE.cardPad,
-      gap: 9,
+      gap: COACHING_PAGE.gap,
       overflow: "hidden",
       borderWidth: 1,
       borderColor: coachingCardBorder(theme),
@@ -149,9 +162,9 @@ export function createCoachingPageStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      borderRadius: 14,
+      borderRadius: COACHING_PAGE.btnRadius,
       paddingHorizontal: 12,
-      paddingVertical: 9,
+      paddingVertical: 8,
       backgroundColor: theme.colors.primary,
     },
     primaryBtnText: {

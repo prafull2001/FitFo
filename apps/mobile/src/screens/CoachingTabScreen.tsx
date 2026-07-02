@@ -6,7 +6,6 @@ import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
-import { PublicLivesScreen } from "../components/coachhub/PublicLivesScreen";
 import {
   CoachingSectionNav,
   type CoachingSection,
@@ -66,9 +65,8 @@ interface CoachingTabScreenProps {
   onboarding?: UserOnboarding | null;
   pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingCoachingChatHandled?: () => void;
-  /** Set when a "coach is live" push was tapped — auto-opens Public Lives. */
-  pendingPublicLive?: boolean;
-  onPendingPublicLiveHandled?: () => void;
+  /** Opens the app-level public lives viewer (free streams, no entitlement). */
+  onOpenPublicLives?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -97,8 +95,7 @@ export function CoachingTabScreen({
   onboarding = null,
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
-  pendingPublicLive = false,
-  onPendingPublicLiveHandled,
+  onOpenPublicLives,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -106,24 +103,10 @@ export function CoachingTabScreen({
   const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
-  const [showPublicLives, setShowPublicLives] = useState(false);
 
   const openPublicLives = useCallback(() => {
-    setShowPublicLives(true);
-    onCoachingImmersiveChange?.(true);
-  }, [onCoachingImmersiveChange]);
-
-  const closePublicLives = useCallback(() => {
-    setShowPublicLives(false);
-    onCoachingImmersiveChange?.(hubImmersive);
-  }, [onCoachingImmersiveChange, hubImmersive]);
-
-  // Tapping a "coach is live" push routes here and opens Public Lives directly.
-  useEffect(() => {
-    if (!pendingPublicLive) return;
-    openPublicLives();
-    onPendingPublicLiveHandled?.();
-  }, [pendingPublicLive, openPublicLives, onPendingPublicLiveHandled]);
+    onOpenPublicLives?.();
+  }, [onOpenPublicLives]);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;
@@ -363,18 +346,6 @@ export function CoachingTabScreen({
       />
     );
   };
-
-  if (showPublicLives) {
-    return (
-      <View style={styles.container}>
-        <PublicLivesScreen
-          accessToken={accessToken}
-          themeMode={themeMode}
-          onBack={closePublicLives}
-        />
-      </View>
-    );
-  }
 
   if (waitingForIntakeStatus) {
     return (

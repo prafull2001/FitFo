@@ -8,6 +8,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { type PlanCardState, type PlanProgressSummary } from "../../lib/coachHub";
 import {
   coachingCardGlowColors,
+  COACHING_PAGE,
   createCoachingPageStyles,
 } from "../coaching/coachingTabStyles";
 
@@ -159,20 +160,20 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     planCard: {
-      gap: 14,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
+      gap: COACHING_PAGE.gap,
+      paddingVertical: COACHING_PAGE.cardPad,
+      paddingHorizontal: COACHING_PAGE.cardPad,
     },
     topRow: {
       flexDirection: "row",
       alignItems: "flex-start",
-      gap: 12,
+      gap: COACHING_PAGE.gap,
     },
     copy: { flex: 1, gap: 3, paddingTop: 1 },
     icon: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
+      width: COACHING_PAGE.iconSize,
+      height: COACHING_PAGE.iconSize,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.primary,

@@ -1988,7 +1988,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 10,
     },
     hubBottomSectionLabel: {
-      color: theme.colors.textMuted,
+      color: theme.mode === "dark" ? "#FFFFFF" : theme.colors.textPrimary,
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

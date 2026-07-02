@@ -347,6 +347,8 @@ import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
+import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
+import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
@@ -931,6 +933,7 @@ export default function App() {
     kind: CoachingChatKind;
   } | null>(null);
   const [pendingPublicLive, setPendingPublicLive] = useState(false);
+  const [showPublicLives, setShowPublicLives] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -2048,6 +2051,22 @@ export default function App() {
     setCoachingSection("hub");
     setPendingCoachingChat(parsed);
   }, []);
+
+  const openPublicLives = useCallback(() => {
+    setShowPublicLives(true);
+    setCoachingHubImmersive(true);
+  }, []);
+
+  const closePublicLives = useCallback(() => {
+    setShowPublicLives(false);
+    setCoachingHubImmersive(false);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingPublicLive) return;
+    openPublicLives();
+    setPendingPublicLive(false);
+  }, [openPublicLives, pendingPublicLive]);
 
   const openLiveFromNotification = useCallback(() => {
     setActiveTab("coaching");
@@ -6996,8 +7015,7 @@ export default function App() {
             onboarding={currentUser.onboarding ?? null}
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
-            pendingPublicLive={pendingPublicLive}
-            onPendingPublicLiveHandled={() => setPendingPublicLive(false)}
+            onOpenPublicLives={openPublicLives}
           />
         );
       }
@@ -7008,48 +7026,66 @@ export default function App() {
 
       if (shouldShowCoachingDiscovery) {
         return (
-          <CreatorWorkoutsScreen
-            onBack={
-              isCoachingDiscoveryVisible
-                ? () => setIsCoachingDiscoveryVisible(false)
-                : undefined
-            }
-            onOpenConnection={() => {
-              setIsCoachingDiscoveryVisible(false);
-              setIsCoachingConnectionVisible(true);
-            }}
-            onOpenCreator={setSelectedCreator}
-            onOpenWorkout={handleOpenSavedRoutine}
-            onStartSession={handleStartSessionWithPreview}
-            themeMode={themeMode}
-            userId={currentUser.id}
-            userAvatarUrl={currentUser.avatar_url ?? null}
-            userDisplayName={currentUser.full_name ?? null}
-            availableEquipment={currentUser.onboarding?.available_equipment ?? null}
-            variant="coaching"
-          />
+          <>
+            {accessToken && !coachingHubImmersive ? (
+              <PublicLiveBanner
+                accessToken={accessToken}
+                themeMode={themeMode}
+                onOpen={openPublicLives}
+              />
+            ) : null}
+            <CreatorWorkoutsScreen
+              onBack={
+                isCoachingDiscoveryVisible
+                  ? () => setIsCoachingDiscoveryVisible(false)
+                  : undefined
+              }
+              onOpenConnection={() => {
+                setIsCoachingDiscoveryVisible(false);
+                setIsCoachingConnectionVisible(true);
+              }}
+              onOpenCreator={setSelectedCreator}
+              onOpenWorkout={handleOpenSavedRoutine}
+              onStartSession={handleStartSessionWithPreview}
+              themeMode={themeMode}
+              userId={currentUser.id}
+              userAvatarUrl={currentUser.avatar_url ?? null}
+              userDisplayName={currentUser.full_name ?? null}
+              availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+              variant="coaching"
+            />
+          </>
         );
       }
 
       return (
-        <CoachingScreen
-          me={coachingMe}
-          accessToken={accessToken}
-          loading={coachingLoading}
-          error={coachingError}
-          onRefresh={() => {
-            if (accessToken) void loadCoachingMe(accessToken);
-          }}
-          onCompleteWorkout={handleCompleteCoachingWorkout}
-          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
-          onSubmitIntake={handleSubmitCoachingIntake}
-          onClaimCode={handleClaimCoachingCode}
-          onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
-          onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-          onCoachingImmersiveChange={setCoachingHubImmersive}
-          onboarding={currentUser.onboarding ?? null}
-          themeMode={themeMode}
-        />
+        <>
+          {accessToken && !coachingHubImmersive ? (
+            <PublicLiveBanner
+              accessToken={accessToken}
+              themeMode={themeMode}
+              onOpen={openPublicLives}
+            />
+          ) : null}
+          <CoachingScreen
+            me={coachingMe}
+            accessToken={accessToken}
+            loading={coachingLoading}
+            error={coachingError}
+            onRefresh={() => {
+              if (accessToken) void loadCoachingMe(accessToken);
+            }}
+            onCompleteWorkout={handleCompleteCoachingWorkout}
+            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
+            onSubmitIntake={handleSubmitCoachingIntake}
+            onClaimCode={handleClaimCoachingCode}
+            onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
+            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onCoachingImmersiveChange={setCoachingHubImmersive}
+            onboarding={currentUser.onboarding ?? null}
+            themeMode={themeMode}
+          />
+        </>
       );
     }
 
@@ -7351,6 +7387,7 @@ export default function App() {
     !workoutPreviewRoutine &&
     !workoutCelebration &&
     !coachingHubImmersive &&
+    !showPublicLives &&
     !isCoachHubVisible;
 
   const tabSwipeEnabled =
@@ -7566,6 +7603,15 @@ export default function App() {
               <GestureDetector gesture={tabSwipeGesture}>
               <View style={styles.screenArea}>
                 {renderAuthenticatedScreen()}
+                {showPublicLives && accessToken ? (
+                  <View style={styles.publicLivesOverlay}>
+                    <PublicLivesScreen
+                      accessToken={accessToken}
+                      themeMode={themeMode}
+                      onBack={closePublicLives}
+                    />
+                  </View>
+                ) : null}
                 {workoutCelebration ? (
                   <WorkoutCelebrationScreen
                     durationSec={workoutCelebration.durationSec}
@@ -8144,6 +8190,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     screenArea: {
       flex: 1,
+    },
+    publicLivesOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 50,
     },
     loadingScreen: {
       flex: 1,
