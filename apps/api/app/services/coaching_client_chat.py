@@ -316,9 +316,11 @@ def _apply_shared_room_policy(channel_id: str, room_type: str) -> None:
             ban_urls=False,
         )
     except whop_chat.WhopChatError as exc:
-        # DM feeds (feed_…) are not always patchable via /chat_channels; native
-        # API still enforces announcements read-only and upload flags.
-        if exc.status_code != 404:
+        # Best-effort: DM feeds are not always patchable via /chat_channels (404),
+        # and Whop only lets DM members manage a DM channel (401/403 for the
+        # platform key). The native API enforces announcements read-only and
+        # upload flags itself, so a failed patch must not block the room.
+        if exc.status_code not in {401, 403, 404}:
             raise
 
 
@@ -437,7 +439,13 @@ def ensure_shared_chat_room(
     )
 
     if channel_id:
-        whop_chat.add_dm_member(channel_id=channel_id, user_id=client_user_id)
+        # The coach is a member of every shared room, so their token can manage
+        # the DM when the platform key is rejected as a non-participant.
+        whop_chat.add_dm_member(
+            channel_id=channel_id,
+            user_id=client_user_id,
+            as_user_id=coach_user_id,
+        )
         _apply_shared_room_policy(channel_id, room_type)
         return room
 

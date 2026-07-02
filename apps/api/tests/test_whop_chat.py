@@ -157,6 +157,50 @@ class WhopChatTests(unittest.TestCase):
         with patch.object(whop_chat, "_request", side_effect=err):
             whop_chat.add_dm_member(channel_id="dms_feed_1", user_id="user_1")
 
+    def test_add_dm_member_retries_as_member_when_company_key_lacks_access(self):
+        # Whop only lets a DM's own members manage it: the company key gets
+        # "You do not have access to manage this DM channel" (403).
+        denied = whop_chat.WhopChatError(
+            "whop_error_403: You do not have access to manage this DM channel",
+            status_code=403,
+        )
+        with patch.object(
+            whop_chat, "_request", side_effect=[denied, {}]
+        ) as request, patch.object(
+            whop_chat, "create_access_token", return_value="coach-token"
+        ) as token:
+            whop_chat.add_dm_member(
+                channel_id="dms_feed_1", user_id="user_client", as_user_id="user_coach"
+            )
+        token.assert_called_once_with(user_id="user_coach")
+        self.assertEqual(request.call_count, 2)
+        self.assertIsNone(request.call_args_list[0].kwargs["access_token"])
+        self.assertEqual(request.call_args_list[1].kwargs["access_token"], "coach-token")
+
+    def test_add_dm_member_without_fallback_user_still_raises(self):
+        denied = whop_chat.WhopChatError(
+            "whop_error_403: You do not have access to manage this DM channel",
+            status_code=403,
+        )
+        with patch.object(whop_chat, "_request", side_effect=denied):
+            with self.assertRaises(whop_chat.WhopChatError):
+                whop_chat.add_dm_member(channel_id="dms_feed_1", user_id="user_client")
+
+    def test_add_dm_member_fallback_swallows_duplicate_membership(self):
+        denied = whop_chat.WhopChatError(
+            "whop_error_403: You do not have access to manage this DM channel",
+            status_code=403,
+        )
+        duplicate = whop_chat.WhopChatError(
+            "whop_error_409: user is already a member", status_code=409
+        )
+        with patch.object(
+            whop_chat, "_request", side_effect=[denied, duplicate]
+        ), patch.object(whop_chat, "create_access_token", return_value="coach-token"):
+            whop_chat.add_dm_member(
+                channel_id="dms_feed_1", user_id="user_client", as_user_id="user_coach"
+            )
+
     def test_create_dm_channel_raises_typed_missing_dm_permission(self):
         err = whop_chat.WhopChatError(
             "whop_error_400: Actor is missing dms:channel:manage", status_code=400
@@ -182,6 +226,8 @@ class WhopChatTests(unittest.TestCase):
             whop_chat,
             "_request",
             side_effect=[
+                # Pre-create lookup finds nothing (fresh page).
+                {"data": [], "page_info": {"has_next_page": False}},
                 duplicate,
                 {
                     "data": [
