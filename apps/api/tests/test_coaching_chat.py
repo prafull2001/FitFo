@@ -11,10 +11,12 @@ from app.services.coaching_auth import require_coach
 from tests.coaching_fakes import FakeSupabase
 
 
-def _db(rooms=None, messages=None, clients=None):
+def _db(rooms=None, messages=None, clients=None, coaches=None):
     return FakeSupabase(
         {
-            "coaching_coaches": [
+            "coaching_coaches": coaches
+            if coaches is not None
+            else [
                 {"id": "coach-1", "name": "Arjun Kulkarni", "brand_name": "TNF", "email": "a@b.com"},
             ],
             "coaching_clients": clients
@@ -45,6 +47,9 @@ def _wired(db):
         "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
     ), patch(
         "app.services.coaching_chat_member_mute.list_mutes", return_value=[]
+    ), patch(
+        "app.services.coaching_chat._community_coach_ids",
+        side_effect=lambda coach_id: [coach_id],
     ):
         yield
 
@@ -56,6 +61,17 @@ def _general_room():
         "client_id": None,
         "name": "General",
         "room_type": "general",
+        "archived_at": None,
+    }
+
+
+def _announcement_room(coach_id: str = "coach-1"):
+    return {
+        "id": f"room-announce-{coach_id}",
+        "coach_id": coach_id,
+        "client_id": None,
+        "name": "Announcements",
+        "room_type": "announcement",
         "archived_at": None,
     }
 
@@ -231,6 +247,54 @@ class CoachChatServiceTests(unittest.TestCase):
             return_value={"full_name": "Rohan K", "username": None},
         ):
             assert client_display_name_from_row({"profile_id": "p2"}) == "Rohan K"
+
+    def test_duo_cohosts_see_shared_announcements(self) -> None:
+        from app.services import coaching_chat
+
+        db = _db(
+            coaches=[
+                {"id": "coach-1", "name": "Jacob", "brand_name": "Jacob", "email": "j@b.com"},
+                {"id": "coach-2", "name": "Nuno", "brand_name": "Nuno", "email": "n@b.com"},
+            ],
+            rooms=[_announcement_room("coach-1"), _announcement_room("coach-2")],
+            messages=[
+                {
+                    "id": "m-jacob",
+                    "coach_id": "coach-1",
+                    "chat_kind": "announcement",
+                    "client_id": None,
+                    "sender_is_coach": True,
+                    "sender_client_id": None,
+                    "content": "Launch starts at 8pm",
+                    "created_at": "2026-07-02T19:00:00Z",
+                },
+                {
+                    "id": "m-nuno",
+                    "coach_id": "coach-2",
+                    "chat_kind": "announcement",
+                    "client_id": None,
+                    "sender_is_coach": True,
+                    "sender_client_id": None,
+                    "content": "See you on the live call",
+                    "created_at": "2026-07-02T19:05:00Z",
+                },
+            ],
+        )
+
+        with _wired(db), patch(
+            "app.services.coaching_chat._community_coach_ids",
+            return_value=["coach-1", "coach-2"],
+        ):
+            out = coaching_chat.get_room_messages_for_coach(
+                "coach-2", "room-announce-coach-2"
+            )
+
+        assert [m["content"] for m in out["messages"]] == [
+            "Launch starts at 8pm",
+            "See you on the live call",
+        ]
+        assert out["messages"][0]["author"]["name"] == "Jacob"
+        assert out["messages"][1]["author"]["name"] == "Nuno"
 
 
 class CoachChatRouterTests(unittest.TestCase):

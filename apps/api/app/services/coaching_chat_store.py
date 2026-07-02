@@ -87,6 +87,22 @@ def coach_display_name(coach_id: str) -> str:
     return coach_display_name_from_row(rows[0] if rows else {})
 
 
+def coach_display_names(coach_ids: Iterable[str]) -> Dict[str, str]:
+    ids = sorted({str(cid) for cid in coach_ids if cid})
+    if not ids:
+        return {}
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, email")
+        .in_("id", ids)
+        .execute()
+        .data
+        or []
+    )
+    return {str(row["id"]): coach_display_name_from_row(row) for row in rows}
+
+
 def client_display_name_from_row(client: Dict[str, Any]) -> str:
     profile_id = client.get("profile_id")
     if profile_id:
@@ -160,6 +176,36 @@ def list_messages(
     return list(reversed(rows))
 
 
+def list_shared_messages_for_coaches(
+    coach_ids: Iterable[str],
+    kind: str,
+    *,
+    limit: int = DEFAULT_MESSAGE_LIMIT,
+) -> List[Dict[str, Any]]:
+    """Shared rooms (announcement/general/ask) merged across equal-duo co-hosts."""
+    if kind == "direct":
+        raise ValueError("direct_thread_not_shared")
+    ids = sorted({str(cid) for cid in coach_ids if cid})
+    if not ids:
+        return []
+    if len(ids) == 1:
+        return list_messages(ids[0], kind, limit=limit)
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select(_MESSAGE_SELECT)
+        .in_("coach_id", ids)
+        .eq("chat_kind", kind)
+        .is_("client_id", "null")
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return list(reversed(rows))
+
+
 def latest_message(
     coach_id: str, kind: str, *, client_id: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
@@ -223,6 +269,24 @@ def delete_message(coach_id: str, message_id: str) -> bool:
     return bool(removed)
 
 
+def delete_shared_message(message_id: str, *, allowed_coach_ids: Iterable[str]) -> bool:
+    """Remove a shared-room message when it belongs to a community co-host."""
+    ids = sorted({str(cid) for cid in allowed_coach_ids if cid})
+    if not ids:
+        return False
+    removed = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .delete()
+        .eq("id", message_id)
+        .in_("coach_id", ids)
+        .execute()
+        .data
+        or []
+    )
+    return bool(removed)
+
+
 # ── formatting ───────────────────────────────────────────────────────────────
 
 
@@ -240,8 +304,12 @@ def to_chat_messages(
     """
     if not rows:
         return []
-    if coach_name is None:
-        coach_name = coach_display_name(coach_id)
+    coach_sender_ids = {
+        str(row["coach_id"]) for row in rows if row.get("sender_is_coach")
+    }
+    coach_names = coach_display_names(coach_sender_ids)
+    if coach_name and coach_id:
+        coach_names.setdefault(coach_id, coach_name)
     names = client_display_names(
         row.get("sender_client_id") for row in rows if not row.get("sender_is_coach")
     )
@@ -263,9 +331,10 @@ def to_chat_messages(
             message_type = "video" if media_type.startswith("video/") else "image"
 
         if row.get("sender_is_coach"):
-            user: Dict[str, Any] = {
-                "id": coach_author_id(coach_id),
-                "name": coach_name,
+            sender_coach_id = str(row.get("coach_id") or coach_id)
+            user = {
+                "id": coach_author_id(sender_coach_id),
+                "name": coach_names.get(sender_coach_id, coach_name or "Coach"),
                 "is_coach": True,
             }
         else:

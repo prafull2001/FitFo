@@ -261,11 +261,19 @@ def get_messages_for_client(
     client_id = str(client["id"])
     room = _resolve_room_for_client(coach_id, client_id, kind=normalized)
 
-    rows = coaching_chat_store.list_messages(
-        coach_id,
-        normalized,
-        client_id=client_id if normalized == "direct" else None,
-    )
+    if normalized in SHARED_ROOM_SPECS:
+        from app.services.coaching_public import community_member_coach_ids
+
+        rows = coaching_chat_store.list_shared_messages_for_coaches(
+            community_member_coach_ids(coach_id),
+            normalized,
+        )
+    else:
+        rows = coaching_chat_store.list_messages(
+            coach_id,
+            normalized,
+            client_id=client_id if normalized == "direct" else None,
+        )
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
 
     can_post = normalized != "announcement"

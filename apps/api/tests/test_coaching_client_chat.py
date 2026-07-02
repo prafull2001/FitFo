@@ -46,6 +46,15 @@ def _db(clients=None, rooms=None, messages=None):
 @contextlib.contextmanager
 def _wired(db):
     """Point every chat module at the same fake Supabase."""
+    def _ensure_client(profile_id: str, coach_id: str):
+        for client in db.tables.get("coaching_clients") or []:
+            if (
+                client.get("profile_id") == profile_id
+                and client.get("coach_id") == coach_id
+            ):
+                return client
+        return None
+
     with patch(
         "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
     ), patch(
@@ -54,6 +63,12 @@ def _wired(db):
         "app.services.coaching_chat.get_coaching_supabase", return_value=db
     ), patch(
         "app.services.coaching_chat_member_mute.get_active_mute", return_value=None
+    ), patch(
+        "app.services.coaching_public.community_member_coach_ids",
+        side_effect=lambda coach_id: [coach_id],
+    ), patch(
+        "app.services.coaching_client.ensure_client_for_coach",
+        side_effect=_ensure_client,
     ):
         yield
 

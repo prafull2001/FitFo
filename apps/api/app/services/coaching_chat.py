@@ -259,6 +259,23 @@ def create_room(
 _SHARED_ROOM_KINDS = {"announcement", "general", "ask", "community"}
 
 
+def _community_coach_ids(coach_id: str) -> List[str]:
+    from app.services.coaching_public import community_member_coach_ids
+
+    return community_member_coach_ids(coach_id)
+
+
+def _list_room_messages(
+    coach_id: str, kind: str, *, client_id: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    if kind in _SHARED_ROOM_KINDS:
+        return coaching_chat_store.list_shared_messages_for_coaches(
+            _community_coach_ids(coach_id),
+            "general" if kind == "community" else kind,
+        )
+    return coaching_chat_store.list_messages(coach_id, kind, client_id=client_id)
+
+
 def _get_room_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
     rows = (
         get_coaching_supabase()
@@ -294,7 +311,7 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
     kind = _room_chat_kind(room)
     if kind not in coaching_chat_store.CHAT_KINDS:
         raise PermissionError("room_not_found")
-    rows = coaching_chat_store.list_messages(
+    rows = _list_room_messages(
         coach_id,
         kind,
         client_id=str(room.get("client_id") or "") if kind == "direct" else None,
@@ -357,8 +374,16 @@ def delete_room_message_for_coach(
     coach_id: str, room_id: str, message_id: str
 ) -> None:
     """Moderation: remove any message from one of the coach's rooms."""
-    _get_room_for_coach(coach_id, room_id)
-    coaching_chat_store.delete_message(coach_id, message_id)
+    room = _get_room_for_coach(coach_id, room_id)
+    kind = _room_chat_kind(room)
+    if kind in _SHARED_ROOM_KINDS:
+        if not coaching_chat_store.delete_shared_message(
+            message_id, allowed_coach_ids=_community_coach_ids(coach_id)
+        ):
+            raise PermissionError("message_not_found")
+        return
+    if not coaching_chat_store.delete_message(coach_id, message_id):
+        raise PermissionError("message_not_found")
 
 
 def archive_room(coach_id: str, room_id: str) -> bool:
