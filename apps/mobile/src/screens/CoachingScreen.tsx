@@ -528,10 +528,6 @@ function PlanDeliveryCard({
               Your coach is building your program from your brief. You&apos;ll get a notification when it&apos;s ready.
             </Text>
           )}
-          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
-            <Ionicons color={theme.colors.primary} name="refresh" size={16} />
-            <Text style={styles.planSecondaryBtnText}>Check status</Text>
-          </Pressable>
           <CoachingIntakeCard
             clientId={clientId}
             coachName={coachName}

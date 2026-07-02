@@ -191,14 +191,13 @@ export function HubPlanScreen({
               {planDelivery?.status === "pending_review"
                 ? `${coachName} is reviewing your program now. You'll get a notification when it's ready to train.`
                 : `${coachName} is building your program from your questionnaire. Check back soon.`}
+              {" "}
+              Need to change something? Update your questionnaire below — your coach will review the new plan.
             </Text>
-            <Pressable accessibilityRole="button" onPress={onRefresh} style={s.ghostBtn}>
-              <Text style={s.ghostBtnText}>Check status</Text>
-            </Pressable>
           </View>
         ) : null}
 
-        {thisWeek && !weekLocked ? (
+        {thisWeek && !weekLocked && !awaitingCoachReview ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>
@@ -310,12 +309,14 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {onSubmitIntake && onLoadIntake && !awaitingCoachReview ? (
+        {onSubmitIntake && onLoadIntake ? (
           <View style={s.section}>
-            {changePending ? (
+            {changePending || awaitingCoachReview ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
-                <Text style={s.pendingText}>Update in progress</Text>
+                <Text style={s.pendingText}>
+                  {awaitingCoachReview ? "Waiting for coach approval" : "Update in progress"}
+                </Text>
               </View>
             ) : null}
             <CoachingIntakeCard
@@ -331,7 +332,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {weekLocked ? (
+        {weekLocked && !awaitingCoachReview ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>Week {weekNumber}</Text>
@@ -349,7 +350,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {!thisWeek && !weekLocked ? (
+        {!thisWeek && !weekLocked && !awaitingCoachReview ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
           </View>
