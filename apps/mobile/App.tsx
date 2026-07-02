@@ -320,6 +320,14 @@ import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
 import {
+  isIntakeReviewCompleted,
+  isOnboardingReviewCompleted,
+  markIntakeReviewCompleted,
+  markOnboardingReviewCompleted,
+} from "./src/lib/onboardingReviewPrompt";
+import { OnboardingReviewScreen } from "./src/screens/OnboardingReviewScreen";
+import { ReviewPromptModal } from "./src/components/ReviewPromptModal";
+import {
   clearCommunityJoinPending,
   isCommunityJoinPending,
   isCommunityJoinSkipped,
@@ -587,7 +595,7 @@ function presentScheduleConflictAlert(
   });
 }
 
-const AUTH_LANDING_AUTH_INDEX = 5;
+const AUTH_LANDING_AUTH_INDEX = 11;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -892,6 +900,8 @@ export default function App() {
   // After a new signup finishes onboarding we surface the "Join your community"
   // step, where the user enters the access code their coach DM'd them.
   const [pendingCommunityJoin, setPendingCommunityJoin] = useState(false);
+  const [pendingOnboardingReview, setPendingOnboardingReview] = useState(false);
+  const [intakeReviewPromptVisible, setIntakeReviewPromptVisible] = useState(false);
   const [isClaimingCommunity, setIsClaimingCommunity] = useState(false);
   // After joining a coach's community, confirm the Fitfo Pro grant. Holds the
   // coach name for the confirmation copy; null means the modal is hidden.
@@ -1382,6 +1392,10 @@ export default function App() {
         return;
       }
       if (!(await isCommunityJoinPending(currentUser.id))) {
+        return;
+      }
+      if (!(await isOnboardingReviewCompleted(currentUser.id))) {
+        setPendingOnboardingReview(true);
         return;
       }
       try {
@@ -2515,11 +2529,23 @@ export default function App() {
       if (!accessToken) {
         throw new Error("Please sign in again to send your coaching brief.");
       }
+      await loadCoachingMe(accessToken);
       await submitCoachingIntake(accessToken, submission);
       await loadCoachingMe(accessToken);
+      const profileId = currentUser?.id;
+      if (profileId && !(await isIntakeReviewCompleted(profileId))) {
+        setIntakeReviewPromptVisible(true);
+      }
     },
-    [accessToken, loadCoachingMe],
+    [accessToken, currentUser?.id, loadCoachingMe],
   );
+
+  const handleDismissIntakeReview = useCallback(() => {
+    setIntakeReviewPromptVisible(false);
+    if (currentUser?.id) {
+      void markIntakeReviewCompleted(currentUser.id);
+    }
+  }, [currentUser?.id]);
 
   // Joining a coach's community grants Fitfo Pro for the life of the
   // entitlement (server-computed). Refresh the profile so `fitfo_pro_bypass`
@@ -2663,6 +2689,14 @@ export default function App() {
     if (currentUser?.id) {
       void markCommunityJoinSkipped(currentUser.id);
     }
+  }, [currentUser?.id]);
+
+  const handleCompleteOnboardingReview = useCallback(() => {
+    if (currentUser?.id) {
+      void markOnboardingReviewCompleted(currentUser.id);
+    }
+    setPendingOnboardingReview(false);
+    setPendingCommunityJoin(true);
   }, [currentUser?.id]);
 
   const handleOpenComposer = useCallback(
@@ -2835,9 +2869,9 @@ export default function App() {
       }
       setProposedUsername(null);
 
-      // New signups land on the access-code step next (after username if needed).
+      // New signups see the review ask, then the access-code step.
       if (isInitialOnboarding) {
-        setPendingCommunityJoin(true);
+        setPendingOnboardingReview(true);
         void markCommunityJoinPending(finalProfile.id);
       }
 
@@ -5453,7 +5487,7 @@ export default function App() {
     setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX - 1);
   }, []);
 
-  const handleCompleteOnboardingReview = useCallback(() => {
+  const handleCompleteAuthLandingReview = useCallback(() => {
     setAuthError(null);
     setAuthNotice(null);
     setIsOnboardingReviewVisible(false);
@@ -5938,6 +5972,8 @@ export default function App() {
     setIsInstagramSubmitting(false);
     setInstagramError(null);
     setPendingCommunityJoin(false);
+    setPendingOnboardingReview(false);
+    setIntakeReviewPromptVisible(false);
     setCommunityJoinError(null);
     setIsClaimingCommunity(false);
     setFreeAppAccessGranted(false);
@@ -7414,7 +7450,7 @@ export default function App() {
               onAppleSignIn={handleAppleSignIn}
               onGoogleSignIn={handleGoogleSignIn}
               onChangeIndex={setAuthLandingIndex}
-              onCompleteReview={handleCompleteOnboardingReview}
+              onCompleteReview={handleCompleteAuthLandingReview}
               onCreateAccount={handleCreateAccount}
               onLogin={handleLogin}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
@@ -7451,6 +7487,11 @@ export default function App() {
               error={usernameError}
               isSubmitting={isUsernameSubmitting}
               onSubmit={handleSaveUsername}
+              themeMode={themeMode}
+            />
+          ) : pendingOnboardingReview ? (
+            <OnboardingReviewScreen
+              onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />
           ) : pendingCommunityJoin ? (
@@ -7755,6 +7796,15 @@ export default function App() {
         onSubmit={handleCancellationFeedbackSubmit}
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}
+      />
+
+      <ReviewPromptModal
+        analyticsContext="intake"
+        eyebrow="Brief sent to your coach"
+        onDismiss={handleDismissIntakeReview}
+        themeMode={themeMode}
+        title="You're all set. Mind leaving a review?"
+        visible={intakeReviewPromptVisible}
       />
 
       <CancelRetentionModal

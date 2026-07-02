@@ -1,9 +1,7 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +11,8 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
+
+import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
@@ -52,6 +52,7 @@ export function SettingsScreen({
   const styles = createStyles(theme);
 
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
@@ -73,35 +74,7 @@ export function SettingsScreen({
     if (isDeletingAccount) {
       return;
     }
-    Alert.alert(
-      "Delete your account?",
-      "This permanently removes your profile, saved workouts, schedule, completed sessions, and all body-weight history. This cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Continue",
-          style: "destructive",
-          onPress: () => {
-            Alert.alert(
-              "Are you sure?",
-              Platform.OS === "ios"
-                ? "Once you confirm, all of your Fitfo data will be deleted and you'll be signed out. For Sign in with Apple, Fitfo will also be unlinked from your Apple ID."
-                : "Once you confirm, all of your Fitfo data will be deleted and you'll be signed out.",
-              [
-                { text: "Cancel", style: "cancel" },
-                {
-                  text: "Delete Account",
-                  style: "destructive",
-                  onPress: () => {
-                    void onDeleteAccount();
-                  },
-                },
-              ],
-            );
-          },
-        },
-      ],
-    );
+    setIsDeleteModalOpen(true);
   };
 
   const selectedLanguage =
@@ -381,6 +354,16 @@ export function SettingsScreen({
           </View>
         </View>
       </Modal>
+
+      <DeleteAccountConfirmModal
+        visible={isDeleteModalOpen}
+        isDeleting={isDeletingAccount}
+        themeMode={themeMode}
+        onCancel={() => setIsDeleteModalOpen(false)}
+        onConfirm={() => {
+          void onDeleteAccount();
+        }}
+      />
     </>
   );
 }

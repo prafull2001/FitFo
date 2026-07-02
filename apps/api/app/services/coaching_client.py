@@ -473,8 +473,33 @@ def _client_visible_program(client_id: str) -> Optional[Dict[str, Any]]:
     return program
 
 
-def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
+def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Ensure a roster row exists when the member already has coaching access.
+
+    Paid entitlements can land on a profile before ``coaching_clients.profile_id``
+    is set. Intake and /me flows call this so members are not blocked by a
+    transient ``not_linked`` state.
+    """
     client = get_client_by_profile(profile_id)
+    if client:
+        return client
+
+    from app.services.coaching_entitlements import get_active_entitlements
+
+    for ent in get_active_entitlements(profile_id):
+        coach_id = ent.get("coach_id")
+        attach_entitlement_to_profile(ent, profile_id)
+        client = get_client_by_profile(
+            profile_id, coach_id=str(coach_id) if coach_id else None
+        )
+        if client:
+            return client
+
+    return get_client_by_profile(profile_id)
+
+
+def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
+    client = ensure_client_for_profile(profile_id)
     if not client:
         return {"linked": False, "my_username": my_username}
 
@@ -823,7 +848,7 @@ def _validate_intake_body(body: Dict[str, Any]) -> None:
 
 def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
     """Return the member's latest intake brief for edit/resume flows."""
-    if not _clients_for_profile(profile_id):
+    if not ensure_client_for_profile(profile_id):
         raise PermissionError("not_linked")
 
     return _latest_intake_for_profile(profile_id)
@@ -831,7 +856,7 @@ def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
 
 def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Persist a client's training brief and queue their first program when needed."""
-    client = get_client_by_profile(profile_id)
+    client = ensure_client_for_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
 

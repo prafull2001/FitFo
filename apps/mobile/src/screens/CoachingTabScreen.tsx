@@ -292,7 +292,8 @@ export function CoachingTabScreen({
   };
 
   const renderPlan = () => {
-    const needsIntake = !me.program && !planDelivery;
+    const needsIntake =
+      !me.program && !planDelivery && Boolean(me.client?.id);
 
     if (needsIntake) {
       return (
