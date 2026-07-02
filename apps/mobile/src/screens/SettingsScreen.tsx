@@ -330,16 +330,12 @@ export function SettingsScreen({
                           return;
                         }
                         setLanguageChangeError(null);
-                        void (async () => {
-                          try {
-                            await setLanguage(option.code);
-                            setIsLanguageModalOpen(false);
-                          } catch {
-                            setLanguageChangeError(
-                              "Could not prepare this language. Check your connection and try again.",
-                            );
-                          }
-                        })();
+                        setIsLanguageModalOpen(false);
+                        void setLanguage(option.code).catch(() => {
+                          setLanguageChangeError(
+                            "Could not prepare this language. Check your connection and try again.",
+                          );
+                        });
                       }}
                       style={({ pressed }) => [
                         styles.languageOptionRow,

@@ -866,6 +866,20 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
 
   const appPreloadStartedRef = useRef<Set<LanguageCode>>(new Set());
 
+  const queueAppTranslationPreload = useCallback(
+    (targetLanguage: LanguageCode) => {
+      if (
+        targetLanguage === "en" ||
+        appPreloadStartedRef.current.has(targetLanguage)
+      ) {
+        return;
+      }
+      appPreloadStartedRef.current.add(targetLanguage);
+      void preloadTranslations(APP_TRANSLATION_SOURCES, targetLanguage);
+    },
+    [preloadTranslations],
+  );
+
   useEffect(() => {
     if (
       !isLanguageReady ||
@@ -874,9 +888,8 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
     ) {
       return;
     }
-    appPreloadStartedRef.current.add(language);
-    void preloadTranslations(APP_TRANSLATION_SOURCES, language);
-  }, [isLanguageReady, language, preloadTranslations]);
+    queueAppTranslationPreload(language);
+  }, [isLanguageReady, language, queueAppTranslationPreload]);
 
   const persistCache = useCallback((targetLanguage: LanguageCode) => {
     if (targetLanguage === "en") {
@@ -1003,14 +1016,15 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       setLanguageState(normalized);
       setCacheVersion((version) => version + 1);
       await storeAppLanguage(normalized).catch(() => undefined);
-      if (normalized !== "en") {
-        await preloadTranslations(APP_TRANSLATION_SOURCES, normalized);
-        appPreloadStartedRef.current.add(normalized);
-      }
     } finally {
       setIsLanguageUpdating(false);
     }
-  }, [preloadTranslations]);
+
+    // Network preload can take minutes for the full app catalog — never block
+    // the language switch on it. Built-ins + cache apply immediately; the rest
+    // fills in lazily via preload and on-demand translation batches.
+    queueAppTranslationPreload(normalized);
+  }, [queueAppTranslationPreload]);
 
   const value = useMemo(
     () => ({
