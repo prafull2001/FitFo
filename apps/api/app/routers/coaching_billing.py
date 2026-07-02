@@ -457,11 +457,49 @@ def _attempt_checkout_fulfillment(
     return _lookup_entitlement_by_session(session_id)
 
 
+def _lookup_2on1_access_code_by_phone(phone: str) -> Optional[str]:
+    """Best-effort access code lookup after a 2:1 launch checkout settles."""
+    from app.services.coaching_2on1_inbound import query_presale_leads_by_phone
+
+    cleaned = (phone or "").strip()
+    if len(cleaned) < 7:
+        return None
+    try:
+        rows = query_presale_leads_by_phone(
+            cleaned, "community_access_code", limit=1
+        )
+    except Exception:
+        return None
+    if not rows:
+        return None
+    code = (rows[0].get("community_access_code") or "").strip()
+    return code or None
+
+
 def _checkout_status_payload(session_id: str) -> Dict[str, Any]:
     """Resolve success-page state. Never raises — callers map errors to HTTP."""
     ent = _lookup_entitlement_by_session(session_id)
     session = stripe_billing.retrieve_checkout_session(session_id)
     meta = stripe_billing.checkout_session_metadata(session)
+
+    # 2:1 live checkout — stamp paid + mint the community access code.
+    if session is not None and str(meta.get("2on1_launch")) == "true":
+        if stripe_billing.checkout_session_settled(session):
+            try:
+                from app.services import coaching_public
+
+                coaching_public.fulfill_2on1_launch_paid(session)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "2on1 launch fulfill failed (%s): %s", session_id, exc
+                )
+            phone = (meta.get("phone") or "").strip()
+            return {
+                "ready": True,
+                "paid": True,
+                "access_code": _lookup_2on1_access_code_by_phone(phone),
+            }
+        return {"ready": False}
 
     # 2:1 presale: cancel the hold subscription and stamp the lead (idempotent).
     if session is not None and str(meta.get("2on1_presale")) == "true":
@@ -581,6 +619,19 @@ def _send_access_email_payload(session_id: str) -> Dict[str, Any]:
             "ready": True,
             "presale": True,
             "launch_at": meta.get("launch_at"),
+        }
+
+    if str(meta.get("2on1_launch")) == "true":
+        try:
+            coaching_public.fulfill_2on1_launch_paid(session)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("2on1 launch fulfill failed (%s): %s", session_id, exc)
+        phone = (meta.get("phone") or "").strip()
+        return {
+            "ok": True,
+            "ready": True,
+            "paid": True,
+            "access_code": _lookup_2on1_access_code_by_phone(phone),
         }
 
     ent = _attempt_checkout_fulfillment(session_id, session)

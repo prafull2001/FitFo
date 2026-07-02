@@ -1339,42 +1339,38 @@ def start_2on1_presale_checkout(
     name: Optional[str] = None,
     source: Optional[str] = None,
 ) -> Dict[str, str]:
-    """Stripe checkout — card on file via trial subscription, $0 charged today.
+    """Stripe checkout — $100/mo 2:1 coaching, charged immediately on confirm.
 
-    Stripe does not allow ``mode=setup`` with ``ui_mode=custom`` (our themed
-    Payment Element). We create a $100/mo subscription trialing until launch
-    ($0 due now). Stripe auto-charges $100/mo when the trial ends on launch day.
+    The public page at fitfo.app/coaching/jacob-and-nuno collects contact info,
+    upserts the lead row, then starts an embedded subscription checkout. Payment
+    is finalized in the webhook (``2on1_launch``), which stamps the lead paid and
+    mints the community access code.
     """
+    from app.services import coaching_2on1_launch as launch
     from app.services import stripe_billing
-
-    stats = get_2on1_presale_stats()
-    if stats["full"]:
-        raise ValueError("presale_full")
 
     cleaned_email = (email or "").strip().lower()
     if not cleaned_email or "@" not in cleaned_email:
         raise ValueError("invalid_email")
 
     cleaned_phone = _normalize_presale_phone(phone)
+    slug = (source or "").strip() or "jacob-and-nuno"
 
     supa = get_coaching_supabase()
-    had_card = False
     try:
-        existing_card = (
-            supa.table("coaching_2on1_presale_leads")
-            .select("id, card_saved_at")
-            .eq("phone", cleaned_phone)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        had_card = bool(existing_card and existing_card[0].get("card_saved_at"))
+        supa.table("coaching_2on1_presale_leads").upsert(
+            {
+                "phone": cleaned_phone,
+                "name": (name or "").strip() or None,
+                "email": cleaned_email,
+                "source": slug,
+            },
+            on_conflict="phone",
+        ).execute()
     except Exception:
-        _LOG.warning("2on1-setup: card check failed for phone=%s", cleaned_phone, exc_info=True)
-
-    if stats["full"] and not had_card:
-        raise ValueError("presale_full")
+        _LOG.warning(
+            "2on1-live: lead upsert failed for phone=%s", cleaned_phone, exc_info=True
+        )
 
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
@@ -1388,31 +1384,27 @@ def start_2on1_presale_checkout(
         raise ValueError(mismatch)
 
     metadata = {
-        "2on1_presale": "true",
+        "2on1_launch": "true",
         "phone": cleaned_phone,
-        "source": (source or "").strip() or "jacob-and-nuno",
+        "source": slug,
         "name": (name or "").strip(),
         # Email is set client-side via Checkout.updateEmail — do NOT pass
         # customer_email on the Session or Stripe rejects a second update.
         "buyer_email": cleaned_email,
-        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
     }
     base = stripe_billing.public_web_url()
-    slug = (source or "").strip() or "jacob-and-nuno"
     return_url = (
-        f"{base}/coaching/{slug}?applied=1&session_id={{CHECKOUT_SESSION_ID}}"
+        f"{base}/coaching/{slug}?paid=1&session_id={{CHECKOUT_SESSION_ID}}"
     )
     cancel_url = f"{base}/coaching/{slug}?checkout=cancelled"
-
-    trial_end = _2on1_presale_trial_end()
 
     session = stripe_billing.create_checkout_session(
         offer={
             "offer_type": "subscription",
-            "billing_interval": "month",
-            "amount_cents": 10_000,
+            "billing_interval": launch.LAUNCH_INTERVAL,
+            "amount_cents": launch.LAUNCH_PRICE_CENTS,
             "currency": "usd",
-            "name": "2:1 Coaching Application — Jacob & Nuno",
+            "name": launch.LAUNCH_OFFER_NAME,
         },
         customer_email=None,
         success_url=return_url,
@@ -1420,7 +1412,6 @@ def start_2on1_presale_checkout(
         return_url=return_url,
         metadata=metadata,
         embedded=True,
-        trial_end=trial_end,
     )
     return {
         "session_id": session["id"],
@@ -1554,6 +1545,27 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
         or metadata.get("buyer_email")
     )
     email = str(raw_email).strip().lower() if raw_email else None
+    name = (metadata.get("name") or "").strip() or None
+    source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+
+    # Direct purchase from the public page may not have a lead row yet.
+    supa = get_coaching_supabase()
+    try:
+        payload: Dict[str, Any] = {
+            "phone": phone,
+            "name": name,
+            "email": email,
+            "source": source,
+        }
+        if customer_id:
+            payload["stripe_customer_id"] = customer_id
+        supa.table("coaching_2on1_presale_leads").upsert(
+            payload, on_conflict="phone"
+        ).execute()
+    except Exception:
+        _LOG.warning("2on1-launch: lead upsert failed phone=%s", phone, exc_info=True)
+
     launch.record_launch_paid(
         phone=phone, subscription_id=subscription_id, email=email
     )

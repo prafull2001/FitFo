@@ -218,7 +218,7 @@ def get_2on1_presale_stats() -> JSONResponse:
 
 @router.post("/2on1-presale/checkout")
 def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONResponse:
-    """Start Stripe setup checkout — card on file, $0 charged today."""
+    """Start the $100/mo 2:1 coaching subscription — charged immediately."""
     try:
         result = coaching_public.start_2on1_presale_checkout(
             email=body.email,

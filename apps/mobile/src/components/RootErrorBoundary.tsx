@@ -22,7 +22,7 @@ export class RootErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Fitfo root render error", error, info.componentStack);
+    console.error("Fitfo root render error", error.message, error, info.componentStack);
   }
 
   private handleRetry = () => {

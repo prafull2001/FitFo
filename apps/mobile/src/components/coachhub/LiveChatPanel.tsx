@@ -17,6 +17,7 @@ import {
   type CoachingLiveChatMessage,
 } from "../../lib/api";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
+import { getTheme, type ThemeMode } from "../../theme";
 
 interface LiveChatPanelProps {
   accessToken: string;
