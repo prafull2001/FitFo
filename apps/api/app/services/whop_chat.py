@@ -55,6 +55,10 @@ class WhopNotConfiguredError(RuntimeError):
     """Raised when a required Whop env var is missing."""
 
 
+class WhopPlaceholderNotConfiguredError(WhopNotConfiguredError):
+    """Raised when shared-room placeholder bot emails are missing from env."""
+
+
 class WhopChatError(RuntimeError):
     """Raised when a Whop API call fails. Carries the HTTP status + detail."""
 
@@ -233,15 +237,42 @@ def _synthetic_whop_email(fitfo_id: str) -> str:
     return f"member-{_fitfo_id_slug(fitfo_id)}@{_WHOP_SYNTHETIC_DOMAIN}"
 
 
-def room_placeholder_email(*, coach_id: str, room_type: str) -> str:
-    """Deterministic Whop-usable inbox for a shared-room placeholder member.
+_SHARED_PLACEHOLDER_EMAIL_ENV: Dict[str, str] = {
+    "announcement": "WHOP_PLACEHOLDER_ANNOUNCEMENT_EMAIL",
+    "general": "WHOP_PLACEHOLDER_GENERAL_EMAIL",
+    "ask": "WHOP_PLACEHOLDER_ASK_EMAIL",
+}
 
-    Each coach room type gets a unique address so Whop treats placeholders as
-    distinct connected accounts (required to keep group DMs from collapsing).
+
+def shared_room_placeholder_email(room_type: str) -> str:
+    """Real platform-owned inbox for a shared-room placeholder bot.
+
+    Whop requires deliverable addresses on ``POST /companies``. Configure one env
+    var per room type (announcement / general / ask); the same bot is reused for
+    every coach so clients never need team-only domains.
     """
-    fitfo_id = f"room:{coach_id}:{room_type}"
-    slug = hashlib.sha256(fitfo_id.encode()).hexdigest()[:12]
-    return f"room-{slug}@{_WHOP_SYNTHETIC_DOMAIN}"
+    clean_type = (room_type or "").strip().lower()
+    env_name = _SHARED_PLACEHOLDER_EMAIL_ENV.get(clean_type)
+    if not env_name:
+        raise ValueError("invalid_shared_room_type")
+    raw = _env(env_name)
+    if not _is_whop_acceptable_inbox(raw):
+        raise WhopPlaceholderNotConfiguredError(
+            f"{env_name} is not set to a Whop-usable email; shared chat is unavailable."
+        )
+    return raw.strip().lower()
+
+
+def ensure_shared_room_placeholder_user(*, room_type: str, display_name: str) -> str:
+    """Enroll (or reuse) one platform-wide silent member per shared room type."""
+    clean_type = (room_type or "").strip().lower()
+    email = shared_room_placeholder_email(clean_type)
+    return ensure_whop_user(
+        email=email,
+        name=display_name,
+        fitfo_id=f"placeholder:{clean_type}",
+        require_email=True,
+    )
 
 
 def _enrollment_email(email: Optional[str], fitfo_id: str) -> Optional[str]:

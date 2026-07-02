@@ -46,6 +46,8 @@ def _unavailable_if_unconfigured() -> None:
 
 
 def _handle_whop_error(exc: Exception) -> "HTTPException":
+    if isinstance(exc, whop_chat.WhopPlaceholderNotConfiguredError):
+        return HTTPException(status_code=503, detail="whop_placeholder_not_configured")
     if isinstance(exc, whop_chat.WhopNotConfiguredError):
         return HTTPException(status_code=503, detail="chat_unavailable")
     if isinstance(exc, whop_chat.WhopChatError):

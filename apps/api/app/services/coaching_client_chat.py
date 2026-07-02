@@ -292,18 +292,17 @@ def ensure_standard_shared_rooms(coach_id: str) -> List[Dict[str, Any]]:
     ]
 
 
-def _shared_room_placeholder_user(coach_id: str, room_type: str) -> str:
-    """Mint (or recover) the silent placeholder member for a coach's shared room.
+def _shared_room_placeholder_user(room_type: str) -> str:
+    """Platform-wide silent member that keeps each shared room's DM member set unique.
 
-    The deterministic ``fitfo_id`` (coach + room type) makes enrollment idempotent:
-    if the DB row ever loses the id, Whop's duplicate-title recovery in
-    ``ensure_whop_user`` finds the same connected account again.
+    One bot per room type (announcement / general / ask) is shared across all
+    coaches. Whop dedupes DMs by exact participant set, so the bot prevents
+    general/announcement/ask from collapsing into each other or into the 1:1 DM.
     """
     spec = SHARED_ROOM_SPECS[room_type]
-    return whop_chat.ensure_whop_user(
-        email=whop_chat.room_placeholder_email(coach_id=coach_id, room_type=room_type),
-        name=f"FitFo {spec['name']}",
-        fitfo_id=f"room:{coach_id}:{room_type}",
+    return whop_chat.ensure_shared_room_placeholder_user(
+        room_type=room_type,
+        display_name=f"FitFo {spec['name']}",
     )
 
 
@@ -443,7 +442,7 @@ def ensure_shared_chat_room(
         return room
 
     spec = SHARED_ROOM_SPECS[room_type]
-    placeholder_id = _shared_room_placeholder_user(coach_id, room_type)
+    placeholder_id = _shared_room_placeholder_user(room_type)
     members = [coach_user_id, placeholder_id, client_user_id]
     if client_user_id == coach_user_id:
         # Self-coaching test accounts: the placeholder still makes the set valid.
@@ -473,7 +472,7 @@ def provision_shared_room_channel(room: Dict[str, Any]) -> Dict[str, Any]:
 
     coach_id = str(room.get("coach_id") or "")
     coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
-    placeholder_id = _shared_room_placeholder_user(coach_id, room_type)
+    placeholder_id = _shared_room_placeholder_user(room_type)
     spec = SHARED_ROOM_SPECS[room_type]
     channel_id = whop_chat.create_dm_channel(
         user_ids=[coach_user_id, placeholder_id],

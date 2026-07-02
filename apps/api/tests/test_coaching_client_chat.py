@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.routers.deps import require_profile_id
-from app.services import whop_chat
 from tests.coaching_fakes import FakeSupabase
 
 
@@ -108,17 +107,16 @@ class ClientChatServiceTests(unittest.TestCase):
         # (all seeded with [coach, client]) would collapse into one conversation.
         from app.services import coaching_client_chat as svc
 
-        def _enroll(**kwargs):
-            fitfo_id = str(kwargs.get("fitfo_id") or "")
-            return "user_room_general" if fitfo_id.startswith("room:") else "user_client"
-
         db = _db()
         with patch(
             "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
             return_value="user_coach",
         ), patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_shared_room_placeholder_user",
+            return_value="user_room_general",
+        ) as placeholder, patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            side_effect=_enroll,
+            return_value="user_client",
         ) as enroll, patch(
             "app.services.coaching_client_chat.whop_chat.create_dm_channel",
             return_value="dms_feed_general",
@@ -139,22 +137,12 @@ class ClientChatServiceTests(unittest.TestCase):
             user_ids=["user_coach", "user_room_general", "user_client"],
             name="General",
         )
-        # The client and the room placeholder are enrolled.
-        placeholder_ids = [
-            kwargs["fitfo_id"] for _, kwargs in enroll.call_args_list
-        ]
-        self.assertIn("client-1", placeholder_ids)
-        self.assertIn("room:coach-1:general", placeholder_ids)
-        room_calls = [
-            kwargs
-            for _, kwargs in enroll.call_args_list
-            if str(kwargs.get("fitfo_id") or "").startswith("room:")
-        ]
-        self.assertEqual(len(room_calls), 1)
-        self.assertEqual(
-            room_calls[0]["email"],
-            whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general"),
+        placeholder.assert_called_once_with(
+            room_type="general",
+            display_name="FitFo General",
         )
+        enroll.assert_called_once()
+        self.assertEqual(enroll.call_args.kwargs["fitfo_id"], "client-1")
 
     def test_shared_room_defers_channel_without_a_client(self):
         from app.services import coaching_client_chat as svc
@@ -181,17 +169,16 @@ class ClientChatServiceTests(unittest.TestCase):
     def test_community_room_created_when_missing(self):
         from app.services import coaching_client_chat as svc
 
-        def _enroll(**kwargs):
-            fitfo_id = str(kwargs.get("fitfo_id") or "")
-            return "user_room_general" if fitfo_id.startswith("room:") else "user_client"
-
         db = _db()
         with patch(
             "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
             return_value="user_coach",
         ), patch(
+            "app.services.coaching_client_chat.whop_chat.ensure_shared_room_placeholder_user",
+            return_value="user_room_general",
+        ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            side_effect=_enroll,
+            return_value="user_client",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.create_dm_channel",
             return_value="dms_feed_community",

@@ -217,17 +217,38 @@ class WhopChatTests(unittest.TestCase):
         request.assert_not_called()
         sync_name.assert_called_once_with(user_id="user_existing", name="Rohan")
 
-    def test_room_placeholder_email_is_deterministic_and_unique(self):
-        a = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general")
-        b = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general")
-        c = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="ask")
-        self.assertEqual(a, b)
-        self.assertNotEqual(a, c)
-        self.assertTrue(a.startswith("room-"))
-        self.assertTrue(a.endswith("@fitfo.app"))
-        self.assertEqual(
-            whop_chat._enrollment_email(a, "room:coach-1:general"),
-            a,
+    def test_shared_room_placeholder_email_reads_env(self):
+        with patch.dict(
+            "os.environ",
+            {"WHOP_PLACEHOLDER_GENERAL_EMAIL": "chat-general@fitfo.app"},
+            clear=False,
+        ):
+            self.assertEqual(
+                whop_chat.shared_room_placeholder_email("general"),
+                "chat-general@fitfo.app",
+            )
+
+    def test_shared_room_placeholder_email_missing_raises(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(whop_chat.WhopPlaceholderNotConfiguredError):
+                whop_chat.shared_room_placeholder_email("general")
+
+    def test_ensure_shared_room_placeholder_user_enrolls_once(self):
+        with patch.object(
+            whop_chat, "shared_room_placeholder_email", return_value="bot@fitfo.app"
+        ), patch.object(
+            whop_chat, "ensure_whop_user", return_value="user_bot"
+        ) as enroll:
+            user_id = whop_chat.ensure_shared_room_placeholder_user(
+                room_type="ask",
+                display_name="FitFo Ask",
+            )
+        self.assertEqual(user_id, "user_bot")
+        enroll.assert_called_once_with(
+            email="bot@fitfo.app",
+            name="FitFo Ask",
+            fitfo_id="placeholder:ask",
+            require_email=True,
         )
 
 

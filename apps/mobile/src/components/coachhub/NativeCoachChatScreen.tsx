@@ -67,6 +67,10 @@ function formatTime(value: string | null): string {
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
   chat_unavailable:
     "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
+  whop_missing_email:
+    "Chat couldn't connect your account yet. Add your email below, then try again.",
+  whop_placeholder_not_configured:
+    "Messaging is being set up on our side. Try again in a few minutes.",
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
   announcements_read_only: "Only your coach can post in Announcements.",
@@ -92,7 +96,7 @@ function formatCoachingChatError(error: unknown): string {
 
   const rewriteInvalidEmail = (message: string): string | null => {
     if (/invalid email address/i.test(message)) {
-      return CHAT_EMAIL_ERROR_MESSAGE;
+      return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
     }
     return null;
   };
@@ -346,9 +350,7 @@ export function NativeCoachChatScreen({
         const raw =
           cause instanceof Error && cause.message.trim() ? cause.message.trim() : "";
         const formatted = formatCoachingChatError(cause);
-        const isEmailError =
-          /invalid email address/i.test(raw) ||
-          formatted === CHAT_EMAIL_ERROR_MESSAGE;
+        const isEmailError = raw === "whop_missing_email";
         logChatError("load.failed", cause, {
           kind,
           coachId,
