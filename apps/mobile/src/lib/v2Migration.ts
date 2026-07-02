@@ -13,16 +13,18 @@ export function getV2MigrationDoneKey(profileId: string): string {
 /**
  * True when this profile predates v2 and still needs the migration flow.
  *
- * `birth_date` is the reliable v2 marker: it did not exist before v2, so any
- * already-onboarded user without it (or without a username) onboarded under
- * v1. A user with no onboarding at all is still in the normal onboarding flow
- * and is not our concern.
+ * Returning athletes who already finished onboarding and claimed a username
+ * should not be blocked from signing back in — birth_date can be collected
+ * later from fitness profile.
  */
 export function isV2MigrationNeeded(profile: UserProfile): boolean {
   if (!profile.onboarding) {
     return false;
   }
   const hasUsername = Boolean(profile.username?.trim());
+  if (hasUsername && profile.onboarding.completed_at) {
+    return false;
+  }
   const hasBirthDate = Boolean(profile.onboarding.birth_date);
   return !hasUsername || !hasBirthDate;
 }

@@ -38,6 +38,7 @@ interface WorkoutRestOverlayProps {
   onCoach?: () => void;
   /** Opens swap/substitute flow for the upcoming exercise. */
   onSwitchExercise?: () => void;
+  paused?: boolean;
 }
 
 export default function WorkoutRestOverlay({
@@ -48,10 +49,12 @@ export default function WorkoutRestOverlay({
   onSkip,
   onCoach,
   onSwitchExercise,
+  paused = false,
 }: WorkoutRestOverlayProps) {
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const startedAtRef = useRef(Date.now());
+  const pauseStartedAtRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
   const remainingSecondsNow = useCallback(
@@ -64,6 +67,25 @@ export default function WorkoutRestOverlay({
   );
 
   useEffect(() => {
+    if (paused) {
+      if (pauseStartedAtRef.current == null) {
+        pauseStartedAtRef.current = Date.now();
+      }
+      void cancelRestCompleteCue();
+      return;
+    }
+
+    if (pauseStartedAtRef.current != null) {
+      const delta = Math.max(0, Date.now() - pauseStartedAtRef.current);
+      startedAtRef.current += delta;
+      pauseStartedAtRef.current = null;
+      void scheduleRestCompleteCue({
+        secondsRemaining: remainingSecondsNow(),
+        nextExerciseName: exerciseName,
+        nextSetLabel,
+      });
+    }
+
     const interval = setInterval(() => {
       const e = Math.floor((Date.now() - startedAtRef.current) / 1000);
       setElapsed(e);
@@ -78,7 +100,7 @@ export default function WorkoutRestOverlay({
       }
     }, 250);
     return () => clearInterval(interval);
-  }, [targetSeconds]);
+  }, [exerciseName, nextSetLabel, onDone, paused, remainingSecondsNow, targetSeconds]);
 
   // Schedule a local notification for when rest ends so a backgrounded / locked
   // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).

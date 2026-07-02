@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from app.services import openai_retry
+from app.services.openai_http_errors import user_message_for_openai_chat_error
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_MODEL = "gpt-4.1-mini"
@@ -571,8 +572,15 @@ async def parse_transcript_to_workout(
             raise WorkoutParserError(f"OpenAI chat network error: {exc}") from exc
 
     if resp.status_code != 200:
-        body = resp.text[:500] if resp.text else "(empty)"
-        raise WorkoutParserError(f"OpenAI chat HTTP {resp.status_code}: {body}")
+        body = resp.text if resp.text else ""
+        _log.error(
+            "ai_provider=OpenAI task=parsing status=%s body=%s",
+            resp.status_code,
+            body[:500] or "(empty)",
+        )
+        raise WorkoutParserError(
+            user_message_for_openai_chat_error(resp.status_code, body)
+        )
 
     resp_json = resp.json()
     choices = resp_json.get("choices") or []

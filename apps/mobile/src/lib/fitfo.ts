@@ -15,6 +15,11 @@ import type {
 } from "../types";
 import { suggestRestSecondsForExercise } from "./exerciseRest";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
+import {
+  formatMetricNumber,
+  lbsToKg,
+  type WeightUnit,
+} from "./measurementUnits";
 
 const LEGACY_IMPORT_DESCRIPTORS = [
   "Killer",
@@ -1569,18 +1574,28 @@ export function formatWeightForLiftHint(weightLbs: number): string {
 }
 
 /** Single-line hint for the tracker (“Last time”) row; aligns with logged set copy style. */
-export function formatLastLiftSnapshotLine(snapshot: LiftLatestSetSnapshot): string {
+export function formatLastLiftSnapshotLine(
+  snapshot: LiftLatestSetSnapshot,
+  displayUnit: WeightUnit = "lb",
+): string {
+  const formatStoredWeight = (weightLbs: number): string => {
+    if (displayUnit === "kg") {
+      return `${formatMetricNumber(lbsToKg(weightLbs), 1)} kg`;
+    }
+    return `${formatWeightForLiftHint(weightLbs)} lb`;
+  };
+
   if (snapshot.duration_sec != null && snapshot.duration_sec >= 0) {
     const weightPart =
       snapshot.weight_lbs != null && snapshot.weight_lbs > 0
-        ? `${formatWeightForLiftHint(snapshot.weight_lbs)} lb · `
+        ? `${formatStoredWeight(snapshot.weight_lbs)} · `
         : "";
     return `${weightPart}${snapshot.duration_sec}s`;
   }
 
   const parts: string[] = [];
   if (snapshot.weight_lbs != null && snapshot.weight_lbs > 0) {
-    parts.push(`${formatWeightForLiftHint(snapshot.weight_lbs)} lb`);
+    parts.push(formatStoredWeight(snapshot.weight_lbs));
   }
   if (snapshot.reps != null && snapshot.reps >= 0) {
     parts.push(`${snapshot.reps} reps`);
@@ -1590,6 +1605,7 @@ export function formatLastLiftSnapshotLine(snapshot: LiftLatestSetSnapshot): str
 
 export function formatPersonalRecordLiftLine(
   snapshot: Pick<LiftLatestSetSnapshot, "personal_record_reps" | "personal_record_weight_lbs">,
+  displayUnit: WeightUnit = "lb",
 ): string | null {
   if (
     snapshot.personal_record_weight_lbs == null ||
@@ -1598,7 +1614,10 @@ export function formatPersonalRecordLiftLine(
     return null;
   }
 
-  const weight = `${formatWeightForLiftHint(snapshot.personal_record_weight_lbs)} lb`;
+  const weight =
+    displayUnit === "kg"
+      ? `${formatMetricNumber(lbsToKg(snapshot.personal_record_weight_lbs), 1)} kg`
+      : `${formatWeightForLiftHint(snapshot.personal_record_weight_lbs)} lb`;
   if (snapshot.personal_record_reps != null && snapshot.personal_record_reps > 0) {
     return `${weight} × ${snapshot.personal_record_reps}`;
   }

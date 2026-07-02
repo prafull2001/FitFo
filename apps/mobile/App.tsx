@@ -125,6 +125,7 @@ import {
   storeMeasurementUnit,
 } from "./src/lib/measurementUnitStorage";
 import type { MeasurementUnitSystem } from "./src/lib/measurementUnits";
+import { weightUnitForSystem } from "./src/lib/measurementUnits";
 import {
   ApiError,
   appleSignIn,
@@ -193,6 +194,7 @@ import { openFeatureSuggestion } from "./src/lib/featureSuggestion";
 import { hasBillingBypassForUser } from "./src/lib/billingBypass";
 import { buildRevenueCatSyncSubscriptionSnapshot, REVENUECAT_PRODUCT_IDS } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
+import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
 import { signInWithApple } from "./src/lib/appleAuth";
 import { signInWithGoogle } from "./src/lib/googleAuth";
 import {
@@ -311,6 +313,10 @@ import { OtpVerificationScreen } from "./src/screens/OtpVerificationScreen";
 import { PaywallScreen } from "./src/screens/PaywallScreen";
 import { EntitlementsProvider } from "./src/context/EntitlementsContext";
 import { ViewPlansScreen } from "./src/screens/ViewPlansScreen";
+import {
+  getLegacyUpgradePrompt,
+  type UpgradePromptKey,
+} from "./src/lib/fitfoProContent";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
@@ -329,6 +335,7 @@ import {
   getV2MigrationDoneKey,
   isV2MigrationNeeded,
 } from "./src/lib/v2Migration";
+import { mergeProfilePreservingIdentity } from "./src/lib/profileMerge";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
@@ -560,6 +567,25 @@ interface ScheduledConfirmationState {
   origin: "share" | "manual";
 }
 
+type ScheduleConflictAlertButton = {
+  text: string;
+  style?: "default" | "cancel" | "destructive";
+  onPress?: () => void;
+};
+
+/** iOS won't deliver Alert button taps while our schedule Modal is still open. */
+function presentScheduleConflictAlert(
+  title: string,
+  message: string,
+  buttons: ScheduleConflictAlertButton[],
+  dismissModal: () => void,
+) {
+  dismissModal();
+  InteractionManager.runAfterInteractions(() => {
+    Alert.alert(title, message, buttons);
+  });
+}
+
 const AUTH_LANDING_AUTH_INDEX = 5;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
@@ -571,59 +597,7 @@ const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
  * specific reason converts far better than a generic pitch, so every soft gate
  * passes a key here. `generic` is the catch-all fallback.
  */
-type UpgradePromptKey =
-  | "generic"
-  | "import_limit"
-  | "save_limit"
-  | "schedule_limit"
-  | "program_generation"
-  | "ai_coach"
-  | "history"
-  | "full_program"
-  | "sample_workout";
-
-const UPGRADE_PROMPTS: Record<
-  UpgradePromptKey,
-  { title: string; subtitle: string }
-> = {
-  generic: {
-    title: "Unlock Fitfo Pro",
-    subtitle:
-      "Pro is optional — free Fitfo still works. Upgrade for unlimited imports, AI coaching, and your full history.",
-  },
-  import_limit: {
-    title: "You're out of free imports",
-    subtitle: "You've used your free imports this month. Go Pro for unlimited TikTok & Instagram imports.",
-  },
-  save_limit: {
-    title: "Your free library is full",
-    subtitle: "Free saves only so many workouts. Go Pro to build an unlimited library.",
-  },
-  schedule_limit: {
-    title: "Plan your whole week",
-    subtitle: "Free covers one active plan. Go Pro to schedule multiple programs and a full calendar.",
-  },
-  program_generation: {
-    title: "Generate full programs",
-    subtitle: "Turn your style into multi-week programming. Pro builds it, adapts it, and keeps it on track.",
-  },
-  ai_coach: {
-    title: "Keep coaching, unlimited",
-    subtitle: "You've used your free AI coach messages. Go Pro for unlimited coaching, every session.",
-  },
-  history: {
-    title: "See your full progress",
-    subtitle: "Free shows your recent history. Go Pro for complete history, strength charts, and trends.",
-  },
-  full_program: {
-    title: "Unlock the full program",
-    subtitle: "Free gives you a preview. Go Pro to unlock every week, every session, and follow the whole plan.",
-  },
-  sample_workout: {
-    title: "You've tried your free workout",
-    subtitle: "Free includes one sample session. Go Pro to train every workout, every day.",
-  },
-};
+const upgradePromptCopy = (key: UpgradePromptKey) => getLegacyUpgradePrompt(key);
 
 function waitForAddWorkoutModalDismissal() {
   return new Promise<void>((resolve) => {
@@ -1548,6 +1522,17 @@ export default function App() {
     posthog.capture("paywall_continue_free_to_app");
   }, [freeAccessStorageKey, posthog]);
 
+  /** Purchase, restore, or creator-code unlock — exit paywall and enter the app. */
+  const handlePaywallUnlocked = useCallback(() => {
+    setFreeAppAccessGranted(true);
+    if (freeAccessStorageKey) {
+      void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
+    }
+    pendingPostPaywallWelcomeRef.current = true;
+    void revenueCat.refreshCustomerInfo();
+    setIsUpgradePaywallVisible(false);
+  }, [freeAccessStorageKey, revenueCat]);
+
   const handleCreatorPassRedeemed = useCallback(async () => {
     if (!accessToken?.trim()) {
       return;
@@ -1746,7 +1731,12 @@ export default function App() {
 
     if (wasVisible && !isActiveWorkoutVisible) {
       setActiveSession((current) =>
-        current ? { ...current, hubTimerFrozenWallMs: Date.now() } : current,
+        current
+          ? {
+              ...current,
+              hubTimerFrozenWallMs: getWorkoutHubFreezeReferenceMs(current),
+            }
+          : current,
       );
       return;
     }
@@ -1918,13 +1908,22 @@ export default function App() {
     resetImportFlow();
   }, [cancelPendingAddWorkoutCleanup, resetImportFlow]);
 
+  const dismissHubQuickAccessSheets = useCallback(() => {
+    setIsSavedLibraryVisible(false);
+    setIsCustomProgramVisible(false);
+    setHubSubpage(null);
+  }, []);
+
   const handleOpenAddWorkout = useCallback(() => {
     cancelPendingAddWorkoutCleanup();
+    // Dismiss hub quick-access sheets first — RN stacks Modals in tree order,
+    // and the library sheet is rendered after AddWorkoutModal.
+    dismissHubQuickAccessSheets();
     setIsAddWorkoutVisible(true);
     setSharedIngestUrl(null);
     setIsShareDrivenIngest(false);
     resetImportFlow();
-  }, [cancelPendingAddWorkoutCleanup, resetImportFlow]);
+  }, [cancelPendingAddWorkoutCleanup, dismissHubQuickAccessSheets, resetImportFlow]);
 
   // Slow-import → "notify me" path. Closes the modal but keeps `jobId` /
   // `latestImportedRoutine` alive so `useIngestionJob` keeps polling. The
@@ -2529,8 +2528,14 @@ export default function App() {
     }
     try {
       const response = await getCurrentUser(accessToken);
-      setCurrentUser(response.profile);
-      await storeAuthSession(accessToken, response.profile);
+      setCurrentUser((previous) => {
+        const merged = mergeProfilePreservingIdentity(
+          previous,
+          response.profile,
+        );
+        void storeAuthSession(accessToken, merged);
+        return merged;
+      });
     } catch {
       // Non-fatal: the grant still applies on the next profile refresh.
     }
@@ -2969,6 +2974,13 @@ export default function App() {
     setCoachingSection("hub");
   }, [activeTab]);
 
+  // Coach profile is a stack overlay on saved/coaching — restore the tab bar.
+  useEffect(() => {
+    if (selectedCreator) {
+      setCoachingHubImmersive(false);
+    }
+  }, [selectedCreator]);
+
   const refreshHubWorkoutData = useCallback(async () => {
     if (!accessToken) {
       return;
@@ -3010,10 +3022,13 @@ export default function App() {
       if (!snapshot) {
         return null;
       }
-      const line = formatLastLiftSnapshotLine(snapshot);
+      const line = formatLastLiftSnapshotLine(
+        snapshot,
+        weightUnitForSystem(unitSystem),
+      );
       return line.trim() ? line : null;
     },
-    [latestLiftSnapshotLookup],
+    [latestLiftSnapshotLookup, unitSystem],
   );
 
   const resolveHistoricalLiftSetSnapshot = useCallback(
@@ -3053,13 +3068,16 @@ export default function App() {
       const lastSessionLabel = formatRelativeLiftHistoryDate(
         snapshot.last_session_recorded_at ?? snapshot.recorded_at,
       );
-      const personalRecordLabel = formatPersonalRecordLiftLine(snapshot);
+      const personalRecordLabel = formatPersonalRecordLiftLine(
+        snapshot,
+        weightUnitForSystem(unitSystem),
+      );
       if (!lastSessionLabel && !personalRecordLabel) {
         return null;
       }
       return { lastSessionLabel, personalRecordLabel };
     },
-    [latestLiftSnapshotLookup],
+    [latestLiftSnapshotLookup, unitSystem],
   );
 
   const onboardingSex = currentUser?.onboarding?.sex ?? null;
@@ -3527,6 +3545,7 @@ export default function App() {
       routine?: SavedRoutinePreview,
       source: WorkoutAnalyticsSource = inferWorkoutSource(routine),
     ) => {
+      dismissHubQuickAccessSheets();
       workoutAnalyticsSourceRef.current = source;
       if (routine) {
         trackWorkoutPreviewOpened(
@@ -3541,7 +3560,7 @@ export default function App() {
       }
       handleStartSession(undefined, source);
     },
-    [activationAnalyticsContext, handleStartSession],
+    [activationAnalyticsContext, dismissHubQuickAccessSheets, handleStartSession],
   );
 
   const handleScheduleImportedWorkout = useCallback(
@@ -4152,6 +4171,7 @@ export default function App() {
   // re-save it.
   const handleRequestScheduleSavedWorkout = useCallback(
     (routine: SavedRoutinePreview) => {
+      dismissHubQuickAccessSheets();
       const savedWorkoutId = routine.savedWorkoutId || routine.id;
       setScheduleAgainError(null);
       setScheduleAgainTarget({
@@ -4170,7 +4190,7 @@ export default function App() {
         mode: "schedule",
       });
     },
-    [],
+    [dismissHubQuickAccessSheets],
   );
 
   const handleScheduleAgainFromCelebration = useCallback(() => {
@@ -4331,9 +4351,7 @@ export default function App() {
             void scheduleWorkoutReminder(swapped);
           }
           setScheduledWorkoutsError(null);
-          if (!options?.target) {
-            setScheduleAgainTarget(null);
-          }
+          setScheduleAgainTarget(null);
           setSelectedSavedRoutine((current) => {
             if (
               !current ||
@@ -4427,9 +4445,7 @@ export default function App() {
 
         setSavedWorkoutsError(null);
         setScheduledWorkoutsError(null);
-        if (!options?.target) {
-          setScheduleAgainTarget(null);
-        }
+        setScheduleAgainTarget(null);
         applyCelebrationNextSession(
           scheduled,
           activeTarget.title,
@@ -4531,14 +4547,14 @@ export default function App() {
             }
           }
           if (isForwardProgramMove) {
-            const buttons: Array<{
-              text: string;
-              style?: "default" | "cancel" | "destructive";
-              onPress?: () => void;
-            }> = [
+            const buttons: ScheduleConflictAlertButton[] = [
               {
                 text: "Pick another day",
                 style: "cancel",
+                onPress: () => {
+                  setScheduleAgainError(null);
+                  setScheduleAgainTarget(target);
+                },
               },
               {
                 text: "Postpone program",
@@ -4561,22 +4577,23 @@ export default function App() {
                 },
               });
             }
-            Alert.alert(
+            presentScheduleConflictAlert(
               "Workout already scheduled",
               `You already have ${conflict.title} on this day. Postpone the rest of your program so nothing stacks on the same day.`,
               buttons,
+              () => setScheduleAgainTarget(null),
             );
             return;
           }
 
-          const buttons: Array<{
-            text: string;
-            style?: "default" | "cancel" | "destructive";
-            onPress?: () => void;
-          }> = [
+          const buttons: ScheduleConflictAlertButton[] = [
             {
               text: "Pick another day",
               style: "cancel",
+              onPress: () => {
+                setScheduleAgainError(null);
+                setScheduleAgainTarget(target);
+              },
             },
           ];
           if (initialScheduledFor) {
@@ -4596,10 +4613,11 @@ export default function App() {
               void performScheduleAgain(scheduledFor, scheduledTimeMinutes, performBase);
             },
           });
-          Alert.alert(
+          presentScheduleConflictAlert(
             "Workout already scheduled",
             `You already have "${conflict.title}" on this day. Swap days or pick a different day to avoid scheduling two workouts at once.`,
             buttons,
+            () => setScheduleAgainTarget(null),
           );
           return;
         }
@@ -4762,8 +4780,14 @@ export default function App() {
           training_split: trainingSplitForCustomProgram(config.frequency),
           weight_lbs: onboarding.weight_lbs,
         });
-        setCurrentUser(response.profile);
-        await storeAuthSession(accessToken, response.profile);
+        setCurrentUser((previous) => {
+          const merged = mergeProfilePreservingIdentity(
+            previous,
+            response.profile,
+          );
+          void storeAuthSession(accessToken, merged);
+          return merged;
+        });
       }
 
       const existingProgramRows = scheduledWorkoutsRef.current.filter(
@@ -5144,6 +5168,16 @@ export default function App() {
       setIsOnboardingReviewVisible(false);
       resetPostLoginState();
 
+      if (
+        profile.onboarding?.completed_at &&
+        profile.username?.trim()
+      ) {
+        void AsyncStorage.setItem(getV2MigrationDoneKey(profile.id), "1").catch(
+          () => undefined,
+        );
+        setV2MigrationState("done");
+      }
+
       void getStoredActiveSession(profile.id).then((restored) => {
         if (!restored) {
           return;
@@ -5151,7 +5185,9 @@ export default function App() {
         setActiveSession({
           ...restored,
           // Pause the hub timer until the athlete taps Resume after relaunch.
-          hubTimerFrozenWallMs: restored.hubTimerFrozenWallMs ?? Date.now(),
+          hubTimerFrozenWallMs:
+            restored.hubTimerFrozenWallMs ??
+            getWorkoutHubFreezeReferenceMs(restored),
         });
       });
 
@@ -5174,8 +5210,15 @@ export default function App() {
   );
 
   const finalizeAuthSession = useCallback(
-    async (profile: UserProfile, token: string) => {
-      if (shouldShowInstagramOnboarding(profile)) {
+    async (
+      profile: UserProfile,
+      token: string,
+      authIntent: OtpIntent | "oauth" = "oauth",
+    ) => {
+      if (
+        authIntent === "signup" &&
+        shouldShowInstagramOnboarding(profile)
+      ) {
         await storeAuthSession(token, profile);
         applyAuthenticatedSession(profile, token);
         setIsOnboardingReviewVisible(false);
@@ -5183,7 +5226,10 @@ export default function App() {
         return profile;
       }
 
-      const updated = await applyAuthLandingOnboarding(profile, token);
+      const updated =
+        authIntent === "login" || profile.onboarding
+          ? profile
+          : await applyAuthLandingOnboarding(profile, token);
       await storeAuthSession(token, updated);
       applyAuthenticatedSession(updated, token);
       setIsOnboardingReviewVisible(false);
@@ -5224,8 +5270,27 @@ export default function App() {
 
       try {
         const response = await saveOnboarding(accessToken, payload);
-        await storeAuthSession(accessToken, response.profile);
-        setCurrentUser(response.profile);
+        let mergedProfile: UserProfile | null = null;
+        setCurrentUser((previous) => {
+          mergedProfile = mergeProfilePreservingIdentity(
+            previous,
+            response.profile,
+          );
+          return mergedProfile;
+        });
+        if (mergedProfile) {
+          await storeAuthSession(accessToken, mergedProfile);
+          if (
+            mergedProfile.username?.trim() &&
+            mergedProfile.onboarding?.birth_date
+          ) {
+            await AsyncStorage.setItem(
+              getV2MigrationDoneKey(mergedProfile.id),
+              "1",
+            ).catch(() => undefined);
+            setV2MigrationState("done");
+          }
+        }
         posthog.capture("onboarding_updated", {
           source: "fitness_profile",
           user_id: response.profile.id,
@@ -5239,7 +5304,7 @@ export default function App() {
         throw error;
       }
     },
-    [accessToken, handleRejectedAuthSession, loadBodyWeightEntries],
+    [accessToken, handleRejectedAuthSession, loadBodyWeightEntries, posthog],
   );
 
   const handleUpdateFitnessProfileInstagram = useCallback(
@@ -5313,7 +5378,14 @@ export default function App() {
     if (accessToken) {
       try {
         const response = await getCurrentUser(accessToken);
-        setCurrentUser(response.profile);
+        setCurrentUser((previous) => {
+          const merged = mergeProfilePreservingIdentity(
+            previous,
+            response.profile,
+          );
+          void storeAuthSession(accessToken, merged);
+          return merged;
+        });
       } catch {
         // ignore — the wizard's own saves already updated the profile.
       }
@@ -5743,6 +5815,7 @@ export default function App() {
         const profile = await finalizeAuthSession(
           response.profile,
           response.access_token,
+          pendingOtpChallenge.intent,
         );
 
         // Apply a referral code captured at signup. Best-effort: a bad/duplicate
@@ -5848,11 +5921,13 @@ export default function App() {
     setIsBodyWeightSubmitting(false);
     setPendingOtpChallenge(null);
     setAuthLandingIndex(0);
-    setAuthMode("signup");
+    setAuthMode("login");
     setAuthNotice(null);
     setAuthPrefillPhone("");
     setAuthPrefillFullName("");
     setAuthSubmittingMode(null);
+    setAuthLandingOnboardingPayload(null);
+    setProposedUsername(null);
     setPendingInstagramOnboarding(false);
     setIsOnboardingReviewVisible(false);
     setIsFitnessProfileVisible(false);
@@ -5860,6 +5935,13 @@ export default function App() {
     setIsCustomProgramVisible(false);
     setIsInstagramSubmitting(false);
     setInstagramError(null);
+    setPendingCommunityJoin(false);
+    setCommunityJoinError(null);
+    setIsClaimingCommunity(false);
+    setFreeAppAccessGranted(false);
+    setV2MigrationState("unknown");
+    setUsernameError(null);
+    setIsUsernameSubmitting(false);
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -5938,6 +6020,24 @@ export default function App() {
     (exercises: ActiveExercisePreview[]) => {
       setActiveSession((current) =>
         current ? { ...current, exercises } : current,
+      );
+    },
+    [],
+  );
+
+  const handleActiveSessionTimerUpdate = useCallback(
+    (state: {
+      workoutPausedAtWallMs: number | null;
+      workoutPausedAccumulatorMs: number;
+    }) => {
+      setActiveSession((current) =>
+        current
+          ? {
+              ...current,
+              workoutPausedAtWallMs: state.workoutPausedAtWallMs,
+              workoutPausedAccumulatorMs: state.workoutPausedAccumulatorMs,
+            }
+          : current,
       );
     },
     [],
@@ -6235,6 +6335,8 @@ export default function App() {
         return;
       }
 
+      dismissHubQuickAccessSheets();
+
       const routine = savedWorkouts.find(
         (item) =>
           item.id === savedWorkoutId || item.savedWorkoutId === savedWorkoutId,
@@ -6246,7 +6348,7 @@ export default function App() {
         afterConfirm: options?.afterConfirm,
       });
     },
-    [accessToken, savedWorkouts],
+    [accessToken, dismissHubQuickAccessSheets, savedWorkouts],
   );
 
   const handleConfirmRemoveSavedWorkout = useCallback(() => {
@@ -6314,10 +6416,16 @@ export default function App() {
 
   const handleOpenSavedRoutine = useCallback(
     (routine: SavedRoutinePreview) => {
+      dismissHubQuickAccessSheets();
       setSelectedSavedRoutine(routine);
     },
-    [],
+    [dismissHubQuickAccessSheets],
   );
+
+  const handleOpenCoachChat = useCallback(() => {
+    dismissHubQuickAccessSheets();
+    setIsCoachHubVisible(true);
+  }, [dismissHubQuickAccessSheets]);
 
   const activeWorkoutCoachMessages = activeSession?.startedAt
     ? (coachMessagesByStartedAt[String(activeSession.startedAt)] ?? null)
@@ -6358,6 +6466,7 @@ export default function App() {
             setActiveTab("logs");
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
+          onTimerStateChange={handleActiveSessionTimerUpdate}
           onSetLogged={handleActiveSetLogged}
           onRenameWorkout={handleActiveSessionRename}
           onFinish={handleFinishWorkout}
@@ -6377,6 +6486,7 @@ export default function App() {
           resolveExerciseLiftSummary={resolveExerciseLiftSummary}
           themeMode={themeMode}
           unitSystem={unitSystem}
+          onUnitSystemChange={handleUnitSystemChange}
           userId={currentUser?.id ?? null}
           accessToken={accessToken}
           onOpenSuggestFeatures={handleOpenSuggestFeaturesFromCoach}
@@ -6505,6 +6615,37 @@ export default function App() {
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           removeLabel={isScheduledView ? "Unschedule" : "Unsave"}
           themeMode={themeMode}
+        />
+      );
+    }
+
+    if (isCoachHubVisible) {
+      return (
+        <CoachScreen
+          conversations={coachConversations}
+          onConversationsChange={(next) => {
+            setCoachConversations(next);
+            if (currentUser?.id) {
+              void writeCoachConversations(currentUser.id, next);
+            }
+          }}
+          activeWorkoutMessages={activeWorkoutCoachMessages}
+          onActiveWorkoutMessagesChange={(update) =>
+            setCoachMessagesByStartedAt((prev) => {
+              const key = activeSession ? String(activeSession.startedAt) : null;
+              if (!key) return prev;
+              const current = prev[key] ?? [];
+              const next = typeof update === "function" ? update(current) : update;
+              return { ...prev, [key]: next };
+            })
+          }
+          themeMode={themeMode}
+          userId={currentUser?.id}
+          accessToken={accessToken}
+          onOpenSuggestFeatures={() =>
+            openFeatureSuggestion((event) => posthog.capture(event))
+          }
+          onBack={() => setIsCoachHubVisible(false)}
         />
       );
     }
@@ -6666,34 +6807,6 @@ export default function App() {
     }
 
     if (activeTab === "logs") {
-      if (isCoachHubVisible) {
-        return (
-          <CoachScreen
-            conversations={coachConversations}
-            onConversationsChange={(next) => {
-              setCoachConversations(next);
-              if (currentUser?.id) {
-                void writeCoachConversations(currentUser.id, next);
-              }
-            }}
-            activeWorkoutMessages={activeWorkoutCoachMessages}
-            onActiveWorkoutMessagesChange={(update) =>
-              setCoachMessagesByStartedAt((prev) => {
-                const key = activeSession ? String(activeSession.startedAt) : null;
-                if (!key) return prev;
-                const current = prev[key] ?? [];
-                const next = typeof update === "function" ? update(current) : update;
-                return { ...prev, [key]: next };
-              })
-            }
-            themeMode={themeMode}
-            userId={currentUser?.id}
-            accessToken={accessToken}
-            onOpenSuggestFeatures={() => openFeatureSuggestion((event) => posthog.capture(event))}
-            onBack={() => setIsCoachHubVisible(false)}
-          />
-        );
-      }
       return (
         <LogsScreen
           activeWorkout={activeSession}
@@ -6702,7 +6815,7 @@ export default function App() {
           isLoading={completedWorkoutsLoading}
           onBack={() => setActiveTab("saved")}
           onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
-          onOpenCoach={() => setIsCoachHubVisible(true)}
+          onOpenCoach={handleOpenCoachChat}
           onOpenWorkout={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
           onRetry={() => {
@@ -7164,6 +7277,10 @@ export default function App() {
     setHubSubpage(null);
     setIsCoachingConnectionVisible(false);
     setIsCoachHubVisible(false);
+    setSelectedCreator(null);
+    setIsCreatorWorkoutsVisible(false);
+    setIsCoachingDiscoveryVisible(false);
+    setCoachingHubImmersive(false);
     if (tab === "coaching") {
       setCoachingSection("hub");
     }
@@ -7199,7 +7316,8 @@ export default function App() {
     !(activeSession && isActiveWorkoutVisible) &&
     !workoutPreviewRoutine &&
     !workoutCelebration &&
-    !coachingHubImmersive;
+    !coachingHubImmersive &&
+    !isCoachHubVisible;
 
   const tabSwipeEnabled =
     isBottomNavVisible &&
@@ -7400,10 +7518,7 @@ export default function App() {
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
                 onRestorePurchases={revenueCat.restorePurchases}
-                onUnlocked={() => {
-                  pendingPostPaywallWelcomeRef.current = true;
-                  void revenueCat.refreshCustomerInfo();
-                }}
+                onUnlocked={handlePaywallUnlocked}
                 themeMode={themeMode}
               />
             )
@@ -7598,43 +7713,6 @@ export default function App() {
         )}
       </View>
 
-      <AddWorkoutModal
-        autoNotifyImports={autoNotifyImports}
-        autoSubmit={isShareDrivenIngest}
-        error={importError}
-        initialUrl={sharedIngestUrl}
-        isSaving={isSavingImportedWorkout}
-        isScheduling={isSchedulingWorkout}
-        isSubmitting={isExtractSubmitting}
-        job={job}
-        ingestionJobId={jobId}
-        onClose={handleCloseAddWorkout}
-        accessToken={accessToken}
-        onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
-        onContinueInBackground={handleSendImportToBackground}
-        onCreateManual={handleStartEmptyWorkout}
-        onJoinCommunity={() => {
-          handleCloseAddWorkout();
-          setActiveTab("coaching");
-        }}
-        onStartGeneratedToday={handleStartGeneratedTodayWorkout}
-        completedWorkouts={completedWorkouts}
-        userId={currentUser?.id ?? null}
-        onSaveImported={handleSaveImportedWorkout}
-        onScheduleImported={handleScheduleImportedWorkout}
-        onStartImported={() => {
-          if (latestImportedRoutine) {
-            handleStartSession(latestImportedRoutine, "import");
-            return;
-          }
-          handleStartSession(undefined, "import");
-        }}
-        onSubmit={handleExtractWorkout}
-        routine={latestImportedRoutine}
-        themeMode={themeMode}
-        visible={hasAppAccess && isAddWorkoutVisible}
-      />
-
       <HubQuickAccessModal
         onClose={() => setViewingWorkoutLogsSessionId(null)}
         themeMode={themeMode}
@@ -7649,18 +7727,6 @@ export default function App() {
           />
         ) : null}
       </HubQuickAccessModal>
-
-      <ScheduleWorkoutModal
-        error={scheduleAgainError}
-        initialTarget={scheduleAgainTarget}
-        isScheduling={isSchedulingAgain}
-        onClose={handleCloseScheduleAgain}
-        onConfirm={handleConfirmScheduleAgain}
-        pastWorkoutOptions={schedulePastWorkoutOptions}
-        themeMode={themeMode}
-        visible={scheduleAgainTarget != null}
-        workoutOptions={scheduleWorkoutOptions}
-      />
 
       <ManageProMenuModal
         onClose={() => setIsManageProMenuVisible(false)}
@@ -7819,7 +7885,7 @@ export default function App() {
           isLoading={completedWorkoutsLoading}
           onBack={() => setHubSubpage(null)}
           onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
-          onOpenCoach={() => setIsCoachHubVisible(true)}
+          onOpenCoach={handleOpenCoachChat}
           onOpenWorkout={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
           onRetry={() => {
@@ -7920,7 +7986,6 @@ export default function App() {
             accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
-            reason={UPGRADE_PROMPTS[upgradePromptKey]}
             onBackToOnboarding={() => {
               setIsUpgradePaywallVisible(false);
               posthog.capture("upgrade_prompt_dismissed", {
@@ -7931,11 +7996,9 @@ export default function App() {
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
             onRestorePurchases={revenueCat.restorePurchases}
-            onUnlocked={() => {
-              setIsUpgradePaywallVisible(false);
-              pendingPostPaywallWelcomeRef.current = true;
-              void revenueCat.refreshCustomerInfo();
-            }}
+            onUnlocked={handlePaywallUnlocked}
+            reason={upgradePromptCopy(upgradePromptKey)}
+            reasonKey={upgradePromptKey}
             themeMode={themeMode}
           />
         </View>
@@ -7959,6 +8022,55 @@ export default function App() {
         themeMode={themeMode}
         visible={voiceWorkoutCreatedWarnings != null}
         warnings={voiceWorkoutCreatedWarnings ?? []}
+      />
+
+      <AddWorkoutModal
+        autoNotifyImports={autoNotifyImports}
+        autoSubmit={isShareDrivenIngest}
+        error={importError}
+        initialUrl={sharedIngestUrl}
+        isSaving={isSavingImportedWorkout}
+        isScheduling={isSchedulingWorkout}
+        isSubmitting={isExtractSubmitting}
+        job={job}
+        ingestionJobId={jobId}
+        onClose={handleCloseAddWorkout}
+        accessToken={accessToken}
+        onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
+        onContinueInBackground={handleSendImportToBackground}
+        onCreateManual={handleStartEmptyWorkout}
+        onJoinCommunity={() => {
+          handleCloseAddWorkout();
+          setActiveTab("coaching");
+        }}
+        onStartGeneratedToday={handleStartGeneratedTodayWorkout}
+        completedWorkouts={completedWorkouts}
+        userId={currentUser?.id ?? null}
+        onSaveImported={handleSaveImportedWorkout}
+        onScheduleImported={handleScheduleImportedWorkout}
+        onStartImported={() => {
+          if (latestImportedRoutine) {
+            handleStartSession(latestImportedRoutine, "import");
+            return;
+          }
+          handleStartSession(undefined, "import");
+        }}
+        onSubmit={handleExtractWorkout}
+        routine={latestImportedRoutine}
+        themeMode={themeMode}
+        visible={hasAppAccess && isAddWorkoutVisible}
+      />
+
+      <ScheduleWorkoutModal
+        error={scheduleAgainError}
+        initialTarget={scheduleAgainTarget}
+        isScheduling={isSchedulingAgain}
+        onClose={handleCloseScheduleAgain}
+        onConfirm={handleConfirmScheduleAgain}
+        pastWorkoutOptions={schedulePastWorkoutOptions}
+        themeMode={themeMode}
+        visible={scheduleAgainTarget != null}
+        workoutOptions={scheduleWorkoutOptions}
       />
     </SafeAreaView>
     </EntitlementsProvider>

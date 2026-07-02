@@ -759,27 +759,6 @@ export function TwoOnOnePresale({
           </ol>
 
           <Reveal delay={0.05} className="mt-12">
-            <div
-              className="relative overflow-hidden rounded-[22px] p-6 text-center sm:p-7"
-              style={{
-                border: "1px solid rgba(255,138,76,.3)",
-                background:
-                  "linear-gradient(135deg, rgba(255,90,20,.16) 0%, rgba(255,90,20,.04) 55%, rgba(255,255,255,.02) 100%)",
-                boxShadow: "0 30px 80px -40px rgba(255,90,20,.6)",
-              }}
-            >
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-                🔒 Card on file
-              </span>
-              <p className="mx-auto mt-3 max-w-[440px] text-[clamp(15px,2.2vw,17px)] font-semibold leading-snug text-[#f5f5f4]">
-                Card required to apply.{" "}
-                <span className="text-[#ff8a4c]">$0 charged today</span>. Pay{" "}
-                <span className="text-[#ff8a4c]">$100/mo on Jul 1</span>.
-              </p>
-            </div>
-          </Reveal>
-
-          <Reveal delay={0.05} className="mt-12">
             <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
               Who it&apos;s for
             </p>

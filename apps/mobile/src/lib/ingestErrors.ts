@@ -21,5 +21,18 @@ export function humanizeIngestError(raw: string | null | undefined): string {
       "We couldn't reach the import service (temporary error). Please try again in a minute."
     );
   }
+  if (
+    message.includes("insufficient_quota") ||
+    /^OpenAI chat HTTP 429:/i.test(message)
+  ) {
+    return (
+      "Workout import is temporarily unavailable. Please try again later or start a workout manually."
+    );
+  }
+  if (/^OpenAI chat HTTP/i.test(message)) {
+    return (
+      "We couldn't build your workout from this video. Please try again or use Manual / Quick start."
+    );
+  }
   return message;
 }

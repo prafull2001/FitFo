@@ -15,6 +15,10 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.services.cancellation_feedback import (
+    find_recent_duplicate,
+    merge_submission_payload,
+)
 from app.services.supabase_db import get_supabase
 
 _log = logging.getLogger(__name__)
@@ -47,7 +51,22 @@ async def submit_cancellation_feedback(
         "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
     }
     try:
-        result = get_supabase().table("cancellation_feedback").insert(payload).execute()
+        supa = get_supabase()
+        existing = find_recent_duplicate(
+            supa,
+            email=payload["email"],
+            phone=payload["phone"],
+        )
+        if existing:
+            merged = merge_submission_payload(existing, payload)
+            result = (
+                supa.table("cancellation_feedback")
+                .update(merged)
+                .eq("id", existing["id"])
+                .execute()
+            )
+        else:
+            result = supa.table("cancellation_feedback").insert(payload).execute()
     except Exception as exc:  # noqa: BLE001 - surface a clean error to the form
         _log.exception("cancellation feedback insert failed")
         raise HTTPException(

@@ -46,7 +46,7 @@ import {
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import { EquipmentSelector } from "./EquipmentSelector";
-import { formatEquipmentSummary } from "../lib/equipment";
+import { formatEquipmentSummary, normalizeEquipmentList } from "../lib/equipment";
 import type { EquipmentToken } from "../lib/equipment";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
@@ -151,7 +151,7 @@ function stepTitle(step: BuilderStep): string {
     case "frequency":
       return "How many days can you train?";
     case "goals":
-      return "Reconfirm your goals";
+      return "Your training goals";
     case "experience":
       return "Lifting experience";
     case "equipment":
@@ -164,6 +164,60 @@ function stepTitle(step: BuilderStep): string {
       return "Program built";
     default:
       return "Custom Program";
+  }
+}
+
+function stepSubtitle(
+  step: BuilderStep,
+  profile: UserProfile,
+  options: {
+    durationWeeks: number;
+    frequency: CustomProgramFrequency;
+    goals: CustomProgramSupportedGoal[];
+    experienceLevel: ExperienceLevel;
+    availableEquipment: EquipmentToken[];
+    generationMode: CustomProgramGenerationMode;
+    scheduleMode: "fixed" | "flexible";
+  },
+): string {
+  const profileGoals = getSupportedProgramGoalsFromOnboarding(
+    profile.onboarding?.goals,
+  );
+  const profileEquipment = normalizeEquipmentList(
+    profile.onboarding?.available_equipment,
+  );
+
+  switch (step) {
+    case "complete":
+      return "Your custom program is already on the calendar.";
+    case "review":
+      return `A ${options.durationWeeks}-week calendar that progresses automatically. Here's how your week looks.`;
+    case "duration":
+      return options.generationMode === "update"
+        ? "Choose the total program length from your original start date."
+        : "Choose a program length from 4 to 16 weeks.";
+    case "schedule":
+      return options.scheduleMode === "flexible"
+        ? "No set gym days? We'll schedule around your week."
+        : `Pick ${options.frequency} days for your training week.`;
+    case "goals":
+      return profileGoals.length > 0
+        ? `From your profile: ${profileGoals.map((goal) => (goal === "build_muscle" ? "Build Muscle" : "Lose Fat")).join(" + ")}. Adjust if needed.`
+        : "Pick at least one goal. Muscle Building is required for now.";
+    case "experience":
+      return profile.onboarding?.experience_level
+        ? `From your profile: ${profile.onboarding.experience_level}. Adjust if this changed.`
+        : "This sets volume and exercise difficulty.";
+    case "equipment":
+      return profileEquipment.length > 0
+        ? `From your profile: ${formatEquipmentSummary(profileEquipment)}. Your program only uses what you select here.`
+        : "Your program only uses equipment you can actually access.";
+    case "frequency":
+      return profile.onboarding?.days_per_week
+        ? `From your profile: ${profile.onboarding.days_per_week} days/week. Adjust if your schedule changed.`
+        : "We'll match your split to this frequency.";
+    default:
+      return "We make the workout work with what you have.";
   }
 }
 
@@ -792,19 +846,15 @@ export function CustomProgramBuilderModal({
             <Text style={styles.eyebrow}>Custom Program</Text>
             <Text style={styles.title}>{stepTitle(step)}</Text>
             <Text style={styles.subtitle}>
-              {step === "complete"
-                ? "Your custom program is already on the calendar."
-                : step === "review"
-                ? `A ${durationWeeks}-week calendar that progresses automatically. Here's how your week looks.`
-                : step === "duration"
-                ? generationMode === "update"
-                  ? "Choose the total program length from your original start date."
-                  : "Choose a program length from 4 to 16 weeks."
-                : step === "schedule"
-                ? scheduleMode === "flexible"
-                  ? "No set gym days? We'll schedule around your week."
-                  : `Pick ${frequency} days for your training week.`
-                : "We make the workout work with what you have."}
+              {stepSubtitle(step, profile, {
+                availableEquipment,
+                durationWeeks,
+                experienceLevel,
+                frequency,
+                generationMode,
+                goals,
+                scheduleMode,
+              })}
             </Text>
           </View>
 

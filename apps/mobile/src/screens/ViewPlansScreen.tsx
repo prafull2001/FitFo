@@ -28,14 +28,9 @@ import {
   isRevenueCatSdkAvailable,
   REVENUECAT_PRODUCT_IDS,
 } from "../lib/revenueCat";
+import { FitfoProExplainer } from "../components/FitfoProExplainer";
+import { getProPitch } from "../lib/fitfoProContent";
 import { getTheme, type ThemeMode } from "../theme";
-
-const PRO_BENEFITS = [
-  "Import workouts from TikTok & IG in seconds",
-  "Turn videos into structured routines you can actually follow",
-  "Track real progress, not a folder of random clips",
-  "AI coach guides you through every session",
-] as const;
 
 /** Shown when App Store price isn’t loaded yet; replaced by `yearlyPrice` when available. */
 const MARKETING_ANNUAL_PRICE_LINE = "$39.99/year";
@@ -299,29 +294,38 @@ export function ViewPlansScreen({
         <Text style={styles.headline}>
           {isManageVariant
             ? "Switch your billing period"
-            : "Turn TikToks into real workouts."}
+            : getProPitch("generic").title}
         </Text>
         <Text style={styles.subhead}>
           {isManageVariant
             ? currentPlanLabel
               ? `You're on the ${currentPlanLabel.toLowerCase()} plan. Choose the other option to switch through Apple.`
               : "Choose monthly or annual billing. Apple will prorate any plan change."
-            : "Stop saving workouts you never do. Import, structure, and follow them like a program."}
+            : getProPitch("generic").subtitle}
         </Text>
 
-        <View style={styles.socialProof}>
-          <Ionicons color={theme.colors.primary} name="people" size={16} />
-          <Text style={styles.socialProofText}>
-            10,000+ workouts imported · Built for lifters who finish what they save
-          </Text>
-        </View>
+        {!isManageVariant ? (
+          <FitfoProExplainer
+            pitch={getProPitch("generic")}
+            themeMode={themeMode}
+          />
+        ) : (
+          <View style={styles.socialProof}>
+            <Ionicons color={theme.colors.primary} name="people" size={16} />
+            <Text style={styles.socialProofText}>
+              10,000+ workouts imported · Built for lifters who finish what they save
+            </Text>
+          </View>
+        )}
 
-        <View style={styles.urgencyStrip}>
-          <Ionicons color={theme.colors.primaryLight} name="time-outline" size={18} />
-          <Text style={styles.urgencyText}>
-            7-day free trial · Cancel anytime · No commitment today
-          </Text>
-        </View>
+        {!isManageVariant ? (
+          <View style={styles.urgencyStrip}>
+            <Ionicons color={theme.colors.primaryLight} name="time-outline" size={18} />
+            <Text style={styles.urgencyText}>
+              7-day free trial · Cancel anytime · No commitment today
+            </Text>
+          </View>
+        ) : null}
 
         {!sdkOk ? (
           <Text style={styles.hint}>
@@ -412,17 +416,6 @@ export function ViewPlansScreen({
               </View>
             )}
           </Pressable>
-        </View>
-
-        <Text style={styles.sectionLabel}>What you get</Text>
-
-        <View style={styles.featureList}>
-          {PRO_BENEFITS.map((line) => (
-            <View key={line} style={styles.featureRow}>
-              <Ionicons color={theme.colors.primary} name="checkmark-circle" size={20} />
-              <Text style={styles.featureText}>{line}</Text>
-            </View>
-          ))}
         </View>
 
         <Pressable

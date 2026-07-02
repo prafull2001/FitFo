@@ -1,4 +1,5 @@
 export type MeasurementUnitSystem = "imperial" | "metric";
+export type WeightUnit = "lb" | "kg";
 
 const LBS_PER_KG = 2.2046226218;
 const INCHES_PER_METER = 39.3700787402;
@@ -92,4 +93,43 @@ export function formatBirthDateIso(
 export function formatMetricNumber(value: number, maxDecimals = 2): string {
   const rounded = Number(value.toFixed(maxDecimals));
   return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+export function weightUnitForSystem(system: MeasurementUnitSystem): WeightUnit {
+  return system === "metric" ? "kg" : "lb";
+}
+
+export function convertWeightValue(
+  value: number,
+  from: WeightUnit,
+  to: WeightUnit,
+): number {
+  if (from === to) {
+    return value;
+  }
+  return from === "kg" ? kgToLbs(value) : lbsToKg(value);
+}
+
+export function formatLoggedWeightForUnit(value: number, unit: WeightUnit): string {
+  if (unit === "kg") {
+    return formatMetricNumber(value, 1);
+  }
+  return String(Math.round(value));
+}
+
+/** Converts a typed weight string between lb and kg, preserving empty/invalid input. */
+export function convertLoggedWeightString(
+  raw: string,
+  from: WeightUnit,
+  to: WeightUnit,
+): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return trimmed;
+  }
+  return formatLoggedWeightForUnit(convertWeightValue(parsed, from, to), to);
 }

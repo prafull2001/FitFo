@@ -229,14 +229,36 @@ def _legacy_normalize_phone_digits(phone: str) -> str:
 
 def _profile_phone_lookup_keys(raw_phone: str) -> List[str]:
     """Ordered keys to try against profiles.phone — canonical first."""
-    canonical = normalize_phone_number(raw_phone)
-    keys: List[str] = [canonical]
+    raw = (raw_phone or "").strip()
+    keys: List[str] = []
+
+    def add(value: Optional[str]) -> None:
+        clean = (value or "").strip()
+        if clean and clean not in keys:
+            keys.append(clean)
+
     try:
-        legacy = _legacy_normalize_phone_digits(raw_phone)
-        if legacy not in keys:
-            keys.append(legacy)
+        add(normalize_phone_number(raw))
     except ValueError:
         pass
+    try:
+        add(_legacy_normalize_phone_digits(raw))
+    except ValueError:
+        pass
+
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 11 and digits.startswith("1"):
+        add(f"+{digits}")
+        add(digits)
+        add(digits[1:])
+    elif len(digits) == 10:
+        add(f"+1{digits}")
+        add(f"1{digits}")
+        add(digits)
+
+    for candidate in list(keys):
+        add(candidate.lstrip("+"))
+
     return keys
 
 
@@ -1398,9 +1420,116 @@ def get_profile_onboarding(user_id: str) -> Optional[Dict[str, Any]]:
     return result.data[0]
 
 
+_VALID_ONBOARDING_GOALS = {
+    "build_muscle",
+    "lose_fat",
+    "get_stronger",
+    "improve_cardio",
+    "stay_active",
+    "athletic_performance",
+}
+_VALID_TRAINING_SPLITS = {
+    "ppl",
+    "upper_lower",
+    "bro_split",
+    "full_body",
+    "five_three_one",
+    "arnold_split",
+    "custom",
+}
+_VALID_EXPERIENCE_LEVELS = {"beginner", "intermediate", "advanced"}
+_VALID_ONBOARDING_SEX = {"male", "female", "prefer_not_to_say"}
+
+
+def _sanitize_onboarding_row(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Coerce legacy onboarding rows so auth responses never 500 on read."""
+    if not row:
+        return None
+
+    goals = [
+        goal
+        for goal in (row.get("goals") or [])
+        if isinstance(goal, str) and goal in _VALID_ONBOARDING_GOALS
+    ]
+    if not goals:
+        goals = ["stay_active"]
+
+    training_split = row.get("training_split")
+    if training_split not in _VALID_TRAINING_SPLITS:
+        training_split = "full_body"
+
+    experience_level = row.get("experience_level")
+    if experience_level not in _VALID_EXPERIENCE_LEVELS:
+        experience_level = "intermediate"
+
+    sex = row.get("sex")
+    if sex not in _VALID_ONBOARDING_SEX:
+        sex = None
+
+    try:
+        days_per_week = int(row.get("days_per_week") or 3)
+    except (TypeError, ValueError):
+        days_per_week = 3
+    days_per_week = max(1, min(7, days_per_week))
+
+    try:
+        weight_lbs = float(row.get("weight_lbs") or 150)
+    except (TypeError, ValueError):
+        weight_lbs = 150.0
+    weight_lbs = max(1.0, min(1000.0, weight_lbs))
+
+    try:
+        height_inches = int(row.get("height_inches") or 68)
+    except (TypeError, ValueError):
+        height_inches = 68
+    height_inches = max(36, min(96, height_inches))
+
+    try:
+        age = int(row.get("age") or 25)
+    except (TypeError, ValueError):
+        age = 25
+    age = max(1, min(100, age))
+
+    birth_date = row.get("birth_date")
+    if not isinstance(birth_date, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}",
+        birth_date.strip(),
+    ):
+        birth_date = None
+
+    equipment = row.get("available_equipment")
+    if not isinstance(equipment, list):
+        equipment = []
+    else:
+        equipment = [str(item).strip() for item in equipment if str(item).strip()]
+
+    custom_split_notes = row.get("custom_split_notes")
+    if custom_split_notes is not None:
+        custom_split_notes = str(custom_split_notes).strip() or None
+    if training_split != "custom":
+        custom_split_notes = None
+
+    return {
+        **row,
+        "goals": goals,
+        "sex": sex,
+        "training_split": training_split,
+        "custom_split_notes": custom_split_notes,
+        "days_per_week": days_per_week,
+        "weight_lbs": weight_lbs,
+        "height_inches": height_inches,
+        "experience_level": experience_level,
+        "age": age,
+        "birth_date": birth_date,
+        "available_equipment": equipment,
+    }
+
+
 def _attach_profile_onboarding(profile: Dict[str, Any]) -> Dict[str, Any]:
     hydrated = dict(profile)
-    hydrated["onboarding"] = get_profile_onboarding(str(profile["id"]))
+    hydrated["onboarding"] = _sanitize_onboarding_row(
+        get_profile_onboarding(str(profile["id"]))
+    )
     return hydrated
 
 
@@ -1763,6 +1892,8 @@ def upsert_profile_onboarding(
     if training_split != "custom":
         cleaned_notes = None
 
+    existing = get_profile_onboarding(user_id)
+
     payload: Dict[str, Any] = {
         "goals": cleaned_goals,
         "sex": sex,
@@ -1777,8 +1908,10 @@ def upsert_profile_onboarding(
     }
     if birth_date:
         payload["birth_date"] = birth_date
+    elif existing is not None and existing.get("birth_date"):
+        # Partial fitness-profile edits may omit birth_date; never wipe it.
+        payload["birth_date"] = existing["birth_date"]
 
-    existing = get_profile_onboarding(user_id)
     if existing is None:
         result = (
             supa.table("profile_onboarding")

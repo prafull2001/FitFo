@@ -17,6 +17,17 @@ describe("matchCatalogExercise", () => {
 });
 
 describe("getExerciseSwapRecommendations", () => {
+  it("respects available equipment when suggesting swaps", () => {
+    const recs = getExerciseSwapRecommendations("Flat Press", {
+      workoutType: "hypertrophy",
+      muscleGroups: ["chest"],
+      equipment: ["bodyweight", "pull-up bar", "dip station"],
+    });
+
+    expect(recs.length).toBeGreaterThan(0);
+    expect(recs.some((item) => /bench press|barbell/i.test(item.name))).toBe(false);
+  });
+
   it("suggests same-muscle alternatives for a chest exercise", () => {
     const recs = getExerciseSwapRecommendations("Barbell Bench Press", {
       workoutType: "hypertrophy",

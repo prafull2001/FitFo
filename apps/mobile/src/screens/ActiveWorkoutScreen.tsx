@@ -34,6 +34,10 @@ import type {
   WorkoutExercise,
 } from "../types";
 import type { MeasurementUnitSystem } from "../lib/measurementUnits";
+import {
+  convertLoggedWeightString,
+  weightUnitForSystem,
+} from "../lib/measurementUnits";
 import type { WorkoutContext as ChatWorkoutContext } from "../lib/chat";
 import {
   findCursor,
@@ -97,6 +101,11 @@ interface ActiveWorkoutScreenProps {
   ) => void;
   /** Keeps the parent `activeSession` in sync while logging sets. */
   onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
+  /** Persists pause/resume timer state on the parent session. */
+  onTimerStateChange?: (state: {
+    workoutPausedAtWallMs: number | null;
+    workoutPausedAccumulatorMs: number;
+  }) => void;
   onSetLogged?: (payload: { exerciseName: string; setIndex: number }) => void;
   /** Renames the in-progress workout (persisted on the parent session). */
   onRenameWorkout?: (title: string) => void;
@@ -116,6 +125,7 @@ interface ActiveWorkoutScreenProps {
    * reads remain in the unit they were recorded in.
    */
   unitSystem?: MeasurementUnitSystem;
+  onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
   resolveLastLiftLabel?: (exerciseName: string, setPositionOneBased: number) => string | null;
   resolveHistoricalLiftSetSnapshot?: (
     exerciseName: string,
@@ -139,6 +149,8 @@ function deriveLiveActivityProgress(
   exercises: ActiveExercisePreview[],
   restTargetSeconds: number | null,
   restElapsedSeconds: number,
+  isPaused: boolean,
+  pausedAtWallMs: number | null,
 ): LiveActivityProgress | null {
   if (!exercises.length) return null;
 
@@ -165,9 +177,10 @@ function deriveLiveActivityProgress(
     restTargetSeconds > 0 &&
     restElapsedSeconds < restTargetSeconds;
 
-  const restEndAt = isResting
-    ? Date.now() + Math.max(0, restTargetSeconds! - restElapsedSeconds) * 1000
-    : null;
+  const remainingRestSec = Math.max(0, restTargetSeconds! - restElapsedSeconds);
+  const referenceNow =
+    isPaused && pausedAtWallMs != null ? pausedAtWallMs : Date.now();
+  const restEndAt = isResting ? referenceNow + remainingRestSec * 1000 : null;
 
   return {
     exerciseName: active.name,
@@ -186,6 +199,7 @@ export function ActiveWorkoutScreen({
   onFinish,
   onBack,
   onSessionUpdate,
+  onTimerStateChange,
   onSetLogged,
   onRenameWorkout,
   coachMessages,
@@ -194,6 +208,7 @@ export function ActiveWorkoutScreen({
   coachOpenRequestId = 0,
   themeMode,
   unitSystem = "imperial",
+  onUnitSystemChange,
   resolveLastLiftLabel,
   resolveHistoricalLiftSetSnapshot,
   resolveExerciseLiftSummary,
@@ -208,8 +223,42 @@ export function ActiveWorkoutScreen({
   // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
   // buttons sit under the gesture bar. iOS handled by the app-root SafeAreaView.
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
-  const preferredWeightUnit: "lb" | "kg" =
-    unitSystem === "metric" ? "kg" : "lb";
+  const preferredWeightUnit: "lb" | "kg" = weightUnitForSystem(unitSystem);
+
+  const handleWeightUnitSystemChange = useCallback(
+    (next: MeasurementUnitSystem) => {
+      const prevUnit = preferredWeightUnit;
+      const nextUnit = weightUnitForSystem(next);
+      if (prevUnit === nextUnit) {
+        return;
+      }
+
+      onUnitSystemChange?.(next);
+
+      setExercises((prev) => {
+        const nextExercises = deepCloneExercises(prev);
+        for (const exercise of nextExercises) {
+          for (const set of exercise.sets) {
+            if (set.completed || set.skipped) {
+              continue;
+            }
+            const fromUnit = set.weightUnit ?? prevUnit;
+            if (String(set.loggedWeight).trim()) {
+              set.loggedWeight = convertLoggedWeightString(
+                set.loggedWeight,
+                fromUnit,
+                nextUnit,
+              );
+            }
+            set.weightUnit = nextUnit;
+          }
+        }
+        return nextExercises;
+      });
+    },
+    [onUnitSystemChange, preferredWeightUnit],
+  );
+
   // ── Core state ──────────────────────────────────────────────────────────────
   const [formGuideExercise, setFormGuideExercise] = useState<string | null>(null);
   const [exercises, setExercises] = useState<ActiveExercisePreview[]>(() =>
@@ -228,15 +277,21 @@ export function ActiveWorkoutScreen({
   const [coachOpen, setCoachOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [restElapsed, setRestElapsed] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [isPaused, setIsPaused] = useState(
+    () => session.workoutPausedAtWallMs != null,
+  );
   /** Wall-clock time at which the user pressed pause; null while running. */
-  const [pausedAtWallMs, setPausedAtWallMs] = useState<number | null>(null);
+  const [pausedAtWallMs, setPausedAtWallMs] = useState<number | null>(
+    () => session.workoutPausedAtWallMs ?? null,
+  );
   /**
    * Total milliseconds the workout has spent in the paused state. We subtract
    * this from `now - session.startedAt` so the elapsed clock cleanly resumes
    * from where the user paused without inventing a new "startedAt".
    */
-  const [pausedAccumulatorMs, setPausedAccumulatorMs] = useState(0);
+  const [pausedAccumulatorMs, setPausedAccumulatorMs] = useState(
+    () => session.workoutPausedAccumulatorMs ?? 0,
+  );
 
   // ── Derived ─────────────────────────────────────────────────────────────────
   const cursor = useMemo(() => findCursor(exercises), [exercises]);
@@ -261,6 +316,13 @@ export function ActiveWorkoutScreen({
   useEffect(() => {
     onSessionUpdate?.(exercises);
   }, [exercises, onSessionUpdate]);
+
+  useEffect(() => {
+    onTimerStateChange?.({
+      workoutPausedAtWallMs: pausedAtWallMs,
+      workoutPausedAccumulatorMs: pausedAccumulatorMs,
+    });
+  }, [onTimerStateChange, pausedAtWallMs, pausedAccumulatorMs]);
 
   // ── Elapsed workout timer ───────────────────────────────────────────────────
   // While paused, freeze elapsed at the moment of the pause so the clock can
@@ -292,8 +354,10 @@ export function ActiveWorkoutScreen({
       return;
     }
     if (pausedAtWallMs != null) {
-      // Pause freezes the rest timer too — we read the rest end-time from the
-      // current elapsed value below, so simply don't tick the clock here.
+      const { startedAt } = restState;
+      setRestElapsed(
+        Math.floor((pausedAtWallMs - startedAt) / 1000),
+      );
       return;
     }
     const { startedAt } = restState;
@@ -369,8 +433,10 @@ export function ActiveWorkoutScreen({
         exercises,
         restState?.targetSeconds ?? null,
         restElapsed,
+        isPaused,
+        pausedAtWallMs,
       ),
-    [exercises, restState, restElapsed],
+    [exercises, isPaused, pausedAtWallMs, restElapsed, restState],
   );
 
   useEffect(() => {
@@ -735,6 +801,8 @@ export function ActiveWorkoutScreen({
         onOverview={() => setShowOverview(true)}
         onFinish={() => setShowFinish(true)}
         coachButtonRef={coachButtonRef}
+        onUnitSystemChange={onUnitSystemChange ? handleWeightUnitSystemChange : undefined}
+        unitSystem={onUnitSystemChange ? unitSystem : undefined}
       />
 
       {/* Exercise strip */}
@@ -794,8 +862,7 @@ export function ActiveWorkoutScreen({
                             // default) so historical data stays correct.
                             updateCurrentSet({
                               loggedWeight: v,
-                              weightUnit:
-                                item.set.weightUnit ?? preferredWeightUnit,
+                              weightUnit: preferredWeightUnit,
                             });
                           }
                         : () => {}
@@ -859,6 +926,7 @@ export function ActiveWorkoutScreen({
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
+          paused={isPaused}
           onDone={() => setRestState(null)}
           onSkip={() => setRestState(null)}
           onCoach={() => setCoachOpen(true)}

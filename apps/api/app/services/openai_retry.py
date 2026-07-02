@@ -18,6 +18,8 @@ from typing import Awaitable, Callable
 
 import httpx
 
+from app.services.openai_http_errors import response_indicates_insufficient_quota
+
 _log = logging.getLogger(__name__)
 
 RETRYABLE_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
@@ -137,6 +139,13 @@ async def post_with_retries(
             continue
 
         if resp.status_code not in RETRYABLE_STATUSES or attempt >= max_attempts:
+            return resp
+
+        if resp.status_code == 429 and response_indicates_insufficient_quota(resp.text):
+            _log.error(
+                "openai_retry label=%s status=429 insufficient_quota — not retrying",
+                log_label,
+            )
             return resp
 
         delay = compute_backoff_delay(attempt, resp, base=base_backoff, cap=max_backoff)

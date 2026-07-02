@@ -2,6 +2,7 @@ import { Linking } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
 import type { CoachingCoachApi, CoachingHubCoach, CreatorWorkoutApiCreator } from "./api";
+import { formatCoachingCommunityName } from "./coachingCommunityDisplay";
 import type { CoachPublicProfileJson, CoachSocialLinks } from "@fitfo/coach-profile";
 import { countExercisesInPlan } from "./fitfo";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../types";
@@ -609,6 +610,47 @@ const KNOWN_DUO_TEAM_PHOTOS = {
 function isJacobNunoCommunityName(name: string | null | undefined): boolean {
   const lower = (name ?? "").toLowerCase();
   return lower.includes("nuno") && lower.includes("jacob");
+}
+
+export { isJacobNunoCommunityName };
+
+export function getCreatorCommunityDisplayName(
+  creator: Pick<CreatorWorkoutCatalog, "communityName" | "name" | "handle">,
+): string {
+  return formatCoachingCommunityName({
+    communityName: creator.communityName,
+    brandName: creator.name,
+    coachName: creator.name,
+    handle: creator.handle,
+  });
+}
+
+export function isDuoCommunityCreator(
+  creator: Pick<
+    CreatorWorkoutCatalog,
+    "duoAvatarUrls" | "communityName" | "name" | "handle"
+  >,
+): boolean {
+  if ((creator.duoAvatarUrls?.length ?? 0) >= 2) {
+    return true;
+  }
+  return isJacobNunoCommunityName(getCreatorCommunityDisplayName(creator));
+}
+
+/** Web checkout / presale handoff — duo communities may use a shared slug. */
+export function coachCheckoutUrlForCreator(
+  creator: Pick<
+    CreatorWorkoutCatalog,
+    "handle" | "communityName" | "name" | "duoAvatarUrls"
+  >,
+): string | null {
+  if (
+    isDuoCommunityCreator(creator) &&
+    isJacobNunoCommunityName(getCreatorCommunityDisplayName(creator))
+  ) {
+    return `${WEB_BASE_URL}/coaching/jacob-and-nuno`;
+  }
+  return coachCheckoutUrl(creator.handle);
 }
 
 /** Ensure discover cards get two headshots for duo communities. */

@@ -1,0 +1,46 @@
+import unittest
+
+from app.services import supabase_db
+
+
+class ProfilePhoneLookupTests(unittest.TestCase):
+    def test_lookup_keys_include_legacy_digit_variants(self) -> None:
+        keys = supabase_db._profile_phone_lookup_keys("(555) 123-4567")
+        self.assertIn("+15551234567", keys)
+        self.assertIn("5551234567", keys)
+
+    def test_lookup_keys_keep_canonical_e164(self) -> None:
+        keys = supabase_db._profile_phone_lookup_keys("+15551234567")
+        self.assertIn("+15551234567", keys)
+
+
+class OnboardingSanitizeTests(unittest.TestCase):
+    def test_sanitize_coerces_invalid_legacy_values(self) -> None:
+        sanitized = supabase_db._sanitize_onboarding_row(
+            {
+                "user_id": "user-1",
+                "goals": ["not_a_goal"],
+                "sex": "unknown",
+                "training_split": "legacy_split",
+                "custom_split_notes": None,
+                "days_per_week": 99,
+                "weight_lbs": -5,
+                "height_inches": 10,
+                "experience_level": "expert",
+                "age": 0,
+                "birth_date": "not-a-date",
+                "available_equipment": "barbell",
+                "completed_at": "2025-01-01T00:00:00Z",
+            }
+        )
+        assert sanitized is not None
+        self.assertEqual(sanitized["goals"], ["stay_active"])
+        self.assertEqual(sanitized["training_split"], "full_body")
+        self.assertEqual(sanitized["experience_level"], "intermediate")
+        self.assertIsNone(sanitized["birth_date"])
+        self.assertEqual(sanitized["days_per_week"], 7)
+        self.assertEqual(sanitized["height_inches"], 36)
+
+
+if __name__ == "__main__":
+    unittest.main()

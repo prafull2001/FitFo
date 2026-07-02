@@ -267,97 +267,99 @@ function LibraryWorkoutCard({
   const localThumb = getWorkoutImage(routine.title, exercises);
 
   return (
-    <Pressable
-      onPress={onOpen}
-      accessibilityRole="button"
-      accessibilityLabel={
-        isDraft ? `Continue editing: ${routine.title}` : `Open workout: ${routine.title}`
-      }
-      style={({ pressed }) => [
-        styles.card,
-        pressed ? styles.cardPressed : null,
-      ]}
-    >
-      <View style={styles.cardTopRow}>
-        {routine.thumbnailUrl ? (
-          <View style={styles.cardThumb}>
-            <Image
-              source={{ uri: routine.thumbnailUrl }}
-              style={styles.cardThumbImage}
-              resizeMode="cover"
-            />
-          </View>
-        ) : localThumb ? (
-          <View style={styles.cardThumb}>
-            <Image
-              source={localThumb}
-              style={styles.cardThumbImage}
-              resizeMode="cover"
-            />
-          </View>
-        ) : null}
-
-        <View style={styles.cardContent}>
-          {badgeLabel ? (
-            <View style={styles.cardHeader}>
-              <View style={styles.cardBadge}>
-                <Text style={[styles.cardBadgeText, { color: accent }]}>
-                  {badgeLabel}
-                </Text>
-              </View>
+    <View style={styles.card}>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isDraft ? `Continue editing: ${routine.title}` : `Open workout: ${routine.title}`
+        }
+        style={({ pressed }) => [
+          styles.cardTopPressable,
+          pressed ? styles.cardPressed : null,
+        ]}
+      >
+        <View style={styles.cardTopRow}>
+          {routine.thumbnailUrl ? (
+            <View style={styles.cardThumb}>
+              <Image
+                source={{ uri: routine.thumbnailUrl }}
+                style={styles.cardThumbImage}
+                resizeMode="cover"
+              />
+            </View>
+          ) : localThumb ? (
+            <View style={styles.cardThumb}>
+              <Image
+                source={localThumb}
+                style={styles.cardThumbImage}
+                resizeMode="cover"
+              />
             </View>
           ) : null}
 
-          <Text numberOfLines={2} style={styles.cardTitle}>
-            {routine.title}
-          </Text>
-
-          {creatorHandle || sourceUrl ? (
-            <View style={styles.cardChipsRow}>
-              {creatorHandle ? (
-                <View style={styles.creatorChip}>
-                  <Text style={styles.creatorChipText}>{creatorHandle}</Text>
+          <View style={styles.cardContent}>
+            {badgeLabel ? (
+              <View style={styles.cardHeader}>
+                <View style={styles.cardBadge}>
+                  <Text style={[styles.cardBadgeText, { color: accent }]}>
+                    {badgeLabel}
+                  </Text>
                 </View>
-              ) : null}
-              {sourceUrl ? (
-                <Pressable
-                  onPress={() => void Linking.openURL(sourceUrl)}
-                  style={({ pressed }) => [
-                    styles.sourceChip,
-                    pressed ? styles.sourceChipPressed : null,
-                  ]}
-                >
-                  <Ionicons
-                    color={theme.colors.textPrimary}
-                    name={getSourceIconName(platform)}
-                    size={12}
-                  />
-                  <Text style={styles.sourceChipText}>{sourceShortLabel}</Text>
-                  <Ionicons
-                    color={theme.colors.textMuted}
-                    name="open-outline"
-                    size={11}
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
+              </View>
+            ) : null}
 
-          {displayMetaLeft || displayMetaRight ? (
-            <View style={styles.cardMetaRow}>
-              {displayMetaLeft ? (
-                <Text style={styles.cardMetaText}>{displayMetaLeft}</Text>
-              ) : null}
-              {displayMetaLeft && displayMetaRight ? (
-                <View style={styles.metaDot} />
-              ) : null}
-              {displayMetaRight ? (
-                <Text style={styles.cardMetaText}>{displayMetaRight}</Text>
-              ) : null}
-            </View>
-          ) : null}
+            <Text numberOfLines={2} style={styles.cardTitle}>
+              {routine.title}
+            </Text>
+
+            {creatorHandle || sourceUrl ? (
+              <View style={styles.cardChipsRow}>
+                {creatorHandle ? (
+                  <View style={styles.creatorChip}>
+                    <Text style={styles.creatorChipText}>{creatorHandle}</Text>
+                  </View>
+                ) : null}
+                {sourceUrl ? (
+                  <Pressable
+                    onPress={() => void Linking.openURL(sourceUrl)}
+                    style={({ pressed }) => [
+                      styles.sourceChip,
+                      pressed ? styles.sourceChipPressed : null,
+                    ]}
+                  >
+                    <Ionicons
+                      color={theme.colors.textPrimary}
+                      name={getSourceIconName(platform)}
+                      size={12}
+                    />
+                    <Text style={styles.sourceChipText}>{sourceShortLabel}</Text>
+                    <Ionicons
+                      color={theme.colors.textMuted}
+                      name="open-outline"
+                      size={11}
+                    />
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+
+            {displayMetaLeft || displayMetaRight ? (
+              <View style={styles.cardMetaRow}>
+                {displayMetaLeft ? (
+                  <Text style={styles.cardMetaText}>{displayMetaLeft}</Text>
+                ) : null}
+                {displayMetaLeft && displayMetaRight ? (
+                  <View style={styles.metaDot} />
+                ) : null}
+                {displayMetaRight ? (
+                  <Text style={styles.cardMetaText}>{displayMetaRight}</Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         </View>
-      </View>
+      </Pressable>
 
       <View
         style={[
@@ -484,7 +486,7 @@ function LibraryWorkoutCard({
           </View>
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -1058,6 +1060,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.borderSoft,
       overflow: "hidden",
       ...theme.shadows.softCard,
+    },
+    cardTopPressable: {
+      alignSelf: "stretch",
     },
     cardPressed: {
       opacity: 0.92,

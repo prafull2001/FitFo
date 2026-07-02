@@ -152,6 +152,24 @@ class PostWithRetriesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(resp, bad)
         self.assertEqual(sleeps, [])
 
+    async def test_does_not_retry_on_insufficient_quota(self) -> None:
+        quota = _FakeResponse(
+            429,
+            text='{"error":{"code":"insufficient_quota","type":"insufficient_quota"}}',
+        )
+        sleeps: list[float] = []
+
+        async def _fake_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+
+        resp = await openai_retry.post_with_retries(
+            _scripted_perform([quota, quota, quota]),
+            log_label="test",
+            sleep=_fake_sleep,
+        )
+        self.assertIs(resp, quota)
+        self.assertEqual(sleeps, [])
+
     async def test_retries_on_request_error_then_succeeds(self) -> None:
         ok = _FakeResponse(200)
         sleeps: list[float] = []

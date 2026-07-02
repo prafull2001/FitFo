@@ -1,10 +1,12 @@
 import { useCallback, useMemo } from "react";
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
+  type ImageSourcePropType,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,11 +21,13 @@ import {
 } from "../components/creator/CreatorProfileConversionSections";
 import { resolveProgramWorkoutId } from "../lib/creatorProfileConversion";
 import {
-  coachCheckoutUrl,
+  coachCheckoutUrlForCreator,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
+  getCreatorCommunityDisplayName,
   getCreatorSocialLinks,
   getCreatorStats,
+  isDuoCommunityCreator,
   openCreatorProfileUrl,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
@@ -58,6 +62,43 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const LOCAL_DUO_AVATAR_BY_PATH_SUFFIX: Record<string, ImageSourcePropType> = {
+  "/assets/team/nuno1.jpeg": require("../../assets/team/nuno.png"),
+  "/assets/team/jacob1.jpeg": require("../../assets/team/jacob.jpg"),
+};
+
+function duoHeroImageSource(url: string): ImageSourcePropType {
+  const suffix = url.includes("/assets/team/")
+    ? url.slice(url.indexOf("/assets/team/"))
+    : url;
+  return LOCAL_DUO_AVATAR_BY_PATH_SUFFIX[suffix] ?? { uri: url };
+}
+
+function DuoCommunityHero({
+  urls,
+  styles,
+}: {
+  urls: string[];
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const shown = urls.filter(Boolean).slice(0, 2);
+  if (shown.length < 2) {
+    return null;
+  }
+  return (
+    <View style={styles.duoHeroRow}>
+      {shown.map((url, index) => (
+        <Image
+          key={`${url}-${index}`}
+          source={duoHeroImageSource(url)}
+          style={styles.duoHeroImage}
+          resizeMode="cover"
+        />
+      ))}
+    </View>
+  );
+}
+
 export function CreatorWorkoutLibraryScreen({
   creator,
   onBack,
@@ -77,6 +118,9 @@ export function CreatorWorkoutLibraryScreen({
   const conversion = useCreatorConversionProfile(creator);
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
   const social = useMemo(() => getCreatorSocialLinks(creator), [creator]);
+  const isDuoCommunity = isDuoCommunityCreator(creator);
+  const communityDisplayName = getCreatorCommunityDisplayName(creator);
+  const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
   const routines = useMemo(
     () =>
       creator.workouts.map((workout) =>
@@ -90,11 +134,11 @@ export function CreatorWorkoutLibraryScreen({
   // Selling happens on the web. Tapping a "Start program" / coaching CTA hands
   // off to the coach's full-page Stripe checkout at fitfo.app/<handle>/checkout.
   const goToCheckout = useCallback(() => {
-    const url = coachCheckoutUrl(creator.handle);
+    const url = coachCheckoutUrlForCreator(creator);
     if (url) {
       void openCreatorProfileUrl(url);
     }
-  }, [creator.handle]);
+  }, [creator]);
 
   // A startable workout means a real bundled program; otherwise this is a
   // coaching coach and we send them to the web checkout.
@@ -127,7 +171,9 @@ export function CreatorWorkoutLibraryScreen({
 
   const coachFirstName = creator.name.trim().split(/\s+/)[0] || creator.name;
   const primaryCtaLabel = isCommunityMember
-    ? `View ${coachFirstName}'s community`
+    ? isDuoCommunity
+      ? `View ${communityDisplayName} community`
+      : `View ${coachFirstName}'s community`
     : conversion.primaryCta;
 
   const handlePrimaryPress = useCallback(() => {
@@ -145,12 +191,16 @@ export function CreatorWorkoutLibraryScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.hero, { height: heroHeight }]}>
-        <CreatorAvatar
-          creator={creator}
-          style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          allowBundledFallback={false}
-        />
+        {isDuoCommunity && creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
+          <DuoCommunityHero urls={creator.duoAvatarUrls} styles={styles} />
+        ) : (
+          <CreatorAvatar
+            creator={creator}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            allowBundledFallback={false}
+          />
+        )}
         <LinearGradient
           colors={[hexToRgba(accent, 0.0), hexToRgba(accent, 0.32)]}
           pointerEvents="none"
@@ -190,11 +240,13 @@ export function CreatorWorkoutLibraryScreen({
               <Ionicons color="#FFFFFF" name="checkmark" size={11} />
             </View>
             <Text style={styles.verifiedLabel}>
-              {conversion.specialtyLabel.toLowerCase()} coach
+              {isDuoCommunity
+                ? "Coaching community"
+                : `${conversion.specialtyLabel.toLowerCase()} coach`}
             </Text>
           </View>
-          <Text numberOfLines={1} style={styles.heroName}>
-            {creator.name}
+          <Text numberOfLines={isDuoCommunity ? 2 : 1} style={styles.heroName}>
+            {heroDisplayName}
           </Text>
           {(() => {
             const motto = splitMottoPromise(conversion.heroPromise);
@@ -338,6 +390,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderBottomLeftRadius: 28,
       borderBottomRightRadius: 28,
       overflow: "hidden",
+    },
+    duoHeroRow: {
+      ...StyleSheet.absoluteFillObject,
+      flexDirection: "row",
+    },
+    duoHeroImage: {
+      flex: 1,
+      height: "100%",
     },
     heroAccentGlow: {
       ...StyleSheet.absoluteFillObject,

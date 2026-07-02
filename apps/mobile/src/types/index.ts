@@ -527,6 +527,10 @@ export interface ActiveSessionPreview {
    * instead of Date.now so elapsed stops until the athlete resumes.
    */
   hubTimerFrozenWallMs?: number;
+  /** Wall-clock ms when the athlete paused; null while the timer is running. */
+  workoutPausedAtWallMs?: number | null;
+  /** Total ms spent paused across this session (excluded from elapsed). */
+  workoutPausedAccumulatorMs?: number;
   averageRestSeconds: number | null;
   exercises: ActiveExercisePreview[];
   sourceWorkoutId?: string | null;

@@ -98,6 +98,7 @@ const SKIP_EXACT = new Set([
 interface LocalizationContextValue {
   cacheVersion: number;
   isLanguageReady: boolean;
+  isLanguageUpdating: boolean;
   language: LanguageCode;
   preloadTranslations: (
     strings: readonly string[],
@@ -110,6 +111,7 @@ interface LocalizationContextValue {
 const defaultLocalization: LocalizationContextValue = {
   cacheVersion: 0,
   isLanguageReady: true,
+  isLanguageUpdating: false,
   language: "en",
   preloadTranslations: async () => true,
   setLanguage: async () => undefined,
@@ -209,6 +211,14 @@ const BUILT_IN_TRANSLATIONS: Partial<
   nl: {
     "3-20 characters, letters / numbers / underscores.": "3-20 tekens, letters / cijfers / underscores.",
     "A coach that reads your body.": "Een coach die je lichaam leest.",
+    "App language": "App-taal",
+    "Settings": "Instellingen",
+    "Language": "Taal",
+    "Need help?": "Hulp nodig?",
+    "Fitness profile": "Fitnessprofiel",
+    "Suggest features": "Functies voorstellen",
+    "Log out": "Uitloggen",
+    "Delete account": "Account verwijderen",
     "Already taken. Try a different handle.": "Al bezet. Probeer een andere gebruikersnaam.",
     "Available.": "Beschikbaar.",
     "Birthday": "Verjaardag",
@@ -301,7 +311,14 @@ const BUILT_IN_TRANSLATIONS: Partial<
   fr: {
     "3-20 characters, letters / numbers / underscores.": "3 à 20 caractères, lettres / chiffres / traits de soulignement.",
     "A coach that reads your body.": "Un coach qui comprend ton corps.",
-    "Already taken. Try a different handle.": "Déjà pris. Essaie un autre identifiant.",
+    "App language": "Langue de l'app",
+    "Settings": "Réglages",
+    "Language": "Langue",
+    "Need help?": "Besoin d'aide ?",
+    "Fitness profile": "Profil fitness",
+    "Suggest features": "Suggérer des fonctionnalités",
+    "Log out": "Se déconnecter",
+    "Delete account": "Supprimer le compte",
     "Available.": "Disponible.",
     "Birthday": "Date de naissance",
     "Build strength": "Gagner en force",
@@ -393,6 +410,15 @@ const BUILT_IN_TRANSLATIONS: Partial<
   de: {
     "Choose your language.": "Wähle deine Sprache.",
     "Fitfo will keep using this language across the app.": "Fitfo verwendet diese Sprache in der gesamten App.",
+    "App language": "App-Sprache",
+    "Settings": "Einstellungen",
+    "Language": "Sprache",
+    "Dark mode": "Dunkler Modus",
+    "Need help?": "Brauchst du Hilfe?",
+    "Fitness profile": "Fitnessprofil",
+    "Suggest features": "Funktionen vorschlagen",
+    "Log out": "Abmelden",
+    "Delete account": "Konto löschen",
     "Continue": "Weiter",
     "When's your birthday?": "Wann hast du Geburtstag?",
     "We'll use this for age-based defaults.": "Wir nutzen das für altersbasierte Voreinstellungen.",
@@ -420,6 +446,15 @@ const BUILT_IN_TRANSLATIONS: Partial<
   es: {
     "Choose your language.": "Elige tu idioma.",
     "Fitfo will keep using this language across the app.": "Fitfo seguirá usando este idioma en toda la app.",
+    "App language": "Idioma de la app",
+    "Settings": "Ajustes",
+    "Language": "Idioma",
+    "Dark mode": "Modo oscuro",
+    "Need help?": "¿Necesitas ayuda?",
+    "Fitness profile": "Perfil fitness",
+    "Suggest features": "Sugerir funciones",
+    "Log out": "Cerrar sesión",
+    "Delete account": "Eliminar cuenta",
     "Continue": "Continuar",
     "When's your birthday?": "¿Cuándo es tu cumpleaños?",
     "We'll use this for age-based defaults.": "Lo usaremos para valores predeterminados según la edad.",
@@ -438,6 +473,15 @@ const BUILT_IN_TRANSLATIONS: Partial<
   pt: {
     "Choose your language.": "Escolha seu idioma.",
     "Fitfo will keep using this language across the app.": "O Fitfo continuará usando este idioma em todo o app.",
+    "App language": "Idioma do app",
+    "Settings": "Configurações",
+    "Language": "Idioma",
+    "Dark mode": "Modo escuro",
+    "Need help?": "Precisa de ajuda?",
+    "Fitness profile": "Perfil fitness",
+    "Suggest features": "Sugerir recursos",
+    "Log out": "Sair",
+    "Delete account": "Excluir conta",
     "Continue": "Continuar",
     "When's your birthday?": "Quando é seu aniversário?",
     "We'll use this for age-based defaults.": "Usaremos isso para padrões baseados na idade.",
@@ -632,9 +676,43 @@ function getBuiltInTranslation(
   return BUILT_IN_TRANSLATIONS[targetLanguage]?.[source] ?? null;
 }
 
+/** Merge cached + bundled translations so UI updates before network preload. */
+function seedCacheWithBuiltIns(
+  cache: Record<string, string>,
+  targetLanguage: LanguageCode,
+): Record<string, string> {
+  if (targetLanguage === "en") {
+    return {};
+  }
+  const merged = { ...cache };
+  for (const source of APP_TRANSLATION_SOURCES) {
+    if (merged[source]) {
+      continue;
+    }
+    const builtIn = getBuiltInTranslation(source, targetLanguage);
+    if (builtIn) {
+      merged[source] = builtIn;
+    }
+  }
+  return merged;
+}
+
+async function loadLanguageCache(
+  targetLanguage: LanguageCode,
+): Promise<Record<string, string>> {
+  if (targetLanguage === "en") {
+    return {};
+  }
+  const storedCache = safeParseCache(
+    await AsyncStorage.getItem(cacheKey(targetLanguage)).catch(() => null),
+  );
+  return seedCacheWithBuiltIns(storedCache, targetLanguage);
+}
+
 export function LocalizationProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>("en");
   const [isLanguageReady, setIsLanguageReady] = useState(false);
+  const [isLanguageUpdating, setIsLanguageUpdating] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
   const cacheRef = useRef<Record<string, string>>({});
   const cacheLanguageRef = useRef<LanguageCode>("en");
@@ -643,14 +721,20 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cooldownUntilRef = useRef(0);
   const languageRef = useRef<LanguageCode>("en");
+  const userHasSetLanguageRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
     void getStoredAppLanguage()
-      .then((storedLanguage) => {
-        if (alive && storedLanguage) {
-          setLanguageState(storedLanguage);
+      .then(async (storedLanguage) => {
+        if (!alive || !storedLanguage || userHasSetLanguageRef.current) {
+          return;
         }
+        languageRef.current = storedLanguage;
+        cacheLanguageRef.current = storedLanguage;
+        cacheRef.current = await loadLanguageCache(storedLanguage);
+        setLanguageState(storedLanguage);
+        setCacheVersion((version) => version + 1);
       })
       .finally(() => {
         if (alive) {
@@ -665,8 +749,6 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     languageRef.current = language;
-    cacheLanguageRef.current = language;
-    cacheRef.current = {};
     pendingRef.current.clear();
     inFlightRef.current.clear();
     cooldownUntilRef.current = 0;
@@ -677,6 +759,7 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
     }
 
     if (language === "en") {
+      cacheLanguageRef.current = "en";
       cacheRef.current = {};
       setCacheVersion((version) => version + 1);
       return () => {
@@ -684,15 +767,11 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    void AsyncStorage.getItem(cacheKey(language)).then((raw) => {
+    void loadLanguageCache(language).then((nextCache) => {
       if (!alive || languageRef.current !== language) {
         return;
       }
-      const storedCache = safeParseCache(raw);
-      cacheRef.current =
-        cacheLanguageRef.current === language
-          ? { ...storedCache, ...cacheRef.current }
-          : storedCache;
+      cacheRef.current = nextCache;
       cacheLanguageRef.current = language;
       setCacheVersion((version) => version + 1);
     });
@@ -907,9 +986,8 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = useCallback(async (nextLanguage: string) => {
     const normalized = normalizeLanguageCode(nextLanguage);
+    userHasSetLanguageRef.current = true;
     languageRef.current = normalized;
-    cacheLanguageRef.current = normalized;
-    cacheRef.current = {};
     pendingRef.current.clear();
     inFlightRef.current.clear();
     cooldownUntilRef.current = 0;
@@ -917,15 +995,28 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
-    setLanguageState(normalized);
-    setCacheVersion((version) => version + 1);
-    await storeAppLanguage(normalized).catch(() => undefined);
-  }, []);
+
+    setIsLanguageUpdating(true);
+    try {
+      cacheLanguageRef.current = normalized;
+      cacheRef.current = await loadLanguageCache(normalized);
+      setLanguageState(normalized);
+      setCacheVersion((version) => version + 1);
+      await storeAppLanguage(normalized).catch(() => undefined);
+      if (normalized !== "en") {
+        await preloadTranslations(APP_TRANSLATION_SOURCES, normalized);
+        appPreloadStartedRef.current.add(normalized);
+      }
+    } finally {
+      setIsLanguageUpdating(false);
+    }
+  }, [preloadTranslations]);
 
   const value = useMemo(
     () => ({
       cacheVersion,
       isLanguageReady,
+      isLanguageUpdating,
       language,
       preloadTranslations,
       setLanguage,
@@ -934,6 +1025,7 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
     [
       cacheVersion,
       isLanguageReady,
+      isLanguageUpdating,
       language,
       preloadTranslations,
       setLanguage,

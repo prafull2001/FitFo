@@ -213,6 +213,20 @@ function equipmentOverlap(a: string[], b: string[]): number {
   return shared / Math.max(a.length, b.length);
 }
 
+function entryFitsAvailableEquipment(
+  entry: CatalogExercise,
+  available: readonly string[],
+): boolean {
+  const availableSet = new Set(available.map(normalizeEquipment));
+  const required = entry.equipment.map(normalizeEquipment);
+  if (required.length === 0) {
+    return true;
+  }
+  return required.every(
+    (token) => token === "bodyweight" || availableSet.has(token),
+  );
+}
+
 function formatEquipmentLabel(equipment: string[]): string {
   if (!equipment.length) return "Any equipment";
   return equipment
@@ -261,6 +275,10 @@ export function getExerciseSwapRecommendations(
   const candidates = CATALOG.filter((entry) => {
     if (normalizeName(entry.name) === normalizeName(exerciseName)) return false;
     if (isExcluded(entry.name, context.excludeNames)) return false;
+
+    if (planEquipment.length > 0 && !entryFitsAvailableEquipment(entry, planEquipment)) {
+      return false;
+    }
 
     if (coarseGroup === "cardio") {
       return entry.coarseGroup === "cardio";
@@ -314,7 +332,9 @@ export function getExerciseSwapRecommendations(
       (entry) =>
         entry.coarseGroup === coarseGroup &&
         !isExcluded(entry.name, context.excludeNames) &&
-        normalizeName(entry.name) !== normalizeName(exerciseName),
+        normalizeName(entry.name) !== normalizeName(exerciseName) &&
+        (planEquipment.length === 0 ||
+          entryFitsAvailableEquipment(entry, planEquipment)),
     )
       .slice(0, 6 - top.length)
       .map((entry) => ({

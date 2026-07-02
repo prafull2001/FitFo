@@ -16,6 +16,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services.cancellation_feedback import dedupe_cancellation_rows
 from app.services import revenuecat_api
 from app.services.supabase_db import get_supabase
 
@@ -835,19 +836,10 @@ def list_cancellations(
         "id, name, phone, email, wants_cancellation, cancel_reason, "
         "answers, user_agent, created_at"
     )
-    rows = _safe_rows(
-        base.order("created_at", desc=True).range(offset, offset + limit - 1)
-    )
-    # Best-effort total for pagination; falls back to page length on error.
-    try:
-        count_res = (
-            supa.table("cancellation_feedback")
-            .select("id", count="exact")
-            .execute()
-        )
-        total = count_res.count if count_res.count is not None else len(rows)
-    except Exception:  # noqa: BLE001
-        total = len(rows)
+    raw_rows = _safe_rows(base.order("created_at", desc=True).limit(1000))
+    deduped = dedupe_cancellation_rows(raw_rows)
+    total = len(deduped)
+    rows = deduped[offset : offset + limit]
     return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
 
 

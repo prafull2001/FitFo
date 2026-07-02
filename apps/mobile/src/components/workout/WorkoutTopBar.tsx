@@ -15,6 +15,8 @@ import {
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
+import type { MeasurementUnitSystem } from "../../lib/measurementUnits";
+import WorkoutWeightUnitToggle from "./WorkoutWeightUnitToggle";
 
 const C = darkColors;
 const COACH_LOGO = require("../../../assets/coach.png");
@@ -36,6 +38,8 @@ interface WorkoutTopBarProps {
   /** Opens the finish-workout flow. */
   onFinish?: () => void;
   coachButtonRef?: RefObject<View | null>;
+  unitSystem?: MeasurementUnitSystem;
+  onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
 }
 
 export default function WorkoutTopBar({
@@ -52,6 +56,8 @@ export default function WorkoutTopBar({
   onOverview,
   onFinish,
   coachButtonRef,
+  unitSystem,
+  onUnitSystemChange,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
@@ -161,9 +167,17 @@ export default function WorkoutTopBar({
             {title}
           </Text>
         </View>
-        <Text style={styles.setsCounter}>
-          {done}/{total} SETS
-        </Text>
+        <View style={styles.row2Right}>
+          {unitSystem && onUnitSystemChange ? (
+            <WorkoutWeightUnitToggle
+              onChange={onUnitSystemChange}
+              unitSystem={unitSystem}
+            />
+          ) : null}
+          <Text style={styles.setsCounter}>
+            {done}/{total} SETS
+          </Text>
+        </View>
       </View>
 
       <View style={styles.progressTrack}>
@@ -292,6 +306,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     color: C.textPrimary,
     marginTop: 1,
+  },
+  row2Right: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flexShrink: 0,
   },
   setsCounter: {
     fontFamily: F.bold,

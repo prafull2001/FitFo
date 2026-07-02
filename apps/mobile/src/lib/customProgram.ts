@@ -7,7 +7,7 @@ import {
   type EquipmentToken,
 } from "./equipment";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "./fitfo";
-import { getExerciseSwapRecommendations, matchCatalogExercise } from "./exerciseSubstitutions";
+import { getExerciseSwapRecommendations, getCatalogExercises, matchCatalogExercise } from "./exerciseSubstitutions";
 import { DEFAULT_SCHEDULE_TIME_MINUTES } from "./scheduleTime";
 import type {
   ExperienceLevel,
@@ -694,6 +694,52 @@ function dedicatedCardioExercise(spec: ProgramExerciseSpec): WorkoutExercise {
   };
 }
 
+function findCatalogReplacementForEquipment(
+  spec: ProgramExerciseSpec,
+  template: WorkoutTemplate,
+  availableEquipment: EquipmentToken[],
+  excludeNames: readonly string[],
+): ProgramExerciseSpec | null {
+  const source = matchCatalogExercise(spec.name);
+  const coarseGroup =
+    source?.coarseGroup ??
+    (template.muscleGroups.includes("legs")
+      ? "legs"
+      : template.muscleGroups[0] ?? "chest");
+
+  const candidates = getCatalogExercises().filter((entry) => {
+    if (excludeNames.some((name) => name.toLowerCase() === entry.name.toLowerCase())) {
+      return false;
+    }
+    if (entry.coarseGroup !== coarseGroup) {
+      return false;
+    }
+    return exerciseFitsAvailableEquipment(entry.equipment, availableEquipment);
+  });
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const ranked = [...candidates].sort((left, right) => {
+    let leftScore = 0;
+    let rightScore = 0;
+    if (source) {
+      if (left.movement === source.movement) leftScore += 2;
+      if (right.movement === source.movement) rightScore += 2;
+    } else if (spec.restKind === "compound") {
+      if (left.movement === "compound") leftScore += 2;
+      if (right.movement === "compound") rightScore += 2;
+    }
+    return rightScore - leftScore || left.name.localeCompare(right.name);
+  });
+
+  return {
+    ...spec,
+    name: ranked[0]!.name,
+  };
+}
+
 function adaptExerciseForEquipment(
   spec: ProgramExerciseSpec,
   template: WorkoutTemplate,
@@ -707,10 +753,12 @@ function adaptExerciseForEquipment(
     return spec;
   }
 
+  const excludeNames = template.exercises.map((exercise) => exercise.name);
   const recommendations = getExerciseSwapRecommendations(spec.name, {
     equipment: availableEquipment,
     muscleGroups: template.muscleGroups,
     workoutType: template.cardioOnly ? "cardio" : "hypertrophy",
+    excludeNames,
   });
 
   const replacement = recommendations.find((candidate) => {
@@ -724,14 +772,24 @@ function adaptExerciseForEquipment(
     );
   });
 
-  if (!replacement) {
-    return spec;
+  if (replacement) {
+    return {
+      ...spec,
+      name: replacement.name,
+    };
   }
 
-  return {
-    ...spec,
-    name: replacement.name,
-  };
+  const catalogReplacement = findCatalogReplacementForEquipment(
+    spec,
+    template,
+    availableEquipment,
+    excludeNames,
+  );
+  if (catalogReplacement) {
+    return catalogReplacement;
+  }
+
+  return spec;
 }
 
 function adaptTemplateForEquipment(

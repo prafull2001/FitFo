@@ -362,5 +362,32 @@ class WorkoutParserTests(unittest.IsolatedAsyncioTestCase):
                     caption="",
                 )
 
-        self.assertIn("HTTP 429", str(cm.exception))
+        self.assertIn("busy", str(cm.exception))
         self.assertEqual(fake_client.call_count, _retry.DEFAULT_MAX_ATTEMPTS)
+
+    async def test_parse_fails_fast_on_insufficient_quota(self) -> None:
+        quota = _FakeResponse(
+            {
+                "error": {
+                    "message": "You exceeded your current quota",
+                    "code": "insufficient_quota",
+                    "type": "insufficient_quota",
+                }
+            },
+            status_code=429,
+        )
+        fake_client = _FakeAsyncClient([quota, quota, quota])
+
+        with patch(
+            "app.services.workout_parser.httpx.AsyncClient",
+            return_value=fake_client,
+        ):
+            with self.assertRaises(workout_parser.WorkoutParserError) as cm:
+                await workout_parser.parse_transcript_to_workout(
+                    "Goblet squat 3 sets of 10",
+                    on_screen_text="",
+                    caption="",
+                )
+
+        self.assertIn("temporarily unavailable", str(cm.exception))
+        self.assertEqual(fake_client.call_count, 1)

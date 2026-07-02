@@ -474,14 +474,16 @@ export function ProfileScreen({
                   autoCorrect={false}
                   autoFocus
                   editable={!isSavingUsername && !isUsernameCooledDown}
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
                   maxLength={20}
                   onChangeText={(v) =>
                     setDraftUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))
                   }
-                  placeholder="your_handle"
+                  placeholder="fitfo_lifter"
                   placeholderTextColor={theme.colors.textMuted}
                   selectionColor={theme.colors.primary}
                   style={styles.usernameInput}
+                  translatePlaceholder={false}
                   value={draftUsername}
                 />
                 {usernameAvailability === "checking" ? (
@@ -864,6 +866,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
+      minHeight: 52,
       borderRadius: 14,
       borderWidth: 1.5,
       borderColor: theme.colors.borderSoft,
@@ -874,17 +877,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     usernameAt: {
       fontSize: 18,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textMuted,
     },
     usernameInput: {
       flex: 1,
+      minWidth: 0,
       fontSize: 18,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       color: theme.colors.textPrimary,
-      padding: 0,
+      paddingVertical: 0,
     },
     usernameHintOk: {
       fontSize: 12,

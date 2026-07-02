@@ -40,6 +40,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ActiveSessionPreview, CompletedWorkoutRecord } from "../types";
+import {
+  getWorkoutElapsedReferenceMs,
+  getWorkoutElapsedSeconds,
+  isWorkoutTimerPaused,
+} from "../lib/workoutTimer";
 
 interface LogsScreenProps {
   activeWorkout: ActiveSessionPreview | null;
@@ -70,8 +75,7 @@ function completedWorkoutSourceLabel(
   return getImportSourceShortLabel(getImportSourcePlatform(url));
 }
 
-function formatElapsed(startedAt: number, nowTick: number) {
-  const elapsedSeconds = Math.max(0, Math.floor((nowTick - startedAt) / 1000));
+function formatElapsedSeconds(elapsedSeconds: number) {
   const hours = Math.floor(elapsedSeconds / 3600);
   const minutes = Math.floor((elapsedSeconds % 3600) / 60);
   const seconds = elapsedSeconds % 60;
@@ -161,7 +165,10 @@ export function LogsScreen({
       return;
     }
 
-    if (activeWorkout.hubTimerFrozenWallMs != null) {
+    if (
+      activeWorkout.hubTimerFrozenWallMs != null ||
+      isWorkoutTimerPaused(activeWorkout)
+    ) {
       return;
     }
 
@@ -170,18 +177,32 @@ export function LogsScreen({
     }, 1000);
 
     return () => clearInterval(intervalId);
-  }, [activeWorkout]);
+  }, [
+    activeWorkout,
+    activeWorkout?.hubTimerFrozenWallMs,
+    activeWorkout?.workoutPausedAtWallMs,
+  ]);
 
   useEffect(() => {
-    const frozenAt = activeWorkout?.hubTimerFrozenWallMs;
-    if (!activeWorkout || frozenAt == null) {
+    if (!activeWorkout) {
       return;
     }
 
-    const sync = Math.min(frozenAt, Date.now());
-    setNowTick(sync);
+    if (
+      activeWorkout.hubTimerFrozenWallMs == null &&
+      !isWorkoutTimerPaused(activeWorkout)
+    ) {
+      return;
+    }
+
+    setNowTick(getWorkoutElapsedReferenceMs(activeWorkout));
     return undefined;
-  }, [activeWorkout, activeWorkout?.hubTimerFrozenWallMs]);
+  }, [
+    activeWorkout,
+    activeWorkout?.hubTimerFrozenWallMs,
+    activeWorkout?.workoutPausedAtWallMs,
+    activeWorkout?.workoutPausedAccumulatorMs,
+  ]);
 
   useEffect(() => {
     const anim = Animated.loop(
@@ -206,9 +227,13 @@ export function LogsScreen({
     };
   }, [headlineBreath]);
 
-  const elapsedNowMs =
-    activeWorkout?.hubTimerFrozenWallMs ?? nowTick;
-  const isHubWorkoutPaused = activeWorkout?.hubTimerFrozenWallMs != null;
+  const elapsedSeconds = activeWorkout
+    ? getWorkoutElapsedSeconds(activeWorkout, nowTick)
+    : 0;
+  const isHubWorkoutPaused = activeWorkout
+    ? activeWorkout.hubTimerFrozenWallMs != null ||
+      isWorkoutTimerPaused(activeWorkout)
+    : false;
   // Live vs paused get distinct accent colors so the state pops at a glance:
   // green = in progress, amber/orange = paused.
   const workoutStateColor = isHubWorkoutPaused
@@ -309,7 +334,7 @@ export function LogsScreen({
 
           <Text style={styles.activeWorkoutBody}>
             {isHubWorkoutPaused ? "Paused for" : "In progress for"}{" "}
-            {formatElapsed(activeWorkout.startedAt, elapsedNowMs)} with{" "}
+            {formatElapsedSeconds(elapsedSeconds)} with{" "}
             {loggedSetCount} of {activeWorkoutSetCount} sets logged.
           </Text>
 

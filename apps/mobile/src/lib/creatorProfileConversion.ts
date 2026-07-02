@@ -5,7 +5,12 @@ import {
 } from "@fitfo/coach-profile";
 
 import type { CreatorWorkoutCatalog } from "./creatorWorkouts";
-import { coachSpecialtyLabel } from "./creatorWorkouts";
+import {
+  coachSpecialtyLabel,
+  getCreatorCommunityDisplayName,
+  isDuoCommunityCreator,
+  isJacobNunoCommunityName,
+} from "./creatorWorkouts";
 
 export interface CreatorProgramOffer {
   id: string;
@@ -132,6 +137,34 @@ const JACOB_CONVERSION: Partial<CreatorConversionProfile> = {
   programsSectionTitle: "Start with Jacob's recommended program",
 };
 
+const JACOB_NUNO_DUO_CONVERSION: Partial<CreatorConversionProfile> = {
+  heroPromise:
+    "Two coaches in your corner — structured training, accountability, and programming that moves the needle.",
+  aboutText:
+    "Jacob & Nuno coach together in one community — structured hypertrophy and strength training, smart volume, and the details that actually move the needle.",
+  bestFor: [
+    "Intermediate lifters",
+    "People with gym access",
+    "Muscle growth and strength goals",
+    "Training 4–5x per week",
+  ],
+  trustSignals: [
+    "Two coaches, one shared community",
+    "Structured weekly programming",
+    "Exercise demos and form notes",
+    "Active on social media",
+  ],
+  primaryCta: "Join Jacob & Nuno",
+  programsSectionTitle: "Sample workouts from Jacob & Nuno",
+};
+
+function joinCommunityCta(creator: CreatorWorkoutCatalog): string {
+  if (isDuoCommunityCreator(creator)) {
+    return `Join ${getCreatorCommunityDisplayName(creator)}`;
+  }
+  return `Join ${firstName(creator.name)}'s community`;
+}
+
 function creatorKey(creator: CreatorWorkoutCatalog): string {
   return creator.id.toLowerCase();
 }
@@ -220,7 +253,7 @@ function buildGenericConversion(creator: CreatorWorkoutCatalog): CreatorConversi
     programOffers: workoutOffers,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
     offerLabel: "Coaching program · Sample workouts available",
-    primaryCta: `Join ${name}'s community`,
+    primaryCta: joinCommunityCta(creator),
     programsSectionTitle: `Start with ${name}'s recommended program`,
   };
 }
@@ -266,7 +299,9 @@ function conversionFromPublicProfile(
     testimonials:
       display.testimonials.length > 0 ? display.testimonials : generic.testimonials,
     clientRequirements: display.clientRequirements,
-    primaryCta: display.primaryCta,
+    primaryCta: isDuoCommunityCreator(creator)
+      ? joinCommunityCta(creator)
+      : display.primaryCta,
     offerLabel,
     afterJoinText: DEFAULT_AFTER_JOIN.replace("Your coach", name),
     programsSectionTitle: `Start with ${name}'s recommended program`,
@@ -277,18 +312,28 @@ export function buildCreatorConversionProfile(
   creator: CreatorWorkoutCatalog,
 ): CreatorConversionProfile {
   const pub = sparsePublicProfile(creator);
-  if (pub) {
-    return conversionFromPublicProfile(creator, pub);
+  const genericBase = pub
+    ? conversionFromPublicProfile(creator, pub)
+    : buildGenericConversion(creator);
+
+  if (
+    isDuoCommunityCreator(creator) &&
+    isJacobNunoCommunityName(getCreatorCommunityDisplayName(creator))
+  ) {
+    return { ...genericBase, ...JACOB_NUNO_DUO_CONVERSION };
   }
 
-  const generic = buildGenericConversion(creator);
+  if (pub) {
+    return genericBase;
+  }
+
   const key = creatorKey(creator);
 
   if (key === "jacob" || creator.handle.replace(/^@/, "").toLowerCase().includes("jacoboestreich")) {
-    return { ...generic, ...JACOB_CONVERSION, specialtyLabel: generic.specialtyLabel };
+    return { ...genericBase, ...JACOB_CONVERSION, specialtyLabel: genericBase.specialtyLabel };
   }
 
-  return generic;
+  return genericBase;
 }
 
 export function resolveProgramWorkoutId(

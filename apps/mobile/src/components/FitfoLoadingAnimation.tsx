@@ -4,7 +4,6 @@ import {
   useRef,
   useState } from "react";
 import {
-  Image,
   StyleSheet,
   View,
   type ViewStyle,
@@ -47,7 +46,6 @@ const { segs, total } = polyLengths(PTS);
 const fullPath = `M ${PTS.map((p) => `${p.x} ${p.y}`).join(" L ")}`;
 const SQUIRCLE_PATH = squircle(1024);
 const APEX = PTS[PTS.length - 1];
-const APP_ICON = require("../../assets/vector-no-bg.png");
 
 interface Frame {
   d: string;
@@ -162,17 +160,6 @@ export function FitfoLoadingAnimation({
           justifyContent: "center",
         }}
       >
-        <Image
-          accessibilityIgnoresInvertColors
-          resizeMode="contain"
-          source={APP_ICON}
-          style={{
-            position: "absolute",
-            width: size * 0.58,
-            height: size * 0.58,
-            opacity: 0.92,
-          }}
-        />
         <Svg viewBox="0 0 1024 1024" width={size} height={size}>
           <Defs>
             <ClipPath id={clipId}>

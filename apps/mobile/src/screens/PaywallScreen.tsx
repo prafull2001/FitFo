@@ -42,20 +42,16 @@ import {
   isRevenueCatSdkAvailable,
   setRevenueCatAttributes,
 } from "../lib/revenueCat";
+import { FitfoProExplainer } from "../components/FitfoProExplainer";
+import {
+  getProPitch,
+  type UpgradePromptKey,
+} from "../lib/fitfoProContent";
 import { getTheme, type ThemeMode } from "../theme";
 
-const TRIAL_DAYS = 7;
-const FALLBACK_ANNUAL_PRICE = "$39.99";
-const FALLBACK_MONTHLY_PRICE = "$5.99";
-
-const BENEFITS: ReadonlyArray<string> = [
-  "Import workouts from TikTok & Instagram",
-  "Auto-structured routines with sets, reps, and rest",
-  "AI coach that guides every session",
-  "Track real progress over time, not folders of clips",
-];
-
 type PlanKey = "annual" | "monthly";
+
+type UnlockSuccessKind = "purchase" | "creator_trial" | "creator_pass";
 
 type CreatorCodeState =
   | { kind: "idle" }
@@ -86,6 +82,8 @@ interface PaywallScreenProps {
    * (e.g. hitting a free cap). Falls back to the default pitch when omitted.
    */
   reason?: { title: string; subtitle: string } | null;
+  /** Soft-gate key for richer feature spotlight and comparison copy. */
+  reasonKey?: UpgradePromptKey | null;
   themeMode?: ThemeMode;
 }
 
@@ -161,6 +159,7 @@ export function PaywallScreen({
   onRestorePurchases,
   onUnlocked,
   reason = null,
+  reasonKey = null,
   themeMode = "dark",
 }: PaywallScreenProps) {
   const posthog = usePostHog();
@@ -169,10 +168,22 @@ export function PaywallScreen({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
+  const proPitch = useMemo(() => {
+    const base = getProPitch(reasonKey ?? "generic");
+    if (!reason) {
+      return base;
+    }
+    return {
+      ...base,
+      title: reason.title,
+      subtitle: reason.subtitle,
+    };
+  }, [reason, reasonKey]);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>("annual");
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
-  const [purchaseSucceeded, setPurchaseSucceeded] = useState(false);
+  const [unlockSuccessKind, setUnlockSuccessKind] =
+    useState<UnlockSuccessKind | null>(null);
   const [offeringLoading, setOfferingLoading] = useState(false);
   const [annualPriceString, setAnnualPriceString] = useState<string | null>(null);
   const [monthlyPriceString, setMonthlyPriceString] = useState<string | null>(null);
@@ -306,7 +317,7 @@ export function PaywallScreen({
           creator_code: result.code,
         });
         await onCreatorPassRedeemed?.();
-        onUnlocked();
+        setUnlockSuccessKind("creator_pass");
       } catch {
         setCreatorCodeState({
           kind: "invalid",
@@ -341,7 +352,7 @@ export function PaywallScreen({
           trial_expires_at: result.trial_expires_at,
         });
         await onCreatorPassRedeemed?.();
-        onUnlocked();
+        setUnlockSuccessKind("creator_trial");
         return;
       }
 
@@ -365,9 +376,7 @@ export function PaywallScreen({
     accessToken,
     creatorCodeInput,
     handleClearCreatorCode,
-    loadPackages,
     onCreatorPassRedeemed,
-    onUnlocked,
     posthog,
   ]);
 
@@ -462,12 +471,7 @@ export function PaywallScreen({
           offering_id: currentOfferingId,
           creator_code: null,
         });
-        // Entitlements update inside `onPurchasePackage` before this continuation
-        // runs, so the parent may switch to the main app and unmount this screen
-        // before the user taps "Get started". Notify immediately so one-shot UI
-        // (e.g. post-paywall welcome) can still trigger.
-        onUnlocked();
-        setPurchaseSucceeded(true);
+        setUnlockSuccessKind("purchase");
       }
     } catch {
       Alert.alert(
@@ -492,8 +496,7 @@ export function PaywallScreen({
       const unlocked = await onRestorePurchases();
       if (unlocked) {
         posthog.capture("subscription_restored");
-        onUnlocked();
-        setPurchaseSucceeded(true);
+        setUnlockSuccessKind("purchase");
         return;
       }
       Alert.alert(
@@ -552,7 +555,16 @@ export function PaywallScreen({
       : null;
   })();
 
-  if (purchaseSucceeded) {
+  if (unlockSuccessKind) {
+    const successCopy =
+      unlockSuccessKind === "creator_pass"
+        ? `${appliedFreePass?.code ?? "Your code"} unlocked free Pro access. Enjoy Fitfo on us.`
+        : unlockSuccessKind === "creator_trial"
+          ? `${appliedCodeTrial?.code ?? "Your code"} unlocked ${TRIAL_DAYS} days of Pro${
+              codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""
+            }.`
+          : `Your ${TRIAL_DAYS} days completely free have started. Cancel anytime before ${trialEndLabel} and you won't be charged a cent.`;
+
     return (
       <View style={styles.successRoot}>
         <View style={styles.successIconWrap}>
@@ -564,15 +576,15 @@ export function PaywallScreen({
         </View>
         <Text style={styles.successEyebrow}>You&apos;re in</Text>
         <Text style={styles.successTitle}>Welcome to Fitfo.</Text>
-        <Text style={styles.successBody}>
-          {`Your 7 days completely free have started. Cancel anytime before ${trialEndLabel} and you won't be charged a cent.`}
-        </Text>
+        <Text style={styles.successBody}>{successCopy}</Text>
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Get started with Fitfo"
           onPress={() => {
-            posthog.capture("paywall_welcome_continue");
+            posthog.capture("paywall_welcome_continue", {
+              unlock_kind: unlockSuccessKind,
+            });
             onUnlocked();
           }}
           style={({ pressed }) => [
@@ -589,17 +601,13 @@ export function PaywallScreen({
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.scrollContent,
-        androidBottomInset > 0
-          ? { paddingBottom: 40 + androidBottomInset }
-          : null,
-      ]}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      style={styles.root}
-    >
+    <View style={styles.page}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
       {onBackToOnboarding ? (
         <View style={styles.topBar}>
           <Pressable
@@ -626,30 +634,20 @@ export function PaywallScreen({
             style={styles.logo}
           />
         </View>
-        <Text style={styles.eyebrow}>Fitfo Pro · Optional</Text>
-        <Text style={styles.title}>{reason?.title ?? "Power up when you want"}</Text>
-        <Text style={styles.subtitle}>
-          {reason?.subtitle ??
-            "Fitfo is free to use — logging, communities, and coaching access work without Pro. Upgrade for imports, AI coaching, and unlimited history."}
-        </Text>
+        <Text style={styles.eyebrow}>Fitfo Pro</Text>
+        <Text style={styles.title}>{proPitch.title}</Text>
+        <Text style={styles.subtitle}>{proPitch.subtitle}</Text>
         <View style={styles.freePill}>
           <Ionicons
             color={theme.colors.primary}
             name="checkmark-circle"
             size={13}
           />
-          <Text style={styles.freePillText}>No subscription required to use Fitfo</Text>
+          <Text style={styles.freePillText}>Free Fitfo still works without Pro</Text>
         </View>
       </View>
 
-      <View style={styles.benefitList}>
-        {BENEFITS.map((line) => (
-          <View key={line} style={styles.benefitRow}>
-            <Ionicons color={theme.colors.primary} name="checkmark-circle" size={18} />
-            <Text style={styles.benefitText}>{line}</Text>
-          </View>
-        ))}
-      </View>
+      <FitfoProExplainer pitch={proPitch} themeMode={themeMode} />
 
       <View style={styles.creatorCodeBlock}>
         <View style={styles.creatorCodeHeader}>
@@ -893,88 +891,6 @@ export function PaywallScreen({
         </Pressable>
       </View>
 
-      {/* Apple Guideline 3.1.2(a) trial disclosure: length, post-trial price, billing date. */}
-      {selectedPackage ? (
-        <View style={styles.trialBlock}>
-          {selectedPlan === "annual" ? (
-            <>
-              <Text style={styles.trialPrimary}>
-                {TRIAL_DAYS} days completely free
-                {annualPriceString ? `, then ${annualPriceString}/year.` : "."}
-              </Text>
-              <Text style={styles.trialSecondary}>
-                You won&apos;t be charged a cent during your {TRIAL_DAYS}-day
-                free trial. Cancel anytime before it ends.
-              </Text>
-              <Text style={styles.trialSecondary}>
-                Free trial ends {trialEndLabel} (your billing date).
-              </Text>
-            </>
-          ) : (
-            <>
-              <Text style={styles.trialPrimary}>
-                {TRIAL_DAYS} days completely free
-                {monthlyPriceString ? `, then ${monthlyPriceString}/month.` : "."}
-              </Text>
-              <Text style={styles.trialSecondary}>
-                You won&apos;t be charged a cent during your {TRIAL_DAYS}-day
-                free trial. Cancel anytime before it ends.
-              </Text>
-              <Text style={styles.trialSecondary}>
-                Free trial ends {trialEndLabel} (your first billing date). Renews
-                monthly until cancelled in {MANAGE_SUBSCRIPTIONS_PATH}.
-              </Text>
-            </>
-          )}
-        </View>
-      ) : null}
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={ctaLabel}
-        disabled={busy || !selectedPackage}
-        onPress={handlePurchase}
-        style={({ pressed }) => [
-          styles.cta,
-          busy || !selectedPackage ? styles.ctaDisabled : null,
-          pressed ? styles.ctaPressed : null,
-        ]}
-      >
-        {purchasingId === selectedPurchaseId ? (
-          <ActivityIndicator color={theme.colors.surface} size="small" />
-        ) : (
-          <>
-            <Text style={styles.ctaText}>{ctaLabel}</Text>
-            {selectedPackage ? (
-              <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-            ) : null}
-          </>
-        )}
-      </Pressable>
-      {ctaSubLabel ? (
-        <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
-      ) : null}
-
-      {onBackToOnboarding ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Keep using Fitfo free"
-          disabled={busy}
-          onPress={() => {
-            posthog.capture("paywall_continue_free");
-            onBackToOnboarding();
-          }}
-          style={({ pressed }) => [
-            styles.continueFree,
-            pressed ? styles.continueFreePressed : null,
-          ]}
-        >
-          <Text style={styles.continueFreeText}>
-            Continue with free Fitfo
-          </Text>
-        </Pressable>
-      ) : null}
-
       <View style={styles.footerRow}>
         <Pressable
           accessibilityRole="link"
@@ -1027,21 +943,107 @@ export function PaywallScreen({
       <Text style={styles.finePrint}>
         {`Payment will be charged to ${BILLED_THROUGH} at confirmation of purchase. ${AUTO_RENEW_CLAUSE} Manage in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
       </Text>
-    </ScrollView>
+      </ScrollView>
+
+      <View
+        style={[
+          styles.stickyFooter,
+          androidBottomInset > 0
+            ? { paddingBottom: Math.max(12, androidBottomInset) }
+            : null,
+        ]}
+      >
+        {selectedPackage ? (
+          <View style={styles.trialBlockCompact}>
+            <Text style={styles.trialPrimary}>
+              {TRIAL_DAYS}-day free trial
+              {selectedPlan === "annual" && annualPriceString
+                ? ` · then ${annualPriceString}/year`
+                : selectedPlan === "monthly" && monthlyPriceString
+                  ? ` · then ${monthlyPriceString}/month`
+                  : ""}
+            </Text>
+            <Text style={styles.trialSecondary}>
+              Cancel before {trialEndLabel} — you won&apos;t be charged.
+            </Text>
+          </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={ctaLabel}
+          disabled={busy || !selectedPackage}
+          onPress={handlePurchase}
+          style={({ pressed }) => [
+            styles.cta,
+            busy || !selectedPackage ? styles.ctaDisabled : null,
+            pressed ? styles.ctaPressed : null,
+          ]}
+        >
+          {purchasingId === selectedPurchaseId ? (
+            <ActivityIndicator color={theme.colors.surface} size="small" />
+          ) : (
+            <>
+              <Text style={styles.ctaText}>{ctaLabel}</Text>
+              {selectedPackage ? (
+                <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
+              ) : null}
+            </>
+          )}
+        </Pressable>
+        {ctaSubLabel ? (
+          <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
+        ) : null}
+
+        {onBackToOnboarding ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Keep using Fitfo free"
+            disabled={busy}
+            onPress={() => {
+              posthog.capture("paywall_continue_free");
+              onBackToOnboarding();
+            }}
+            style={({ pressed }) => [
+              styles.continueFree,
+              pressed ? styles.continueFreePressed : null,
+            ]}
+          >
+            <Text style={styles.continueFreeText}>Continue with free Fitfo</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
-    root: {
+    page: {
       flex: 1,
       backgroundColor: theme.colors.background,
+    },
+    scroll: {
+      flex: 1,
     },
     scrollContent: {
       paddingHorizontal: 22,
       paddingTop: 12,
-      paddingBottom: 40,
+      paddingBottom: 24,
       gap: 14,
+    },
+    stickyFooter: {
+      paddingHorizontal: 22,
+      paddingTop: 12,
+      paddingBottom: 16,
+      gap: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.background,
+    },
+    trialBlockCompact: {
+      gap: 2,
+      paddingBottom: 2,
     },
     topBar: {
       minHeight: 32,
@@ -1468,7 +1470,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
     },
     cta: {
-      marginTop: 6,
+      marginTop: 0,
       minHeight: 56,
       borderRadius: 18,
       alignItems: "center",
@@ -1497,8 +1499,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     continueFree: {
-      marginTop: 10,
-      minHeight: 48,
+      marginTop: 4,
+      minHeight: 44,
       borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",

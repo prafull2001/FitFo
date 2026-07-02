@@ -2710,9 +2710,11 @@ function createAuthStyles(colors: AuthColors) {
   },
   usernameInput: {
     flex: 1,
+    minWidth: 0,
     color: colors.text,
     fontFamily: F.bold,
     fontSize: 18,
+    lineHeight: 24,
     paddingVertical: 10,
   },
   usernameHint: {

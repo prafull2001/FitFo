@@ -46,12 +46,15 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const posthog = usePostHog();
-  const { language, setLanguage } = useLocalization();
+  const { isLanguageUpdating, language, setLanguage } = useLocalization();
 
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
+  const [languageChangeError, setLanguageChangeError] = useState<string | null>(
+    null,
+  );
 
   const handleSuggestFeatures = () => {
     openFeatureSuggestion((event) => posthog.capture(event));
@@ -285,12 +288,17 @@ export function SettingsScreen({
       {/* Language picker modal */}
       <Modal
         animationType="fade"
-        onRequestClose={() => setIsLanguageModalOpen(false)}
+        onRequestClose={() => {
+          if (!isLanguageUpdating) {
+            setIsLanguageModalOpen(false);
+          }
+        }}
         transparent
         visible={isLanguageModalOpen}
       >
         <View style={styles.modalOuter}>
           <Pressable
+            disabled={isLanguageUpdating}
             onPress={() => setIsLanguageModalOpen(false)}
             style={styles.modalBackdrop}
           />
@@ -300,6 +308,9 @@ export function SettingsScreen({
               <Text style={styles.modalCaption}>
                 Fitfo will keep using this language across the app.
               </Text>
+              {languageChangeError ? (
+                <Text style={styles.languageErrorText}>{languageChangeError}</Text>
+              ) : null}
               <ScrollView
                 contentContainerStyle={styles.languageModalContent}
                 showsVerticalScrollIndicator={false}
@@ -311,15 +322,31 @@ export function SettingsScreen({
                     <Pressable
                       accessibilityLabel={`Use ${option.englishName}`}
                       accessibilityRole="button"
+                      disabled={isLanguageUpdating}
                       key={option.code}
                       onPress={() => {
-                        void setLanguage(option.code);
-                        setIsLanguageModalOpen(false);
+                        if (option.code === language) {
+                          setIsLanguageModalOpen(false);
+                          return;
+                        }
+                        setLanguageChangeError(null);
+                        void (async () => {
+                          try {
+                            await setLanguage(option.code);
+                            setIsLanguageModalOpen(false);
+                          } catch {
+                            setLanguageChangeError(
+                              "Could not prepare this language. Check your connection and try again.",
+                            );
+                          }
+                        })();
                       }}
                       style={({ pressed }) => [
                         styles.languageOptionRow,
                         active ? styles.languageOptionRowActive : null,
-                        pressed ? styles.languageOptionRowPressed : null,
+                        pressed && !isLanguageUpdating
+                          ? styles.languageOptionRowPressed
+                          : null,
                       ]}
                     >
                       <View style={styles.languageOptionCopy}>
@@ -346,6 +373,14 @@ export function SettingsScreen({
                   );
                 })}
               </ScrollView>
+              {isLanguageUpdating ? (
+                <View style={styles.languageLoadingRow}>
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                  <Text style={styles.languageLoadingText}>
+                    Preparing your language...
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </View>
@@ -663,5 +698,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     languageOptionCheckActive: {
       borderColor: theme.colors.primary,
       backgroundColor: theme.colors.primary,
+    },
+    languageLoadingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+      paddingTop: 14,
+    },
+    languageLoadingText: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    languageErrorText: {
+      color: theme.colors.error,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 13,
+      lineHeight: 18,
+      marginBottom: 8,
     },
   });

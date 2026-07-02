@@ -1,0 +1,199 @@
+import type { Ionicons } from "@expo/vector-icons";
+
+export type UpgradePromptKey =
+  | "generic"
+  | "import_limit"
+  | "save_limit"
+  | "schedule_limit"
+  | "program_generation"
+  | "ai_coach"
+  | "history"
+  | "full_program"
+  | "sample_workout";
+
+export type ProFeatureId =
+  | "imports"
+  | "structure"
+  | "coach"
+  | "programs"
+  | "progress"
+  | "library";
+
+type IoniconName = keyof typeof Ionicons.glyphMap;
+
+export interface ProFeatureCard {
+  id: ProFeatureId;
+  icon: IoniconName;
+  title: string;
+  description: string;
+}
+
+export interface FreeVsProRow {
+  label: string;
+  free: string;
+  pro: string;
+}
+
+export interface ProPitch {
+  title: string;
+  subtitle: string;
+  /** Shown as a highlighted callout when the user hit a specific gate. */
+  highlightTitle?: string;
+  highlightBody?: string;
+  /** Feature cards to emphasize first (others follow in default order). */
+  spotlightIds?: ProFeatureId[];
+}
+
+export const PRO_FEATURE_CARDS: readonly ProFeatureCard[] = [
+  {
+    id: "imports",
+    icon: "logo-tiktok",
+    title: "Unlimited imports",
+    description: "Paste TikTok or Instagram links and get a real workout in seconds.",
+  },
+  {
+    id: "structure",
+    icon: "barbell-outline",
+    title: "Structured sessions",
+    description: "Sets, reps, rest, and logging — not a folder of saved clips.",
+  },
+  {
+    id: "coach",
+    icon: "chatbubbles-outline",
+    title: "AI coach in every workout",
+    description: "Form cues, swaps, and set advice while you train.",
+  },
+  {
+    id: "programs",
+    icon: "calendar-outline",
+    title: "Full programs on your calendar",
+    description: "Schedule multi-week plans and follow them day by day.",
+  },
+  {
+    id: "progress",
+    icon: "trending-up-outline",
+    title: "Complete progress history",
+    description: "Strength charts, PRs, volume trends, and every past session.",
+  },
+  {
+    id: "library",
+    icon: "folder-open-outline",
+    title: "Unlimited saved library",
+    description: "Keep every import, custom workout, and coach plan in one place.",
+  },
+] as const;
+
+export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
+  { label: "Video imports", free: "1 try", pro: "Unlimited" },
+  { label: "AI coach", free: "Demo", pro: "Unlimited" },
+  { label: "Workout history", free: "Last 3 sessions", pro: "Full history + charts" },
+  { label: "Coach programs", free: "1-week preview", pro: "Every week & session" },
+  { label: "Scheduling", free: "1 active plan", pro: "Full calendar" },
+  { label: "Saved library", free: "Limited", pro: "Unlimited" },
+] as const;
+
+const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
+  generic: {
+    title: "Train with the full Fitfo toolkit",
+    subtitle:
+      "Free Fitfo covers logging and communities. Pro is for athletes who import, program, and track progress seriously.",
+    highlightTitle: "Why athletes upgrade",
+    highlightBody:
+      "Stop hoarding workout videos you never do. Pro turns saves into sessions you actually finish.",
+  },
+  import_limit: {
+    title: "Keep importing workouts",
+    subtitle:
+      "You've used your free import. Pro unlocks unlimited TikTok and Instagram imports.",
+    highlightTitle: "Unlimited imports",
+    highlightBody:
+      "Drop any link — Fitfo builds the sets, reps, and rest so you can start training immediately.",
+    spotlightIds: ["imports", "structure"],
+  },
+  save_limit: {
+    title: "Grow your workout library",
+    subtitle: "Your free save limit is full. Pro gives you unlimited stored workouts.",
+    highlightTitle: "Unlimited library",
+    highlightBody:
+      "Save imports, custom workouts, and coach plans without deleting old favorites.",
+    spotlightIds: ["library", "imports"],
+  },
+  schedule_limit: {
+    title: "Plan your whole training week",
+    subtitle:
+      "Free covers one active plan. Pro unlocks your full calendar and multiple programs.",
+    highlightTitle: "Full calendar",
+    highlightBody:
+      "Stack coach programs, imports, and custom splits — know exactly what's on every day.",
+    spotlightIds: ["programs", "library"],
+  },
+  program_generation: {
+    title: "Generate complete programs",
+    subtitle:
+      "Turn your goals and equipment into multi-week training that adapts as you progress.",
+    highlightTitle: "Custom programming",
+    highlightBody:
+      "Pro builds the split, schedules the sessions, and keeps the plan moving with you.",
+    spotlightIds: ["programs", "progress"],
+  },
+  ai_coach: {
+    title: "Keep your coach going",
+    subtitle:
+      "You've used your free AI coach messages. Pro gives unlimited in-workout coaching.",
+    highlightTitle: "Coach in every session",
+    highlightBody:
+      "Ask for swaps, form cues, and what to hit next — without stopping your workout.",
+    spotlightIds: ["coach", "structure"],
+  },
+  history: {
+    title: "See your full training story",
+    subtitle:
+      "Free shows recent sessions. Pro unlocks complete history, charts, and strength trends.",
+    highlightTitle: "Progress that compounds",
+    highlightBody:
+      "Track PRs, volume, and consistency over months — not just your last few workouts.",
+    spotlightIds: ["progress", "structure"],
+  },
+  full_program: {
+    title: "Unlock the full program",
+    subtitle:
+      "Free includes a one-week preview. Pro opens every session in the plan.",
+    highlightTitle: "Follow the whole plan",
+    highlightBody:
+      "Train every prescribed workout with scheduling, logging, and coach support built in.",
+    spotlightIds: ["programs", "coach"],
+  },
+  sample_workout: {
+    title: "Train every workout",
+    subtitle:
+      "You've tried your free sample session. Pro unlocks unlimited training every day.",
+    highlightTitle: "No more one-and-done",
+    highlightBody:
+      "Import, schedule, and log as many sessions as you want — Pro removes the caps.",
+    spotlightIds: ["structure", "imports"],
+  },
+};
+
+/** @deprecated Use getProPitch instead — kept for App.tsx UPGRADE_PROMPTS compat. */
+export function getLegacyUpgradePrompt(
+  key: UpgradePromptKey,
+): { title: string; subtitle: string } {
+  const pitch = getProPitch(key);
+  return { title: pitch.title, subtitle: pitch.subtitle };
+}
+
+export function getProPitch(key: UpgradePromptKey = "generic"): ProPitch {
+  return PRO_PITCHES[key] ?? PRO_PITCHES.generic;
+}
+
+export function orderFeatureCards(
+  spotlightIds: ProFeatureId[] | undefined,
+): ProFeatureCard[] {
+  if (!spotlightIds?.length) {
+    return [...PRO_FEATURE_CARDS];
+  }
+  const spotlight = new Set(spotlightIds);
+  const prioritized = PRO_FEATURE_CARDS.filter((card) => spotlight.has(card.id));
+  const rest = PRO_FEATURE_CARDS.filter((card) => !spotlight.has(card.id));
+  return [...prioritized, ...rest];
+}

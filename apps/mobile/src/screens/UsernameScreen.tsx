@@ -281,8 +281,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     input: {
       flex: 1,
+      minWidth: 0,
       color: theme.colors.textPrimary,
       fontSize: 19,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       paddingVertical: 12,
