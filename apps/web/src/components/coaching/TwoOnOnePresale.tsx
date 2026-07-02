@@ -82,7 +82,7 @@ const AUDIENCE = [
 const STEPS = [
   {
     title: "Pay $100 today",
-    body: "Checkout with your name, phone, email, and card — charged immediately.",
+    body: "Checkout with your name, phone, email, and card. Charged immediately.",
   },
   {
     title: "Get your access code",
@@ -474,7 +474,7 @@ export function TwoOnOnePresale({
 
   const memberCountLabel =
     memberCount != null && memberCount > 0
-      ? `${memberCount.toLocaleString()} people in`
+      ? `${memberCount.toLocaleString("en-US")} people in`
       : "Now enrolling";
 
   const openModal = useCallback(() => {
@@ -593,6 +593,14 @@ export function TwoOnOnePresale({
               every week.
             </p>
             <p className="mt-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2.5 text-[13px] font-medium text-[#d4d4d8]">
+              {memberCount != null && memberCount > 0 ? (
+                <>
+                  <strong className="font-bold text-[#ff8a4c]">
+                    {memberCount.toLocaleString("en-US")} people in
+                  </strong>
+                  <span className="text-[#52525b]">·</span>
+                </>
+              ) : null}
               <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong>
               <span className="text-[#52525b]">·</span>
               <span>then $100/mo</span>
@@ -750,7 +758,7 @@ export function TwoOnOnePresale({
           <Reveal delay={0.05}>
             <p className="mt-12 text-center text-[12.5px] leading-relaxed text-[#a1a1aa]">
               <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong> when you
-              join. Then $100/mo — cancel anytime.
+              join. Then $100/mo · cancel anytime.
             </p>
           </Reveal>
         </section>
@@ -784,7 +792,7 @@ export function TwoOnOnePresale({
               aria-hidden
               className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
             />
-            <span className="relative z-[1]">Join now — $100 today</span>
+            <span className="relative z-[1]">Join now · $100 today</span>
           </button>
           <p className="text-center text-[12px] text-[#71717a]">
             Charged today · then $100/mo · Cancel anytime
@@ -1027,7 +1035,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 You&apos;ll pay <strong className="text-[#e7e5e4]">$100 today</strong> to start
-                with Jacob &amp; Nuno. Then $100/mo — cancel anytime.
+                with Jacob &amp; Nuno. Then $100/mo · cancel anytime.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1263,7 +1271,7 @@ function Confirmation({
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (
           <>
-            You&apos;re all set — your $100 payment went through. Your access code is{" "}
+            You&apos;re all set. Your $100 payment went through. Your access code is{" "}
             <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">
               {accessCode}
             </strong>
