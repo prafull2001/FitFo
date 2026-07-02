@@ -17,6 +17,7 @@ import {
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
+  fetch2on1PresaleStats,
   fetchCheckoutStatus,
   start2on1PresaleCheckout,
   CoachingApiError,
@@ -393,15 +394,19 @@ function StepItem({
 
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
+  initialMemberCount = null,
 }: {
   /** Identifies which 2:1 offer this page is, so admin can tell signups apart
    *  (and filter) once there are multiple coach pairs. */
   source?: string;
+  /** SSR seed for the public signup counter. */
+  initialMemberCount?: number | null;
 } = {}) {
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
+  const [memberCount, setMemberCount] = useState<number | null>(initialMemberCount);
 
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
@@ -448,6 +453,24 @@ export function TwoOnOnePresale({
   useEffect(() => {
     trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });
   }, [source]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshCount = async () => {
+      try {
+        const stats = await fetch2on1PresaleStats();
+        if (!cancelled) setMemberCount(stats.count);
+      } catch {
+        /* keep SSR seed */
+      }
+    };
+    void refreshCount();
+    const id = window.setInterval(() => void refreshCount(), 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, []);
 
   const openModal = useCallback(() => {
     setModalOpen(true);
@@ -534,13 +557,38 @@ export function TwoOnOnePresale({
       <div className="relative z-10 mx-auto w-full max-w-[640px] px-5 pb-40 pt-[72px] sm:px-6 sm:pt-20">
         {/* HERO */}
         <section className="flex flex-col items-center text-center">
-          <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
-            <span
-              className="h-2 w-2 rounded-full bg-[#ff6a2c]"
-              style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-            />
-            Now enrolling
-          </span>
+          {memberCount != null && memberCount > 0 ? (
+            <div className="fo-2o1-rise relative w-full max-w-[220px]">
+              <div
+                aria-hidden
+                className="pointer-events-none absolute -inset-3 rounded-[28px] opacity-80 blur-xl"
+                style={{
+                  background:
+                    "radial-gradient(ellipse 80% 70% at 50% 50%, rgba(245,158,11,.22), transparent 72%)",
+                }}
+              />
+              <div className="relative rounded-2xl border border-amber-400/45 bg-amber-500/[0.07] px-6 py-4 text-center shadow-[0_0_40px_-12px_rgba(245,158,11,.45)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a1a1aa]">
+                  People in
+                </p>
+                <p
+                  className="mt-1 text-[clamp(2.75rem,11vw,3.75rem)] font-bold leading-none tracking-[-0.03em] tabular-nums text-[#f5f5f4]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  {memberCount.toLocaleString("en-US")}
+                </p>
+                <p className="mt-1.5 text-xs font-medium text-[#a1a1aa]">Now enrolling</p>
+              </div>
+            </div>
+          ) : (
+            <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
+              <span
+                className="h-2 w-2 rounded-full bg-[#ff6a2c]"
+                style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
+              />
+              Now enrolling
+            </span>
+          )}
 
           <div
             className="fo-2o1-rise mt-8 flex w-full flex-col items-center gap-4 sm:mt-10"
