@@ -1,25 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WebView } from "react-native-webview";
-import type { WebViewMessageEvent } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "../../components/LocalizedText";
+import { Text, TextInput } from "../../components/LocalizedText";
+import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
-  fetchCoachChatToken,
+  deleteRoomMessage,
+  getRoomMessages,
+  sendRoomMessage,
+  setMemberMute,
+  type CoachChatMessage,
   type CoachChatRoom,
+  type CoachMemberMute,
+  type CoachMuteDuration,
   type CoachSession,
 } from "../../lib/coachApi";
-import {
-  WHOP_CHAT_BASE_URL,
-  buildWhopEmbeddedChatHtml,
-  emptyCopyForCoachRoom,
-} from "../../lib/whopEmbeddedChatHtml";
-import { WhopChatEmptyOverlay, whopChatComposerBottomInset } from "../../components/coach/WhopChatEmptyOverlay";
+
+type Theme = ReturnType<typeof getTheme>;
+
+const POLL_MS = 8000;
 
 interface CoachRoomChatScreenProps {
   session: CoachSession;
@@ -28,6 +41,31 @@ interface CoachRoomChatScreenProps {
   themeMode?: ThemeMode;
 }
 
+function formatTime(value: string | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function roomSubtitle(roomType: CoachChatRoom["room_type"]): string {
+  if (roomType === "announcement") return "Only you can post · members read";
+  if (roomType === "ask") return "Members can share pics & form videos";
+  if (roomType === "general" || roomType === "community") return "Everyone can chat · text only";
+  return "Group chat";
+}
+
+const MUTE_OPTIONS: { label: string; duration: CoachMuteDuration }[] = [
+  { label: "Mute for 1 hour", duration: "1h" },
+  { label: "Mute for 24 hours", duration: "24h" },
+  { label: "Mute for 7 days", duration: "7d" },
+  { label: "Mute forever", duration: "forever" },
+];
+
+/**
+ * Coach's native view of a shared room (announcements/general/ask) with
+ * moderation: long-press a message to delete it or mute its author.
+ */
 export function CoachRoomChatScreen({
   session,
   room,
@@ -35,156 +73,317 @@ export function CoachRoomChatScreen({
   themeMode = "dark",
 }: CoachRoomChatScreenProps) {
   const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const composerBottomInset = whopChatComposerBottomInset(insets.bottom);
-  const styles = createStyles(theme, composerBottomInset);
-  const webViewRef = useRef<WebView>(null);
+  const scrollRef = useRef<ScrollView>(null);
 
-  const channelId = room.whop_channel_id;
-  const [error, setError] = useState<string | null>(
-    channelId ? null : "This chat isn't set up yet.",
-  );
-  const [webReady, setWebReady] = useState(false);
-  const [hasMessages, setHasMessages] = useState(false);
-  const [nonce, setNonce] = useState(0);
+  const [messages, setMessages] = useState<CoachChatMessage[]>([]);
+  const [meId, setMeId] = useState<string>("");
+  const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const emptyCopy = useMemo(
-    () => emptyCopyForCoachRoom(room.room_type, room.name),
-    [room.room_type, room.name],
+  const mutedClientIds = useMemo(
+    () => new Set(mutes.map((m) => m.client_id)),
+    [mutes],
   );
 
-  const chatAppearance = themeMode === "dark" ? "dark" : "light";
-
-  const fulfillTokenRequest = useCallback(
-    async (requestId: string) => {
-      const safeRequestId = JSON.stringify(requestId);
+  const load = useCallback(
+    async (initial: boolean) => {
+      if (initial) setLoading(true);
       try {
-        const { token } = await fetchCoachChatToken(session.token);
-        webViewRef.current?.injectJavaScript(
-          `window.__resolveWhopToken(${safeRequestId}, ${JSON.stringify(token)}, null); true;`,
-        );
-      } catch (e: unknown) {
-        const message =
-          e instanceof CoachApiError ? e.message : "Could not refresh chat token.";
-        webViewRef.current?.injectJavaScript(
-          `window.__resolveWhopToken(${safeRequestId}, null, ${JSON.stringify(message)}); true;`,
-        );
+        const thread = await getRoomMessages(session.token, room.id);
+        setMeId(thread.current_user_id);
+        setMessages(thread.messages);
+        setMutes(thread.member_mutes ?? []);
+        setError(null);
+      } catch (err) {
+        if (initial) {
+          setError(err instanceof CoachApiError ? err.message : "Couldn’t load this chat.");
+        }
+      } finally {
+        if (initial) setLoading(false);
       }
+    },
+    [session.token, room.id],
+  );
+
+  useEffect(() => {
+    void load(true);
+    const timer = setInterval(() => void load(false), POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    return () => clearTimeout(id);
+  }, [messages.length]);
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setDraft("");
+    try {
+      const message = await sendRoomMessage(session.token, room.id, text);
+      setMessages((prev) => [...prev, message]);
+      setError(null);
+    } catch (err) {
+      setDraft(text); // restore so the coach doesn't lose the message
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t send. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const removeMessage = useCallback(
+    (message: CoachChatMessage) => {
+      Alert.alert("Delete message?", "This removes the message for everyone.", [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                await deleteRoomMessage(session.token, room.id, message.id);
+                setMessages((prev) => prev.filter((m) => m.id !== message.id));
+              } catch (err) {
+                Alert.alert(
+                  "Couldn’t delete",
+                  err instanceof CoachApiError ? err.message : "Try again.",
+                );
+              }
+            })();
+          },
+        },
+      ]);
+    },
+    [room.id, session.token],
+  );
+
+  const applyMute = useCallback(
+    (clientId: string, name: string, duration: CoachMuteDuration) => {
+      void (async () => {
+        try {
+          const result = await setMemberMute(session.token, {
+            client_id: clientId,
+            muted: true,
+            duration,
+          });
+          setMutes((prev) => [
+            ...prev.filter((m) => m.client_id !== clientId),
+            { coach_id: "", client_id: clientId, muted_until: result.muted_until },
+          ]);
+        } catch (err) {
+          Alert.alert(
+            `Couldn’t mute ${name}`,
+            err instanceof CoachApiError ? err.message : "Try again.",
+          );
+        }
+      })();
     },
     [session.token],
   );
 
-  const handleWebViewMessage = useCallback(
-    (event: WebViewMessageEvent) => {
-      try {
-        const data = JSON.parse(event.nativeEvent.data) as { type: string; payload?: string };
-        if (data.type === "needToken" && data.payload) {
-          void fulfillTokenRequest(data.payload);
-          return;
+  const unmute = useCallback(
+    (clientId: string, name: string) => {
+      void (async () => {
+        try {
+          await setMemberMute(session.token, { client_id: clientId, muted: false });
+          setMutes((prev) => prev.filter((m) => m.client_id !== clientId));
+        } catch (err) {
+          Alert.alert(
+            `Couldn’t unmute ${name}`,
+            err instanceof CoachApiError ? err.message : "Try again.",
+          );
         }
-        if (data.type === "ready") {
-          setWebReady(true);
-          return;
-        }
-        if (data.type === "messageState") {
-          setHasMessages(data.payload === "hasMessages");
-          return;
-        }
-        if (data.type === "error") {
-          setError(data.payload ?? "Chat failed to load.");
-        }
-      } catch {
-        /* ignore */
-      }
+      })();
     },
-    [fulfillTokenRequest],
+    [session.token],
   );
 
-  const html = useMemo(
-    () =>
-      channelId
-        ? buildWhopEmbeddedChatHtml({
-            channelId,
-            appearance: chatAppearance,
-            empty: emptyCopy,
-          })
-        : null,
-    [channelId, chatAppearance, emptyCopy, nonce],
+  const showMuteOptions = useCallback(
+    (clientId: string, name: string) => {
+      Alert.alert(`Mute ${name}`, "They can still read and message you privately.", [
+        ...MUTE_OPTIONS.map((option) => ({
+          text: option.label,
+          onPress: () => applyMute(clientId, name, option.duration),
+        })),
+        { text: "Cancel", style: "cancel" as const },
+      ]);
+    },
+    [applyMute],
   );
 
-  useEffect(() => {
-    setWebReady(false);
-    setHasMessages(false);
-    setError(channelId ? null : "This chat isn't set up yet.");
-  }, [channelId, nonce]);
+  const onMessageLongPress = useCallback(
+    (message: CoachChatMessage) => {
+      const mine = message.author.id === meId;
+      const clientId = message.author.client_id;
+      const name = message.author.name || "Member";
+      const buttons: {
+        text: string;
+        style?: "cancel" | "destructive";
+        onPress?: () => void;
+      }[] = [
+        {
+          text: "Delete message",
+          style: "destructive",
+          onPress: () => removeMessage(message),
+        },
+      ];
+      if (!mine && clientId) {
+        if (mutedClientIds.has(clientId)) {
+          buttons.push({ text: `Unmute ${name}`, onPress: () => unmute(clientId, name) });
+        } else {
+          buttons.push({ text: `Mute ${name}…`, onPress: () => showMuteOptions(clientId, name) });
+        }
+      }
+      buttons.push({ text: "Cancel", style: "cancel" });
+      Alert.alert("Moderate", undefined, buttons);
+    },
+    [meId, mutedClientIds, removeMessage, showMuteOptions, unmute],
+  );
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={0}
+    >
       <View style={[styles.header, { paddingTop: 8 }]}>
         <Pressable onPress={onBack} hitSlop={8} style={styles.back}>
           <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
         </Pressable>
-        <Text numberOfLines={1} style={styles.headerName}>
-          {room.name}
-        </Text>
+        <View style={styles.headerTitleWrap}>
+          <Text numberOfLines={1} style={styles.headerName}>
+            {room.name}
+          </Text>
+          <Text numberOfLines={1} style={styles.headerSubtitle}>
+            {roomSubtitle(room.room_type)}
+          </Text>
+        </View>
       </View>
 
-      {error ? (
-        <View style={styles.centered}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => setNonce((n) => n + 1)} style={styles.retry}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : !html ? (
+      {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
-      ) : (
-        <View style={styles.webWrap}>
-          {!webReady ? (
-            <View style={styles.centeredOverlay}>
-              <ActivityIndicator color={theme.colors.primary} />
-            </View>
-          ) : null}
-          <WebView
-            key={`${channelId}-${nonce}`}
-            ref={webViewRef}
-            hideKeyboardAccessoryView
-            keyboardDisplayRequiresUserAction={false}
-            originWhitelist={["*"]}
-            source={{ html, baseUrl: WHOP_CHAT_BASE_URL }}
-            javaScriptEnabled
-            domStorageEnabled
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            allowsInlineMediaPlayback
-            mediaPlaybackRequiresUserAction={false}
-            automaticallyAdjustContentInsets={false}
-            contentInsetAdjustmentBehavior="never"
-            nestedScrollEnabled
-            style={styles.web}
-            onMessage={handleWebViewMessage}
-            onShouldStartLoadWithRequest={(req) => {
-              if (
-                req.url.startsWith("http") &&
-                !req.url.includes("whop.com") &&
-                !req.url.startsWith(WHOP_CHAT_BASE_URL)
-              ) {
-                void Linking.openURL(req.url);
-                return false;
-              }
-              return true;
-            }}
-          />
-          <WhopChatEmptyOverlay copy={emptyCopy} themeMode={themeMode} visible={webReady && !hasMessages} />
+      ) : error && messages.length === 0 ? (
+        <View style={styles.centered}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable onPress={() => void load(true)} style={styles.retry}>
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
         </View>
+      ) : (
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.thread}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {messages.length === 0 ? (
+            <Text style={styles.emptyText}>
+              {room.room_type === "announcement"
+                ? "Post your first announcement — members will see it here."
+                : "No messages yet."}
+            </Text>
+          ) : (
+            messages.map((m) => {
+              const mine = m.author.id === meId;
+              const authorMuted = Boolean(
+                m.author.client_id && mutedClientIds.has(m.author.client_id),
+              );
+              return (
+                <View key={m.id} style={[styles.messageBlock, mine ? styles.messageBlockMine : null]}>
+                  <View style={styles.authorRow}>
+                    <Text style={[styles.author, m.author.is_coach || mine ? styles.authorCoach : null]}>
+                      {mine ? "You" : m.author.name}
+                    </Text>
+                    {m.author.is_coach || mine ? (
+                      <View style={styles.coachPill}>
+                        <Text style={styles.coachPillText}>COACH</Text>
+                      </View>
+                    ) : null}
+                    {authorMuted ? (
+                      <Ionicons
+                        name="volume-mute-outline"
+                        size={12}
+                        color={theme.colors.textMuted}
+                        accessibilityLabel="Member muted"
+                      />
+                    ) : null}
+                  </View>
+                  <Pressable
+                    onLongPress={() => onMessageLongPress(m)}
+                    delayLongPress={300}
+                    style={({ pressed }) => [
+                      styles.bubble,
+                      mine ? styles.bubbleMine : styles.bubbleTheirs,
+                      pressed ? styles.bubblePressed : null,
+                    ]}
+                  >
+                    {m.attachments.map((a) =>
+                      a.content_type.startsWith("image/") ? (
+                        <Image key={a.id} source={{ uri: a.url }} style={styles.attachment} />
+                      ) : (
+                        <Text key={a.id} style={[styles.msgText, mine ? styles.msgTextMine : null]}>
+                          📎 {a.filename || "Attachment"}
+                        </Text>
+                      ),
+                    )}
+                    {m.content ? (
+                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>{m.content}</Text>
+                    ) : null}
+                    <Text style={[styles.msgTime, mine ? styles.msgTimeMine : null]}>
+                      {formatTime(m.created_at)}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
       )}
-    </View>
+
+      {error && messages.length > 0 ? <Text style={styles.inlineError}>{error}</Text> : null}
+
+      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
+        <TextInput
+          {...hiddenInputAccessoryProps()}
+          keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+          multiline
+          onChangeText={setDraft}
+          placeholder={room.room_type === "announcement" ? "Post an announcement…" : "Message…"}
+          placeholderTextColor={theme.colors.textMuted}
+          style={styles.input}
+          value={draft}
+        />
+        <Pressable
+          disabled={!draft.trim() || sending}
+          onPress={send}
+          style={({ pressed }) => [
+            styles.sendBtn,
+            !draft.trim() || sending ? styles.sendBtnDisabled : null,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          {sending ? (
+            <ActivityIndicator color={theme.colors.background} size="small" />
+          ) : (
+            <Ionicons color={theme.colors.background} name="arrow-up" size={20} />
+          )}
+        </Pressable>
+      </View>
+      <HiddenInputAccessory />
+    </KeyboardAvoidingView>
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: number) {
+function createStyles(theme: Theme) {
   const { colors } = theme;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
@@ -198,18 +397,27 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       paddingHorizontal: 12,
     },
     back: { padding: 2 },
-    headerName: { color: colors.textPrimary, flex: 1, fontFamily: F.bold, fontSize: 17 },
+    headerTitleWrap: { flex: 1 },
+    headerName: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 17 },
+    headerSubtitle: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12 },
     centered: { alignItems: "center", flex: 1, gap: 14, justifyContent: "center", padding: 24 },
-    centeredOverlay: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: "center",
-      backgroundColor: colors.background,
-      justifyContent: "center",
-      zIndex: 2,
+    thread: { gap: 12, padding: 14, paddingBottom: 20 },
+    emptyText: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 14,
+      marginTop: 40,
+      textAlign: "center",
     },
-    webWrap: { flex: 1, paddingBottom: composerBottomInset, position: "relative" },
-    web: { backgroundColor: colors.background, flex: 1 },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
+    inlineError: {
+      color: colors.error,
+      fontFamily: F.medium,
+      fontSize: 13,
+      paddingHorizontal: 20,
+      paddingVertical: 4,
+      textAlign: "center",
+    },
     retry: {
       borderColor: colors.borderSoft,
       borderRadius: 4,
@@ -218,5 +426,73 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       paddingVertical: 10,
     },
     retryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
+    messageBlock: { alignItems: "flex-start", maxWidth: "86%" },
+    messageBlockMine: { alignSelf: "flex-end", alignItems: "flex-end" },
+    authorRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 5,
+      marginBottom: 3,
+      marginHorizontal: 3,
+    },
+    author: { color: colors.textSecondary, fontFamily: F.semiBold, fontSize: 12 },
+    authorCoach: { color: colors.coachAccent },
+    coachPill: {
+      backgroundColor: colors.coachAccentSoft,
+      borderRadius: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
+    },
+    coachPillText: {
+      color: colors.coachAccent,
+      fontFamily: F.bold,
+      fontSize: 9,
+      letterSpacing: 0.6,
+    },
+    bubble: {
+      borderRadius: 16,
+      gap: 4,
+      paddingHorizontal: 13,
+      paddingVertical: 9,
+    },
+    bubbleTheirs: { backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1 },
+    bubbleMine: { backgroundColor: colors.primary },
+    bubblePressed: { opacity: 0.85 },
+    msgText: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 15, lineHeight: 20 },
+    msgTextMine: { color: colors.background },
+    msgTime: { color: colors.textMuted, fontFamily: F.medium, fontSize: 10 },
+    msgTimeMine: { color: colors.background, opacity: 0.8 },
+    attachment: { borderRadius: 10, height: 180, width: 220 },
+    composer: {
+      alignItems: "flex-end",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingTop: 10,
+    },
+    input: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 20,
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 15,
+      maxHeight: 120,
+      minHeight: 42,
+      paddingHorizontal: 14,
+      paddingTop: Platform.OS === "ios" ? 11 : 8,
+    },
+    sendBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 21,
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    sendBtnDisabled: { opacity: 0.4 },
+    pressed: { opacity: 0.85 },
   });
 }

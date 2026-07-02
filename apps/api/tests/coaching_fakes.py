@@ -1,8 +1,9 @@
 """A small in-memory fake of the Supabase client for coaching tests.
 
 Supports the subset of the query builder the coaching services use:
-select / insert / update / upsert, eq / is_ / order / limit / execute. Rows are
-plain dicts kept in ``tables`` (name -> list[dict]); inserts auto-assign an id.
+select / insert / update / upsert / delete, eq / is_ / order / limit / execute.
+Rows are plain dicts kept in ``tables`` (name -> list[dict]); inserts
+auto-assign an id.
 
 Usage:
     db = FakeSupabase({"coaching_entitlements": [ {...} ]})
@@ -44,6 +45,10 @@ class _Query:
     def update(self, payload: Dict[str, Any]) -> "_Query":
         self._op = "update"
         self._payload = payload
+        return self
+
+    def delete(self) -> "_Query":
+        self._op = "delete"
         return self
 
     def upsert(self, payload: Any, on_conflict: Optional[str] = None) -> "_Query":
@@ -107,6 +112,12 @@ class _Query:
                     matched.append(dict(r))
             self.db.updated.setdefault(self.name, []).append(dict(self._payload))
             return _Result(matched)
+
+        if self._op == "delete":
+            kept = [r for r in self._rows() if not self._matches(r)]
+            removed = [dict(r) for r in self._rows() if self._matches(r)]
+            self.db.tables[self.name] = kept
+            return _Result(removed)
 
         if self._op == "upsert":
             payloads = self._payload if isinstance(self._payload, list) else [self._payload]

@@ -1,7 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageSquarePlus, Hash, Megaphone, Loader2, UserRound, HelpCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  MessageSquarePlus,
+  Hash,
+  Megaphone,
+  Loader2,
+  UserRound,
+  HelpCircle,
+  SendHorizontal,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import {
   ChatElement,
   ChatSession,
@@ -13,11 +24,18 @@ import {
   CoachingApiError,
   archiveChatRoom,
   createChatRoom,
+  deleteRoomMessage,
   fetchChatConfig,
   fetchChatToken,
+  getRoomMessages,
   listChatRooms,
+  sendRoomMessage,
+  setMemberMute,
   type CoachChatConfig,
   type CoachChatRoom,
+  type CoachMemberMute,
+  type CoachMuteDuration,
+  type CoachRoomChatMessage,
   type CohortClient,
 } from "@/lib/coachingApi";
 import { ClientRosterPicker } from "./ClientRosterPicker";
@@ -156,6 +174,7 @@ export function CoachMessagesPanel({
   ]);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
+  const activeRoomIsNative = Boolean(activeRoom && activeRoom.room_type !== "private");
 
   // Whop ships its own empty-state typography; hide it so our Satoshi overlay shows.
   useEffect(() => {
@@ -304,7 +323,9 @@ export function CoachMessagesPanel({
           </div>
         ) : null}
 
-        {activeRoom?.whop_channel_id && elements ? (
+        {activeRoom && activeRoomIsNative ? (
+          <NativeRoomChat key={activeRoom.id} room={activeRoom} />
+        ) : activeRoom?.whop_channel_id && elements ? (
           <div className="relative min-h-0 flex-1">
             {showEmptyOverlay ? <FitfoChatEmptyState room={activeRoom} /> : null}
             <div ref={chatHostRef} className="fitfo-whop-chat-host relative z-[2] h-full min-h-0">
@@ -353,6 +374,309 @@ export function CoachMessagesPanel({
           onCreate={handleCreate}
         />
       ) : null}
+    </div>
+  );
+}
+
+const POLL_MS = 8000;
+
+const MUTE_OPTIONS: { label: string; duration: CoachMuteDuration }[] = [
+  { label: "Mute for 1 hour", duration: "1h" },
+  { label: "Mute for 24 hours", duration: "24h" },
+  { label: "Mute for 7 days", duration: "7d" },
+  { label: "Mute forever", duration: "forever" },
+];
+
+function roomRules(roomType: CoachChatRoom["room_type"]): string {
+  if (roomType === "announcement") return "Only you can post · members read";
+  if (roomType === "ask") return "Members can share pics & form videos";
+  if (roomType === "general" || roomType === "community") return "Everyone can chat · text only";
+  return "Group chat";
+}
+
+function formatMessageTime(value: string | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * Native chat surface for shared rooms (announcements/general/ask) with
+ * coach moderation: delete any message, mute members on a timer.
+ */
+function NativeRoomChat({ room }: { room: CoachChatRoom }) {
+  const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
+  const [meId, setMeId] = useState("");
+  const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const mutedClientIds = useMemo(() => new Set(mutes.map((m) => m.client_id)), [mutes]);
+
+  const load = useCallback(
+    async (initial: boolean) => {
+      if (initial) setLoading(true);
+      try {
+        const thread = await getRoomMessages(room.id);
+        setMeId(thread.current_user_id);
+        setMessages(thread.messages);
+        setMutes(thread.member_mutes ?? []);
+        setError(null);
+      } catch (e) {
+        if (initial) {
+          setError(e instanceof CoachingApiError ? e.message : "Couldn’t load this chat.");
+        }
+      } finally {
+        if (initial) setLoading(false);
+      }
+    },
+    [room.id],
+  );
+
+  useEffect(() => {
+    void load(true);
+    const timer = window.setInterval(() => void load(false), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, loading]);
+
+  const send = useCallback(async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setDraft("");
+    try {
+      const message = await sendRoomMessage(room.id, text);
+      setMessages((prev) => [...prev, message]);
+      setError(null);
+    } catch (e) {
+      setDraft(text);
+      setError(e instanceof CoachingApiError ? e.message : "Couldn’t send. Try again.");
+    } finally {
+      setSending(false);
+    }
+  }, [draft, room.id, sending]);
+
+  const removeMessage = useCallback(
+    async (messageId: string) => {
+      if (!window.confirm("Delete this message for everyone?")) return;
+      try {
+        await deleteRoomMessage(room.id, messageId);
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      } catch (e) {
+        setError(e instanceof CoachingApiError ? e.message : "Couldn’t delete the message.");
+      }
+    },
+    [room.id],
+  );
+
+  const applyMute = useCallback(async (clientId: string, duration: CoachMuteDuration) => {
+    setMuteMenuFor(null);
+    try {
+      const result = await setMemberMute({ client_id: clientId, muted: true, duration });
+      setMutes((prev) => [
+        ...prev.filter((m) => m.client_id !== clientId),
+        { coach_id: "", client_id: clientId, muted_until: result.muted_until },
+      ]);
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn’t mute this member.");
+    }
+  }, []);
+
+  const unmute = useCallback(async (clientId: string) => {
+    try {
+      await setMemberMute({ client_id: clientId, muted: false });
+      setMutes((prev) => prev.filter((m) => m.client_id !== clientId));
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn’t unmute this member.");
+    }
+  }, []);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between border-b border-border-soft px-4 py-2.5">
+        <div>
+          <p className="text-[14px] font-semibold text-text-primary">{room.name}</p>
+          <p className="text-[12px] text-text-muted">{roomRules(room.room_type)}</p>
+        </div>
+        {mutes.length > 0 ? (
+          <span className="text-[12px] text-text-muted">
+            {mutes.length} muted member{mutes.length === 1 ? "" : "s"}
+          </span>
+        ) : null}
+      </div>
+
+      {loading ? (
+        <div className="flex flex-1 items-center justify-center text-text-muted">
+          <Loader2 className="mr-2 animate-spin" size={16} /> Loading messages…
+        </div>
+      ) : error && messages.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="text-[14px] text-text-secondary">{error}</p>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="rounded-full border border-border-soft px-4 py-2 text-[13px] font-medium text-text-primary transition hover:bg-surface-muted"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {messages.length === 0 ? (
+            <p className="pt-16 text-center text-[13px] text-text-muted">
+              {room.room_type === "announcement"
+                ? "Post your first announcement — members will see it here."
+                : "No messages yet."}
+            </p>
+          ) : (
+            messages.map((m) => {
+              const mine = m.author.id === meId;
+              const isCoach = Boolean(m.author.is_coach) || mine;
+              const clientId = m.author.client_id;
+              const isMuted = Boolean(clientId && mutedClientIds.has(clientId));
+              return (
+                <div key={m.id} className="group flex items-start gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
+                    {(m.author.name || "?").slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[13px] font-semibold ${
+                          isCoach ? "text-orange-400" : "text-text-primary"
+                        }`}
+                      >
+                        {mine ? "You" : m.author.name}
+                      </span>
+                      {isCoach ? (
+                        <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
+                          COACH
+                        </span>
+                      ) : null}
+                      {isMuted ? (
+                        <span className="rounded bg-surface-muted px-1.5 py-px text-[9px] font-bold tracking-wider text-text-muted">
+                          MUTED
+                        </span>
+                      ) : null}
+                      <span className="text-[11px] text-text-muted">
+                        {formatMessageTime(m.created_at)}
+                      </span>
+                      <div className="relative ml-auto hidden items-center gap-1 group-hover:flex">
+                        {!mine && clientId ? (
+                          isMuted ? (
+                            <button
+                              type="button"
+                              title={`Unmute ${m.author.name}`}
+                              onClick={() => void unmute(clientId)}
+                              className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                            >
+                              <Volume2 size={14} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              title={`Mute ${m.author.name}`}
+                              onClick={() => setMuteMenuFor(muteMenuFor === m.id ? null : m.id)}
+                              className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                            >
+                              <VolumeX size={14} />
+                            </button>
+                          )
+                        ) : null}
+                        <button
+                          type="button"
+                          title="Delete message"
+                          onClick={() => void removeMessage(m.id)}
+                          className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-red-400"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                        {muteMenuFor === m.id && clientId ? (
+                          <div className="absolute right-0 top-7 z-10 w-44 overflow-hidden rounded-xl border border-border-soft bg-bg shadow-2xl">
+                            {MUTE_OPTIONS.map((option) => (
+                              <button
+                                key={option.duration}
+                                type="button"
+                                onClick={() => void applyMute(clientId, option.duration)}
+                                className="block w-full px-3.5 py-2 text-left text-[13px] text-text-primary transition hover:bg-surface-muted"
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                    {m.attachments.map((a) =>
+                      a.content_type.startsWith("image/") ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={a.id}
+                          src={a.url}
+                          alt={a.filename || "Attachment"}
+                          className="mt-1.5 max-h-56 max-w-xs rounded-xl object-cover"
+                        />
+                      ) : a.content_type.startsWith("video/") ? (
+                        <video
+                          key={a.id}
+                          src={a.url}
+                          controls
+                          className="mt-1.5 max-h-56 max-w-xs rounded-xl"
+                        />
+                      ) : null,
+                    )}
+                    {m.content ? (
+                      <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
+                        {m.content}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {error && messages.length > 0 ? (
+        <p className="px-4 py-1.5 text-center text-[12px] text-red-400">{error}</p>
+      ) : null}
+
+      <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
+        <textarea
+          rows={1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={
+            room.room_type === "announcement" ? "Post an announcement…" : "Message…"
+          }
+          className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          disabled={!draft.trim() || sending}
+          onClick={() => void send()}
+          className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {sending ? <Loader2 className="animate-spin" size={16} /> : <SendHorizontal size={16} />}
+        </button>
+      </div>
     </div>
   );
 }

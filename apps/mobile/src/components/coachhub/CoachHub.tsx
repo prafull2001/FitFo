@@ -315,7 +315,7 @@ export function CoachHub({
               title: "Announcements",
               kind: "announcement" as const,
               onPress: () => openChat("announcement"),
-              comingSoon: true,
+              comingSoon: false,
             },
             {
               key: "ask",
@@ -323,7 +323,7 @@ export function CoachHub({
               title: "Ask",
               kind: "ask" as const,
               onPress: () => openChat("ask"),
-              comingSoon: true,
+              comingSoon: false,
             },
             {
               key: "message",
@@ -331,7 +331,7 @@ export function CoachHub({
               title: "Message coach",
               kind: "direct" as const,
               onPress: () => openChat("direct"),
-              comingSoon: true,
+              comingSoon: false,
             },
           ].map((row, index, rows) => (
             <HubLinkRow

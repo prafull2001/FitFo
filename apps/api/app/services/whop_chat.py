@@ -564,6 +564,26 @@ def create_message_as_user(
     )
 
 
+def delete_message(*, message_id: str, as_user_id: Optional[str] = None) -> None:
+    """Permanently delete a chat message.
+
+    Tries the platform company API key first (channel admin); if Whop rejects
+    that actor and ``as_user_id`` is supplied, retries with that user's token
+    (the message author can always delete their own message).
+    """
+    clean_id = (message_id or "").strip()
+    if not clean_id:
+        raise WhopChatError("whop_message_id_missing", status_code=400)
+    try:
+        _request("DELETE", f"/messages/{clean_id}")
+        return
+    except WhopChatError as exc:
+        if not as_user_id or exc.status_code not in {401, 403}:
+            raise
+    token = create_access_token(user_id=as_user_id)
+    _request("DELETE", f"/messages/{clean_id}", access_token=token)
+
+
 def upload_file_as_user(
     *,
     user_id: str,

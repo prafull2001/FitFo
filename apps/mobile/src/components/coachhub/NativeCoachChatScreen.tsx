@@ -70,6 +70,7 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
   announcements_read_only: "Only your coach can post in Announcements.",
+  member_muted: "You've been muted in this chat by your coach.",
   chat_not_found:
     "This chat isn't set up on the server yet. Ask your coach to update, or try again after the app is updated.",
   uploads_not_allowed: "Uploads are only allowed in Ask.",
@@ -205,6 +206,7 @@ export function NativeCoachChatScreen({
   const [error, setError] = useState<string | null>(null);
   const [canPost, setCanPost] = useState(true);
   const [allowUploads, setAllowUploads] = useState(false);
+  const [mutedByCoach, setMutedByCoach] = useState(false);
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
@@ -335,6 +337,7 @@ export function NativeCoachChatScreen({
         setCurrentUserId(result.current_user_id);
         setCanPost(result.can_post ?? normalizedKind !== "announcement");
         setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
+        setMutedByCoach(result.muted ?? false);
         setError(null);
         setEmailGateError(null);
         markLatestSeen(result.messages);
@@ -579,7 +582,18 @@ export function NativeCoachChatScreen({
                   </View>
                 ) : null}
                 <View style={[s.messageColumn, mine ? s.messageColumnMine : null]}>
-                  {!mine && normalizedKind !== "direct" ? <Text style={s.author}>{message.author.name}</Text> : null}
+                  {!mine && normalizedKind !== "direct" ? (
+                    <View style={s.authorRow}>
+                      <Text style={[s.author, message.author.is_coach ? s.authorCoach : null]}>
+                        {message.author.name}
+                      </Text>
+                      {message.author.is_coach ? (
+                        <View style={s.coachPill}>
+                          <Text style={s.coachPillText}>COACH</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
                   <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
                     <MessageMedia message={message} />
                     {message.content.trim() ? (
@@ -712,7 +726,11 @@ export function NativeCoachChatScreen({
       ) : null}
       {!loading && !needsEmailCapture && !(error && messages.length === 0) && !canPost ? (
         <View style={s.readOnlyBanner}>
-          <Text style={s.readOnlyText}>Read only — your coach posts here.</Text>
+          <Text style={s.readOnlyText}>
+            {mutedByCoach
+              ? "You've been muted in this chat by your coach."
+              : "Read only — your coach posts here."}
+          </Text>
         </View>
       ) : null}
       <HiddenInputAccessory />
@@ -831,7 +849,22 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     avatarText: { fontFamily: F.bold, fontSize: 12, color: c.textSecondary },
     messageColumn: { alignItems: "flex-start", flexShrink: 1 },
     messageColumnMine: { alignItems: "flex-end" },
+    authorRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     author: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary, marginBottom: 4, marginLeft: 3 },
+    authorCoach: { color: c.coachAccent },
+    coachPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
+      borderRadius: 6,
+      marginBottom: 4,
+      backgroundColor: c.coachAccentSoft,
+    },
+    coachPillText: {
+      fontFamily: F.bold,
+      fontSize: 9,
+      letterSpacing: 0.6,
+      color: c.coachAccent,
+    },
     bubble: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
     bubbleMine: { backgroundColor: c.primary, borderBottomRightRadius: 5 },
     bubbleOther: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSoft, borderBottomLeftRadius: 5 },

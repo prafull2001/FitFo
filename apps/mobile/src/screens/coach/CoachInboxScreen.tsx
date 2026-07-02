@@ -103,8 +103,10 @@ export function CoachInboxScreen({
         ]);
         setClients(cohort.clients ?? []);
         setChatEnabled(chatConfig.enabled);
+        // Shared rooms may not have a Whop channel yet (it's provisioned lazily
+        // on first open), so don't require whop_channel_id here.
         const shared = (chatRooms.rooms ?? []).filter(
-          (r) => r.room_type !== "private" && !r.archived_at && r.whop_channel_id,
+          (r) => r.room_type !== "private" && !r.archived_at,
         );
         setRooms(sortRooms(shared));
       } catch (err) {

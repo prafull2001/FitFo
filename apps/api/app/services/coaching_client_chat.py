@@ -1,8 +1,14 @@
 """Client-facing Whop chat — shared coach channels + direct coach thread.
 
 Each coach gets three shared channels (announcements, general, ask) plus a
-private DM per client. Whop channel settings enforce who can post and whether
-uploads are allowed.
+private DM per client. FitFo enforces who can post and whether uploads are
+allowed; Whop channel settings are applied best-effort on top.
+
+Whop keys a DM by its exact participant set, so two rooms seeded with the same
+members collapse into one conversation. Every shared room therefore carries a
+silent per-room placeholder member (persisted on
+``coaching_chat_rooms.whop_community_user_id``) that makes each room's member
+set unique — across room types and against the 1:1 direct DM.
 """
 
 from __future__ import annotations
@@ -286,6 +292,21 @@ def ensure_standard_shared_rooms(coach_id: str) -> List[Dict[str, Any]]:
     ]
 
 
+def _shared_room_placeholder_user(coach_id: str, room_type: str) -> str:
+    """Mint (or recover) the silent placeholder member for a coach's shared room.
+
+    The deterministic ``fitfo_id`` (coach + room type) makes enrollment idempotent:
+    if the DB row ever loses the id, Whop's duplicate-title recovery in
+    ``ensure_whop_user`` finds the same connected account again.
+    """
+    spec = SHARED_ROOM_SPECS[room_type]
+    return whop_chat.ensure_whop_user(
+        email=None,
+        name=f"FitFo {spec['name']}",
+        fitfo_id=f"room:{coach_id}:{room_type}",
+    )
+
+
 def _apply_shared_room_policy(channel_id: str, room_type: str) -> None:
     spec = SHARED_ROOM_SPECS[room_type]
     try:
@@ -327,14 +348,16 @@ def _ensure_shared_room_row(coach_id: str, room_type: str) -> Dict[str, Any]:
     return rows[0] if rows else payload
 
 
-def _persist_shared_channel(room: Dict[str, Any], channel_id: str) -> Dict[str, Any]:
+def _persist_shared_channel(
+    room: Dict[str, Any], channel_id: str, *, placeholder_user_id: Optional[str] = None
+) -> Dict[str, Any]:
     """Persist a freshly created channel id onto a shared room row."""
     room_id = room.get("id")
     updates = {
         "whop_channel_type": "dm",
         "whop_experience_id": None,
         "whop_channel_id": channel_id,
-        "whop_community_user_id": None,
+        "whop_community_user_id": placeholder_user_id,
         "updated_at": _now(),
     }
     if not room_id:
@@ -374,9 +397,12 @@ def ensure_shared_chat_room(
 ) -> Dict[str, Any]:
     """Ensure a coach's shared room (general/announcement/ask) is ready to open.
 
-    Shared rooms are Whop group DMs whose only members are the coach and the
-    coach's real clients — never a synthetic placeholder user. The channel is
-    created lazily, seeded with ``[coach, opening client]``; each later client is
+    Shared rooms are Whop group DMs holding the coach, the coach's real clients,
+    and one silent per-room placeholder member. The placeholder keeps each room's
+    participant set unique — Whop dedupes DM creation by exact member set, so
+    without it all three room types (seeded with the same ``[coach, client]``)
+    would collapse into a single conversation. The channel is created lazily,
+    seeded with ``[coach, placeholder, opening client]``; each later client is
     added to the same channel. With no ``client_id`` (coach-side pre-provision)
     the DB row is ensured but the channel is deferred until a client opens it.
     """
@@ -417,12 +443,44 @@ def ensure_shared_chat_room(
         return room
 
     spec = SHARED_ROOM_SPECS[room_type]
+    placeholder_id = _shared_room_placeholder_user(coach_id, room_type)
+    members = [coach_user_id, placeholder_id, client_user_id]
+    if client_user_id == coach_user_id:
+        # Self-coaching test accounts: the placeholder still makes the set valid.
+        members = [coach_user_id, placeholder_id]
     new_channel = whop_chat.create_dm_channel(
-        user_ids=[coach_user_id, client_user_id],
+        user_ids=members,
         name=spec["name"],
     )
     _apply_shared_room_policy(new_channel, room_type)
-    return _persist_shared_channel(room, new_channel)
+    return _persist_shared_channel(
+        room, new_channel, placeholder_user_id=placeholder_id
+    )
+
+
+def provision_shared_room_channel(room: Dict[str, Any]) -> Dict[str, Any]:
+    """Create a shared room's Whop channel coach-side, before any client opens it.
+
+    Seeds the group DM with ``[coach, placeholder]`` — a valid two-member set —
+    so the coach can post (e.g. a first announcement) into an empty room. Later
+    clients are added to this same channel by ``ensure_shared_chat_room``.
+    """
+    room_type = normalize_client_chat_kind(str(room.get("room_type") or ""))
+    if room_type not in SHARED_ROOM_SPECS:
+        raise ValueError("invalid_shared_room_type")
+    if room.get("whop_channel_type") == "dm" and room.get("whop_channel_id"):
+        return room
+
+    coach_id = str(room.get("coach_id") or "")
+    coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+    placeholder_id = _shared_room_placeholder_user(coach_id, room_type)
+    spec = SHARED_ROOM_SPECS[room_type]
+    channel_id = whop_chat.create_dm_channel(
+        user_ids=[coach_user_id, placeholder_id],
+        name=spec["name"],
+    )
+    _apply_shared_room_policy(channel_id, room_type)
+    return _persist_shared_channel(room, channel_id, placeholder_user_id=placeholder_id)
 
 
 def get_or_create_direct_room(
@@ -454,13 +512,30 @@ def _configure_existing_room(room: Dict[str, Any]) -> None:
         whop_chat.configure_chat_channel(channel_id)
 
 
+def _strip_placeholder_messages(
+    messages: List[Dict[str, Any]], *, room: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """Drop anything authored by the room's silent placeholder member."""
+    placeholder_id = str(room.get("whop_community_user_id") or "").strip()
+    if not placeholder_id:
+        return messages
+    return [
+        message
+        for message in messages
+        if str((message.get("user") or {}).get("id") or "") != placeholder_id
+    ]
+
+
 def _label_chat_messages(
     messages: List[Dict[str, Any]],
     *,
     coach_id: str,
     client: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
-    """Replace Whop's stale connected-account labels with FitFo names."""
+    """Replace Whop's stale connected-account labels with FitFo names.
+
+    Also stamps ``user.is_coach`` so clients can render the coach badge.
+    """
     coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
     client_user_id = _enroll_client_row(client)
     coach_row = (
@@ -479,6 +554,7 @@ def _label_chat_messages(
     for message in messages:
         user = dict(message.get("user") or {})
         author_id = str(user.get("id") or "")
+        user["is_coach"] = author_id == coach_user_id
         if author_id == coach_user_id:
             user["name"] = coach_name
         elif author_id == client_user_id:
@@ -543,15 +619,28 @@ def get_messages_for_client(
     if not channel_id:
         raise whop_chat.WhopChatError("chat_channel_missing")
     messages = whop_chat.list_messages_as_user(user_id=user_id, channel_id=channel_id)
+    messages = _strip_placeholder_messages(messages, room=room)
     messages = _enrich_message_attachments(messages, user_id=user_id)
     can_post = normalized != "announcement"
     allow_uploads = normalized == "ask"
+    muted = False
+    muted_until: Optional[str] = None
+    if can_post and normalized in SHARED_ROOM_SPECS:
+        from app.services import coaching_chat_member_mute
+
+        mute = coaching_chat_member_mute.get_active_mute(coach_id, str(client["id"]))
+        if mute:
+            can_post = False
+            muted = True
+            muted_until = mute.get("muted_until")
     return {
         "room": room,
         "current_user_id": user_id,
         "messages": _label_chat_messages(messages, coach_id=coach_id, client=client),
         "can_post": can_post,
         "allow_uploads": allow_uploads,
+        "muted": muted,
+        "muted_until": muted_until,
     }
 
 
@@ -575,6 +664,12 @@ def send_message_for_client(
         raise PermissionError("announcements_read_only")
     if normalized not in CLIENT_CHAT_KINDS:
         raise ValueError("invalid_chat_kind")
+
+    if normalized in SHARED_ROOM_SPECS:
+        from app.services import coaching_chat_member_mute
+
+        if coaching_chat_member_mute.get_active_mute(coach_id, str(client["id"])):
+            raise PermissionError("member_muted")
 
     room = _resolve_room_for_client(coach_id, str(client["id"]), kind=normalized)
 

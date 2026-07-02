@@ -25,6 +25,10 @@ export const lightColors = {
   heroDot: "#5B68F5",
   overlay: "rgba(18, 25, 48, 0.18)",
   navShell: "rgba(255, 255, 255, 0.92)",
+  // Coach identity accent in chat — orange in both themes so the coach is
+  // instantly recognizable regardless of the theme's primary color.
+  coachAccent: "#E8590C",
+  coachAccentSoft: "#FFE9DB",
 } as const;
 
 export const darkColors = {
@@ -52,6 +56,8 @@ export const darkColors = {
   heroDot: "#FF8238",
   overlay: "rgba(0, 0, 0, 0.56)",
   navShell: "rgba(16, 16, 16, 0.96)",
+  coachAccent: "#FF8238",
+  coachAccentSoft: "#38200F",
 } as const;
 
 export const colors = lightColors;

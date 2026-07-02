@@ -168,6 +168,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     throw new CoachingApiError(res.status, message);
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
   return res.json() as Promise<T>;
 }
 
@@ -651,6 +654,88 @@ export function archiveChatRoom(roomId: string): Promise<void> {
     method: "DELETE",
     auth: "coach",
   });
+}
+
+// ─── Coach room chat (native) + moderation ──────────────────────────────────
+
+export interface CoachRoomChatAttachment {
+  id: string;
+  url: string;
+  content_type: string;
+  filename: string;
+}
+
+export interface CoachRoomChatMessage {
+  id: string;
+  content: string;
+  created_at: string | null;
+  message_type: string;
+  attachments: CoachRoomChatAttachment[];
+  author: { id: string; name: string; is_coach?: boolean; client_id?: string };
+}
+
+export interface CoachMemberMute {
+  coach_id: string;
+  client_id: string;
+  muted_until: string | null;
+  created_at?: string | null;
+}
+
+export type CoachMuteDuration = "1h" | "24h" | "7d" | "forever";
+
+export interface CoachRoomThread {
+  current_user_id: string;
+  room: { id: string; name: string; room_type: string; kind: string };
+  can_post: boolean;
+  allow_uploads: boolean;
+  messages: CoachRoomChatMessage[];
+  member_mutes: CoachMemberMute[];
+}
+
+/** Load a shared room (announcements/general/ask) as the coach, with mute state. */
+export function getRoomMessages(roomId: string): Promise<CoachRoomThread> {
+  return request<CoachRoomThread>(
+    `/me/chat/rooms/${encodeURIComponent(roomId)}/messages`,
+    { auth: "coach" },
+  );
+}
+
+/** Post to a shared room as the coach. */
+export async function sendRoomMessage(
+  roomId: string,
+  content: string,
+): Promise<CoachRoomChatMessage> {
+  const res = await request<{ message: CoachRoomChatMessage }>(
+    `/me/chat/rooms/${encodeURIComponent(roomId)}/messages`,
+    { method: "POST", auth: "coach", body: { content } },
+  );
+  return res.message;
+}
+
+/** Moderation: remove a message from one of the coach's rooms. */
+export function deleteRoomMessage(roomId: string, messageId: string): Promise<void> {
+  return request<void>(
+    `/me/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE", auth: "coach" },
+  );
+}
+
+export function listMemberMutes(): Promise<{ mutes: CoachMemberMute[] }> {
+  return request<{ mutes: CoachMemberMute[] }>(`/me/chat/member-mutes`, {
+    auth: "coach",
+  });
+}
+
+/** Mute (timed) or unmute a client in the coach's group channels. */
+export function setMemberMute(body: {
+  client_id: string;
+  muted: boolean;
+  duration?: CoachMuteDuration;
+}): Promise<{ client_id: string; muted: boolean; muted_until: string | null }> {
+  return request<{ client_id: string; muted: boolean; muted_until: string | null }>(
+    `/me/chat/member-mutes`,
+    { method: "PUT", auth: "coach", body },
+  );
 }
 
 export interface LegalDocMeta {

@@ -2147,6 +2147,7 @@ export interface CoachingChatMessage {
   author: {
     id: string;
     name: string;
+    is_coach?: boolean;
   };
 }
 
@@ -2154,6 +2155,8 @@ export interface CoachingChatMessagesResponse {
   current_user_id: string;
   can_post?: boolean;
   allow_uploads?: boolean;
+  muted?: boolean;
+  muted_until?: string | null;
   messages: CoachingChatMessage[];
 }
 

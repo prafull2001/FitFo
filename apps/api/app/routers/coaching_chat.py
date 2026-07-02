@@ -30,6 +30,16 @@ class CreateRoomRequest(BaseModel):
     client_id: Optional[str] = Field(default=None, max_length=64)
 
 
+class SendRoomMessageRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=5000)
+
+
+class MemberMuteRequest(BaseModel):
+    client_id: str = Field(..., min_length=1, max_length=64)
+    muted: bool = True
+    duration: str = Field(default="forever", max_length=16)
+
+
 def _unavailable_if_unconfigured() -> None:
     if not whop_chat.is_configured():
         raise HTTPException(status_code=503, detail="chat_unavailable")
@@ -96,6 +106,107 @@ def create_room(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise _handle_whop_error(exc) from exc
+
+
+@router.get("/rooms/{room_id}/messages")
+def room_messages(
+    room_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """The coach's native view of a shared room, with moderation metadata."""
+    _unavailable_if_unconfigured()
+    try:
+        return coaching_chat.get_room_messages_for_coach(str(coach["id"]), room_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_whop_error(exc) from exc
+
+
+@router.post("/rooms/{room_id}/messages", status_code=201)
+def send_room_message(
+    room_id: str,
+    body: SendRoomMessageRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    _unavailable_if_unconfigured()
+    try:
+        message = coaching_chat.send_room_message_for_coach(
+            str(coach["id"]), room_id, content=body.content
+        )
+        return {"message": message}
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_whop_error(exc) from exc
+
+
+@router.delete("/rooms/{room_id}/messages/{message_id}", status_code=204)
+def delete_room_message(
+    room_id: str,
+    message_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> None:
+    """Moderation: the coach removes a message from one of their rooms."""
+    _unavailable_if_unconfigured()
+    try:
+        coaching_chat.delete_room_message_for_coach(
+            str(coach["id"]), room_id, message_id
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_whop_error(exc) from exc
+
+
+@router.get("/member-mutes")
+def member_mutes(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Active posting mutes the coach has issued for their group channels."""
+    try:
+        from app.services import coaching_chat_member_mute
+
+        return {"mutes": coaching_chat_member_mute.list_mutes(str(coach["id"]))}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"chat_mutes_failed: {exc}") from exc
+
+
+@router.put("/member-mutes")
+def set_member_mute(
+    body: MemberMuteRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mute (timed) or unmute a client in the coach's group channels."""
+    try:
+        from app.services import coaching_chat_member_mute
+
+        coach_id = str(coach["id"])
+        if not body.muted:
+            coaching_chat_member_mute.clear_mute(coach_id, body.client_id)
+            return {"client_id": body.client_id, "muted": False, "muted_until": None}
+        result = coaching_chat_member_mute.set_mute(
+            coach_id, body.client_id, duration=body.duration
+        )
+        return {
+            "client_id": body.client_id,
+            "muted": True,
+            "muted_until": result.get("muted_until"),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"chat_mute_failed: {exc}") from exc
 
 
 @router.delete("/rooms/{room_id}", status_code=204)

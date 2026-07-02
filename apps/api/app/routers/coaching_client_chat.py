@@ -199,6 +199,7 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
         "author": {
             "id": str(author.get("id") or ""),
             "name": author.get("name") or author.get("username") or "Member",
+            "is_coach": bool(author.get("is_coach")),
         },
     }
 
@@ -221,6 +222,8 @@ def list_messages(
             "current_user_id": result["current_user_id"],
             "can_post": result.get("can_post", True),
             "allow_uploads": result.get("allow_uploads", False),
+            "muted": result.get("muted", False),
+            "muted_until": result.get("muted_until"),
             "messages": [_message_payload(message) for message in result["messages"]],
         }
     except PermissionError as exc:
@@ -251,9 +254,7 @@ def send_message(
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
-        if detail == "announcements_read_only":
-            raise HTTPException(status_code=403, detail=detail) from exc
-        if detail == "uploads_not_allowed":
+        if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except ValueError as exc:
@@ -297,7 +298,7 @@ async def send_message_with_media(
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
-        if detail in {"announcements_read_only", "uploads_not_allowed"}:
+        if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except ValueError as exc:

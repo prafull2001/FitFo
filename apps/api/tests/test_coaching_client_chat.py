@@ -101,10 +101,15 @@ class ClientChatServiceTests(unittest.TestCase):
         enroll.assert_not_called()
         sync_name.assert_called_once()
 
-    def test_shared_room_seeds_coach_and_client_without_placeholder(self):
-        # Shared rooms are group DMs of the coach + real clients only. No synthetic
-        # "shared:{coach}:{type}" placeholder user is ever enrolled.
+    def test_shared_room_seeds_coach_client_and_room_placeholder(self):
+        # Whop dedupes DMs by exact member set, so each shared room carries a
+        # distinct per-room placeholder member — otherwise general/announcement/ask
+        # (all seeded with [coach, client]) would collapse into one conversation.
         from app.services import coaching_client_chat as svc
+
+        def _enroll(**kwargs):
+            fitfo_id = str(kwargs.get("fitfo_id") or "")
+            return "user_room_general" if fitfo_id.startswith("room:") else "user_client"
 
         db = _db()
         with patch(
@@ -112,7 +117,7 @@ class ClientChatServiceTests(unittest.TestCase):
             return_value="user_coach",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            return_value="user_client",
+            side_effect=_enroll,
         ) as enroll, patch(
             "app.services.coaching_client_chat.whop_chat.create_dm_channel",
             return_value="dms_feed_general",
@@ -128,14 +133,17 @@ class ClientChatServiceTests(unittest.TestCase):
         self.assertEqual(out["whop_channel_id"], "dms_feed_general")
         self.assertEqual(out["room_type"], "general")
         self.assertEqual(out["whop_channel_type"], "dm")
-        self.assertIsNone(out.get("whop_community_user_id"))
+        self.assertEqual(out.get("whop_community_user_id"), "user_room_general")
         create_dm.assert_called_once_with(
-            user_ids=["user_coach", "user_client"], name="General"
+            user_ids=["user_coach", "user_room_general", "user_client"],
+            name="General",
         )
-        # Only the client is enrolled — never a shared:* placeholder identity.
-        enroll.assert_called_once()
-        _, kwargs = enroll.call_args
-        self.assertEqual(kwargs["fitfo_id"], "client-1")
+        # The client and the room placeholder are enrolled.
+        placeholder_ids = [
+            kwargs["fitfo_id"] for _, kwargs in enroll.call_args_list
+        ]
+        self.assertIn("client-1", placeholder_ids)
+        self.assertIn("room:coach-1:general", placeholder_ids)
 
     def test_shared_room_defers_channel_without_a_client(self):
         from app.services import coaching_client_chat as svc
@@ -162,13 +170,17 @@ class ClientChatServiceTests(unittest.TestCase):
     def test_community_room_created_when_missing(self):
         from app.services import coaching_client_chat as svc
 
+        def _enroll(**kwargs):
+            fitfo_id = str(kwargs.get("fitfo_id") or "")
+            return "user_room_general" if fitfo_id.startswith("room:") else "user_client"
+
         db = _db()
         with patch(
             "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
             return_value="user_coach",
         ), patch(
             "app.services.coaching_client_chat.whop_chat.ensure_whop_user",
-            return_value="user_client",
+            side_effect=_enroll,
         ), patch(
             "app.services.coaching_client_chat.whop_chat.create_dm_channel",
             return_value="dms_feed_community",
@@ -181,9 +193,10 @@ class ClientChatServiceTests(unittest.TestCase):
         self.assertEqual(out["whop_channel_id"], "dms_feed_community")
         self.assertEqual(out["room_type"], "general")
         self.assertEqual(out["whop_channel_type"], "dm")
-        self.assertIsNone(out.get("whop_community_user_id"))
+        self.assertEqual(out.get("whop_community_user_id"), "user_room_general")
         create_dm.assert_called_once_with(
-            user_ids=["user_coach", "user_client"], name="General"
+            user_ids=["user_coach", "user_room_general", "user_client"],
+            name="General",
         )
         self.assertEqual(len(db.tables["coaching_chat_rooms"]), 1)
 

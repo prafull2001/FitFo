@@ -123,7 +123,7 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
         first_type = attachments[0].get("content_type") or ""
         message_type = "video" if first_type.startswith("video/") else "image"
 
-    return {
+    payload: Dict[str, Any] = {
         "id": str(message.get("id") or ""),
         "content": str(message.get("content") or ""),
         "created_at": message.get("created_at"),
@@ -132,8 +132,12 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
         "author": {
             "id": str(author.get("id") or ""),
             "name": author.get("name") or author.get("username") or "Member",
+            "is_coach": bool(author.get("is_coach")),
         },
     }
+    if author.get("client_id"):
+        payload["author"]["client_id"] = str(author["client_id"])
+    return payload
 
 
 def _coach_owns_client(coach_id: str, client_id: str) -> bool:
@@ -166,10 +170,23 @@ def _direct_channel_for_coach(coach_id: str, client_id: str) -> tuple[str, str]:
     return coach_user_id, channel_id
 
 
+def _stamp_is_coach(
+    messages: List[Dict[str, Any]], *, coach_user_id: str
+) -> List[Dict[str, Any]]:
+    """Mark each raw Whop message's user as coach or member before formatting."""
+    stamped: List[Dict[str, Any]] = []
+    for message in messages:
+        user = dict(message.get("user") or {})
+        user["is_coach"] = str(user.get("id") or "") == coach_user_id
+        stamped.append({**message, "user": user})
+    return stamped
+
+
 def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]:
     """The coach's view of their 1:1 thread with a client."""
     coach_user_id, channel_id = _direct_channel_for_coach(coach_id, client_id)
     messages = whop_chat.list_messages_as_user(user_id=coach_user_id, channel_id=channel_id)
+    messages = _stamp_is_coach(messages, coach_user_id=coach_user_id)
     return {
         "current_user_id": coach_user_id,
         "messages": [format_chat_message(m) for m in messages],
@@ -350,6 +367,191 @@ def _ensure_room_accessible(room: Dict[str, Any]) -> Dict[str, Any]:
     )
     rows = res.data or []
     return rows[0] if rows else {**room, **updates}
+
+
+_SHARED_ROOM_KINDS = {"announcement", "general", "ask", "community"}
+
+
+def _get_room_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_rooms")
+        .select(_ROOM_SELECT)
+        .eq("id", room_id)
+        .eq("coach_id", coach_id)
+        .is_("archived_at", "null")
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise PermissionError("room_not_found")
+    return rows[0]
+
+
+def _room_chat_kind(room: Dict[str, Any]) -> str:
+    room_type = str(room.get("room_type") or "")
+    if room_type == "community":
+        return "general"
+    if room_type == "private":
+        return "direct"
+    return room_type
+
+
+def _client_roster_by_whop_id(coach_id: str) -> Dict[str, Dict[str, str]]:
+    """Map each enrolled client's Whop user id to their FitFo id + display name."""
+    from app.services.coaching_client_chat import _client_chat_display_name
+
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, coach_id, profile_id, name, preferred_name, email, whop_user_id")
+        .eq("coach_id", coach_id)
+        .not_.is_("whop_user_id", "null")
+        .execute()
+        .data
+        or []
+    )
+    roster: Dict[str, Dict[str, str]] = {}
+    for row in rows:
+        whop_id = str(row.get("whop_user_id") or "").strip()
+        if whop_id:
+            roster[whop_id] = {
+                "client_id": str(row.get("id") or ""),
+                "name": _client_chat_display_name(row),
+            }
+    return roster
+
+
+def _label_room_messages_for_coach(
+    messages: List[Dict[str, Any]], *, coach_id: str, coach_user_id: str
+) -> List[Dict[str, Any]]:
+    """Stamp coach flag, FitFo display names, and client ids for moderation."""
+    coach_row = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, email")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or [{}]
+    )[0]
+    coach_name = _coach_chat_display_name(coach_row)
+    roster = _client_roster_by_whop_id(coach_id)
+    labeled: List[Dict[str, Any]] = []
+    for message in messages:
+        user = dict(message.get("user") or {})
+        author_id = str(user.get("id") or "")
+        user["is_coach"] = author_id == coach_user_id
+        if author_id == coach_user_id:
+            user["name"] = coach_name
+        elif author_id in roster:
+            user["name"] = roster[author_id]["name"]
+            user["client_id"] = roster[author_id]["client_id"]
+        labeled.append({**message, "user": user})
+    return labeled
+
+
+def _ensure_room_channel_for_coach(room: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve a room's channel, provisioning shared rooms that have none yet."""
+    if room.get("whop_channel_type") == "dm" and room.get("whop_channel_id"):
+        return room
+    if _room_chat_kind(room) in {"announcement", "general", "ask"}:
+        from app.services import coaching_client_chat
+
+        return coaching_client_chat.provision_shared_room_channel(room)
+    return room
+
+
+def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
+    """The coach's native view of one of their shared rooms."""
+    from app.services import coaching_chat_member_mute
+    from app.services.coaching_client_chat import _strip_placeholder_messages
+
+    room = _ensure_room_channel_for_coach(_get_room_for_coach(coach_id, room_id))
+    channel_id = str(room.get("whop_channel_id") or "")
+    if not channel_id:
+        raise whop_chat.WhopChatError("chat_channel_missing")
+    coach_user_id = ensure_coach_whop_user(coach_id)
+    messages = whop_chat.list_messages_as_user(
+        user_id=coach_user_id, channel_id=channel_id
+    )
+    messages = _strip_placeholder_messages(messages, room=room)
+    messages = _label_room_messages_for_coach(
+        messages, coach_id=coach_id, coach_user_id=coach_user_id
+    )
+    kind = _room_chat_kind(room)
+    return {
+        "current_user_id": coach_user_id,
+        "room": {
+            "id": str(room.get("id") or ""),
+            "name": str(room.get("name") or "Chat"),
+            "room_type": str(room.get("room_type") or ""),
+            "kind": kind,
+        },
+        "can_post": True,
+        "allow_uploads": kind == "ask",
+        "messages": [format_chat_message(m) for m in messages],
+        "member_mutes": coaching_chat_member_mute.list_mutes(coach_id),
+    }
+
+
+def send_room_message_for_coach(
+    coach_id: str, room_id: str, *, content: str
+) -> Dict[str, Any]:
+    """Post to a shared room as the coach (coaches may post in every room)."""
+    text = (content or "").strip()
+    if not text:
+        raise ValueError("empty_message")
+    room = _ensure_room_channel_for_coach(_get_room_for_coach(coach_id, room_id))
+    channel_id = str(room.get("whop_channel_id") or "")
+    if not channel_id:
+        raise whop_chat.WhopChatError("chat_channel_missing")
+    coach_user_id = ensure_coach_whop_user(coach_id)
+    message = whop_chat.create_message_as_user(
+        user_id=coach_user_id, channel_id=channel_id, content=text
+    )
+    labeled = _label_room_messages_for_coach(
+        [message], coach_id=coach_id, coach_user_id=coach_user_id
+    )
+    formatted = format_chat_message(labeled[0])
+    kind = _room_chat_kind(room)
+    if kind in {"announcement", "general", "ask"}:
+        try:
+            from app.services import coaching_chat_notifications
+
+            coach_row = (
+                get_coaching_supabase()
+                .table("coaching_coaches")
+                .select("id, name, brand_name, handle, email")
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+                .data
+                or [{}]
+            )[0]
+            coaching_chat_notifications.notify_new_chat_message(
+                coach_id=str(coach_id),
+                chat_kind=kind,
+                author_name=_coach_chat_display_name(coach_row),
+                content=text,
+                message_id=str(formatted.get("id") or message.get("id") or ""),
+                sender_is_coach=True,
+            )
+        except Exception:  # noqa: BLE001 — never fail the send
+            pass
+    return formatted
+
+
+def delete_room_message_for_coach(
+    coach_id: str, room_id: str, message_id: str
+) -> None:
+    """Moderation: remove any message from one of the coach's rooms."""
+    _get_room_for_coach(coach_id, room_id)
+    coach_user_id = ensure_coach_whop_user(coach_id)
+    whop_chat.delete_message(message_id=message_id, as_user_id=coach_user_id)
 
 
 def archive_room(coach_id: str, room_id: str) -> bool:
