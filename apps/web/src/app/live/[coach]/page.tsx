@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PublicLiveWatch } from "@/components/live/PublicLiveWatch";
+import { fetch2on1PresaleStatsServer } from "@/lib/coachingApi";
 import {
   fetchPublicLiveBySlug,
   isPublicLiveSlug,
@@ -69,5 +70,13 @@ export default async function PublicLiveCoachPage({ params }: PageProps) {
     initial = { status: "none", session: null, coach_name: null };
   }
 
-  return <PublicLiveWatch slug={coach} initial={initial} />;
+  const stats = await fetch2on1PresaleStatsServer();
+
+  return (
+    <PublicLiveWatch
+      slug={coach}
+      initial={initial}
+      initialMemberCount={stats?.count ?? null}
+    />
+  );
 }

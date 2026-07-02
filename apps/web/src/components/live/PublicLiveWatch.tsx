@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PublicLiveCommunityAd } from "@/components/live/PublicLiveCommunityAd";
 import {
   fetchPublicLiveBySlug,
   getOrCreateGuestId,
@@ -12,7 +13,7 @@ import {
   type PublicLiveSlug,
   type PublicLiveSlugStatus,
 } from "@/lib/publicLiveApi";
-import { APP_STORE_URL, SITE_LOGO_SRC } from "@/lib/siteUrls";
+import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 type Phase = "idle" | "joining" | "watching" | "error";
 
@@ -24,9 +25,11 @@ const POLL_MS = 12_000;
 export function PublicLiveWatch({
   slug,
   initial,
+  initialMemberCount = null,
 }: {
   slug: PublicLiveSlug;
   initial: PublicLiveSlugStatus;
+  initialMemberCount?: number | null;
 }) {
   const copy = PUBLIC_LIVE_PAGE_COPY[slug];
   const [status, setStatus] = useState<PublicLiveSlugStatus>(initial);
@@ -273,15 +276,10 @@ export function PublicLiveWatch({
           <p className="text-center text-xs leading-relaxed text-text-muted">
             {copy.subtitle}. No account needed to watch from this link.
           </p>
-
-          <a
-            href={APP_STORE_URL}
-            className="block text-center text-sm font-semibold text-primary-soft-text transition hover:text-primary-bright"
-          >
-            Get the FitFo app →
-          </a>
         </div>
       </section>
+
+      <PublicLiveCommunityAd initialMemberCount={initialMemberCount} />
     </main>
   );
 }
