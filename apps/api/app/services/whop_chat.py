@@ -554,14 +554,28 @@ def create_dm_channel(*, user_ids: List[str], name: Optional[str] = None) -> str
     return str(channel_id)
 
 
-def add_dm_member(*, channel_id: str, user_id: str) -> None:
-    """Ensure a Whop user can access an existing group DM."""
-    try:
+def add_dm_member(
+    *, channel_id: str, user_id: str, as_user_id: Optional[str] = None
+) -> None:
+    """Ensure a Whop user can access an existing group DM.
+
+    Whop only lets a DM's own members manage it, so the platform company key can
+    be rejected with "You do not have access to manage this DM channel". When
+    ``as_user_id`` (an existing participant, e.g. the coach) is supplied, retry
+    the call with that member's access token.
+    """
+
+    def _post(token: Optional[str]) -> None:
         _request(
             "POST",
             "/dm_members",
             json={"channel_id": channel_id, "user_id": user_id},
+            access_token=token,
         )
+
+    try:
+        _post(None)
+        return
     except WhopChatError as exc:
         # A missing DM scope is a real, actionable failure — never swallow it, or
         # the member silently never joins and later GET /messages returns 403.
@@ -569,6 +583,17 @@ def add_dm_member(*, channel_id: str, user_id: str) -> None:
             raise WhopMissingDmPermissionError() from exc
         # Reopening the community for an existing participant can be reported
         # as a duplicate membership by Whop. The member already has access.
+        if exc.status_code in {400, 409}:
+            return
+        if not as_user_id or exc.status_code not in {401, 403}:
+            raise
+
+    token = create_access_token(user_id=as_user_id)
+    try:
+        _post(token)
+    except WhopChatError as exc:
+        if _is_missing_dm_permission(str(exc)):
+            raise WhopMissingDmPermissionError() from exc
         if exc.status_code not in {400, 409}:
             raise
 

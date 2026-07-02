@@ -232,7 +232,9 @@ class ClientChatServiceTests(unittest.TestCase):
         self.assertEqual(out["whop_channel_id"], "dms_feed_existing")
         self.assertEqual(out["whop_channel_type"], "dm")
         add_member.assert_called_once_with(
-            channel_id="dms_feed_existing", user_id="user_client"
+            channel_id="dms_feed_existing",
+            user_id="user_client",
+            as_user_id="user_coach",
         )
         create_dm.assert_not_called()
 
