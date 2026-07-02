@@ -629,6 +629,9 @@ def get_cohort_overview(
         return query.execute()
 
     all_clients = _safe_rows(roster_query)
+    all_clients = [
+        c for c in all_clients if c.get("status") in ("waitlist", "active", "paused")
+    ]
     if jn_coach:
         all_clients = _dedupe_jacob_nuno_clients(all_clients, prefer_coach_id=str(coach["id"]))
 

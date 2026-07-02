@@ -430,6 +430,35 @@ def fulfill_checkout_session(session: Mapping[str, Any]) -> None:
         _grant_from_session(session)
 
 
+def _release_roster_for_lapsed_subscription(subscription_id: str) -> None:
+    """Remove the client from the coach roster once subscription access ends."""
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_entitlements")
+        .select("client_id")
+        .eq("stripe_subscription_id", subscription_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return
+    client_id = rows[0].get("client_id")
+    if not client_id:
+        return
+    try:
+        from app.services import coaching_client
+
+        coaching_client.release_client_roster_slot(str(client_id))
+    except Exception:
+        _LOG.warning(
+            "failed to release roster slot for subscription %s",
+            subscription_id,
+            exc_info=True,
+        )
+
+
 def _update_by_subscription(
     subscription: Mapping[str, Any], *, status: str, access_active: bool
 ) -> None:
@@ -452,6 +481,8 @@ def _update_by_subscription(
     get_coaching_supabase().table("coaching_entitlements").update(patch).eq(
         "stripe_subscription_id", sub_id
     ).execute()
+    if not access_active and status == "cancelled":
+        _release_roster_for_lapsed_subscription(str(sub_id))
 
 
 def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:

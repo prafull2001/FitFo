@@ -282,6 +282,116 @@ class LinkServiceTests(unittest.TestCase):
         self.assertEqual(entitlement["client_id"], client_id)
         self.assertEqual(entitlement["profile_id"], "profile-1")
 
+    def test_attach_reactivates_ghost_roster_row_with_same_email(self):
+        """A churned/unlinked row with the same coach+email is reused on claim."""
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "ghost-client",
+                        "coach_id": "coach-1",
+                        "profile_id": None,
+                        "email": "anburyse@gmail.com",
+                        "name": "Old Name",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [{"id": "ent-1"}],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "anburyse@gmail.com", "full_name": "RonK"},
+        ), patch(
+            "app.services.coaching_notifications.notify_coach_new_client"
+        ), patch(
+            "app.services.coaching_community.ensure_default_community", return_value=None
+        ), patch(
+            "app.services.coaching_client.sync_profile_intake_to_client"
+        ):
+            client_id = svc.attach_entitlement_to_profile(
+                {"id": "ent-1", "coach_id": "coach-1", "email": "anburyse@gmail.com"},
+                "profile-new",
+            )
+
+        self.assertEqual(client_id, "ghost-client")
+        ghost = db.tables["coaching_clients"][0]
+        self.assertEqual(ghost["profile_id"], "profile-new")
+        self.assertEqual(ghost["email"], "anburyse@gmail.com")
+        self.assertEqual(ghost["status"], "active")
+
+    def test_release_client_frees_email_slot(self):
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "coach_id": "coach-1",
+                        "profile_id": "profile-old",
+                        "email": "anburyse@gmail.com",
+                        "status": "active",
+                    }
+                ]
+            }
+        )
+        with patch("app.services.coaching_client.get_coaching_supabase", return_value=db):
+            svc.release_client_roster_slot("client-1")
+
+        row = db.tables["coaching_clients"][0]
+        self.assertEqual(row["status"], "cancelled")
+        self.assertIsNone(row["profile_id"])
+        self.assertTrue(row["email"].endswith("@released.fitfo.local"))
+
+    def test_claim_after_release_inserts_new_row(self):
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "coach_id": "coach-1",
+                        "profile_id": None,
+                        "email": "client-1@released.fitfo.local",
+                        "status": "cancelled",
+                    }
+                ],
+                "coaching_entitlements": [{"id": "ent-1", "profile_id": None}],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "anburyse@gmail.com", "full_name": "RonK"},
+        ), patch(
+            "app.services.coaching_notifications.notify_coach_new_client"
+        ), patch(
+            "app.services.coaching_community.ensure_default_community", return_value=None
+        ), patch(
+            "app.services.coaching_client.sync_profile_intake_to_client"
+        ):
+            client_id = svc.attach_entitlement_to_profile(
+                {"id": "ent-1", "coach_id": "coach-1", "email": "anburyse@gmail.com"},
+                "profile-new",
+            )
+
+        self.assertNotEqual(client_id, "client-1")
+        new_client = next(
+            row for row in db.tables["coaching_clients"] if row["id"] == client_id
+        )
+        self.assertEqual(new_client["email"], "anburyse@gmail.com")
+        self.assertEqual(new_client["profile_id"], "profile-new")
+
 
 class ProfileIntakeSyncTests(unittest.TestCase):
     def test_profile_intake_completed_at_uses_any_coach_row(self):

@@ -1802,6 +1802,14 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
 
     remove_profile_avatar_object(profile_id)
 
+    try:
+        from app.services import coaching_client
+
+        coaching_client.release_clients_for_profile(profile_id)
+        coaching_client.release_entitlements_for_profile(profile_id)
+    except Exception:
+        pass
+
     for table in _USER_SCOPED_TABLES:
         _delete_user_rows(table, profile_id)
 
