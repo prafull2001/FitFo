@@ -7,7 +7,7 @@ export const COACHING_PAGE = {
   padH: 16,
   padTop: 8,
   /** Space between the Hub/Plan/Discover nav and the page header. */
-  navBottom: 18,
+  navBottom: 10,
   /** Space between the page header and the first card. */
   headerBottom: 14,
   gap: 10,

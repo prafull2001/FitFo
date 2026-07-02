@@ -101,11 +101,13 @@ def release_client_roster_slot(client_id: str) -> None:
     ).eq("id", client_id).execute()
 
 
-def release_clients_for_profile(profile_id: str) -> None:
+def release_clients_for_profile(profile_id: str, *, email: Optional[str] = None) -> None:
     """Drop every active roster row tied to a deleted FitFo profile."""
+    supa = get_coaching_supabase()
+    seen: set[str] = set()
+
     rows = (
-        get_coaching_supabase()
-        .table("coaching_clients")
+        supa.table("coaching_clients")
         .select("id, status")
         .eq("profile_id", profile_id)
         .execute()
@@ -113,8 +115,30 @@ def release_clients_for_profile(profile_id: str) -> None:
         or []
     )
     for row in rows:
+        client_id = str(row["id"])
+        if client_id in seen:
+            continue
         if row.get("status") in _ACTIVE_ROSTER_STATUSES:
-            release_client_roster_slot(str(row["id"]))
+            seen.add(client_id)
+            release_client_roster_slot(client_id)
+
+    normalized_email = str(email or "").strip().lower()
+    if normalized_email and "@" in normalized_email:
+        email_rows = (
+            supa.table("coaching_clients")
+            .select("id, status")
+            .eq("email", normalized_email)
+            .execute()
+            .data
+            or []
+        )
+        for row in email_rows:
+            client_id = str(row["id"])
+            if client_id in seen:
+                continue
+            if row.get("status") in _ACTIVE_ROSTER_STATUSES:
+                seen.add(client_id)
+                release_client_roster_slot(client_id)
 
 
 def release_entitlements_for_profile(profile_id: str) -> None:
@@ -488,14 +512,103 @@ def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
 
     for ent in get_active_entitlements(profile_id):
         coach_id = ent.get("coach_id")
-        attach_entitlement_to_profile(ent, profile_id)
+        try:
+            attach_entitlement_to_profile(ent, profile_id)
+        except PermissionError:
+            continue
         client = get_client_by_profile(
             profile_id, coach_id=str(coach_id) if coach_id else None
         )
         if client:
             return client
 
+    from app.services.coaching_entitlements import community_coach_ids_for_profile
+
+    for coach_id in community_coach_ids_for_profile(profile_id):
+        client = ensure_client_for_coach(profile_id, coach_id)
+        if client:
+            return client
+
     return get_client_by_profile(profile_id)
+
+
+def ensure_client_for_coach(
+    profile_id: str,
+    coach_id: str,
+    *,
+    email: Optional[str] = None,
+    name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Ensure a roster row exists for a specific coach + profile."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return get_client_by_profile(profile_id)
+
+    client = get_client_by_profile(profile_id, coach_id=cid)
+    if client:
+        return client
+
+    prof = None
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        prof = get_profile_by_id(profile_id)
+    except Exception:
+        prof = None
+
+    resolved_email = str(email or (prof or {}).get("email") or "").strip().lower()
+    if not resolved_email:
+        resolved_email = f"{profile_id}@app.fitfo"
+    display_name = (
+        str(name or "").strip()
+        or str((prof or {}).get("full_name") or "").strip()
+        or "FitFo member"
+    )
+
+    supa = get_coaching_supabase()
+    ghost = get_client_by_coach_email(cid, resolved_email)
+    if ghost:
+        existing_profile = ghost.get("profile_id")
+        if (
+            existing_profile
+            and str(existing_profile) != str(profile_id)
+            and _profile_exists(str(existing_profile))
+        ):
+            return None
+        patch = {
+            "coach_id": cid,
+            "profile_id": profile_id,
+            "email": resolved_email,
+            "name": display_name,
+            "status": "active",
+            "linked_at": "now()",
+        }
+        supa.table("coaching_clients").update(patch).eq("id", ghost["id"]).execute()
+        return {**ghost, **patch}
+
+    try:
+        created = (
+            supa.table("coaching_clients")
+            .insert(
+                {
+                    "coach_id": cid,
+                    "profile_id": profile_id,
+                    "email": resolved_email,
+                    "name": display_name,
+                    "status": "active",
+                    "linked_at": "now()",
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            return created[0]
+    except Exception:
+        pass
+
+    return get_client_by_profile(profile_id, coach_id=cid)
 
 
 def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
@@ -1075,6 +1188,18 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     return {"claimed": True, "coach": _coach_public(coach_id)}
 
 
+def _profile_exists(profile_id: str) -> bool:
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return False
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        return get_profile_by_id(pid) is not None
+    except Exception:
+        return False
+
+
 def attach_entitlement_to_profile(
     entitlement: Dict[str, Any], profile_id: str
 ) -> Optional[str]:
@@ -1116,16 +1241,12 @@ def attach_entitlement_to_profile(
         )
         if ghost:
             existing_profile = ghost.get("profile_id")
-            if existing_profile and existing_profile != profile_id:
-                other = None
-                try:
-                    from app.services.supabase_db import get_profile_by_id
-
-                    other = get_profile_by_id(str(existing_profile))
-                except Exception:
-                    other = None
-                if other:
-                    raise PermissionError("email_already_linked")
+            if (
+                existing_profile
+                and str(existing_profile) != str(profile_id)
+                and _profile_exists(str(existing_profile))
+            ):
+                raise PermissionError("email_already_linked")
             patch = {
                 "coach_id": coach_id,
                 "profile_id": profile_id,

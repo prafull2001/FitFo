@@ -347,9 +347,16 @@ export function JoinCommunityScreen({
           accessibilityRole="button"
           disabled={isSubmitting}
           onPress={onSkip}
-          style={({ pressed }) => [styles.secondaryButton, pressed && styles.topSkipButtonPressed]}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            isSubmitting && styles.secondaryButtonDisabled,
+            pressed && styles.secondaryButtonPressed,
+          ]}
         >
-          <Text style={styles.secondaryButtonText}>I don&apos;t have a code yet</Text>
+          <View style={styles.secondaryButtonContent}>
+            <Ionicons color={theme.colors.textPrimary} name="time-outline" size={18} />
+            <Text style={styles.secondaryButtonText}>I don&apos;t have a code yet</Text>
+          </View>
         </Pressable>
         </View>
       </ScrollView>
@@ -580,13 +587,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     secondaryButton: {
       alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderColor: theme.colors.border,
+      borderRadius: 18,
+      borderWidth: 1.5,
       justifyContent: "center",
-      minHeight: 44,
+      maxWidth: "100%",
+      minHeight: 52,
+      overflow: "hidden",
+      paddingHorizontal: 18,
+      width: "100%",
+    },
+    secondaryButtonDisabled: {
+      opacity: 0.5,
+    },
+    secondaryButtonPressed: {
+      backgroundColor: theme.colors.surfaceStrong,
+      opacity: 0.92,
+    },
+    secondaryButtonContent: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      maxWidth: "100%",
     },
     secondaryButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      flexShrink: 1,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
   });

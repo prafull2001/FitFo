@@ -571,8 +571,8 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 4,
-      gap: 12,
+      paddingTop: 0,
+      gap: 10,
     },
     coachChips: { gap: 8, paddingVertical: 2, marginTop: -6 },
     chip: {

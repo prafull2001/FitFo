@@ -246,7 +246,11 @@ def get_messages_for_client(
     profile_id: str, coach_id: str, *, kind: str
 ) -> Dict[str, Any]:
     """Load the current member's authorized chat thread."""
-    client = _get_client(profile_id, coach_id=coach_id)
+    from app.services.coaching_client import ensure_client_for_coach
+
+    client = ensure_client_for_coach(profile_id, coach_id) or _get_client(
+        profile_id, coach_id=coach_id
+    )
     if not client:
         raise PermissionError("not_linked")
 
@@ -298,7 +302,11 @@ def send_message_for_client(
     media_content_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post a native-chat message as the member."""
-    client = _get_client(profile_id, coach_id=coach_id)
+    from app.services.coaching_client import ensure_client_for_coach
+
+    client = ensure_client_for_coach(profile_id, coach_id) or _get_client(
+        profile_id, coach_id=coach_id
+    )
     if not client:
         raise PermissionError("not_linked")
 

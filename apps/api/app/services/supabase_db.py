@@ -1804,9 +1804,14 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
 
     try:
         from app.services import coaching_client
+        from app.services import coaching_2on1_launch
+        from app.services import coaching_community
 
-        coaching_client.release_clients_for_profile(profile_id)
+        profile_email = str(snapshot.get("email") or "").strip().lower() or None
+        coaching_client.release_clients_for_profile(profile_id, email=profile_email)
         coaching_client.release_entitlements_for_profile(profile_id)
+        coaching_2on1_launch.release_launch_redemption_for_profile(profile_id)
+        coaching_community.release_community_members_for_profile(profile_id)
     except Exception:
         pass
 

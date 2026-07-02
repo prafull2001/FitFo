@@ -61,6 +61,7 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
     "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
+  client_not_linked: "Your coaching account isn't fully linked yet. Try again in a moment.",
   announcements_read_only: "Only your coach can post in Announcements.",
   member_muted: "You've been muted in this chat by your coach.",
   chat_not_found:

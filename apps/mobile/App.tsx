@@ -6793,10 +6793,6 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
-          onOpenCoaches={() => {
-            setIsCoachingConnectionVisible(false);
-            setActiveTab("coaching");
-          }}
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenRecovery={() => setHubSubpage("recovery")}
           programHasNotif={!storedCustomProgram}

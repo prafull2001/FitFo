@@ -92,16 +92,23 @@ def open_community(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        ent = coaching_entitlements.require_entitlement(profile_id, body.coach_id)
+        ent = coaching_entitlements.require_chat_access(
+            profile_id, body.coach_id, kind="general"
+        )
         client_id = ent.get("client_id")
+        if not client_id:
+            from app.services.coaching_client import ensure_client_for_coach
+
+            client = ensure_client_for_coach(profile_id, body.coach_id)
+            client_id = (client or {}).get("id")
         if not client_id:
             raise HTTPException(status_code=409, detail="client_not_linked")
         room = coaching_client_chat.get_or_create_community_room(body.coach_id, client_id)
         return {"room_id": room.get("id"), "whop_channel_id": room.get("whop_channel_id")}
     except HTTPException:
         raise
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="no_entitlement")
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -183,7 +190,7 @@ def list_messages(
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         result = coaching_client_chat.get_messages_for_client(
             profile_id, coach_id, kind=kind
         )
@@ -196,7 +203,10 @@ def list_messages(
             "messages": [_message_payload(message) for message in result["messages"]],
         }
     except PermissionError as exc:
-        if str(exc) == "announcements_read_only":
+        detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
+        if detail == "announcements_read_only":
             raise HTTPException(status_code=403, detail="announcements_read_only") from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
@@ -215,13 +225,15 @@ def send_message(
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         message = coaching_client_chat.send_message_for_client(
             profile_id, coach_id, kind=kind, content=body.content
         )
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
         if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
@@ -246,7 +258,7 @@ async def send_message_with_media(
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         raw = await file.read()
         media_type, filename, _is_video = coaching_chat_media.validate_chat_media(
             raw,
@@ -265,6 +277,8 @@ async def send_message_with_media(
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
         if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc

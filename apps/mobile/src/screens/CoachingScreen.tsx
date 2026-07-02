@@ -33,7 +33,6 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
-import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
@@ -233,17 +232,6 @@ export function CoachingScreen({
           <Text style={styles.title}>Coaching</Text>
         </View>
       </View>
-
-      {onOpenCreatorWorkouts ? (
-        <CreatorSpotlightCard
-          accessibilityLabel="Find more coaches"
-          eyebrow="DISCOVER"
-          onPress={onOpenCreatorWorkouts}
-          subtitle="Explore coaches and programs made for you"
-          theme={theme}
-          title="Find more coaches"
-        />
-      ) : null}
 
       {loading && !me ? (
         <View style={styles.center}>

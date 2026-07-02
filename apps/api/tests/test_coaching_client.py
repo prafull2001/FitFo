@@ -392,6 +392,86 @@ class LinkServiceTests(unittest.TestCase):
         self.assertEqual(new_client["email"], "anburyse@gmail.com")
         self.assertEqual(new_client["profile_id"], "profile-new")
 
+    def test_attach_reclaims_ghost_for_same_profile_id(self):
+        """UUID/string profile_id mismatches must not block re-linking."""
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "ghost-client",
+                        "coach_id": "coach-1",
+                        "profile_id": "profile-new",
+                        "email": "member@example.com",
+                        "name": "Member",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [{"id": "ent-1"}],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_client.get_client_by_profile", return_value=None
+        ), patch(
+            "app.services.coaching_client._profile_exists", return_value=True
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "member@example.com", "full_name": "Member"},
+        ), patch(
+            "app.services.coaching_notifications.notify_coach_new_client"
+        ), patch(
+            "app.services.coaching_community.ensure_default_community", return_value=None
+        ), patch(
+            "app.services.coaching_client.sync_profile_intake_to_client"
+        ):
+            client_id = svc.attach_entitlement_to_profile(
+                {"id": "ent-1", "coach_id": "coach-1", "email": "member@example.com"},
+                "profile-new",
+            )
+
+        self.assertEqual(client_id, "ghost-client")
+        ghost = db.tables["coaching_clients"][0]
+        self.assertEqual(ghost["profile_id"], "profile-new")
+
+    def test_attach_raises_when_email_belongs_to_live_profile(self):
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "ghost-client",
+                        "coach_id": "coach-1",
+                        "profile_id": "profile-other",
+                        "email": "member@example.com",
+                        "name": "Member",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [{"id": "ent-1"}],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_client.get_client_by_profile", return_value=None
+        ), patch(
+            "app.services.coaching_client._profile_exists", return_value=True
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "member@example.com", "full_name": "Member"},
+        ):
+            with self.assertRaises(PermissionError):
+                svc.attach_entitlement_to_profile(
+                    {"id": "ent-1", "coach_id": "coach-1", "email": "member@example.com"},
+                    "profile-new",
+                )
+
 
 class ClientVisibleProgramTests(unittest.TestCase):
     def test_hides_program_while_pending_coach_review(self):
