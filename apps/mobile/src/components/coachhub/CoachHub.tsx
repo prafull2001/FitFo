@@ -15,7 +15,7 @@ import {
 } from "../../lib/coachHub";
 import type { CoachingHubCoach, CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
-import type { CoachingPlanDelivery, CoachingProgram } from "../../types";
+import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { HubPlanCard } from "./HubPlanCard";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
@@ -57,7 +57,8 @@ interface CoachHubProps {
     clientId: string;
   }) => void;
   onScheduleCoachingProgramWeek?: () => Promise<void>;
-  onRequestPlanChanges?: (request: string) => Promise<void>;
+  onSubmitIntake?: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
   onDownloadNutrition?: () => void;
   onViewWorkoutLogs?: (sessionId: string) => void;
   userId?: string;
@@ -91,7 +92,8 @@ export function CoachHub({
   onCompleteWorkout,
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
-  onRequestPlanChanges,
+  onSubmitIntake,
+  onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
   userId = "",
@@ -464,7 +466,8 @@ export function CoachHub({
           onScheduleWeek={onScheduleCoachingProgramWeek}
           onCompleteWorkout={onCompleteWorkout}
           onDownloadNutrition={onDownloadNutrition}
-          onRequestPlanChanges={onRequestPlanChanges}
+          onSubmitIntake={onSubmitIntake}
+          onLoadIntake={onLoadIntake}
         />
       </HubQuickAccessModal>
     </>

@@ -252,11 +252,21 @@ def _maybe_queue_plan_for_client(
     program = _active_program(client["id"])
     delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
     delivery_status = (delivery or {}).get("status")
-    should_queue = not program and (
-        not is_update
-        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
-    )
-    if should_queue:
+    client_id = str(client["id"])
+
+    if is_update:
+        coaching_plan_delivery.supersede_pending_plan_jobs(client_id)
+        has_live_plan = bool(program) or delivery_status == "ready"
+        coaching_plan_delivery.queue_plan(
+            profile_id=profile_id,
+            client=client,
+            intake=stored_intake,
+            kind="revision" if has_live_plan else "initial",
+            revision_of_job_id=(
+                coaching_plan_delivery.latest_ready_job_id(client_id) if has_live_plan else None
+            ),
+        )
+    elif not program:
         coaching_plan_delivery.queue_plan(
             profile_id=profile_id,
             client=client,
@@ -883,25 +893,13 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         is_update=is_update,
     )
 
-    program = _active_program(client["id"])
-    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
-    delivery_status = (delivery or {}).get("status")
-    should_queue = not program and (
-        not is_update
-        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
-    )
-    if should_queue:
-        coaching_plan_delivery.queue_plan(
-            profile_id=profile_id,
-            client=client,
-            intake=stored_intake,
-        )
+    _maybe_queue_plan_for_client(profile_id, client, stored_intake, is_update=is_update)
 
+    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
     return {
         "intake_completed": True,
         "updated": is_update,
-        "plan_delivery": coaching_plan_delivery.get_plan_delivery(client["id"])
-        or ({"status": delivery_status} if delivery else None),
+        "plan_delivery": delivery,
     }
 
 

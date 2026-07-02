@@ -255,6 +255,8 @@ interface CoachingIntakeCardProps {
   forceOpen?: boolean;
   onboardingPrefill?: UserOnboarding | null;
   themeMode?: ThemeMode;
+  /** When set, copy targets clients updating an existing plan rather than first-time intake. */
+  variant?: "default" | "plan-update";
 }
 
 type IntakeForm = IntakeFormPrefill;
@@ -521,6 +523,7 @@ export function CoachingIntakeCard({
   forceOpen = false,
   onboardingPrefill = null,
   themeMode = "dark",
+  variant = "default",
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1148,7 +1151,13 @@ export function CoachingIntakeCard({
       >
         {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
         <Text style={styles.continueButtonText}>
-          {isSubmitting ? "Sending..." : step === 5 ? "Send to coach" : "Continue"}
+          {isSubmitting
+            ? "Sending..."
+            : step === 5
+              ? isPlanUpdate
+                ? "Submit updates"
+                : "Send to coach"
+              : "Continue"}
         </Text>
         {!isSubmitting ? (
           <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
@@ -1156,6 +1165,8 @@ export function CoachingIntakeCard({
       </Pressable>
     </View>
   );
+
+  const isPlanUpdate = variant === "plan-update";
 
   if (completed && !isOpen) {
     return (
@@ -1171,20 +1182,27 @@ export function CoachingIntakeCard({
           <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
         </View>
         <View style={styles.completeCopy}>
-          <Text style={styles.cardEyebrow}>BRIEF RECEIVED</Text>
-          <Text style={styles.completeTitle}>Your plan is being prepared</Text>
+          <Text style={styles.cardEyebrow}>
+            {isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}
+          </Text>
+          <Text style={styles.completeTitle}>
+            {isPlanUpdate ? "Need a different direction?" : "Your plan is being prepared"}
+          </Text>
           <Text style={styles.completeBody}>
-            {coachName} has your answers. Your coach will review your program and send it when
-            it&apos;s ready.
+            {isPlanUpdate
+              ? "Edit your questionnaire and your coach will rebuild your program from your latest answers."
+              : `${coachName} has your answers. Your coach will review your program and send it when it's ready.`}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Edit coaching brief"
+            accessibilityLabel={isPlanUpdate ? "Edit questionnaire" : "Edit coaching brief"}
             onPress={() => void openIntake(true)}
             style={({ pressed }) => [styles.editButton, pressed ? styles.editButtonPressed : null]}
           >
             <Ionicons color={theme.colors.primary} name="create-outline" size={16} />
-            <Text style={styles.editButtonText}>Update my brief</Text>
+            <Text style={styles.editButtonText}>
+              {isPlanUpdate ? "Edit questionnaire" : "Update my brief"}
+            </Text>
           </Pressable>
         </View>
       </LinearGradient>

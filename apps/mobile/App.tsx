@@ -157,7 +157,6 @@ import {
   listWorkoutPosts,
   patchProfile,
   redeemReferralCode,
-  requestCoachingPlanChanges,
   saveInstagramHandle,
   instagramHandleSaveErrorMessage,
   saveOnboarding,
@@ -2517,17 +2516,6 @@ export default function App() {
         throw new Error("Please sign in again to send your coaching brief.");
       }
       await submitCoachingIntake(accessToken, submission);
-      await loadCoachingMe(accessToken);
-    },
-    [accessToken, loadCoachingMe],
-  );
-
-  const handleRequestCoachingPlanChanges = useCallback(
-    async (requestNote: string) => {
-      if (!accessToken) {
-        throw new Error("Please sign in again to request plan changes.");
-      }
-      await requestCoachingPlanChanges(accessToken, requestNote);
       await loadCoachingMe(accessToken);
     },
     [accessToken, loadCoachingMe],
@@ -6962,7 +6950,6 @@ export default function App() {
             onStartCoachingWorkout={handleStartCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
-            onRequestPlanChanges={handleRequestCoachingPlanChanges}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
@@ -7024,7 +7011,6 @@ export default function App() {
           onCompleteWorkout={handleCompleteCoachingWorkout}
           onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
           onSubmitIntake={handleSubmitCoachingIntake}
-          onRequestPlanChanges={handleRequestCoachingPlanChanges}
           onClaimCode={handleClaimCoachingCode}
           onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}

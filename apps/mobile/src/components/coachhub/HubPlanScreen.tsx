@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -11,9 +11,15 @@ import {
   sessionKeyForCoachingWorkout,
   isProgramWeekLocked,
 } from "../../lib/coachingProgramPlan";
-import type { CoachingPlanDelivery, CoachingProgram, CoachingProgramWorkout } from "../../types";
+import type {
+  CoachingIntakeSubmission,
+  CoachingPlanDelivery,
+  CoachingProgram,
+  CoachingProgramWorkout,
+} from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
+import { CoachingIntakeCard } from "../coaching/CoachingIntakeCard";
 import { PlanExerciseNotes } from "./PlanExerciseNotes";
 
 interface HubPlanScreenProps {
@@ -36,7 +42,8 @@ interface HubPlanScreenProps {
   }) => void;
   onScheduleWeek?: () => Promise<void>;
   onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
-  onRequestPlanChanges?: (request: string) => Promise<void>;
+  onSubmitIntake?: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
   onDownloadNutrition?: () => void;
   /** Opens the logged-set detail/self-edit screen for a completed session. */
   onViewWorkoutLogs?: (sessionId: string) => void;
@@ -59,7 +66,8 @@ export function HubPlanScreen({
   onStartWorkout,
   onScheduleWeek,
   onCompleteWorkout,
-  onRequestPlanChanges,
+  onSubmitIntake,
+  onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
 }: HubPlanScreenProps) {
@@ -99,10 +107,8 @@ export function HubPlanScreen({
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [schedulingWeek, setSchedulingWeek] = useState(false);
-  const [changeOpen, setChangeOpen] = useState(false);
-  const [changeNote, setChangeNote] = useState("");
-  const [changeBusy, setChangeBusy] = useState(false);
-  const [changeError, setChangeError] = useState<string | null>(null);
+
+  const changePending = Boolean(planDelivery?.change_pending);
 
   const scheduleWeek = async () => {
     if (!onScheduleWeek || schedulingWeek) return;
@@ -128,24 +134,6 @@ export function HubPlanScreen({
       setBusy((b) => ({ ...b, [dayIdx]: false }));
     }
   };
-
-  const submitChange = async () => {
-    const note = changeNote.trim();
-    if (!note || changeBusy || !onRequestPlanChanges) return;
-    setChangeBusy(true);
-    setChangeError(null);
-    try {
-      await onRequestPlanChanges(note);
-      setChangeNote("");
-      setChangeOpen(false);
-    } catch (e) {
-      setChangeError(e instanceof Error && e.message ? e.message : "We couldn't send your request.");
-    } finally {
-      setChangeBusy(false);
-    }
-  };
-
-  const changePending = Boolean(planDelivery?.change_pending);
 
   return (
     <View style={s.container}>
@@ -296,52 +284,24 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {onRequestPlanChanges ? (
+        {onSubmitIntake && onLoadIntake ? (
           <View style={s.section}>
-            <View style={s.sectionHead}>
-              <Text style={s.eyebrow}>Plan feedback</Text>
-              <Text style={s.sectionTitle}>Request changes</Text>
-            </View>
             {changePending ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
-                <Text style={s.pendingText}>Update requested</Text>
+                <Text style={s.pendingText}>Update in progress</Text>
               </View>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setChangeOpen((o) => !o)}
-              style={s.ghostBtn}
-            >
-              <Text style={s.ghostBtnText}>{changeOpen ? "Cancel" : "Request changes"}</Text>
-            </Pressable>
-            {changeOpen ? (
-              <View style={s.changeForm}>
-                <Text style={s.changeLabel}>What would you like changed?</Text>
-                <TextInput
-                  multiline
-                  value={changeNote}
-                  onChangeText={setChangeNote}
-                  placeholder="More training days, an exercise to avoid…"
-                  placeholderTextColor={c.textMuted}
-                  style={s.changeInput}
-                  textAlignVertical="top"
-                />
-                {changeError ? <Text style={s.changeError}>{changeError}</Text> : null}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!changeNote.trim() || changeBusy}
-                  onPress={submitChange}
-                  style={[s.primaryBtn, !changeNote.trim() || changeBusy ? s.btnDisabled : null]}
-                >
-                  {changeBusy ? (
-                    <ActivityIndicator color={c.surface} size="small" />
-                  ) : (
-                    <Text style={s.primaryBtnText}>Send request</Text>
-                  )}
-                </Pressable>
-              </View>
-            ) : null}
+            <CoachingIntakeCard
+              clientId={clientId}
+              coachName={coachName}
+              completed
+              onSubmit={onSubmitIntake}
+              onLoadIntake={onLoadIntake}
+              onCompleted={onRefresh}
+              variant="plan-update"
+              themeMode={themeMode}
+            />
           </View>
         ) : null}
 

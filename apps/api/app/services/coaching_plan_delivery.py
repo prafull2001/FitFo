@@ -1021,7 +1021,12 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
         .order("created_at", desc=True).execute().data or []
     )
     out: List[Dict[str, Any]] = []
+    seen_clients: set[str] = set()
     for job in jobs:
+        client_id = str(job["client_id"])
+        if client_id in seen_clients:
+            continue
+        seen_clients.add(client_id)
         program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
         if not program:
             continue
@@ -1029,8 +1034,8 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
         match = (job.get("input_snapshot") or {}).get("template_match") or {}
         out.append({
             "job_id": str(job["id"]),
-            "client_id": str(job["client_id"]),
-            "client_name": _client_name_for(str(job["client_id"])),
+            "client_id": client_id,
+            "client_name": _client_name_for(client_id),
             "program_id": str(program["id"]),
             "program_name": program.get("name"),
             "weeks": weeks,
@@ -1134,6 +1139,22 @@ def _latest_intake(client_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def latest_ready_job_id(client_id: str) -> Optional[str]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .select("id")
+        .eq("client_id", client_id)
+        .eq("status", "ready")
+        .order("delivered_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return str(rows[0]["id"]) if rows else None
+
+
 def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
     client_rows = (
         get_coaching_supabase()
@@ -1148,28 +1169,18 @@ def request_plan_change(profile_id: str, *, request: str) -> Dict[str, Any]:
     if not client_rows:
         raise PermissionError("not_linked")
     client = client_rows[0]
-    intake = _latest_intake(str(client["id"]))
+    client_id = str(client["id"])
+    intake = _latest_intake(client_id)
     if not intake:
         raise LookupError("intake_not_found")
-    latest_ready = (
-        get_coaching_supabase()
-        .table("coaching_plan_jobs")
-        .select("id")
-        .eq("client_id", client["id"])
-        .eq("status", "ready")
-        .order("delivered_at", desc=True)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
+    supersede_pending_plan_jobs(client_id)
     return queue_plan(
         profile_id=profile_id,
         client=client,
         intake=intake,
         kind="revision",
         change_request=request,
-        revision_of_job_id=latest_ready[0].get("id") if latest_ready else None,
+        revision_of_job_id=latest_ready_job_id(client_id),
     )
 
 
@@ -1189,7 +1200,7 @@ def supersede_pending_plan_jobs(client_id: str) -> None:
         if job.get("program_id"):
             supa.table("coaching_programs").update({"status": "archived"}).eq("id", job["program_id"]).execute()
     supa.table("coaching_plan_jobs").update(
-        {"status": "failed", "error_message": "superseded_by_coach_program", "delivered_at": _now().isoformat()}
+        {"status": "failed", "error_message": "superseded", "delivered_at": _now().isoformat()}
     ).eq("client_id", client_id).in_("status", ["queued", "generating", "pending_review"]).execute()
 
 
