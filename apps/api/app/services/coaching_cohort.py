@@ -659,7 +659,7 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-        for cid, info in _whop_pending_direct_messages(coach["id"], private_rooms).items():
+        for cid, info in _pending_direct_messages(coach["id"], private_rooms).items():
             existing = unread_message_by.get(cid)
             if not existing:
                 unread_message_by[cid] = info
@@ -1023,48 +1023,50 @@ def _current_program(
     return None
 
 
-def _whop_pending_direct_messages(
+def _pending_direct_messages(
     coach_id: str, rooms: List[Dict[str, Any]]
 ) -> Dict[str, Dict[str, Any]]:
-    """Clients whose latest private Whop DM is from the member, not the coach."""
-    if not rooms:
+    """Clients whose latest direct message is from the member, not the coach."""
+    client_ids = sorted(
+        {str(room.get("client_id")) for room in rooms if room.get("client_id")}
+    )
+    if not client_ids:
         return {}
     try:
-        from app.services import coaching_chat, whop_chat
-
-        if not whop_chat.is_configured():
-            return {}
-        coach_user_id = coaching_chat.ensure_coach_whop_user(coach_id)
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_chat_messages")
+            .select(
+                "id, client_id, sender_is_coach, content, media_url, created_at"
+            )
+            .eq("coach_id", coach_id)
+            .eq("chat_kind", "direct")
+            .in_("client_id", client_ids)
+            .order("created_at", desc=True)
+            .limit(400)
+            .execute()
+            .data
+            or []
+        )
     except Exception:
         return {}
 
     pending: Dict[str, Dict[str, Any]] = {}
-    for room in rooms:
-        client_id = room.get("client_id")
-        channel_id = room.get("whop_channel_id")
-        if not client_id or not channel_id:
+    seen: set = set()
+    for row in rows:
+        client_id = str(row.get("client_id") or "")
+        if not client_id or client_id in seen:
             continue
-        try:
-            messages = whop_chat.list_messages_as_user(
-                user_id=coach_user_id,
-                channel_id=str(channel_id),
-                limit=40,
-            )
-        except Exception:
+        seen.add(client_id)
+        if row.get("sender_is_coach"):
             continue
-        if not messages:
-            continue
-        last = messages[-1]
-        author_id = str((last.get("user") or {}).get("id") or "")
-        if author_id == coach_user_id:
-            continue
-        body = str(last.get("content") or "").strip()
-        if not body and last.get("attachments"):
+        body = str(row.get("content") or "").strip()
+        if not body and row.get("media_url"):
             body = "Sent an attachment"
-        pending[str(client_id)] = {
+        pending[client_id] = {
             "count": 1,
             "preview": (body[:140] if body else "New message"),
-            "created_at": last.get("created_at"),
+            "created_at": row.get("created_at"),
         }
     return pending
 

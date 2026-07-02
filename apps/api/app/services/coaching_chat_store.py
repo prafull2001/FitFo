@@ -1,0 +1,317 @@
+"""Supabase-backed message store for native coaching chat.
+
+Replaced Whop chat: messages live in ``coaching_chat_messages`` and media in
+Supabase Storage. A thread is keyed by (coach_id, chat_kind, client_id) —
+shared rooms (announcement/general/ask) have ``client_id = null``; the 1:1
+direct thread carries the client's id.
+
+Author identity is synthetic and stable: ``coach:{coach_id}`` or
+``client:{client_id}``. Both mobile apps only compare ``author.id`` against
+``current_user_id``, so no external chat identity is needed anymore.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import uuid
+from typing import Any, Dict, Iterable, List, Optional
+
+from app.services.coaching_db import get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
+
+CHAT_KINDS = ("announcement", "general", "ask", "direct")
+
+_MESSAGE_SELECT = (
+    "id, coach_id, chat_kind, client_id, sender_is_coach, sender_client_id, "
+    "content, media_url, media_type, media_filename, created_at"
+)
+
+DEFAULT_MESSAGE_LIMIT = 200
+
+
+def coach_author_id(coach_id: str) -> str:
+    return f"coach:{coach_id}"
+
+
+def client_author_id(client_id: str) -> str:
+    return f"client:{client_id}"
+
+
+# ── display names ────────────────────────────────────────────────────────────
+
+
+def coach_display_name_from_row(coach: Dict[str, Any]) -> str:
+    for key in ("brand_name", "name", "handle"):
+        value = (coach.get(key) or "").strip()
+        if value:
+            return value
+    email = (coach.get("email") or "").strip()
+    if "@" in email:
+        return email.split("@", 1)[0]
+    return "Coach"
+
+
+def coach_display_name(coach_id: str) -> str:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, email")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return coach_display_name_from_row(rows[0] if rows else {})
+
+
+def client_display_name_from_row(client: Dict[str, Any]) -> str:
+    profile_id = client.get("profile_id")
+    if profile_id:
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            profile = get_profile_by_id(str(profile_id))
+            if profile:
+                for key in ("full_name", "username"):
+                    value = (profile.get(key) or "").strip()
+                    if value:
+                        return value
+        except Exception:  # noqa: BLE001 — fall back to roster fields
+            pass
+    for key in ("preferred_name", "name"):
+        value = (client.get(key) or "").strip()
+        if value:
+            return value
+    return "Member"
+
+
+def client_display_names(client_ids: Iterable[str]) -> Dict[str, str]:
+    ids = sorted({str(cid) for cid in client_ids if cid})
+    if not ids:
+        return {}
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, profile_id, name, preferred_name")
+        .in_("id", ids)
+        .execute()
+        .data
+        or []
+    )
+    return {str(row["id"]): client_display_name_from_row(row) for row in rows}
+
+
+# ── message CRUD ─────────────────────────────────────────────────────────────
+
+
+def _thread_query(coach_id: str, kind: str, client_id: Optional[str]):
+    query = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select(_MESSAGE_SELECT)
+        .eq("coach_id", coach_id)
+        .eq("chat_kind", kind)
+    )
+    if kind == "direct":
+        query = query.eq("client_id", client_id)
+    else:
+        query = query.is_("client_id", "null")
+    return query
+
+
+def list_messages(
+    coach_id: str,
+    kind: str,
+    *,
+    client_id: Optional[str] = None,
+    limit: int = DEFAULT_MESSAGE_LIMIT,
+) -> List[Dict[str, Any]]:
+    """Most recent ``limit`` messages in a thread, oldest first."""
+    rows = (
+        _thread_query(coach_id, kind, client_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return list(reversed(rows))
+
+
+def latest_message(
+    coach_id: str, kind: str, *, client_id: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    rows = (
+        _thread_query(coach_id, kind, client_id)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[-1] if rows else None
+
+
+def insert_message(
+    *,
+    coach_id: str,
+    kind: str,
+    client_id: Optional[str] = None,
+    sender_is_coach: bool,
+    sender_client_id: Optional[str] = None,
+    content: str = "",
+    media_url: Optional[str] = None,
+    media_type: Optional[str] = None,
+    media_filename: Optional[str] = None,
+) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "chat_kind": kind,
+        "client_id": client_id if kind == "direct" else None,
+        "sender_is_coach": bool(sender_is_coach),
+        "sender_client_id": None if sender_is_coach else sender_client_id,
+        "content": (content or "").strip(),
+        "media_url": media_url,
+        "media_type": media_type,
+        "media_filename": media_filename,
+    }
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .insert(payload)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else payload
+
+
+def delete_message(coach_id: str, message_id: str) -> bool:
+    """Remove a message from any of the coach's threads (coach moderation)."""
+    removed = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .delete()
+        .eq("id", message_id)
+        .eq("coach_id", coach_id)
+        .execute()
+        .data
+        or []
+    )
+    return bool(removed)
+
+
+# ── formatting ───────────────────────────────────────────────────────────────
+
+
+def to_chat_messages(
+    rows: List[Dict[str, Any]],
+    *,
+    coach_id: str,
+    coach_name: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Shape DB rows like the raw chat messages the routers already format.
+
+    Output items carry ``user`` (id/name/is_coach and, for client senders,
+    ``client_id``) plus ``attachments`` in the shape ``format_chat_message``
+    and the routers' ``_message_payload`` expect.
+    """
+    if not rows:
+        return []
+    if coach_name is None:
+        coach_name = coach_display_name(coach_id)
+    names = client_display_names(
+        row.get("sender_client_id") for row in rows if not row.get("sender_is_coach")
+    )
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        media_url = (row.get("media_url") or "").strip()
+        attachments: List[Dict[str, Any]] = []
+        message_type = "text"
+        if media_url:
+            media_type = str(row.get("media_type") or "")
+            attachments.append(
+                {
+                    "id": str(row.get("id") or ""),
+                    "url": media_url,
+                    "content_type": media_type,
+                    "filename": str(row.get("media_filename") or ""),
+                }
+            )
+            message_type = "video" if media_type.startswith("video/") else "image"
+
+        if row.get("sender_is_coach"):
+            user: Dict[str, Any] = {
+                "id": coach_author_id(coach_id),
+                "name": coach_name,
+                "is_coach": True,
+            }
+        else:
+            sender_client_id = str(row.get("sender_client_id") or "")
+            user = {
+                "id": client_author_id(sender_client_id),
+                "name": names.get(sender_client_id, "Member"),
+                "is_coach": False,
+            }
+            if sender_client_id:
+                user["client_id"] = sender_client_id
+
+        out.append(
+            {
+                "id": str(row.get("id") or ""),
+                "content": str(row.get("content") or ""),
+                "created_at": row.get("created_at"),
+                "message_type": message_type,
+                "attachments": attachments,
+                "user": user,
+            }
+        )
+    return out
+
+
+# ── media ────────────────────────────────────────────────────────────────────
+
+_MEDIA_EXTENSIONS = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/x-m4v": "m4v",
+}
+
+
+def _chat_media_bucket() -> str:
+    # Chat media shares the public avatar/check-in bucket so no new bucket or
+    # env var is needed. Override with SUPABASE_CHAT_MEDIA_BUCKET if desired.
+    explicit = (os.environ.get("SUPABASE_CHAT_MEDIA_BUCKET") or "").strip()
+    if explicit:
+        return explicit
+    return (os.environ.get("SUPABASE_AVATAR_BUCKET") or "profile-avatars").strip()
+
+
+def upload_chat_media(
+    coach_id: str, data: bytes, *, content_type: str, filename: Optional[str] = None
+) -> str:
+    """Store a validated chat attachment and return its public URL."""
+    from app.services.supabase_db import (
+        profile_avatar_public_url,
+        upload_bytes_to_storage,
+    )
+
+    extension = _MEDIA_EXTENSIONS.get(content_type, "bin")
+    bucket = _chat_media_bucket()
+    path = f"coaching/chat/{coach_id}/{uuid.uuid4().hex}.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=False,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)

@@ -149,29 +149,15 @@ class MutedMemberSendTests(unittest.TestCase):
         with patch(
             "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
         ), patch(
+            "app.services.coaching_chat_store.get_coaching_supabase", return_value=db
+        ), patch(
             "app.services.coaching_chat_member_mute.get_active_mute"
-        ) as mute_check, patch(
-            "app.services.coaching_client_chat.coaching_chat.ensure_coach_whop_user",
-            return_value="user_coach",
-        ), patch(
-            "app.services.coaching_client_chat.whop_chat.sync_user_display_name"
-        ), patch(
-            "app.services.coaching_client_chat.whop_chat.create_dm_channel",
-            return_value="dms_feed_direct",
-        ), patch(
-            "app.services.coaching_client_chat.whop_chat.create_message_as_user",
-            return_value={"id": "msg_1", "content": "hi", "user": {"id": "user_client"}},
-        ), patch(
-            "app.services.coaching_client_chat._label_chat_messages",
-            side_effect=lambda messages, **_: messages,
-        ), patch(
-            "app.services.coaching_client_chat._enrich_message_attachments",
-            side_effect=lambda messages, **_: messages,
-        ):
+        ) as mute_check:
             out = svc.send_message_for_client(
                 "prof-1", "coach-1", kind="direct", content="hi"
             )
-        self.assertEqual(out["id"], "msg_1")
+        self.assertEqual(out["content"], "hi")
+        self.assertEqual(out["user"]["id"], "client:client-1")
         # The direct thread never consults the mute table.
         mute_check.assert_not_called()
 

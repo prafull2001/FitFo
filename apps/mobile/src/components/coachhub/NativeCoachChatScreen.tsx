@@ -22,15 +22,9 @@ import {
   getCoachingChatMessages,
   sendCoachingChatMessage,
   sendCoachingChatMessageWithMedia,
-  saveProfileEmail,
   type CoachingChatKind,
   type CoachingChatMessage,
 } from "../../lib/api";
-import {
-  emailSaveErrorMessage,
-  hasRealEmail,
-  isValidEmailInput,
-} from "../../lib/profileEmail";
 import { logChatDebug, logChatError } from "../../lib/chatDebug";
 import {
   pickAskChatMediaFromLibrary,
@@ -52,8 +46,6 @@ interface NativeCoachChatScreenProps {
   kind: CoachingChatKind;
   themeMode: ThemeMode;
   userId: string;
-  userEmail?: string | null;
-  onEmailSaved?: (email: string) => void;
   onBack: () => void;
 }
 
@@ -67,10 +59,6 @@ function formatTime(value: string | null): string {
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
   chat_unavailable:
     "Messaging isn't set up on this server yet. Weekly check-ins and live calls still work.",
-  whop_missing_email:
-    "Chat couldn't connect your account yet. Add your email below, then try again.",
-  whop_placeholder_not_configured:
-    "Messaging is being set up on our side. Try again in a few minutes.",
   no_entitlement: "You don't have access to this coach's messaging.",
   not_linked: "Link your coaching account before opening chat.",
   announcements_read_only: "Only your coach can post in Announcements.",
@@ -82,61 +70,12 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   media_too_large: "That file is too large. Try a shorter video or smaller photo.",
 };
 
-const CHAT_EMAIL_ERROR_MESSAGE =
-  "Chat couldn't connect your account yet. Add your email below, then try again.";
-
 function formatCoachingChatError(error: unknown): string {
   const raw =
     error instanceof Error && error.message.trim()
       ? error.message.trim()
       : "Couldn't load messages.";
-
-  const mapped = CHAT_ERROR_MESSAGES[raw];
-  if (mapped) return mapped;
-
-  const rewriteInvalidEmail = (message: string): string | null => {
-    if (/invalid email address/i.test(message)) {
-      return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
-    }
-    return null;
-  };
-
-  const withoutPrefix = raw.replace(/^whop_error_\d+:\s*/i, "");
-  if (withoutPrefix !== raw) {
-    try {
-      const parsed = JSON.parse(withoutPrefix) as {
-        error?: { message?: string };
-        message?: string;
-      };
-      const nested = parsed.error?.message ?? parsed.message;
-      if (typeof nested === "string" && nested.trim()) {
-        const nestedText = nested.trim();
-        const invalidEmail = rewriteInvalidEmail(nestedText);
-        if (invalidEmail) return invalidEmail;
-        if (/company|business profile|whop/i.test(nestedText)) {
-          return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
-        }
-        return nestedText;
-      }
-    } catch {
-      // fall through
-    }
-    const invalidEmail = rewriteInvalidEmail(withoutPrefix);
-    if (invalidEmail) return invalidEmail;
-    if (/company|business profile|whop/i.test(withoutPrefix)) {
-      return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
-    }
-    if (withoutPrefix.trim()) return withoutPrefix.trim();
-  }
-
-  if (/company|business profile|whop/i.test(raw)) {
-    return "Messaging isn't available yet. Your coach may still be setting up chat — try again later.";
-  }
-
-  const invalidEmail = rewriteInvalidEmail(raw);
-  if (invalidEmail) return invalidEmail;
-
-  return raw;
+  return CHAT_ERROR_MESSAGES[raw] ?? raw;
 }
 
 function ChatVideoAttachment({ uri, style }: { uri: string; style: object }) {
@@ -193,8 +132,6 @@ export function NativeCoachChatScreen({
   kind,
   themeMode,
   userId,
-  userEmail = null,
-  onEmailSaved,
   onBack,
 }: NativeCoachChatScreenProps) {
   const theme = getTheme(themeMode);
@@ -204,7 +141,7 @@ export function NativeCoachChatScreen({
   const [messages, setMessages] = useState<CoachingChatMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
   const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(() => hasRealEmail(userEmail));
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -214,34 +151,12 @@ export function NativeCoachChatScreen({
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
-  const [confirmedEmail, setConfirmedEmail] = useState<string | null>(() =>
-    hasRealEmail(userEmail) ? userEmail!.trim().toLowerCase() : null,
-  );
-  const confirmedEmailRef = useRef(confirmedEmail);
-  confirmedEmailRef.current = confirmedEmail;
-  const [emailDraft, setEmailDraft] = useState("");
-  const [savingEmail, setSavingEmail] = useState(false);
-  const [emailGateError, setEmailGateError] = useState<string | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
-  const needsEmailCapture = !hasRealEmail(confirmedEmail);
 
   useEffect(() => {
-    logChatDebug("screen.state", {
-      kind,
-      coachId,
-      userEmail,
-      confirmedEmail,
-      needsEmailCapture,
-      userId,
-    });
-  }, [coachId, confirmedEmail, kind, needsEmailCapture, userEmail, userId]);
-
-  useEffect(() => {
-    if (hasRealEmail(userEmail)) {
-      setConfirmedEmail(userEmail!.trim().toLowerCase());
-    }
-  }, [userEmail]);
+    logChatDebug("screen.state", { kind, coachId, userId });
+  }, [coachId, kind, userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -327,7 +242,6 @@ export function NativeCoachChatScreen({
       logChatDebug(background ? "load.start.background" : "load.start", {
         kind,
         coachId,
-        confirmedEmail,
       });
       try {
         const result = await getCoachingChatMessages(accessToken, coachId, kind);
@@ -343,75 +257,25 @@ export function NativeCoachChatScreen({
         setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
         setMutedByCoach(result.muted ?? false);
         setError(null);
-        setEmailGateError(null);
         markLatestSeen(result.messages);
         if (!background) scrollToBottom();
       } catch (cause: unknown) {
-        const raw =
-          cause instanceof Error && cause.message.trim() ? cause.message.trim() : "";
         const formatted = formatCoachingChatError(cause);
-        const isEmailError = raw === "whop_missing_email";
-        logChatError("load.failed", cause, {
-          kind,
-          coachId,
-          raw,
-          formatted,
-          isEmailError,
-          confirmedEmail: confirmedEmailRef.current,
-        });
-        if (isEmailError) {
-          const previous = confirmedEmailRef.current;
-          setConfirmedEmail(null);
-          setEmailDraft(previous ?? emailDraft);
-          setEmailGateError(
-            previous
-              ? `${formatted} Save your email again after restarting the API.`
-              : formatted,
-          );
-          setError(null);
-        } else {
-          setError(formatted);
-        }
+        logChatError("load.failed", cause, { kind, coachId, formatted });
+        setError(formatted);
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [accessToken, coachId, emailDraft, kind, markLatestSeen, normalizedKind, scrollToBottom],
+    [accessToken, coachId, kind, markLatestSeen, normalizedKind, scrollToBottom],
   );
 
-  const submitEmail = useCallback(async () => {
-    const clean = emailDraft.trim().toLowerCase();
-    if (!isValidEmailInput(clean) || savingEmail) return;
-
-    setSavingEmail(true);
-    setEmailGateError(null);
-    logChatDebug("email.save.start", { email: clean, kind, coachId });
-    try {
-      const saved = await saveProfileEmail(accessToken, { email: clean });
-      const persisted = saved.profile.email?.trim().toLowerCase() || clean;
-      logChatDebug("email.save.ok", { persisted, profileId: saved.profile.id });
-      setConfirmedEmail(persisted);
-      setEmailDraft(persisted);
-      onEmailSaved?.(persisted);
-      await load();
-    } catch (cause: unknown) {
-      logChatError("email.save.failed", cause, { email: clean, kind, coachId });
-      setEmailGateError(emailSaveErrorMessage(cause));
-    } finally {
-      setSavingEmail(false);
-    }
-  }, [accessToken, emailDraft, load, onEmailSaved, savingEmail]);
-
   useEffect(() => {
-    if (needsEmailCapture) {
-      setLoading(false);
-      return;
-    }
     void load();
     const interval = setInterval(() => void load(true), 8_000);
     return () => clearInterval(interval);
-  }, [load, needsEmailCapture]);
+  }, [load]);
 
   const send = useCallback(async () => {
     const content = draft.trim();
@@ -465,52 +329,6 @@ export function NativeCoachChatScreen({
   const canSend = Boolean(draft.trim() || pendingMedia);
 
   const body = useMemo(() => {
-    if (needsEmailCapture) {
-      const canSaveEmail = isValidEmailInput(emailDraft) && !savingEmail;
-      return (
-        <View style={s.errorState}>
-          <View style={s.errorIconWrap}>
-            <Ionicons name="mail-outline" size={26} color={theme.colors.textSecondary} />
-          </View>
-          <Text style={s.errorTitle}>Add your email</Text>
-          <Text style={s.errorText}>
-            Group chat needs an email to connect your account. We only use it for coaching
-            chat — not marketing spam.
-          </Text>
-          <TextInput
-            {...hiddenInputAccessoryProps()}
-            value={emailDraft}
-            onChangeText={setEmailDraft}
-            placeholder="you@example.com"
-            placeholderTextColor={theme.colors.textMuted}
-            style={s.emailInput}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType="emailAddress"
-            editable={!savingEmail}
-            onSubmitEditing={() => void submitEmail()}
-          />
-          {emailGateError ? <Text style={s.emailGateError}>{emailGateError}</Text> : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={!canSaveEmail}
-            onPress={() => void submitEmail()}
-            style={({ pressed }) => [
-              s.saveEmailButton,
-              !canSaveEmail ? s.saveEmailButtonDisabled : null,
-              pressed && canSaveEmail ? s.retryButtonPressed : null,
-            ]}
-          >
-            {savingEmail ? (
-              <ActivityIndicator size="small" color={theme.colors.primarySoftText} />
-            ) : (
-              <Text style={s.saveEmailButtonText}>Continue to chat</Text>
-            )}
-          </Pressable>
-        </View>
-      );
-    }
     if (loading) {
       return (
         <View style={s.center}>
@@ -615,19 +433,13 @@ export function NativeCoachChatScreen({
   }, [
     coachName,
     currentUserId,
-    emailDraft,
-    emailGateError,
     error,
-    kind,
     load,
     loading,
     messages,
-    needsEmailCapture,
     normalizedKind,
     s,
-    savingEmail,
     scrollToBottom,
-    submitEmail,
     theme.colors,
   ]);
 
@@ -661,7 +473,7 @@ export function NativeCoachChatScreen({
       </View>
       {body}
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
-      {!loading && !needsEmailCapture && !(error && messages.length === 0) && canPost ? (
+      {!loading && !(error && messages.length === 0) && canPost ? (
       <View style={s.composerShell}>
         {pendingMedia ? (
           <View style={s.pendingMediaRow}>
@@ -726,7 +538,7 @@ export function NativeCoachChatScreen({
         </View>
       </View>
       ) : null}
-      {!loading && !needsEmailCapture && !(error && messages.length === 0) && !canPost ? (
+      {!loading && !(error && messages.length === 0) && !canPost ? (
         <View style={s.readOnlyBanner}>
           <Text style={s.readOnlyText}>
             {mutedByCoach
@@ -806,39 +618,6 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     },
     retryButtonPressed: { opacity: 0.88 },
     retryText: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    emailInput: {
-      width: "100%",
-      maxWidth: 300,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      marginBottom: 12,
-      fontFamily: F.regular,
-      fontSize: 15,
-      color: c.textPrimary,
-      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(18,18,18,0.04)",
-    },
-    emailGateError: {
-      fontFamily: F.medium,
-      fontSize: 13,
-      color: c.error,
-      textAlign: "center",
-      marginBottom: 12,
-      maxWidth: 300,
-    },
-    saveEmailButton: {
-      minWidth: 180,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 13,
-      paddingHorizontal: 22,
-      borderRadius: 14,
-      backgroundColor: c.primary,
-    },
-    saveEmailButtonDisabled: { opacity: 0.45 },
-    saveEmailButtonText: { fontFamily: F.bold, fontSize: 14, color: c.primarySoftText },
     messages: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 20, gap: 14 },
     emptyMessages: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     emptyState: { alignItems: "center", maxWidth: 290 },

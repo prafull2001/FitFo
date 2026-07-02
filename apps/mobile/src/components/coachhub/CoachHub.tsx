@@ -408,8 +408,6 @@ export function CoachHub({
             kind={view.kind}
             themeMode={themeMode}
             userId={userId}
-            userEmail={userEmail}
-            onEmailSaved={onProfileEmailSaved}
             onBack={goHub}
           />
         ) : null}
