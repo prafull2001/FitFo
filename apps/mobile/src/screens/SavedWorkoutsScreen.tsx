@@ -37,6 +37,7 @@ import {
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import { NotificationBellButton } from "../components/NotificationBellButton";
+import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -91,6 +92,9 @@ interface SavedWorkoutsScreenProps {
   themeMode?: ThemeMode;
   /** Coach display name when today's workout is from their program. */
   assignedByCoachName?: string | null;
+  accessToken?: string | null;
+  /** Opens the app-level public live viewer (same banner as Coaching tab). */
+  onOpenPublicLives?: () => void;
 }
 
 const HUB_ORANGE_GRADIENT = ["#FF853D", "#FF6F22", "#E05612"] as const;
@@ -945,6 +949,8 @@ export function SavedWorkoutsScreen({
   scheduledWorkouts,
   themeMode = "light",
   assignedByCoachName = null,
+  accessToken = null,
+  onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
@@ -1297,6 +1303,15 @@ export function SavedWorkoutsScreen({
           </View>
         </View>
 
+        {accessToken && onOpenPublicLives ? (
+          <PublicLiveBanner
+            accessToken={accessToken}
+            themeMode={themeMode}
+            onOpen={onOpenPublicLives}
+            style={styles.hubPublicLiveBanner}
+          />
+        ) : null}
+
         <View style={styles.calendarSection}>
           <View style={styles.dateHeaderRow}>
             <View style={styles.dateHeaderNumberWrap}>
@@ -1541,6 +1556,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubTopShell: {
       gap: 0,
       paddingBottom: 4,
+    },
+    hubPublicLiveBanner: {
+      marginTop: 10,
+      marginBottom: 14,
     },
     headerRow: {
       flexDirection: "row",
@@ -2464,7 +2483,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 
     calendarSection: {
       gap: 4,
-      marginTop: 14,
+      marginTop: 8,
       paddingHorizontal: 2,
       paddingBottom: 2,
     },

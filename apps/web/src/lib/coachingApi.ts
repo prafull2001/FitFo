@@ -1901,11 +1901,11 @@ export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "n
   return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
 }
 
-export function startCoachLive(title?: string): Promise<CoachLiveJoin> {
+export function startCoachLive(title?: string, isPublic = false): Promise<CoachLiveJoin> {
   return request<CoachLiveJoin>("/live/start", {
     auth: "coach",
     method: "POST",
-    body: { title },
+    body: { title, is_public: isPublic },
   });
 }
 

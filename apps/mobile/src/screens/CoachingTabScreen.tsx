@@ -385,11 +385,13 @@ export function CoachingTabScreen({
         />
       ) : null}
       {!hubImmersive ? (
-        <PublicLiveBanner
-          accessToken={accessToken}
-          themeMode={themeMode}
-          onOpen={openPublicLives}
-        />
+        <View style={styles.publicLiveBannerWrap}>
+          <PublicLiveBanner
+            accessToken={accessToken}
+            themeMode={themeMode}
+            onOpen={openPublicLives}
+          />
+        </View>
       ) : null}
       <View style={styles.body}>
         {section === "hub" ? renderHub() : null}
@@ -408,6 +410,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     body: {
       flex: 1,
+    },
+    publicLiveBannerWrap: {
+      paddingHorizontal: 16,
+      marginBottom: 4,
     },
     center: {
       flex: 1,

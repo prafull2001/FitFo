@@ -158,6 +158,53 @@ def coach_storefront(handle: str) -> JSONResponse:
     return JSONResponse(data, status_code=200)
 
 
+class PublicLiveGuestJoinRequest(BaseModel):
+    guest_id: str = Field(..., min_length=36, max_length=36)
+
+
+@router.get("/public/live/{slug}")
+def public_live_for_slug(slug: str) -> JSONResponse:
+    """Story-link status for Jacob/Nuno free public lives — no auth."""
+    from app.services import coaching_live
+
+    try:
+        payload = coaching_live.get_public_live_for_slug(slug)
+        return JSONResponse(payload, status_code=200)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "query_failed"}, status_code=500)
+
+
+@router.post("/public/live-sessions/{session_id}/guest-join")
+def guest_join_public_live(
+    session_id: str,
+    body: PublicLiveGuestJoinRequest,
+) -> JSONResponse:
+    """Issue an Agora audience token for a browser guest on a public live."""
+    from app.services import coaching_live
+
+    try:
+        payload = coaching_live.join_public_session_as_guest(session_id, body.guest_id)
+        return JSONResponse(payload, status_code=200)
+    except PermissionError:
+        return JSONResponse({"error": "not_public"}, status_code=403)
+    except LookupError:
+        return JSONResponse({"error": "session_not_found"}, status_code=404)
+    except ValueError as exc:
+        detail = str(exc)
+        status = 400 if detail == "invalid_guest_id" else 409
+        return JSONResponse({"error": detail}, status_code=status)
+    except RuntimeError as exc:
+        detail = str(exc)
+        status = 503 if detail in {"agora_not_configured", "agora_token_builder_missing"} else 400
+        return JSONResponse({"error": detail}, status_code=status)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception as exc:
+        return JSONResponse({"error": f"Could not join live: {exc}"}, status_code=400)
+
+
 class PresaleLeadRequest(BaseModel):
     handle: Optional[str] = Field(default=None, max_length=40)
     coach_id: Optional[str] = Field(default=None, max_length=64)

@@ -2018,6 +2018,7 @@ function CoachLiveControl() {
   const [recent, setRecent] = useState<CoachLiveSession[]>([]);
   const [join, setJoin] = useState<CoachLiveJoin | null>(null);
   const [title, setTitle] = useState("Live coaching");
+  const [isPublicLive, setIsPublicLive] = useState(true);
   const [phase, setPhase] = useState<"loading" | "idle" | "starting" | "live" | "ending">(
     "loading",
   );
@@ -2127,7 +2128,7 @@ function CoachLiveControl() {
     setPhase("starting");
     setError(null);
     try {
-      const payload = await startCoachLive(title.trim() || undefined);
+      const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
       setJoin(payload);
       setCurrent({
         id: payload.session_id,
@@ -2197,7 +2198,8 @@ function CoachLiveControl() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-text-muted">
-            Broadcast to paid coaching subscribers. Equal-duo co-hosts can join the same room.
+            Broadcast to paid coaching subscribers, or go public for free story links at{" "}
+            <span className="font-medium text-text-secondary">fitfo.app/live/jacob-and-nuno</span>.
           </p>
 
           <label className="mt-4 block text-xs font-medium text-text-secondary">
@@ -2210,6 +2212,15 @@ function CoachLiveControl() {
               className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary disabled:opacity-60"
             />
           </label>
+
+          <div className="mt-4">
+            <ToggleField
+              label="Public live (free)"
+              hint="Anyone can watch from fitfo.app/live — use this for Instagram story links."
+              checked={isPublicLive}
+              onChange={setIsPublicLive}
+            />
+          </div>
 
           <div className="mt-4">
             <ToggleField

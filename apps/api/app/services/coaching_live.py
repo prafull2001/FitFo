@@ -561,6 +561,80 @@ def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 
+_LIVE_SLUG_HANDLES: Dict[str, List[str]] = {
+    "jacob": ["jacob", "jacoboestreichercoaching"],
+    "nuno": ["nuno", "nunoliftz"],
+    "jacob-and-nuno": ["jacob", "jacoboestreichercoaching", "nuno", "nunoliftz"],
+}
+
+
+def _coach_row_by_handle(handle: str) -> Optional[Dict[str, Any]]:
+    clean = (handle or "").strip().lower().lstrip("@")
+    if not clean:
+        return None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, photo_url")
+        .eq("handle", clean)
+        .eq("active", True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def coach_scope_for_live_slug(slug: str) -> List[str]:
+    """Coach ids (including duo/community partners) for a story/live URL slug."""
+    key = (slug or "").strip().lower()
+    handles = _LIVE_SLUG_HANDLES.get(key, [key] if key else [])
+    scope: set[str] = set()
+    for handle in handles:
+        row = _coach_row_by_handle(handle)
+        if row and row.get("id"):
+            for cid in _community_coach_ids(str(row["id"])):
+                scope.add(cid)
+    return list(scope)
+
+
+def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
+    """Current public live for Jacob/Nuno story links — no auth."""
+    scope = set(coach_scope_for_live_slug(slug))
+    if not scope:
+        return {"status": "none", "session": None, "coach_name": None}
+    for session in list_public_live_sessions():
+        if str(session.get("coach_id") or "") in scope:
+            coach_id = str(session.get("coach_id"))
+            return {
+                "status": "live",
+                "session": session,
+                "coach_name": _coach_display_name(coach_id),
+            }
+    return {"status": "none", "session": None, "coach_name": None}
+
+
+def join_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, Any]:
+    """Browser guest join for free public lives (story links, no FitFo account)."""
+    guest = (guest_id or "").strip()
+    if not _UUID_RE.match(guest):
+        raise ValueError("invalid_guest_id")
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    if derive_status(session) != "live":
+        raise ValueError("session_not_live")
+    actor_id = f"guest:{guest}"
+    try:
+        get_coaching_supabase().table("coaching_live_attendees").insert(
+            {"session_id": session_id, "role": "audience"}
+        ).execute()
+    except Exception:
+        pass
+    return _join_payload(session, role="audience", actor_id=actor_id)
+
+
 def list_public_chat_messages(session_id: str) -> List[Dict[str, Any]]:
     session = _get_session(session_id)
     if not session:

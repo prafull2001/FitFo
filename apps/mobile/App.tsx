@@ -2069,8 +2069,7 @@ export default function App() {
   }, [openPublicLives, pendingPublicLive]);
 
   const openLiveFromNotification = useCallback(() => {
-    setActiveTab("coaching");
-    setCoachingSection("hub");
+    setActiveTab("saved");
     setPendingPublicLive(true);
   }, []);
 
@@ -6855,6 +6854,8 @@ export default function App() {
                 null
               : null
           }
+          accessToken={accessToken}
+          onOpenPublicLives={openPublicLives}
         />
       );
     }
@@ -7028,11 +7029,13 @@ export default function App() {
         return (
           <>
             {accessToken && !coachingHubImmersive ? (
-              <PublicLiveBanner
-                accessToken={accessToken}
-                themeMode={themeMode}
-                onOpen={openPublicLives}
-              />
+              <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+                <PublicLiveBanner
+                  accessToken={accessToken}
+                  themeMode={themeMode}
+                  onOpen={openPublicLives}
+                />
+              </View>
             ) : null}
             <CreatorWorkoutsScreen
               onBack={
@@ -7061,11 +7064,13 @@ export default function App() {
       return (
         <>
           {accessToken && !coachingHubImmersive ? (
-            <PublicLiveBanner
-              accessToken={accessToken}
-              themeMode={themeMode}
-              onOpen={openPublicLives}
-            />
+            <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+              <PublicLiveBanner
+                accessToken={accessToken}
+                themeMode={themeMode}
+                onOpen={openPublicLives}
+              />
+            </View>
           ) : null}
           <CoachingScreen
             me={coachingMe}

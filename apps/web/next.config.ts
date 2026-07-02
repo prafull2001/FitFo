@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
         destination: "/coaching/jacob-and-nuno",
         permanent: true,
       },
+      {
+        source: "/live/jacob-nuno",
+        destination: "/live/jacob-and-nuno",
+        permanent: false,
+      },
     ];
   },
 };
