@@ -301,7 +301,7 @@ def _shared_room_placeholder_user(coach_id: str, room_type: str) -> str:
     """
     spec = SHARED_ROOM_SPECS[room_type]
     return whop_chat.ensure_whop_user(
-        email=None,
+        email=whop_chat.room_placeholder_email(coach_id=coach_id, room_type=room_type),
         name=f"FitFo {spec['name']}",
         fitfo_id=f"room:{coach_id}:{room_type}",
     )

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.routers.deps import require_profile_id
+from app.services import whop_chat
 from tests.coaching_fakes import FakeSupabase
 
 
@@ -144,6 +145,16 @@ class ClientChatServiceTests(unittest.TestCase):
         ]
         self.assertIn("client-1", placeholder_ids)
         self.assertIn("room:coach-1:general", placeholder_ids)
+        room_calls = [
+            kwargs
+            for _, kwargs in enroll.call_args_list
+            if str(kwargs.get("fitfo_id") or "").startswith("room:")
+        ]
+        self.assertEqual(len(room_calls), 1)
+        self.assertEqual(
+            room_calls[0]["email"],
+            whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general"),
+        )
 
     def test_shared_room_defers_channel_without_a_client(self):
         from app.services import coaching_client_chat as svc

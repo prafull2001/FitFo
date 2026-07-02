@@ -202,6 +202,34 @@ class WhopChatTests(unittest.TestCase):
         self.assertEqual(user_id, "user_existing")
         sync_name.assert_called_once_with(user_id="user_existing", name="Rohan")
 
+    def test_ensure_whop_user_reuses_existing_before_post(self):
+        with patch.object(whop_chat, "company_id", return_value="biz_1"), patch.object(
+            whop_chat, "_find_enrolled_user_id", return_value="user_existing"
+        ), patch.object(whop_chat, "_request") as request, patch.object(
+            whop_chat, "sync_user_display_name"
+        ) as sync_name:
+            user_id = whop_chat.ensure_whop_user(
+                email="member@example.com",
+                name="Rohan",
+                fitfo_id="client-1",
+            )
+        self.assertEqual(user_id, "user_existing")
+        request.assert_not_called()
+        sync_name.assert_called_once_with(user_id="user_existing", name="Rohan")
+
+    def test_room_placeholder_email_is_deterministic_and_unique(self):
+        a = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general")
+        b = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="general")
+        c = whop_chat.room_placeholder_email(coach_id="coach-1", room_type="ask")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        self.assertTrue(a.startswith("room-"))
+        self.assertTrue(a.endswith("@fitfo.app"))
+        self.assertEqual(
+            whop_chat._enrollment_email(a, "room:coach-1:general"),
+            a,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
