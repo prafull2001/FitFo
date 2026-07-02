@@ -637,7 +637,16 @@ export interface CoachLiveCurrent {
   status: string | null;
   started_at?: string | null;
   provider_channel_id?: string | null;
+  audience_count?: number;
 }
+
+export interface CoachLiveSessionStats {
+  session_id: string;
+  status: string;
+  audience_count: number;
+}
+
+export type CoachLiveChatMessage = import("./api").CoachingLiveChatMessage;
 
 /** Host join payload returned by `/live/start` (Agora app_id/channel/token/uid). */
 export interface CoachLiveStart {
@@ -681,6 +690,39 @@ export function joinLiveAsHost(token: string, sessionId: string): Promise<CoachL
     method: "POST",
     token,
   });
+}
+
+export function getLiveSessionStats(token: string, sessionId: string): Promise<CoachLiveSessionStats> {
+  return coachRequest<CoachLiveSessionStats>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/stats`,
+    { token },
+  );
+}
+
+export function getCoachLiveChat(
+  token: string,
+  sessionId: string,
+): Promise<{ messages: CoachLiveChatMessage[] }> {
+  return coachRequest<{ messages: CoachLiveChatMessage[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    { token },
+  );
+}
+
+export function sendCoachLiveChat(
+  token: string,
+  sessionId: string,
+  message: string,
+  messageType: "message" | "reaction" = "message",
+): Promise<CoachLiveChatMessage> {
+  return coachRequest<CoachLiveChatMessage>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/chat`,
+    {
+      method: "POST",
+      token,
+      body: { message, message_type: messageType },
+    },
+  );
 }
 
 // ─── Direct messages (coach 1:1 thread) ──────────────────────────────────────

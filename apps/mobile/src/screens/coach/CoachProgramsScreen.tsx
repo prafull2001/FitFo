@@ -69,12 +69,17 @@ interface CoachProgramsScreenProps {
   themeMode?: ThemeMode;
   /** Hide the coach tab bar while building a program. */
   onProgramWizardActiveChange?: (active: boolean) => void;
+  /** Deep-link from a plan review notification into the review editor. */
+  initialReviewClientId?: string | null;
+  onInitialReviewHandled?: () => void;
 }
 
 export function CoachProgramsScreen({
   session,
   themeMode = "dark",
   onProgramWizardActiveChange,
+  initialReviewClientId = null,
+  onInitialReviewHandled,
 }: CoachProgramsScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -254,6 +259,32 @@ export function CoachProgramsScreen({
       setError(err instanceof CoachApiError ? err.message : "Couldn't open the plan.");
     }
   };
+
+  const openReviewRef = useRef(openReview);
+  openReviewRef.current = openReview;
+  const handledInitialReviewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const clientId = initialReviewClientId?.trim();
+    if (!clientId) {
+      handledInitialReviewRef.current = null;
+      return;
+    }
+    if (handledInitialReviewRef.current === clientId) {
+      return;
+    }
+    if (reviewsLoading) {
+      return;
+    }
+
+    const review = reviews.find((row) => row.client_id === clientId);
+    handledInitialReviewRef.current = clientId;
+    if (review) {
+      void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
+      return;
+    }
+    onInitialReviewHandled?.();
+  }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
 
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;

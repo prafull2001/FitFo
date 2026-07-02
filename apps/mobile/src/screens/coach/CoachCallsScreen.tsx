@@ -17,6 +17,7 @@ import {
   type CoachSession,
 } from "../../lib/coachApi";
 import { CoachLiveBroadcast } from "./CoachLiveBroadcast";
+import { CoachLiveChatPanel } from "./CoachLiveChatPanel";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -114,9 +115,20 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
             <ActivityIndicator color={theme.colors.primary} />
           </View>
         ) : live ? (
-          // Host payload in hand → publish the camera as a broadcaster.
           <>
-            <CoachLiveBroadcast payload={live} ending={busy} onEnd={stopLive} themeMode={themeMode} />
+            <CoachLiveBroadcast
+              payload={live}
+              sessionId={live.session_id}
+              coachToken={session.token}
+              ending={busy}
+              onEnd={stopLive}
+              themeMode={themeMode}
+            />
+            <CoachLiveChatPanel
+              sessionId={live.session_id}
+              themeMode={themeMode}
+              token={session.token}
+            />
             {error ? <Text style={[styles.errorText, { marginTop: 12 }]}>{error}</Text> : null}
           </>
         ) : (

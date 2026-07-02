@@ -49,6 +49,7 @@ interface CoachDashboardScreenProps {
   onSignOut: () => void;
   onOpenClient?: (client: CohortClient) => void;
   onOpenClientById?: (clientId: string, tab?: "intake" | "about" | "program" | "logs" | "checkins") => void;
+  onOpenPlanReview?: (clientId: string) => void;
   onReengageClient?: (client: CohortClient, message: string) => void;
   themeMode?: ThemeMode;
 }
@@ -73,11 +74,41 @@ const LEADS_PAGE_SIZE = 40;
 /**
  * Coach roster — clients plus community/presale signups from `/coaching/me-cohort`.
  */
+function handleCoachNotificationPress(
+  notification: CoachNotification,
+  handlers: {
+    onOpenClientById?: CoachDashboardScreenProps["onOpenClientById"];
+    onOpenPlanReview?: CoachDashboardScreenProps["onOpenPlanReview"];
+  },
+): void {
+  const clientId = notification.client_id?.trim();
+  if (!clientId) {
+    return;
+  }
+
+  if (notification.kind === "weekly_checkin") {
+    handlers.onOpenClientById?.(clientId, "checkins");
+    return;
+  }
+  if (notification.kind === "workout_completed") {
+    handlers.onOpenClientById?.(clientId, "logs");
+    return;
+  }
+  if (notification.kind === "plan_needs_review") {
+    handlers.onOpenPlanReview?.(clientId);
+    return;
+  }
+  if (notification.kind === "new_client") {
+    handlers.onOpenClientById?.(clientId, "intake");
+  }
+}
+
 export function CoachDashboardScreen({
   session,
   onSignOut,
   onOpenClient,
   onOpenClientById,
+  onOpenPlanReview,
   onReengageClient,
   themeMode = "dark",
 }: CoachDashboardScreenProps) {
@@ -226,22 +257,26 @@ export function CoachDashboardScreen({
           {(overview?.notifications?.length ?? 0) === 0 ? (
             <Text style={styles.notifEmpty}>Nothing yet. Client check-ins show up here.</Text>
           ) : (
-            overview?.notifications?.map((notification) => (
-              <CoachNotificationRow
-                key={notification.id}
-                notification={notification}
-                onPress={() => {
-                  setNotificationsOpen(false);
-                  if (!notification.client_id || !onOpenClientById) return;
-                  if (notification.kind === "weekly_checkin") {
-                    onOpenClientById(notification.client_id, "checkins");
-                  } else if (notification.kind === "workout_completed") {
-                    onOpenClientById(notification.client_id, "logs");
-                  }
-                }}
-                theme={theme}
-              />
-            ))
+            <ScrollView
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              style={styles.notifScroll}
+            >
+              {overview?.notifications?.map((notification) => (
+                <CoachNotificationRow
+                  key={notification.id}
+                  notification={notification}
+                  onPress={() => {
+                    setNotificationsOpen(false);
+                    handleCoachNotificationPress(notification, {
+                      onOpenClientById,
+                      onOpenPlanReview,
+                    });
+                  }}
+                  theme={theme}
+                />
+              ))}
+            </ScrollView>
           )}
         </View>
       ) : null}
@@ -545,7 +580,10 @@ function CoachNotificationRow({
 }) {
   const styles = createStyles(theme);
   return (
-    <Pressable onPress={onPress} style={styles.notifRow}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.notifRow, pressed ? styles.notifRowPressed : null]}
+    >
       <View style={[styles.notifUnread, notification.read_at ? styles.notifRead : null]} />
       <View style={styles.notifBody}>
         <Text style={styles.notifRowTitle}>{notification.title}</Text>
@@ -689,6 +727,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 14,
       paddingVertical: 12,
     },
+    notifScroll: {
+      maxHeight: 320,
+    },
     notifEmpty: {
       color: colors.textMuted,
       fontFamily: F.regular,
@@ -705,6 +746,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       gap: 10,
       paddingHorizontal: 14,
       paddingVertical: 12,
+    },
+    notifRowPressed: {
+      backgroundColor: colors.surfaceMuted,
     },
     notifUnread: {
       backgroundColor: colors.primary,

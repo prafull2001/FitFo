@@ -79,6 +79,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
   const [programWizardActive, setProgramWizardActive] = useState(false);
+  const [pendingReviewClientId, setPendingReviewClientId] = useState<string | null>(null);
 
   const openClientById = useCallback(
     async (clientId: string, initialTab: ClientTab = "intake") => {
@@ -101,6 +102,11 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
     [session.token],
   );
 
+  const openPlanReview = useCallback((clientId: string) => {
+    setPendingReviewClientId(clientId);
+    setTab("programs");
+  }, []);
+
   useEffect(() => {
     const openFromPush = (data: Record<string, unknown> | undefined) => {
       const clientId = typeof data?.client_id === "string" ? data.client_id.trim() : "";
@@ -111,6 +117,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       }
       if (data?.type === "coaching_workout_completed") {
         void openClientById(clientId, "logs");
+        return;
+      }
+      if (data?.type === "coaching_plan_needs_review") {
+        openPlanReview(clientId);
       }
     };
 
@@ -122,7 +132,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       openFromPush(response.notification.request.content.data as Record<string, unknown>);
     });
     return () => sub.remove();
-  }, [openClientById]);
+  }, [openClientById, openPlanReview]);
 
   const handleReengageClient = useCallback(async (client: CohortClient, message: string) => {
     const isReplyOnly = client.unread_message_count > 0;
@@ -192,6 +202,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
             onOpenClientById={(clientId, initialTab = "intake") => {
               void openClientById(clientId, initialTab);
             }}
+            onOpenPlanReview={openPlanReview}
             onReengageClient={handleReengageClient}
             onSignOut={handleSignOut}
             themeMode={themeMode}
@@ -200,6 +211,8 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
           <CoachProgramsScreen
             session={session}
             themeMode={themeMode}
+            initialReviewClientId={pendingReviewClientId}
+            onInitialReviewHandled={() => setPendingReviewClientId(null)}
             onProgramWizardActiveChange={setProgramWizardActive}
           />
         ) : tab === "calls" ? (

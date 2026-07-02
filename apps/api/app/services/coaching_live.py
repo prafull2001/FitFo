@@ -186,6 +186,27 @@ def _record_attendee(session_id: str, *, role: str, actor_id: str) -> None:
         pass
 
 
+def audience_count(session_id: str) -> int:
+    """Distinct members who have joined this live as audience (excludes hosts)."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_live_attendees")
+            .select("user_id")
+            .eq("session_id", session_id)
+            .eq("role", "audience")
+            .execute()
+        )
+        user_ids = {
+            str(row["user_id"])
+            for row in (res.data or [])
+            if isinstance(row, dict) and row.get("user_id")
+        }
+        return len(user_ids)
+    except Exception:
+        return 0
+
+
 def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> str:
     """Map stored status + schedule to a member-facing state.
 
@@ -582,7 +603,23 @@ def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
 
 def current_live_for_coach(coach_id: str) -> Dict[str, Any]:
     session = _get_current_live_across_community(coach_id)
-    return session or {"status": "none"}
+    if not session:
+        return {"status": "none"}
+    out = dict(session)
+    out["audience_count"] = audience_count(str(session["id"]))
+    return out
+
+
+def live_session_stats(coach_id: str, session_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+    return {
+        "session_id": session_id,
+        "status": derive_status(session),
+        "audience_count": audience_count(session_id),
+    }
 
 
 def current_live_for_member(profile_id: str, coach_id: str) -> Dict[str, Any]:

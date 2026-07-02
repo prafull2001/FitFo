@@ -1926,6 +1926,21 @@ def end_live_stream(
         raise HTTPException(status_code=400, detail=f"Could not end live: {exc}") from exc
 
 
+@router.get("/live-sessions/{session_id}/stats")
+def live_session_stats(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.live_session_stats(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load live stats: {exc}") from exc
+
+
 @router.get("/live-sessions/{session_id}/chat")
 def list_live_chat_as_coach(
     session_id: str,

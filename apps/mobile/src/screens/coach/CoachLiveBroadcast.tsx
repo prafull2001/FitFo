@@ -8,11 +8,13 @@ import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
 import { Text } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
 import { loadAgoraNative, type AgoraNativeModule } from "../../lib/agoraNative";
+import { getLiveSessionStats, type CoachLiveStart } from "../../lib/coachApi";
 import { getTheme, type ThemeMode } from "../../theme";
-import type { CoachLiveStart } from "../../lib/coachApi";
 
 interface CoachLiveBroadcastProps {
   payload: CoachLiveStart;
+  sessionId: string;
+  coachToken: string;
   ending: boolean;
   onEnd: () => void;
   themeMode?: ThemeMode;
@@ -24,7 +26,14 @@ interface CoachLiveBroadcastProps {
  * a local self-preview. Mirrors the viewer's engine lifecycle in
  * LiveStreamViewerScreen, but with the broadcaster role + camera publish.
  */
-export function CoachLiveBroadcast({ payload, ending, onEnd, themeMode = "dark" }: CoachLiveBroadcastProps) {
+export function CoachLiveBroadcast({
+  payload,
+  sessionId,
+  coachToken,
+  ending,
+  onEnd,
+  themeMode = "dark",
+}: CoachLiveBroadcastProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
@@ -79,12 +88,6 @@ export function CoachLiveBroadcast({ payload, ending, onEnd, themeMode = "dark" 
           onJoinChannelSuccess: () => {
             if (!cancelled) setPublishing(true);
           },
-          onUserJoined: () => {
-            if (!cancelled) setViewers((n) => n + 1);
-          },
-          onUserOffline: () => {
-            if (!cancelled) setViewers((n) => Math.max(0, n - 1));
-          },
           onError: (_code, message) => {
             if (!cancelled) setError(message || "Live stream error.");
           },
@@ -117,6 +120,26 @@ export function CoachLiveBroadcast({ payload, ending, onEnd, themeMode = "dark" 
       cleanup();
     };
   }, [payload.app_id, payload.channel, payload.token, payload.uid, payload.provider]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const refreshStats = async () => {
+      try {
+        const stats = await getLiveSessionStats(coachToken, sessionId);
+        if (!cancelled) setViewers(stats.audience_count ?? 0);
+      } catch {
+        // Non-fatal — keep the last known count.
+      }
+    };
+
+    void refreshStats();
+    const id = setInterval(() => void refreshStats(), 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [coachToken, sessionId]);
 
   const toggleMute = () => {
     const engine = engineRef.current;

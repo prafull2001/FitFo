@@ -193,6 +193,31 @@ class LiveServiceTests(unittest.TestCase):
         self.assertEqual(out["channel"], "coach_1_live_s1")
         self.assertEqual(db.tables["coaching_live_attendees"][0]["user_id"], "prof-1")
 
+    def test_audience_count_distinct_members(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        db.tables["coaching_live_attendees"] = [
+            {"session_id": "s1", "role": "audience", "user_id": "prof-1"},
+            {"session_id": "s1", "role": "audience", "user_id": "prof-1"},
+            {"session_id": "s1", "role": "audience", "user_id": "prof-2"},
+            {"session_id": "s1", "role": "host", "coach_id": "coach-1"},
+        ]
+
+        count = _run(db, lambda: svc.audience_count("s1"))
+        self.assertEqual(count, 2)
+
+        stats = _run(db, lambda: svc.live_session_stats("coach-1", "s1"))
+        self.assertEqual(stats["audience_count"], 2)
+
     def test_live_chat_insert_and_list(self):
         from app.services import coaching_live as svc
 

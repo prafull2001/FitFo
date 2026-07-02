@@ -17,6 +17,7 @@ import {
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
+  fetch2on1PresaleStats,
   fetchCheckoutStatus,
   start2on1PresaleCheckout,
   CoachingApiError,
@@ -393,15 +394,19 @@ function StepItem({
 
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
+  initialMemberCount = null,
 }: {
   /** Identifies which 2:1 offer this page is, so admin can tell signups apart
    *  (and filter) once there are multiple coach pairs. */
   source?: string;
+  /** SSR seed for the public signup counter (e.g. 391 people in). */
+  initialMemberCount?: number | null;
 } = {}) {
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
+  const [memberCount, setMemberCount] = useState<number | null>(initialMemberCount);
 
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
@@ -448,6 +453,29 @@ export function TwoOnOnePresale({
   useEffect(() => {
     trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });
   }, [source]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshCount = async () => {
+      try {
+        const stats = await fetch2on1PresaleStats();
+        if (!cancelled) setMemberCount(stats.count);
+      } catch {
+        /* keep last known count */
+      }
+    };
+    void refreshCount();
+    const id = window.setInterval(() => void refreshCount(), 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const memberCountLabel =
+    memberCount != null && memberCount > 0
+      ? `${memberCount.toLocaleString()} people in`
+      : "Now enrolling";
 
   const openModal = useCallback(() => {
     setModalOpen(true);
@@ -539,7 +567,7 @@ export function TwoOnOnePresale({
               className="h-2 w-2 rounded-full bg-[#ff6a2c]"
               style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
             />
-            Now enrolling
+            {memberCountLabel}
           </span>
 
           <div
