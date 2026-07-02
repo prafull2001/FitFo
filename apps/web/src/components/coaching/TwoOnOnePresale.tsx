@@ -577,7 +577,6 @@ export function TwoOnOnePresale({
                 >
                   {memberCount.toLocaleString("en-US")}
                 </p>
-                <p className="mt-1.5 text-xs font-medium text-[#a1a1aa]">Now enrolling</p>
               </div>
             </div>
           ) : (
