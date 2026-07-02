@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -38,6 +37,7 @@ import {
 } from "../../lib/coachingChatNotifications";
 import { isCoachingChatMuted, setCoachingChatMuted } from "../../lib/coachingChatMute";
 import { HubScreenHeader } from "./HubScreenHeader";
+import { ChatMediaPickerModal, type ChatMediaSource } from "./ChatMediaPickerModal";
 
 interface NativeCoachChatScreenProps {
   accessToken: string;
@@ -151,6 +151,7 @@ export function NativeCoachChatScreen({
   const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
+  const [mediaPickerVisible, setMediaPickerVisible] = useState(false);
 
   const normalizedKind = kind === "community" ? "general" : kind;
 
@@ -305,25 +306,16 @@ export function NativeCoachChatScreen({
   }, [accessToken, coachId, draft, kind, pendingMedia, scrollToBottom, sending]);
 
   const chooseMedia = useCallback(() => {
-    Alert.alert("Add photo or video", undefined, [
-      {
-        text: "Photo library",
-        onPress: () => {
-          void pickAskChatMediaFromLibrary().then((picked) => {
-            if (picked) setPendingMedia(picked);
-          });
-        },
-      },
-      {
-        text: "Camera",
-        onPress: () => {
-          void takeAskChatPhotoFromCamera().then((picked) => {
-            if (picked) setPendingMedia(picked);
-          });
-        },
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
+    setMediaPickerVisible(true);
+  }, []);
+
+  const handleMediaSource = useCallback((source: ChatMediaSource) => {
+    setMediaPickerVisible(false);
+    const pick =
+      source === "library" ? pickAskChatMediaFromLibrary : takeAskChatPhotoFromCamera;
+    void pick().then((picked) => {
+      if (picked) setPendingMedia(picked);
+    });
   }, []);
 
   const canSend = Boolean(draft.trim() || pendingMedia);
@@ -547,6 +539,12 @@ export function NativeCoachChatScreen({
           </Text>
         </View>
       ) : null}
+      <ChatMediaPickerModal
+        visible={mediaPickerVisible}
+        onClose={() => setMediaPickerVisible(false)}
+        onSelect={handleMediaSource}
+        themeMode={themeMode}
+      />
       <HiddenInputAccessory />
     </KeyboardAvoidingView>
   );

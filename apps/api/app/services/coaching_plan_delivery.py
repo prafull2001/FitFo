@@ -733,7 +733,9 @@ def _scheduled_items_from_weeks(weeks: list) -> List[Dict[str, Any]]:
     return items
 
 
-_TEMPLATE_FIRST_DEFAULT = "0"
+# Template-first is the primary path; the legacy frequency-template builder is
+# opt-in via USE_TEMPLATE_FIRST_PROGRAMS=0 only as an emergency fallback.
+_TEMPLATE_FIRST_DEFAULT = "1"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 

@@ -44,12 +44,20 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     "program_commitment", "sport_context", "pain_flags", "pain_notes",
     "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
     "current_split", "keep_current_split", "custom_split_notes",
+    "secondary_goal", "pain_severity",
 )
+
+_CONSISTENCY_VALUES = {
+    "zero_per_week", "one_to_two_per_week", "three_to_four_per_week",
+    "five_plus_per_week", "inconsistent_restart",
+}
+PAIN_SEVERITY_VALUES = ("mild", "moderate", "severe")
 
 
 @dataclass
 class ClientTrainingProfile:
     goal: str = "build_muscle"
+    secondary_goal: str = ""
     experience_level: str = "three_to_twelve_months"
     days_per_week: int = 3
     available_days: tuple[int, ...] = ()
@@ -58,6 +66,7 @@ class ClientTrainingProfile:
     recent_consistency: str = "three_to_four_per_week"
     weak_points: tuple[str, ...] = ()
     pain_flags: tuple[str, ...] = ()
+    pain_severity: dict = field(default_factory=dict)
     pain_notes: str = ""
     exercises_to_avoid: tuple[str, ...] = ()
     intensity_comfort: str = "can_push_with_guidance"
@@ -85,6 +94,26 @@ def _normalize_goal(raw: object) -> str:
     if s in _GOALS:
         return s
     return _GOAL_ALIASES.get(s, "build_muscle")
+
+
+def _normalize_secondary_goal(raw: object) -> str:
+    """Optional secondary goal: empty when absent/unknown (never defaulted)."""
+    s = _norm(raw)
+    if s in _GOALS:
+        return s
+    return _GOAL_ALIASES.get(s, "")
+
+
+def _normalize_pain_severity(raw: object, pain_flags: tuple[str, ...]) -> dict:
+    """Map pain flag -> mild|moderate|severe, keeping only flags the client set."""
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, str] = {}
+    for flag, severity in raw.items():
+        f, s = _norm(flag), _norm(severity)
+        if f in pain_flags and s in PAIN_SEVERITY_VALUES:
+            out[f] = s
+    return out
 
 
 def _normalize_experience(raw: object) -> str:
@@ -200,16 +229,22 @@ def normalize_legacy_intake_to_training_profile(
     else:
         pain_flags, pain_notes = _pain_from_text(str(intake.get("injuries") or ""))
 
+    explicit_consistency = _norm(extra.get("recent_consistency"))
     return ClientTrainingProfile(
         goal=_normalize_goal(intake.get("primary_goal")),
+        secondary_goal=_normalize_secondary_goal(extra.get("secondary_goal")),
         experience_level=_normalize_experience(intake.get("experience_level") or profile.get("experience_level")),
         days_per_week=max(1, min(6, days_per_week)),
         available_days=days,
         session_length=session_length,
         equipment=tuple(_norm(e) for e in (intake.get("equipment") or profile.get("available_equipment") or []) if _norm(e)),
-        recent_consistency="three_to_four_per_week",
+        recent_consistency=(
+            explicit_consistency if explicit_consistency in _CONSISTENCY_VALUES
+            else "three_to_four_per_week"
+        ),
         weak_points=tuple(_norm(w) for w in extra.get("weak_points", []) if _norm(w)),
         pain_flags=pain_flags,
+        pain_severity=_normalize_pain_severity(extra.get("pain_severity"), pain_flags),
         pain_notes=pain_notes,
         exercises_to_avoid=tuple(_norm(a) for a in extra.get("avoid_exercises", []) if _norm(a)),
         intensity_comfort=_norm(extra.get("intensity_comfort")) or "can_push_with_guidance",
@@ -240,7 +275,13 @@ def build_client_training_profile(snapshot: Mapping[str, Any]) -> ClientTraining
     lifts = snapshot.get("lifts") if isinstance(snapshot.get("lifts"), list) else []
 
     p = normalize_legacy_intake_to_training_profile(intake, profile)
-    p.recent_consistency = _consistency_bucket(activity.get("completed_workouts_last_28_days"))
+    # The client's own answer wins: a new signup may have trained consistently
+    # outside FitFo, so an empty in-app log must not read as "restart" and push
+    # them off higher-frequency plans. App history is only the fallback when the
+    # questionnaire did not answer this.
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    if _norm(extra.get("recent_consistency")) not in _CONSISTENCY_VALUES:
+        p.recent_consistency = _consistency_bucket(activity.get("completed_workouts_last_28_days"))
 
     lift_map: dict[str, Any] = {}
     for row in lifts:

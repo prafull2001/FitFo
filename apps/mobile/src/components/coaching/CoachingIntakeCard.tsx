@@ -31,6 +31,8 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 type Choice = { label: string; value: string };
 
+// "Limited time" is intentionally not a goal — session length already tells us
+// that. Goals describe what the client is training FOR.
 const GOALS: Choice[] = [
   { label: "Build muscle", value: "build_muscle" },
   { label: "Lose fat, keep muscle", value: "lose_fat_keep_muscle" },
@@ -39,7 +41,12 @@ const GOALS: Choice[] = [
   { label: "Strength + size", value: "strength_and_size" },
   { label: "Athletic performance", value: "athletic_performance" },
   { label: "Bring up a weak point", value: "weak_point" },
-  { label: "Limited time", value: "limited_time" },
+];
+
+const PAIN_SEVERITY: Choice[] = [
+  { label: "Mild — barely notice it", value: "mild" },
+  { label: "Managing it", value: "moderate" },
+  { label: "Serious — limits training", value: "severe" },
 ];
 
 const TIMEFRAMES: Choice[] = [
@@ -291,17 +298,24 @@ function ChoiceGrid({
   onChange,
   selected,
   styles,
+  variant = "chips",
 }: {
   choices: Choice[];
   multiselect?: boolean;
   onChange: (value: string | string[]) => void;
   selected: string | string[];
   styles: ReturnType<typeof createStyles>;
+  /**
+   * chips — wrapping pills for short labels.
+   * list  — one full-width row per option, for long labels that need reading.
+   * compact — fixed-size square cells (day picker, numbers).
+   */
+  variant?: "chips" | "list" | "compact";
 }) {
   const selectedValues = Array.isArray(selected) ? selected : [selected];
 
   return (
-    <View style={styles.choiceGrid}>
+    <View style={variant === "list" ? styles.choiceList : styles.choiceGrid}>
       {choices.map((choice) => {
         const isSelected = selectedValues.includes(choice.value);
         return (
@@ -323,16 +337,29 @@ function ChoiceGrid({
             }}
             style={({ pressed }) => [
               styles.choice,
+              variant === "list" ? styles.choiceRow : null,
+              variant === "compact" ? styles.choiceCompact : null,
               isSelected ? styles.choiceSelected : null,
               pressed ? styles.choicePressed : null,
             ]}
           >
-            {isSelected ? (
-              <Ionicons color={styles.choiceSelectedText.color} name="checkmark" size={14} />
+            {variant === "list" ? (
+              <View style={[styles.radioOuter, isSelected ? styles.radioOuterSelected : null]}>
+                {isSelected ? <View style={styles.radioInner} /> : null}
+              </View>
             ) : null}
-            <Text style={[styles.choiceText, isSelected ? styles.choiceSelectedText : null]}>
+            <Text
+              style={[
+                styles.choiceText,
+                variant === "compact" ? styles.choiceCompactText : null,
+                isSelected ? styles.choiceSelectedText : null,
+              ]}
+            >
               {choice.label}
             </Text>
+            {variant !== "list" && variant !== "compact" && isSelected ? (
+              <Ionicons color={styles.choiceSelectedText.color} name="checkmark" size={14} />
+            ) : null}
           </Pressable>
         );
       })}
@@ -341,34 +368,57 @@ function ChoiceGrid({
 }
 
 function QuestionSection({
+  label,
+  hint,
+  optional = false,
   children,
   styles,
 }: {
+  label?: string;
+  hint?: string;
+  optional?: boolean;
   children: React.ReactNode;
   styles: ReturnType<typeof createStyles>;
 }) {
-  return <View style={styles.questionSection}>{children}</View>;
+  return (
+    <View style={styles.questionSection}>
+      {label ? (
+        <View style={styles.questionHeader}>
+          <Text style={styles.question}>{label}</Text>
+          {optional ? <Text style={styles.optionalTag}>Optional</Text> : null}
+        </View>
+      ) : null}
+      {hint ? <Text style={styles.questionHint}>{hint}</Text> : null}
+      {children}
+    </View>
+  );
 }
 
 function Field({
   label,
+  hint,
+  optional = false,
   multiline = false,
+  keyboardType,
   onChangeText,
   placeholder,
   styles,
   value,
 }: {
   label: string;
+  hint?: string;
+  optional?: boolean;
   multiline?: boolean;
+  keyboardType?: "numeric" | "default";
   onChangeText: (text: string) => void;
   placeholder?: string;
   styles: ReturnType<typeof createStyles>;
   value: string;
 }) {
   return (
-    <View style={[styles.questionSection, styles.fieldGroup]}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+    <QuestionSection label={label} hint={hint} optional={optional} styles={styles}>
       <TextInput
+        keyboardType={keyboardType}
         multiline={multiline}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -377,7 +427,7 @@ function Field({
         textAlignVertical={multiline ? "top" : "center"}
         value={value}
       />
-    </View>
+    </QuestionSection>
   );
 }
 
@@ -409,8 +459,18 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeForm {
       ? (extra.body_data as { height_inches?: string; weight_lbs?: string; age?: string })
       : {};
   const painFlags = Array.isArray(extra.pain_flags) ? extra.pain_flags.map(String) : [];
+  const painSeverity =
+    extra.pain_severity && typeof extra.pain_severity === "object"
+      ? Object.fromEntries(
+          Object.entries(extra.pain_severity as Record<string, unknown>).map(([k, v]) => [
+            k,
+            String(v),
+          ]),
+        )
+      : {};
   return {
     primaryGoal: submission.primary_goal ?? "",
+    secondaryGoal: String(extra.secondary_goal ?? ""),
     goalDetail: submission.goal_detail ?? "",
     goalTimeframe: submission.goal_timeframe ?? "",
     programCommitment: String(extra.program_commitment ?? ""),
@@ -435,6 +495,7 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeForm {
     stress: String(recovery.stress ?? ""),
     soreness: String(recovery.soreness ?? ""),
     painFlags: painFlags.length ? painFlags : ["none"],
+    painSeverity,
     painNotes: String(extra.pain_notes ?? submission.injuries ?? ""),
     weakPoints: Array.isArray(extra.weak_points) ? extra.weak_points.map(String) : [],
     cardioPreference: String(extra.cardio_preference ?? ""),
@@ -554,6 +615,14 @@ export function CoachingIntakeCard({
         return "Choose the equipment you can reliably use.";
       }
     }
+    if (step === 4) {
+      const missingSeverity = form.painFlags.filter(
+        (flag) => flag !== "none" && !form.painSeverity[flag],
+      );
+      if (missingSeverity.length > 0) {
+        return "Rate how serious each pain issue is so your program handles it correctly.";
+      }
+    }
     return null;
   };
 
@@ -581,6 +650,9 @@ export function CoachingIntakeCard({
     try {
       const minutes = SESSION_TO_MINUTES[form.sessionLength] ?? 60;
       const painFlags = form.painFlags.filter((f) => f !== "none");
+      const painSeverity = Object.fromEntries(
+        Object.entries(form.painSeverity).filter(([flag]) => painFlags.includes(flag)),
+      );
       const recovery =
         form.sleep || form.stress || form.soreness
           ? {
@@ -610,6 +682,7 @@ export function CoachingIntakeCard({
         injuries: intakeText(form.painNotes) || undefined,
         extra_notes: intakeText(form.extraNotes) || undefined,
         extra: {
+          secondary_goal: form.secondaryGoal || undefined,
           program_commitment: form.programCommitment || undefined,
           recent_consistency: form.recentConsistency || undefined,
           intensity_comfort: form.intensityComfort || undefined,
@@ -620,6 +693,7 @@ export function CoachingIntakeCard({
           custom_split_notes: intakeText(form.customSplitNotes) || undefined,
           avoid_exercises: form.exercisesToAvoid.length ? form.exercisesToAvoid : undefined,
           pain_flags: painFlags.length ? painFlags : undefined,
+          pain_severity: Object.keys(painSeverity).length ? painSeverity : undefined,
           pain_notes: intakeText(form.painNotes) || undefined,
           recovery,
           body_data: bodyData,
@@ -642,30 +716,84 @@ export function CoachingIntakeCard({
   };
 
   const hasPainSelection = form.painFlags.some((f) => f !== "none");
+  const selectedPainFlags = form.painFlags.filter((f) => f !== "none");
+
+  const setTrainingDays = (days: string[]) => {
+    setForm((current) => {
+      // Keep the days/week answer in step with the picked days unless the
+      // client explicitly chose a different number.
+      const autoSynced =
+        !current.daysPerWeek || current.daysPerWeek === String(current.trainingDays.length);
+      const clamped = Math.max(2, Math.min(6, days.length));
+      return {
+        ...current,
+        trainingDays: days,
+        daysPerWeek:
+          autoSynced && days.length > 0 ? String(clamped) : current.daysPerWeek,
+      };
+    });
+    setError(null);
+  };
+
+  const setPainFlags = (flags: string[]) => {
+    setForm((current) => {
+      const active = flags.filter((f) => f !== "none");
+      const severity = Object.fromEntries(
+        Object.entries(current.painSeverity).filter(([flag]) => active.includes(flag)),
+      );
+      return { ...current, painFlags: flags, painSeverity: severity };
+    });
+    setError(null);
+  };
 
   const stepBody = (() => {
     if (step === 0) {
       return (
         <>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>What would you like to work toward?</Text>
+          <QuestionSection label="What's your main goal?" styles={styles}>
             <ChoiceGrid
               choices={GOALS}
-              onChange={(value) => updateForm("primaryGoal", value as string)}
+              onChange={(value) => {
+                const goal = value as string;
+                updateForm("primaryGoal", goal);
+                if (form.secondaryGoal === goal) {
+                  updateForm("secondaryGoal", "");
+                }
+              }}
               selected={form.primaryGoal}
               styles={styles}
             />
           </QuestionSection>
+          {form.primaryGoal ? (
+            <QuestionSection
+              label="Anything else you're chasing?"
+              hint="A second focus shapes your rep ranges and exercise mix."
+              optional
+              styles={styles}
+            >
+              <ChoiceGrid
+                choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
+                onChange={(value) =>
+                  updateForm(
+                    "secondaryGoal",
+                    form.secondaryGoal === value ? "" : (value as string),
+                  )
+                }
+                selected={form.secondaryGoal}
+                styles={styles}
+              />
+            </QuestionSection>
+          ) : null}
           <Field
             label="What would success look like for you?"
+            hint="Be specific — numbers, dates, and how you want to look or perform."
             multiline
             onChangeText={(value) => updateForm("goalDetail", value)}
-            placeholder="For example: feel confident in the gym, lose 20 lb, or hit a 225 lb bench."
+            placeholder="e.g. hit a 225 lb bench, lose 20 lb by summer, fill out my shirts."
             styles={styles}
             value={form.goalDetail}
           />
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>What&apos;s your timeframe?</Text>
+          <QuestionSection label="What's your timeframe?" styles={styles}>
             <ChoiceGrid
               choices={TIMEFRAMES}
               onChange={(value) => updateForm("goalTimeframe", value as string)}
@@ -673,8 +801,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How long do you want to commit to a program?</Text>
+          <QuestionSection label="How long will you commit to a program?" styles={styles}>
             <ChoiceGrid
               choices={PROGRAM_COMMITMENT}
               onChange={(value) => updateForm("programCommitment", value as string)}
@@ -688,17 +815,20 @@ export function CoachingIntakeCard({
     if (step === 1) {
       return (
         <>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How would you describe your training experience?</Text>
+          <QuestionSection label="How long have you been training?" styles={styles}>
             <ChoiceGrid
               choices={EXPERIENCE}
               onChange={(value) => updateForm("experienceLevel", value as string)}
               selected={form.experienceLevel}
               styles={styles}
+              variant="list"
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How often have you been training recently?</Text>
+          <QuestionSection
+            label="How often have you actually trained lately?"
+            hint="Anywhere counts — not just workouts logged in this app."
+            styles={styles}
+          >
             <ChoiceGrid
               choices={RECENT_CONSISTENCY}
               onChange={(value) => updateForm("recentConsistency", value as string)}
@@ -706,13 +836,13 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How comfortable are you pushing to failure?</Text>
+          <QuestionSection label="How hard can you push a set?" styles={styles}>
             <ChoiceGrid
               choices={INTENSITY_COMFORT}
               onChange={(value) => updateForm("intensityComfort", value as string)}
               selected={form.intensityComfort}
               styles={styles}
+              variant="list"
             />
           </QuestionSection>
         </>
@@ -721,27 +851,26 @@ export function CoachingIntakeCard({
     if (step === 2) {
       return (
         <>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>Which days can you reliably train?</Text>
+          <QuestionSection label="Which days can you reliably train?" styles={styles}>
             <ChoiceGrid
               choices={DAYS}
               multiselect
-              onChange={(value) => updateForm("trainingDays", value as string[])}
+              onChange={(value) => setTrainingDays(value as string[])}
               selected={form.trainingDays}
               styles={styles}
+              variant="compact"
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How many days per week?</Text>
+          <QuestionSection label="How many days per week?" styles={styles}>
             <ChoiceGrid
               choices={DAYS_PER_WEEK}
               onChange={(value) => updateForm("daysPerWeek", value as string)}
               selected={form.daysPerWeek}
               styles={styles}
+              variant="compact"
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How much time do you have per session?</Text>
+          <QuestionSection label="Time per session?" styles={styles}>
             <ChoiceGrid
               choices={SESSION_LENGTH}
               onChange={(value) => updateForm("sessionLength", value as string)}
@@ -749,8 +878,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>What split are you running now?</Text>
+          <QuestionSection label="What split are you running now?" styles={styles}>
             <ChoiceGrid
               choices={TRAINING_SPLIT}
               onChange={(value) => updateForm("currentSplit", value as string)}
@@ -768,13 +896,13 @@ export function CoachingIntakeCard({
               value={form.customSplitNotes}
             />
           ) : null}
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>Do you want to keep this split?</Text>
+          <QuestionSection label="Keep this split, or start fresh?" styles={styles}>
             <ChoiceGrid
               choices={KEEP_CURRENT_SPLIT}
               onChange={(value) => updateForm("keepCurrentSplit", value as string)}
               selected={form.keepCurrentSplit}
               styles={styles}
+              variant="list"
             />
           </QuestionSection>
         </>
@@ -783,8 +911,7 @@ export function CoachingIntakeCard({
     if (step === 3) {
       return (
         <>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>What equipment can you use consistently?</Text>
+          <QuestionSection label="What equipment can you use consistently?" styles={styles}>
             <ChoiceGrid
               choices={EQUIPMENT}
               multiselect
@@ -793,8 +920,12 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>Any exercises you want to avoid?</Text>
+          <QuestionSection
+            label="Any exercises you want to avoid?"
+            hint="We'll program a substitute in the same movement pattern."
+            optional
+            styles={styles}
+          >
             <ChoiceGrid
               choices={EXERCISES_TO_AVOID}
               multiselect
@@ -809,29 +940,44 @@ export function CoachingIntakeCard({
     if (step === 4) {
       return (
         <>
-          <Field
-            label="Height (inches)"
-            onChangeText={(value) => updateForm("height", value)}
-            placeholder="Optional — e.g. 70"
-            styles={styles}
-            value={form.height}
-          />
-          <Field
-            label="Current weight (lbs)"
-            onChangeText={(value) => updateForm("currentWeight", value)}
-            placeholder="Optional — e.g. 185"
-            styles={styles}
-            value={form.currentWeight}
-          />
-          <Field
-            label="Age"
-            onChangeText={(value) => updateForm("age", value)}
-            placeholder="Optional — e.g. 28"
-            styles={styles}
-            value={form.age}
-          />
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How much sleep do you get?</Text>
+          <QuestionSection label="Body stats" optional styles={styles}>
+            <View style={styles.statRow}>
+              <View style={styles.statField}>
+                <Text style={styles.statLabel}>Height (in)</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(value) => updateForm("height", value)}
+                  placeholder="70"
+                  placeholderTextColor={styles.fieldPlaceholder.color}
+                  style={styles.field}
+                  value={form.height}
+                />
+              </View>
+              <View style={styles.statField}>
+                <Text style={styles.statLabel}>Weight (lb)</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(value) => updateForm("currentWeight", value)}
+                  placeholder="185"
+                  placeholderTextColor={styles.fieldPlaceholder.color}
+                  style={styles.field}
+                  value={form.currentWeight}
+                />
+              </View>
+              <View style={styles.statField}>
+                <Text style={styles.statLabel}>Age</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(value) => updateForm("age", value)}
+                  placeholder="28"
+                  placeholderTextColor={styles.fieldPlaceholder.color}
+                  style={styles.field}
+                  value={form.age}
+                />
+              </View>
+            </View>
+          </QuestionSection>
+          <QuestionSection label="How much sleep do you get?" styles={styles}>
             <ChoiceGrid
               choices={SLEEP}
               onChange={(value) => updateForm("sleep", value as string)}
@@ -839,8 +985,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>What&apos;s your current stress level?</Text>
+          <QuestionSection label="Current stress level?" styles={styles}>
             <ChoiceGrid
               choices={STRESS}
               onChange={(value) => updateForm("stress", value as string)}
@@ -848,8 +993,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>How do you handle soreness?</Text>
+          <QuestionSection label="How does soreness usually treat you?" styles={styles}>
             <ChoiceGrid
               choices={SORENESS}
               onChange={(value) => updateForm("soreness", value as string)}
@@ -857,22 +1001,39 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection styles={styles}>
-            <Text style={styles.question}>Any pain or joint issues?</Text>
+          <QuestionSection label="Any pain or joint issues?" styles={styles}>
             <ChoiceGrid
               choices={PAIN_FLAGS}
               multiselect
-              onChange={(value) => updateForm("painFlags", value as string[])}
+              onChange={(value) => setPainFlags(value as string[])}
               selected={form.painFlags}
               styles={styles}
             />
           </QuestionSection>
+          {selectedPainFlags.map((flag) => (
+            <QuestionSection
+              key={flag}
+              label={`How serious is the ${labelFor(PAIN_FLAGS, flag).toLowerCase()} issue?`}
+              hint="Mild issues keep the lift with coaching cues; serious ones get a safer variation."
+              styles={styles}
+            >
+              <ChoiceGrid
+                choices={PAIN_SEVERITY}
+                onChange={(value) =>
+                  updateForm("painSeverity", { ...form.painSeverity, [flag]: value as string })
+                }
+                selected={form.painSeverity[flag] ?? ""}
+                styles={styles}
+              />
+            </QuestionSection>
+          ))}
           {hasPainSelection ? (
             <Field
               label="Tell us more about the pain or injury"
+              optional
               multiline
               onChangeText={(value) => updateForm("painNotes", value)}
-              placeholder="Optional — describe the issue, when it started, or movements that aggravate it."
+              placeholder="When it started, and which movements aggravate it."
               styles={styles}
               value={form.painNotes}
             />
@@ -882,8 +1043,12 @@ export function CoachingIntakeCard({
     }
     return (
       <>
-        <QuestionSection styles={styles}>
-          <Text style={styles.question}>Any weak points you want to bring up?</Text>
+        <QuestionSection
+          label="Any weak points to bring up?"
+          hint="Pick up to 3 — they get extra sets and priority placement."
+          optional
+          styles={styles}
+        >
           <ChoiceGrid
             choices={WEAK_POINTS}
             multiselect
@@ -898,8 +1063,7 @@ export function CoachingIntakeCard({
             styles={styles}
           />
         </QuestionSection>
-        <QuestionSection styles={styles}>
-          <Text style={styles.question}>What&apos;s your cardio preference?</Text>
+        <QuestionSection label="Cardio preference?" styles={styles}>
           <ChoiceGrid
             choices={CARDIO_PREFERENCE}
             onChange={(value) => updateForm("cardioPreference", value as string)}
@@ -907,17 +1071,18 @@ export function CoachingIntakeCard({
             styles={styles}
           />
         </QuestionSection>
-        <QuestionSection styles={styles}>
-          <Text style={styles.question}>How many steps do you get per day?</Text>
+        <QuestionSection label="Steps per day right now?" styles={styles}>
           <ChoiceGrid
             choices={CURRENT_STEPS}
             onChange={(value) => updateForm("currentSteps", value as string)}
             selected={form.currentSteps}
             styles={styles}
+            variant="compact"
           />
         </QuestionSection>
         <Field
           label="Anything else your coach should know?"
+          optional
           multiline
           onChangeText={(value) => updateForm("extraNotes", value)}
           placeholder="Schedule constraints, preferences, past plans, or anything else."
@@ -1420,30 +1585,98 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 20,
       marginTop: 8,
     },
-    questions: { gap: 0 },
+    questions: { gap: 12, marginTop: 14 },
     questionSection: {
-      marginTop: 8,
+      borderRadius: 18,
+      padding: 14,
+      gap: 10,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.06)",
+    },
+    questionHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
       gap: 8,
     },
     question: {
+      flex: 1,
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       fontSize: 15,
       lineHeight: 20,
     },
+    optionalTag: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      fontSize: 10,
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(18, 18, 18, 0.05)",
+      overflow: "hidden",
+    },
+    questionHint: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 12,
+      lineHeight: 16,
+      marginTop: -5,
+    },
     choiceGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    choiceList: { gap: 8 },
     choice: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      minHeight: 38,
-      borderRadius: 13,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      gap: 6,
+      minHeight: 42,
+      borderRadius: 12,
+      paddingHorizontal: 13,
+      paddingVertical: 9,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: "transparent",
+    },
+    choiceRow: {
+      alignSelf: "stretch",
+      gap: 10,
+      minHeight: 48,
+      paddingHorizontal: 14,
+    },
+    choiceCompact: {
+      minWidth: 44,
+      minHeight: 44,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    choiceCompactText: {
+      textAlign: "center",
+      fontSize: 14,
+    },
+    radioOuter: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      borderWidth: 2,
+      borderColor: theme.colors.textMuted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    radioOuterSelected: { borderColor: theme.colors.primary },
+    radioInner: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: theme.colors.primary,
     },
     choiceSelected: {
       backgroundColor:
@@ -1456,6 +1689,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       fontSize: 13,
+      flexShrink: 1,
     },
     choiceSelectedText: {
       color: theme.colors.primary,
@@ -1463,13 +1697,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       fontSize: 13,
     },
-    fieldGroup: { gap: 7 },
-    fieldLabel: {
-      color: theme.colors.textPrimary,
+    statRow: { flexDirection: "row", gap: 10 },
+    statField: { flex: 1, gap: 6 },
+    statLabel: {
+      color: theme.colors.textMuted,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 15,
-      lineHeight: 20,
+      fontWeight: "700",
+      fontSize: 11,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
     },
     field: {
       minHeight: 48,

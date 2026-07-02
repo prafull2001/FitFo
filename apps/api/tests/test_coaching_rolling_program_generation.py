@@ -85,8 +85,10 @@ class GoalAnchorTests(unittest.TestCase):
             is_anchor_slot=True,
         )
         self.assertGreater(len(note), 120)
-        self.assertIn("goal-anchor", note.lower())
+        self.assertIn("anchor", note.lower())
         self.assertIn("rep", note.lower())
+        # Pain guidance should reference the relevant flag without dropping the movement.
+        self.assertIn("lower back", note.lower())
 
 
 class NextWeekGenerationTests(unittest.TestCase):

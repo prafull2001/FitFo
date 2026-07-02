@@ -174,6 +174,36 @@ def is_anchor_pattern(pattern: str, anchors: Sequence[GoalAnchor]) -> bool:
     return any(a.pattern == pattern for a in anchors)
 
 
+_SEVERITY_STEPS = {"mild": 0, "moderate": 1, "severe": 2}
+
+
+def relevant_pain_flags(pattern: str, pain_flags: Sequence[str]) -> list[str]:
+    """Only the pain flags whose sensitivity set actually covers this pattern."""
+    return [f for f in pain_flags if pattern in _PAIN_SENSITIVITY.get(f, frozenset())]
+
+
+def regression_steps_for_pattern(
+    pattern: str,
+    pain_flags: Sequence[str],
+    pain_severity: Optional[Mapping[str, str]] = None,
+) -> int:
+    """How many chain steps to regress: driven by *relevant* flags and severity.
+
+    An unrelated pain flag (e.g. wrist pain on a squat) must never deepen the
+    regression. Mild issues keep the exercise and rely on load/ROM coaching
+    notes; moderate steps down once; severe steps down twice.
+    """
+    relevant = relevant_pain_flags(pattern, pain_flags)
+    if not relevant:
+        return 0
+    severity = pain_severity or {}
+    steps = [
+        _SEVERITY_STEPS.get(str(severity.get(f, "moderate")).lower(), 1)
+        for f in relevant
+    ]
+    return min(2, max(steps))
+
+
 def regression_entry_for_pattern(
     pattern: str,
     *,
@@ -181,27 +211,22 @@ def regression_entry_for_pattern(
     experience_level: str,
     equipment_tokens: Optional[set[str]] = None,
     prefer_id: Optional[str] = None,
+    pain_severity: Optional[Mapping[str, str]] = None,
 ) -> Optional[cat.ExerciseEntry]:
     """Pick an entry-point exercise that keeps the goal pattern alive."""
     chain = list(REGRESSION_CHAINS.get(pattern, ()))
     if not chain:
         return None
 
-    sensitive = set()
-    for flag in pain_flags:
-        sensitive |= _PAIN_SENSITIVITY.get(flag, frozenset())
-
     start_idx = 0
     if prefer_id and prefer_id in chain:
         start_idx = chain.index(prefer_id)
 
-    # Step down the chain when the pattern is pain-sensitive for this client.
-    regress_steps = 1 if pattern in sensitive else 0
-    if pattern in sensitive and pain_flags:
-        regress_steps = max(regress_steps, min(2, len(pain_flags)))
+    # Step down the chain only for pain that is relevant to this pattern.
+    regress_steps = regression_steps_for_pattern(pattern, pain_flags, pain_severity)
 
     idx = min(len(chain) - 1, start_idx + regress_steps)
-    if experience_level in {"zero_to_three_months", "returning_after_layoff"}:
+    if regress_steps and experience_level in {"zero_to_three_months", "returning_after_layoff"}:
         idx = min(len(chain) - 1, idx + 1)
 
     candidates = chain[idx:] + chain[:idx]
@@ -225,45 +250,47 @@ def choose_injury_aware_exercise(
     anchors: Sequence[GoalAnchor],
     experience_level: str,
     equipment_tokens: Optional[set[str]] = None,
+    pain_severity: Optional[Mapping[str, str]] = None,
 ) -> tuple[Optional[cat.ExerciseEntry], Optional[str]]:
     """Return a regression toward the goal pattern, or None to keep the exercise."""
     pattern = pattern_for_substitution_group(substitution_group)
-    sensitive = set()
-    for flag in pain_flags:
-        sensitive |= _PAIN_SENSITIVITY.get(flag, frozenset())
-    if pattern not in sensitive and not is_anchor_pattern(pattern, anchors):
+    relevant = relevant_pain_flags(pattern, pain_flags)
+    if not relevant:
+        return None, None
+    # Mild-only issues keep the prescribed exercise; the coaching note carries
+    # the load/ROM guidance instead of the program silently getting easier.
+    if regression_steps_for_pattern(pattern, pain_flags, pain_severity) == 0:
         return None, None
 
-    prefer = current_id
-    if is_anchor_pattern(pattern, anchors):
-        # Never drop an anchor pattern — regress within the chain.
-        entry = regression_entry_for_pattern(
-            pattern,
-            pain_flags=pain_flags,
-            experience_level=experience_level,
-            equipment_tokens=equipment_tokens,
-            prefer_id=prefer,
-        )
-        if entry and entry.id != current_id:
-            reason = (
-                f"Regressed from '{current_name}' to '{entry.name}' to protect "
-                f"{'/'.join(pain_flags) or 'reported limitations'} while keeping "
-                f"{pattern.replace('_', ' ')} training in the plan."
-            )
-            return entry, reason
-        return None, None
-
-    # Non-anchor but pain-sensitive slot: still prefer a pattern-relative regression.
     entry = regression_entry_for_pattern(
         pattern,
         pain_flags=pain_flags,
         experience_level=experience_level,
         equipment_tokens=equipment_tokens,
-        prefer_id=prefer,
+        prefer_id=current_id,
+        pain_severity=pain_severity,
     )
     if entry and entry.id != current_id:
-        return entry, f"Modified '{current_name}' → '{entry.name}' for pain management while staying in the {pattern.replace('_', ' ')} pattern."
+        if is_anchor_pattern(pattern, anchors):
+            reason = (
+                f"Regressed from '{current_name}' to '{entry.name}' to protect "
+                f"{'/'.join(relevant)} while keeping "
+                f"{pattern.replace('_', ' ')} training in the plan."
+            )
+        else:
+            reason = (
+                f"Swapped '{current_name}' → '{entry.name}' to work around "
+                f"{'/'.join(relevant)} pain while staying in the {pattern.replace('_', ' ')} pattern."
+            )
+        return entry, reason
     return None, None
+
+
+def _sentence(text: str) -> str:
+    t = text.strip()
+    if t and t[-1] not in ".!?":
+        t += "."
+    return t
 
 
 def build_detailed_exercise_note(
@@ -272,46 +299,66 @@ def build_detailed_exercise_note(
     substitution_group: str,
     sets: int | str,
     reps: str,
-    intensity_note: str,
-    anchors: Sequence[GoalAnchor],
-    pain_flags: Sequence[str],
-    experience_level: str,
+    intensity_note: str = "",
+    anchors: Sequence[GoalAnchor] = (),
+    pain_flags: Sequence[str] = (),
+    experience_level: str = "three_to_twelve_months",
     injuries_text: str = "",
     is_anchor_slot: bool = False,
     progression_hint: str = "",
+    cue: str = "",
+    effort_text: str = "",
+    pain_severity: Optional[Mapping[str, str]] = None,
 ) -> str:
-    """Compose a coaching-quality note (setup, effort, progression, injury mod)."""
-    rir = _EXPERIENCE_RIR.get(experience_level, "1–2 reps in reserve")
+    """Compose a short, coach-voiced note: cue first, then effort, then only
+    the context that actually applies (anchor status, pain guidance,
+    progression). No boilerplate paragraphs."""
     pattern = pattern_for_substitution_group(substitution_group)
-    anchor_hit = is_anchor_slot or is_anchor_pattern(pattern, anchors)
+    # The anchor call-out is reserved for slots the caller marks as anchors
+    # (the day's main lift); sharing a movement pattern is not enough.
+    anchor_hit = is_anchor_slot
 
     parts: list[str] = []
-    if anchor_hit:
-        parts.append(
-            f"This is a goal-anchor movement for your {pattern.replace('_', ' ')} work — "
-            "we keep this pattern every week and progress it when you earn it."
-        )
-    parts.append(f"Target {sets}×{reps} at {rir}. {intensity_note}".strip())
+    if cue:
+        parts.append(_sentence(cue))
 
-    if pain_flags and pattern in set().union(*(_PAIN_SENSITIVITY.get(f, frozenset()) for f in pain_flags)):
-        parts.append(
-            "If symptoms flare during this pattern, reduce load first, shorten range, "
-            "or use the regressed variation — do not skip the movement entirely unless pain is sharp."
-        )
-    elif injuries_text.strip():
-        parts.append(f"Respect your note: {injuries_text.strip()[:180]}")
+    if effort_text:
+        parts.append(_sentence(effort_text))
+    else:
+        rir = _EXPERIENCE_RIR.get(experience_level, "1–2 reps in reserve")
+        parts.append(f"{sets}×{reps}, {rir}.")
 
-    if experience_level in {"zero_to_three_months", "returning_after_layoff"}:
-        parts.append("Beginner focus: prioritize bracing, tempo control, and pain-free depth over load.")
-    elif experience_level == "three_plus_years":
-        parts.append("Advanced: push the top set when all working sets are clean; otherwise repeat.")
+    if anchor_hit and pattern in REGRESSION_CHAINS:
+        parts.append(
+            f"This is the anchor for your {pattern.replace('_', ' ')} goal — "
+            "it stays in the plan every week and gets progressed first."
+        )
+
+    relevant = relevant_pain_flags(pattern, pain_flags)
+    if relevant:
+        severity = pain_severity or {}
+        worst = max(
+            (_SEVERITY_STEPS.get(str(severity.get(f, "moderate")).lower(), 1) for f in relevant),
+            default=1,
+        )
+        flags_txt = "/".join(f.replace("_", " ") for f in relevant)
+        if worst == 0:
+            parts.append(
+                f"Your {flags_txt} shouldn't limit this — warm up well and back off only if anything feels sharp."
+            )
+        else:
+            parts.append(
+                f"If your {flags_txt} flares here, drop the load or shorten the range first — "
+                "only skip it if pain is sharp."
+            )
+
+    if experience_level in {"zero_to_three_months", "returning_after_layoff"} and anchor_hit:
+        parts.append("Own the technique before you chase load.")
 
     if progression_hint:
-        parts.append(progression_hint)
-    else:
-        parts.append(
-            "Add load or reps next week only if every set was pain-free and you hit the top of the rep range."
-        )
+        parts.append(_sentence(progression_hint))
+    elif intensity_note:
+        parts.append(_sentence(intensity_note))
 
     return " ".join(p for p in parts if p)
 

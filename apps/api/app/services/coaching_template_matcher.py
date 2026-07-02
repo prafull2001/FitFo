@@ -49,6 +49,29 @@ _TEMPLATE_SPLIT_COMPAT: dict[str, frozenset[str]] = {
     "body_part": frozenset({"upper_lower_specialization", "push_pull_legs", "push_pull_legs_upper_lower"}),
 }
 
+# Goal-family compatibility: how many points a template goal tag earns for a
+# client goal. A perfect tag match scores 40; related goals still earn signal
+# so a strength- or athletics-minded client is not treated identically to a
+# pure hypertrophy client just because most templates are hypertrophy-tagged.
+# (The prescription layer then re-tunes reps/rest for the goal on whatever
+# structure wins.)
+_GOAL_COMPAT: dict[str, dict[str, int]] = {
+    "build_muscle": {"build_muscle": 40, "strength_and_size": 25, "recomp": 15},
+    "get_stronger": {"get_stronger": 40, "strength_and_size": 35, "build_muscle": 22},
+    "strength_and_size": {"strength_and_size": 40, "get_stronger": 30, "build_muscle": 25},
+    "athletic_performance": {"athletic_performance": 40, "strength_and_size": 24, "build_muscle": 22},
+    "lose_fat_keep_muscle": {"lose_fat_keep_muscle": 40, "recomp": 32, "build_muscle": 15},
+    "recomp": {"recomp": 40, "lose_fat_keep_muscle": 32, "build_muscle": 18},
+    "weak_point": {"weak_point": 40, "build_muscle": 25},
+    "limited_time": {"limited_time": 40, "build_muscle": 15},
+    "home_training": {"home_training": 40, "build_muscle": 20},
+}
+
+
+def _goal_points(goal: str, goal_tags: tuple[str, ...]) -> int:
+    compat = _GOAL_COMPAT.get(goal, {goal: 40})
+    return max((compat.get(tag, 0) for tag in goal_tags), default=0)
+
 
 def _preferred_template_splits(profile: ClientTrainingProfile) -> tuple[frozenset[str], str]:
     """Resolve which template split types to favor for this client."""
@@ -93,11 +116,16 @@ def _template_equipment_class(t: lib.Template) -> str:
 
 
 def _poor_recovery(recovery: dict) -> bool:
-    return (
-        str(recovery.get("sleep") or "") == "under_5"
-        or str(recovery.get("stress") or "") == "high"
-        or str(recovery.get("soreness") or "") == "soreness_affects_workouts"
-    )
+    """Compromised recovery = multiple stressors, or soreness already
+    interfering with training. A single bad marker (e.g. high stress alone)
+    should not steer someone off a schedule they can keep."""
+    if str(recovery.get("soreness") or "") == "soreness_affects_workouts":
+        return True
+    markers = sum((
+        str(recovery.get("sleep") or "") == "under_5",
+        str(recovery.get("stress") or "") == "high",
+    ))
+    return markers >= 2
 
 
 def match_template(
@@ -122,10 +150,17 @@ def match_template(
         warnings: list[str] = []
         adaptations: list[str] = []
 
-        # Goal (+40)
-        if client_profile.goal in t.goal_tags:
-            score += 40
-            reasons.append(f"Goal '{client_profile.goal}' matches this program.")
+        # Goal: +40 for an exact tag match, partial credit for a related goal
+        # family. A secondary goal adds up to half its own points.
+        goal_pts = _goal_points(client_profile.goal, t.goal_tags)
+        if client_profile.secondary_goal and client_profile.secondary_goal != client_profile.goal:
+            goal_pts += _goal_points(client_profile.secondary_goal, t.goal_tags) // 2
+        if goal_pts:
+            score += goal_pts
+            if client_profile.goal in t.goal_tags:
+                reasons.append(f"Goal '{client_profile.goal}' matches this program.")
+            elif goal_pts >= 20:
+                reasons.append("Program structure works for your goal; reps and rest are tuned to it.")
 
         # Days/week (+30 exact, +12 within one)
         if t.days_per_week == client_profile.days_per_week:
@@ -204,10 +239,11 @@ def match_template(
             reasons.append("Specialization program fills your weak-point priority slots.")
 
         # Goal-specific routing so 4-day plans are not always upper/lower.
-        if client_profile.goal in {"lose_fat", "fat_loss", "recomposition"} and t.template_id == "body_recomposition":
+        # (Goals arrive normalized: fat-loss aliases become lose_fat_keep_muscle.)
+        if client_profile.goal in {"lose_fat_keep_muscle", "recomp"} and t.template_id == "body_recomposition":
             score += 25
             reasons.append("Body recomposition template fits a fat-loss goal.")
-        elif client_profile.goal in {"lose_fat", "fat_loss"} and t.split_type == "upper_lower":
+        elif client_profile.goal == "lose_fat_keep_muscle" and t.template_id == "upper_lower_hypertrophy":
             score -= 8
 
         # Beginner guardrail (-35)
