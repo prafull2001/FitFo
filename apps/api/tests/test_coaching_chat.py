@@ -208,6 +208,30 @@ class CoachChatServiceTests(unittest.TestCase):
             == "TNF"
         )
 
+    def test_client_chat_display_name_prefers_username_over_fitfo_user(self) -> None:
+        from app.services.coaching_chat_store import client_display_name_from_row
+
+        with patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={
+                "full_name": "Fitfo User",
+                "username": "arjun",
+            },
+        ):
+            assert (
+                client_display_name_from_row({"profile_id": "p1", "name": "Fitfo User"})
+                == "@arjun"
+            )
+
+    def test_client_chat_display_name_uses_full_name_without_username(self) -> None:
+        from app.services.coaching_chat_store import client_display_name_from_row
+
+        with patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"full_name": "Rohan K", "username": None},
+        ):
+            assert client_display_name_from_row({"profile_id": "p2"}) == "Rohan K"
+
 
 class CoachChatRouterTests(unittest.TestCase):
     def setUp(self):

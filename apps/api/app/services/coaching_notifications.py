@@ -54,6 +54,124 @@ def _push_to_profile(profile_id: str, *, title: str, body: str, data: Dict[str, 
         _LOG.info("coaching push skipped (%s): %s", profile_id, exc)
 
 
+def _coach_name(coach_id: str) -> str:
+    """Coach's public display name (brand > name > 'Your coach')."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("name, brand_name")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            row = rows[0]
+            return str(row.get("brand_name") or row.get("name") or "Your coach").strip()
+    except Exception:
+        pass
+    return "Your coach"
+
+
+def _active_client_profile_ids(coach_id: str) -> List[str]:
+    """FitFo profile ids of a coach's active clients (for push fan-out)."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("profile_id")
+            .eq("coach_id", coach_id)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    seen: set[str] = set()
+    out: List[str] = []
+    for row in rows:
+        pid = str(row.get("profile_id") or "").strip()
+        if pid and pid not in seen:
+            seen.add(pid)
+            out.append(pid)
+    return out
+
+
+def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str, Any]) -> None:
+    """Best-effort Expo push to raw tokens, chunked to Expo's per-request cap."""
+    clean = [t for t in tokens if t and str(t).strip()]
+    if not clean:
+        return
+    try:
+        from app.services import expo_push
+
+        for offset in range(0, len(clean), 100):
+            expo_push.send_push(
+                expo_push_tokens=clean[offset : offset + 100],
+                title=title,
+                body=body,
+                data=data,
+                log_label="coaching-live",
+            )
+    except Exception as exc:  # noqa: BLE001 - never fail the caller
+        _LOG.info("coaching live push skipped: %s", exc)
+
+
+def notify_live_started(
+    *,
+    coach_id: str,
+    session_id: str,
+    title: Optional[str] = None,
+    is_public: bool = False,
+) -> None:
+    """Push members when a live starts.
+
+    Public lives blast every app user with a registered push token (they're free
+    and open to everyone); private lives only ping the coach's active clients.
+    Best-effort — a push failure must never break going live.
+    """
+    if not coach_id or not session_id:
+        return
+
+    coach_label = _coach_name(coach_id)
+    session_title = (title or "").strip() or "Live coaching"
+    data: Dict[str, Any] = {
+        "type": "coaching_live",
+        "kind": "coaching-live",
+        "sessionId": session_id,
+        "coachId": coach_id,
+        "isPublic": bool(is_public),
+    }
+
+    try:
+        if is_public:
+            from app.services.supabase_db import (
+                list_expo_push_tokens_for_users,
+                list_user_ids_with_push_tokens,
+            )
+
+            push_title = f"🔴 {coach_label} is live now"
+            push_body = f"{session_title} — tap to join, it's free."
+            user_ids = list_user_ids_with_push_tokens()
+            token_map = list_expo_push_tokens_for_users(user_ids)
+            tokens = [tok for toks in token_map.values() for tok in toks]
+            _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
+        else:
+            from app.services.supabase_db import list_expo_push_tokens_for_users
+
+            push_title = f"🔴 {coach_label} is live"
+            push_body = f"{session_title} — tap to join the call."
+            profile_ids = _active_client_profile_ids(coach_id)
+            token_map = list_expo_push_tokens_for_users(profile_ids)
+            tokens = [tok for toks in token_map.values() for tok in toks]
+            _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
+    except Exception as exc:  # noqa: BLE001 - never fail the caller
+        _LOG.info("notify_live_started skipped (%s): %s", coach_id, exc)
+
+
 def create_notification(
     *,
     coach_id: Optional[str] = None,

@@ -1315,6 +1315,7 @@ def me_cohort(
     client_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
     limit: int = Query(default=0),
+    offset: int = Query(default=0),
 ) -> Dict[str, Any]:
     try:
         if client_id:
@@ -1322,7 +1323,7 @@ def me_cohort(
             if deep is None:
                 raise HTTPException(status_code=404, detail="client_not_found")
             return deep
-        return coaching_cohort.get_cohort_overview(coach, q=q, limit=limit)
+        return coaching_cohort.get_cohort_overview(coach, q=q, limit=limit, offset=offset)
     except HTTPException:
         raise
     except SupabaseNotConfiguredError as exc:

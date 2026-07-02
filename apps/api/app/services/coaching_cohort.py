@@ -478,11 +478,121 @@ def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
     return rows[0] if rows else lite
 
 
+def _merge_client_enrichment(
+    client: Dict[str, Any],
+    *,
+    adherence_by: Dict[str, Any],
+    weight_by: Dict[str, Any],
+    workouts_by: Dict[str, int],
+    last_activity_by: Dict[str, str],
+    hit_yesterday_by: Dict[str, bool],
+    weekly_by: Dict[str, List[Dict[str, Any]]],
+    flags_by: Dict[str, List[Dict[str, Any]]],
+    unread_message_by: Dict[str, Dict[str, Any]],
+    private_room_by: Dict[str, str],
+) -> Dict[str, Any]:
+    cid = str(client["id"])
+    return {
+        **client,
+        "adherence": adherence_by.get(cid),
+        "weight_today": weight_by.get(cid),
+        "workouts_this_week": workouts_by.get(cid, 0),
+        "last_activity_at": last_activity_by.get(cid),
+        "hit_yesterday": bool(hit_yesterday_by.get(cid)),
+        "weekly_check_ins": weekly_by.get(cid, []),
+        "review_flags": sorted(
+            flags_by.get(cid, []),
+            key=lambda x: x.get("severity") or 0,
+            reverse=True,
+        ),
+        "unread_message_count": unread_message_by.get(cid, {}).get("count", 0),
+        "pending_message_preview": unread_message_by.get(cid, {}).get("preview"),
+        "pending_message_at": unread_message_by.get(cid, {}).get("created_at"),
+        "private_chat_room_id": private_room_by.get(cid),
+    }
+
+
+def _inactive_preview_clients(
+    all_clients: List[Dict[str, Any]],
+    *,
+    workouts_by: Dict[str, int],
+    last_activity_by: Dict[str, str],
+    unread_message_by: Dict[str, Dict[str, Any]],
+    hit_yesterday_by: Dict[str, bool],
+    limit: int = 8,
+) -> List[Dict[str, Any]]:
+    """Lightweight at-risk scan across the full roster (no weekly check-in arrays)."""
+    inactive: List[tuple[int, Dict[str, Any]]] = []
+    now = datetime.now(timezone.utc)
+    for client in all_clients:
+        status = str(client.get("status") or "active").lower()
+        if status in {"paused", "cancelled", "canceled", "inactive", "archived"}:
+            continue
+        created_raw = client.get("created_at")
+        if created_raw:
+            try:
+                created = datetime.fromisoformat(str(created_raw).replace("Z", "+00:00"))
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                if (now - created).days < 5:
+                    continue
+            except ValueError:
+                pass
+
+        cid = str(client["id"])
+        unread = unread_message_by.get(cid, {}).get("count", 0) or 0
+        workouts = workouts_by.get(cid, 0) or 0
+        last_activity = last_activity_by.get(cid)
+        quiet_days = None
+        if last_activity:
+            try:
+                last_ts = datetime.fromisoformat(str(last_activity).replace("Z", "+00:00"))
+                if last_ts.tzinfo is None:
+                    last_ts = last_ts.replace(tzinfo=timezone.utc)
+                quiet_days = max(0, (now - last_ts).days)
+            except ValueError:
+                quiet_days = None
+
+        score = 0
+        if unread > 0:
+            score += 30
+        if workouts == 0:
+            score += 15
+        if not hit_yesterday_by.get(cid):
+            score += 20
+        if quiet_days is not None and quiet_days >= 7:
+            score += 10 + min(quiet_days, 21)
+        elif quiet_days is None and workouts == 0:
+            score += 10
+
+        if score >= 15:
+            inactive.append((score, client))
+
+    inactive.sort(key=lambda row: row[0], reverse=True)
+    cap = len(inactive) if limit <= 0 else min(limit, len(inactive))
+    preview: List[Dict[str, Any]] = []
+    for _, client in inactive[:cap]:
+        cid = str(client["id"])
+        preview.append(
+            {
+                **client,
+                "workouts_this_week": workouts_by.get(cid, 0),
+                "last_activity_at": last_activity_by.get(cid),
+                "hit_yesterday": bool(hit_yesterday_by.get(cid)),
+                "unread_message_count": unread_message_by.get(cid, {}).get("count", 0),
+                "pending_message_preview": unread_message_by.get(cid, {}).get("preview"),
+                "pending_message_at": unread_message_by.get(cid, {}).get("created_at"),
+            }
+        )
+    return preview
+
+
 def get_cohort_overview(
     coach: Dict[str, Any],
     *,
     q: Optional[str] = None,
     limit: int = 0,
+    offset: int = 0,
 ) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     coach_full = _full_coach(coach["id"], coach)
@@ -515,17 +625,28 @@ def get_cohort_overview(
                 f"name.ilike.%{safe}%,preferred_name.ilike.%{safe}%,email.ilike.%{safe}%"
             )
         query = query.order("created_at", desc=True)
-        query = query.limit(limit if limit and limit > 0 else 300)
+        query = query.limit(300)
         return query.execute()
 
-    clients = _safe_rows(roster_query)
+    all_clients = _safe_rows(roster_query)
     if jn_coach:
-        clients = _dedupe_jacob_nuno_clients(clients, prefer_coach_id=str(coach["id"]))
+        all_clients = _dedupe_jacob_nuno_clients(all_clients, prefer_coach_id=str(coach["id"]))
+
+    total_clients = len(all_clients)
+    paginated = bool(limit and limit > 0)
+    page_offset = max(0, offset) if paginated else 0
+    page_size = limit if paginated else total_clients
+    clients = (
+        all_clients[page_offset : page_offset + page_size]
+        if paginated
+        else all_clients
+    )
     ids = [c["id"] for c in clients]
+    metric_ids = [c["id"] for c in all_clients] if paginated else ids
 
     canonical_by_alias: Dict[str, str] = {}
     if jn_coach:
-        for c in clients:
+        for c in all_clients:
             canonical = str(c["id"])
             for rid in _related_client_ids(supa, c, coach_full):
                 canonical_by_alias[rid] = canonical
@@ -543,33 +664,14 @@ def get_cohort_overview(
     private_room_by: Dict[str, str] = {}
     private_rooms: List[Dict[str, Any]] = []
 
-    if ids:
-        for a in _safe_rows(
-            lambda: supa.table("coaching_client_adherence")
-            .select(
-                "client_id, cycle_number, start_date, end_date, days_checked_in, "
-                "workout_adherence_pct, review_submitted, earned_free_month"
-            )
-            .gte("end_date", today)
-            .in_("client_id", ids)
-            .execute()
-        ):
-            adherence_by.setdefault(a["client_id"], a)
+    rollup_ids = metric_ids if metric_ids else ids
+    detail_ids = ids
 
-        for w in _safe_rows(
-            lambda: supa.table("coaching_weight_trend")
-            .select("client_id, date, weight_lbs, rolling_7day_lbs")
-            .in_("client_id", ids)
-            .gte("date", week_ago)
-            .order("date", desc=True)
-            .execute()
-        ):
-            weight_by.setdefault(w["client_id"], w)
-
+    if rollup_ids:
         for s in _safe_rows(
             lambda: supa.table("coaching_workout_sessions")
             .select("client_id, completed_at")
-            .in_("client_id", ids)
+            .in_("client_id", rollup_ids)
             .not_.is_("completed_at", "null")
             .gte("completed_at", week_ago)
             .execute()
@@ -583,7 +685,7 @@ def get_cohort_overview(
         for c in _safe_rows(
             lambda: supa.table("coaching_daily_checkins")
             .select("client_id, date, submitted_at")
-            .in_("client_id", ids)
+            .in_("client_id", rollup_ids)
             .gte("date", _days_ago(60))
             .order("submitted_at", desc=True)
             .execute()
@@ -596,8 +698,52 @@ def get_cohort_overview(
             if c.get("date") == today:
                 checked_in_today_by[cid] = True
 
+        for msg in _safe_rows(
+            lambda: supa.table("coaching_messages")
+            .select("from_client_id, body, created_at")
+            .eq("to_coach_id", coach["id"])
+            .in_("from_client_id", rollup_ids)
+            .is_("read_at", "null")
+            .order("created_at", desc=True)
+            .execute()
+        ):
+            cid = msg.get("from_client_id")
+            if not cid:
+                continue
+            bucket = unread_message_by.setdefault(
+                cid,
+                {"count": 0, "preview": None, "created_at": None},
+            )
+            bucket["count"] += 1
+            if bucket["preview"] is None:
+                bucket["preview"] = str(msg.get("body") or "")[:140] or None
+                bucket["created_at"] = msg.get("created_at")
+
+    if detail_ids:
+        for a in _safe_rows(
+            lambda: supa.table("coaching_client_adherence")
+            .select(
+                "client_id, cycle_number, start_date, end_date, days_checked_in, "
+                "workout_adherence_pct, review_submitted, earned_free_month"
+            )
+            .gte("end_date", today)
+            .in_("client_id", detail_ids)
+            .execute()
+        ):
+            adherence_by.setdefault(a["client_id"], a)
+
+        for w in _safe_rows(
+            lambda: supa.table("coaching_weight_trend")
+            .select("client_id, date, weight_lbs, rolling_7day_lbs")
+            .in_("client_id", detail_ids)
+            .gte("date", week_ago)
+            .order("date", desc=True)
+            .execute()
+        ):
+            weight_by.setdefault(w["client_id"], w)
+
         for cid, rows in _weekly_check_ins_by_client(
-            supa, ids, canonical_by_alias=canonical_by_alias or None
+            supa, detail_ids, canonical_by_alias=canonical_by_alias or None
         ).items():
             weekly_by[cid] = rows
 
@@ -619,38 +765,17 @@ def get_cohort_overview(
         for f in _safe_rows(
             lambda: supa.table("coaching_weekly_review_flags")
             .select("client_id, flag_kind, flag_reason, severity, week_start_date")
-            .in_("client_id", ids)
+            .in_("client_id", detail_ids)
             .execute()
         ):
             flags_by.setdefault(f["client_id"], []).append(f)
-
-        for msg in _safe_rows(
-            lambda: supa.table("coaching_messages")
-            .select("from_client_id, body, created_at")
-            .eq("to_coach_id", coach["id"])
-            .in_("from_client_id", ids)
-            .is_("read_at", "null")
-            .order("created_at", desc=True)
-            .execute()
-        ):
-            cid = msg.get("from_client_id")
-            if not cid:
-                continue
-            bucket = unread_message_by.setdefault(
-                cid,
-                {"count": 0, "preview": None, "created_at": None},
-            )
-            bucket["count"] += 1
-            if bucket["preview"] is None:
-                bucket["preview"] = str(msg.get("body") or "")[:140] or None
-                bucket["created_at"] = msg.get("created_at")
 
         for room in _safe_rows(
             lambda: supa.table("coaching_chat_rooms")
             .select("id, client_id, whop_channel_id")
             .eq("coach_id", coach["id"])
             .eq("room_type", "private")
-            .in_("client_id", ids)
+            .in_("client_id", detail_ids)
             .is_("archived_at", "null")
             .execute()
         ):
@@ -670,26 +795,30 @@ def get_cohort_overview(
                 existing["created_at"] = info.get("created_at")
 
     enriched = [
-        {
-            **c,
-            "adherence": adherence_by.get(c["id"]),
-            "weight_today": weight_by.get(c["id"]),
-            "workouts_this_week": workouts_by.get(c["id"], 0),
-            "last_activity_at": last_activity_by.get(c["id"]),
-            "hit_yesterday": bool(hit_yesterday_by.get(c["id"])),
-            "weekly_check_ins": weekly_by.get(c["id"], []),
-            "review_flags": sorted(
-                flags_by.get(c["id"], []),
-                key=lambda x: x.get("severity") or 0,
-                reverse=True,
-            ),
-            "unread_message_count": unread_message_by.get(c["id"], {}).get("count", 0),
-            "pending_message_preview": unread_message_by.get(c["id"], {}).get("preview"),
-            "pending_message_at": unread_message_by.get(c["id"], {}).get("created_at"),
-            "private_chat_room_id": private_room_by.get(c["id"]),
-        }
+        _merge_client_enrichment(
+            c,
+            adherence_by=adherence_by,
+            weight_by=weight_by,
+            workouts_by=workouts_by,
+            last_activity_by=last_activity_by,
+            hit_yesterday_by=hit_yesterday_by,
+            weekly_by=weekly_by,
+            flags_by=flags_by,
+            unread_message_by=unread_message_by,
+            private_room_by=private_room_by,
+        )
         for c in clients
     ]
+
+    inactive_all = _inactive_preview_clients(
+        all_clients,
+        workouts_by=workouts_by,
+        last_activity_by=last_activity_by,
+        unread_message_by=unread_message_by,
+        hit_yesterday_by=hit_yesterday_by,
+        limit=0,
+    )
+    inactive_preview = inactive_all[:8]
 
     if jn_coach:
         billing_by_profile = _launch_billing_by_profiles(
@@ -758,13 +887,14 @@ def get_cohort_overview(
         .execute()
     )
 
-    active_count = sum(1 for c in clients if c.get("status") == "active")
-    hit_yesterday_count = sum(1 for c in enriched if c["hit_yesterday"])
+    active_count = sum(1 for c in all_clients if c.get("status") == "active")
+    hit_yesterday_count = sum(1 for c in all_clients if hit_yesterday_by.get(c["id"]))
     checked_in_today_count = sum(
-        1 for c in clients if checked_in_today_by.get(c["id"])
+        1 for c in all_clients if checked_in_today_by.get(c["id"])
     )
+    at_risk_count = len(inactive_all)
 
-    analytics = build_coach_analytics(coach_full, clients, enriched)
+    analytics = build_coach_analytics(coach_full, all_clients if paginated else clients, enriched)
 
     onboarding_rows = _safe_rows(
         lambda: supa.table("coaching_coach_onboarding")
@@ -807,7 +937,7 @@ def get_cohort_overview(
             1 for b in billing_rows if b.get("status") == "lapsed"
         )
 
-    client_count = len(clients) + len(leads)
+    client_count = total_clients + len(leads)
     projected_sales_cents = coaching_price_cents * client_count
 
     try:
@@ -823,6 +953,13 @@ def get_cohort_overview(
         "coach": coach_full,
         "creator": creator_profile_enrich.creator_public_shape(linked_creator),
         "clients": enriched,
+        "inactive_clients": inactive_preview,
+        "clients_pagination": {
+            "total": total_clients,
+            "limit": page_size,
+            "offset": page_offset,
+            "has_more": page_offset + len(enriched) < total_clients,
+        },
         "pending_reviews": pending_reviews,
         "leads": leads,
         "upcoming_sessions": upcoming_sessions,
@@ -832,6 +969,7 @@ def get_cohort_overview(
         "notifications_unread": notifications["unread"],
         "stats": {
             "active_clients": active_count,
+            "at_risk": at_risk_count,
             "hit_yesterday": hit_yesterday_count,
             "checked_in_today": checked_in_today_count,
             "unread_messages": len(analytics["people"]["questions_needing_attention"]),

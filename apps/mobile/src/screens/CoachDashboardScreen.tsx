@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -15,7 +15,7 @@ import * as Clipboard from "expo-clipboard";
 
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useTabBarScrollPadding, useCoachTabBarFooterInset } from "../lib/tabBarLayout";
 import {
   dedupeWelcomeClients,
   formatWelcomePendingLabel,
@@ -55,21 +55,28 @@ interface CoachDashboardScreenProps {
 }
 
 function leadLabel(lead: CohortLead): string {
-  return lead.name?.trim() || lead.phone?.trim() || "Unknown";
+  const raw = lead.name?.trim() || lead.phone?.trim() || "Unknown";
+  if (raw === "Unknown" || raw.startsWith("+")) return raw;
+  return raw
+    .split(/\s+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
 }
 
-function leadSubtitle(lead: CohortLead): string {
-  if (lead.launch_paid_at) return "Paid";
-  if (lead.pipeline_status === "needs_help") return "Needs help";
-  if (lead.kind === "2on1_presale") {
-    if (lead.texted_in_at) return "In conversation";
-    return "Presale signup";
-  }
-  if (lead.status === "presale") return "Presale signup";
-  return lead.phone?.trim() || lead.email?.trim() || "Signup";
+function leadStatusBadge(lead: CohortLead): {
+  label: string;
+  tone: "paid" | "help" | "active" | "muted";
+} | null {
+  if (lead.launch_paid_at) return { label: "Paid", tone: "paid" };
+  if (lead.pipeline_status === "needs_help") return { label: "Needs help", tone: "help" };
+  if (lead.texted_in_at) return { label: "In conversation", tone: "active" };
+  if (lead.kind === "2on1_presale") return { label: "Presale", tone: "muted" };
+  if (lead.status === "presale") return { label: "Presale", tone: "muted" };
+  return null;
 }
 
-const LEADS_PAGE_SIZE = 40;
+const LEADS_PAGE_SIZE = 10;
+const CLIENTS_PAGE_SIZE = 10;
 
 /**
  * Coach roster — clients plus community/presale signups from `/coaching/me-cohort`.
@@ -115,35 +122,52 @@ export function CoachDashboardScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const coachTabBarPad = useCoachTabBarFooterInset();
+  const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
   const [overview, setOverview] = useState<CohortOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMoreClients, setLoadingMoreClients] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [visibleLeadCount, setVisibleLeadCount] = useState(LEADS_PAGE_SIZE);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const hasLoadedOnce = useRef(false);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
-      if (mode === "refresh") setRefreshing(true);
-      else setLoading(true);
+      if (mode === "refresh") {
+        setRefreshing(true);
+      } else if (!hasLoadedOnce.current) {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const welcomeResult = await sendAutoWelcome(session.token).catch(() => ({
-          sent: 0,
-          client_ids: [] as string[],
-        }));
-        const data = await getCohort(session.token);
-        if (welcomeResult.sent > 0) {
-          data.clients = applyWelcomeSentToClients(data.clients, welcomeResult.client_ids);
-        }
+        const data = await getCohort(session.token, {
+          limit: CLIENTS_PAGE_SIZE,
+          offset: 0,
+        });
         setOverview(data);
+        void sendAutoWelcome(session.token)
+          .then((welcomeResult) => {
+            if (welcomeResult.sent <= 0) return;
+            setOverview((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    clients: applyWelcomeSentToClients(prev.clients, welcomeResult.client_ids),
+                  }
+                : prev,
+            );
+          })
+          .catch(() => undefined);
       } catch (err) {
         setError(
           err instanceof CoachApiError ? err.message : "Couldn't load your roster.",
         );
       } finally {
+        hasLoadedOnce.current = true;
         setLoading(false);
         setRefreshing(false);
       }
@@ -151,11 +175,42 @@ export function CoachDashboardScreen({
     [session.token],
   );
 
+  const loadMoreClients = useCallback(async () => {
+    if (loadingMoreClients || !overview?.clients_pagination?.has_more) return;
+    setLoadingMoreClients(true);
+    try {
+      const nextOffset = overview.clients.length;
+      const page = await getCohort(session.token, {
+        limit: CLIENTS_PAGE_SIZE,
+        offset: nextOffset,
+      });
+      setOverview((prev) => {
+        if (!prev) return page;
+        const seen = new Set(prev.clients.map((c) => c.id));
+        const merged = [...prev.clients];
+        for (const client of page.clients) {
+          if (!seen.has(client.id)) merged.push(client);
+        }
+        return {
+          ...prev,
+          clients: merged,
+          clients_pagination: page.clients_pagination ?? prev.clients_pagination,
+        };
+      });
+    } catch {
+      /* keep current list */
+    } finally {
+      setLoadingMoreClients(false);
+    }
+  }, [loadingMoreClients, overview, session.token]);
+
   useEffect(() => {
     void load("initial");
   }, [load]);
 
   const clients = overview?.clients ?? [];
+  const totalClients = overview?.clients_pagination?.total ?? clients.length;
+  const hasMoreClients = overview?.clients_pagination?.has_more ?? false;
   const welcomeClients = useMemo(() => dedupeWelcomeClients(clients), [clients]);
   const leads = overview?.leads ?? [];
   const launch = overview?.stats?.launch;
@@ -177,15 +232,15 @@ export function CoachDashboardScreen({
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!hasMoreLeads) return;
       const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
       const distanceFromBottom =
         contentSize.height - layoutMeasurement.height - contentOffset.y;
-      if (distanceFromBottom < 360) {
-        loadMoreLeads();
+
+      if (hasMoreClients && distanceFromBottom < 360) {
+        void loadMoreClients();
       }
     },
-    [hasMoreLeads, loadMoreLeads],
+    [hasMoreClients, loadMoreClients],
   );
 
   const signupCount = useMemo(
@@ -198,7 +253,11 @@ export function CoachDashboardScreen({
     [welcomeClients],
   );
 
-  const inactiveClients = useMemo(() => getInactiveClients(clients), [clients]);
+  const inactiveSource = overview?.inactive_clients?.length
+    ? overview.inactive_clients
+    : clients;
+  const inactiveClients = useMemo(() => getInactiveClients(inactiveSource), [inactiveSource]);
+  const atRiskCount = overview?.stats?.at_risk ?? inactiveClients.length;
 
   const inactiveByClientId = useMemo(() => {
     const map = new Map<string, InactiveClientSnapshot>();
@@ -300,15 +359,15 @@ export function CoachDashboardScreen({
           <StatCard label="Clients" value={overview.stats.active_clients} theme={theme} />
           <StatCard
             label="At risk"
-            value={inactiveClients.length}
+            value={atRiskCount}
             theme={theme}
-            warn={inactiveClients.length > 0}
+            warn={atRiskCount > 0}
           />
         </View>
       ) : null}
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
         refreshControl={
           <RefreshControl
             onRefresh={() => void load("refresh")}
@@ -376,26 +435,10 @@ export function CoachDashboardScreen({
               </View>
             ) : null}
 
-            {leads.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  {launch ? "LAUNCH SIGNUPS" : "COMMUNITY SIGNUPS"} ({leads.length})
-                </Text>
-                {visibleLeads.map((lead) => (
-                  <LeadRow key={lead.id} lead={lead} theme={theme} />
-                ))}
-                {hasMoreLeads ? (
-                  <View style={styles.loadMoreFooter}>
-                    <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-
             {clients.length > 0 ? (
               <View style={styles.section}>
                 <Text translate={false} style={styles.sectionLabel}>
-                  CLIENTS ({clients.length})
+                  CLIENTS ({totalClients})
                 </Text>
                 {clients.map((client) => {
                   const inactive = inactiveByClientId.get(client.id);
@@ -418,6 +461,35 @@ export function CoachDashboardScreen({
                   />
                   );
                 })}
+                {hasMoreClients && loadingMoreClients ? (
+                  <View style={styles.loadMoreFooter}>
+                    <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {leads.length > 0 ? (
+              <View style={styles.section}>
+                <Text translate={false} style={styles.sectionLabel}>
+                  {launch ? "LAUNCH SIGNUPS" : "COMMUNITY SIGNUPS"} ({leads.length})
+                </Text>
+                <Text translate={false} style={styles.sectionSub}>
+                  Showing {visibleLeads.length} of {leads.length}
+                </Text>
+                {visibleLeads.map((lead) => (
+                  <LeadRow key={lead.id} lead={lead} theme={theme} />
+                ))}
+                {hasMoreLeads ? (
+                  <Pressable
+                    onPress={loadMoreLeads}
+                    style={({ pressed }) => [styles.loadMoreBtn, pressed ? styles.rowPressed : null]}
+                  >
+                    <Text style={styles.loadMoreBtnText}>
+                      Load {Math.min(LEADS_PAGE_SIZE, leads.length - visibleLeads.length)} more
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 
@@ -545,7 +617,12 @@ function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof g
   const styles = createStyles(theme);
   const name = leadLabel(lead);
   const initial = name.trim().charAt(0).toUpperCase() || "?";
-  const paid = Boolean(lead.launch_paid_at);
+  const status = leadStatusBadge(lead);
+  const detail =
+    status?.label ||
+    lead.phone?.trim() ||
+    lead.email?.trim() ||
+    "Signup";
 
   return (
     <View style={styles.row}>
@@ -556,13 +633,36 @@ function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof g
         <Text numberOfLines={1} style={styles.rowName}>
           {name}
         </Text>
-        <Text numberOfLines={1} style={styles.rowSub}>
-          {leadSubtitle(lead)}
-        </Text>
+        {!status ? (
+          <Text numberOfLines={1} style={styles.rowSub}>
+            {detail}
+          </Text>
+        ) : null}
       </View>
-      {paid ? (
-        <View style={styles.paidBadge}>
-          <Text style={styles.paidBadgeText}>Paid</Text>
+      {status ? (
+        <View
+          style={[
+            styles.leadStatusBadge,
+            status.tone === "help"
+              ? styles.leadStatusHelp
+              : status.tone === "paid"
+                ? styles.leadStatusPaid
+                : status.tone === "active"
+                  ? styles.leadStatusActive
+                  : styles.leadStatusMuted,
+          ]}
+        >
+          <Text
+            translate={false}
+            style={[
+              styles.leadStatusText,
+              status.tone === "help" ? styles.leadStatusTextHelp : null,
+              status.tone === "paid" ? styles.leadStatusTextPaid : null,
+              status.tone === "active" ? styles.leadStatusTextActive : null,
+            ]}
+          >
+            {status.label}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -829,6 +929,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       letterSpacing: 0.8,
       marginBottom: 2,
     },
+    sectionSub: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginBottom: 4,
+    },
     channelRow: {
       alignItems: "center",
       backgroundColor: colors.surface,
@@ -863,20 +969,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 12,
       borderWidth: 1,
       flexDirection: "row",
-      gap: 8,
+      gap: 10,
       marginBottom: 8,
       overflow: "hidden",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     rowMain: {
       alignItems: "center",
       flex: 1,
       flexDirection: "row",
       gap: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      paddingVertical: 0,
     },
     rowPressed: {
       opacity: 0.85,
@@ -933,6 +1040,55 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: colors.background,
       fontFamily: F.bold,
       fontSize: 10,
+    },
+    leadStatusBadge: {
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+    },
+    leadStatusHelp: {
+      backgroundColor: "rgba(245,158,11,0.12)",
+      borderColor: "rgba(245,158,11,0.38)",
+    },
+    leadStatusPaid: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    leadStatusActive: {
+      backgroundColor: "rgba(255,111,34,0.12)",
+      borderColor: "rgba(255,111,34,0.35)",
+    },
+    leadStatusMuted: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+    },
+    leadStatusText: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.2,
+    },
+    leadStatusTextHelp: {
+      color: "#fbbf24",
+    },
+    leadStatusTextPaid: {
+      color: colors.background,
+    },
+    leadStatusTextActive: {
+      color: colors.primary,
+    },
+    loadMoreBtn: {
+      alignItems: "center",
+      borderColor: colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginTop: 4,
+      paddingVertical: 12,
+    },
+    loadMoreBtnText: {
+      color: colors.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 13,
     },
     badge: {
       alignItems: "center",

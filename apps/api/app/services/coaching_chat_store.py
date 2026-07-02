@@ -30,6 +30,26 @@ _MESSAGE_SELECT = (
 
 DEFAULT_MESSAGE_LIMIT = 200
 
+_GENERIC_PROFILE_NAME_MARKERS = ("fitfo user", "apple user", "icloud user")
+
+
+def _is_generic_profile_name(value: str) -> bool:
+    lower = (value or "").strip().lower()
+    if not lower:
+        return True
+    return any(marker in lower for marker in _GENERIC_PROFILE_NAME_MARKERS)
+
+
+def profile_public_display_name(profile: Dict[str, Any]) -> Optional[str]:
+    """Public label for a FitFo profile — prefer @username over placeholder names."""
+    username = (profile.get("username") or "").strip().lstrip("@")
+    if username:
+        return f"@{username.lower()}"
+    full_name = (profile.get("full_name") or "").strip()
+    if full_name and not _is_generic_profile_name(full_name):
+        return full_name
+    return None
+
 
 def coach_author_id(coach_id: str) -> str:
     return f"coach:{coach_id}"
@@ -75,15 +95,14 @@ def client_display_name_from_row(client: Dict[str, Any]) -> str:
 
             profile = get_profile_by_id(str(profile_id))
             if profile:
-                for key in ("full_name", "username"):
-                    value = (profile.get(key) or "").strip()
-                    if value:
-                        return value
+                label = profile_public_display_name(profile)
+                if label:
+                    return label
         except Exception:  # noqa: BLE001 — fall back to roster fields
             pass
     for key in ("preferred_name", "name"):
         value = (client.get(key) or "").strip()
-        if value:
+        if value and not _is_generic_profile_name(value):
             return value
     return "Member"
 

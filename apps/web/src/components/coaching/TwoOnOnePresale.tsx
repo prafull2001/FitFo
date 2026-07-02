@@ -558,26 +558,16 @@ export function TwoOnOnePresale({
         {/* HERO */}
         <section className="flex flex-col items-center text-center">
           {memberCount != null && memberCount > 0 ? (
-            <div className="fo-2o1-rise relative w-full max-w-[220px]">
-              <div
-                aria-hidden
-                className="pointer-events-none absolute -inset-3 rounded-[28px] opacity-80 blur-xl"
-                style={{
-                  background:
-                    "radial-gradient(ellipse 80% 70% at 50% 50%, rgba(245,158,11,.22), transparent 72%)",
-                }}
-              />
-              <div className="relative rounded-2xl border border-amber-400/45 bg-amber-500/[0.07] px-6 py-4 text-center shadow-[0_0_40px_-12px_rgba(245,158,11,.45)]">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a1a1aa]">
-                  People in
-                </p>
-                <p
-                  className="mt-1 text-[clamp(2.75rem,11vw,3.75rem)] font-bold leading-none tracking-[-0.03em] tabular-nums text-[#f5f5f4]"
-                  style={{ fontFamily: DISPLAY_FONT }}
-                >
-                  {memberCount.toLocaleString("en-US")}
-                </p>
-              </div>
+            <div className="fo-2o1-rise inline-flex items-baseline gap-2 rounded-full border border-amber-400/40 bg-amber-500/[0.08] px-3.5 py-1.5 shadow-[0_0_24px_-10px_rgba(245,158,11,.35)]">
+              <span
+                className="text-[clamp(1.15rem,3.6vw,1.5rem)] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                {memberCount.toLocaleString("en-US")}
+              </span>
+              <span className="pb-px text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a1aa]">
+                people in
+              </span>
             </div>
           ) : (
             <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
@@ -590,7 +580,7 @@ export function TwoOnOnePresale({
           )}
 
           <div
-            className="fo-2o1-rise mt-8 flex w-full flex-col items-center gap-4 sm:mt-10"
+            className="fo-2o1-rise mt-6 flex w-full flex-col items-center gap-4 sm:mt-7"
             style={{ animationDelay: "0.06s" }}
           >
             <h1
@@ -607,7 +597,8 @@ export function TwoOnOnePresale({
               style={{ animationDelay: "0.12s", textWrap: "pretty" }}
             >
               <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
-              <strong className="font-bold text-[#e7e5e4]">Nuno</strong> will build
+              <strong className="font-bold text-[#e7e5e4]">Nuno</strong>{" "}
+              will build
               your training plan, review your progress, and keep you accountable
               every week.
             </p>
@@ -768,8 +759,8 @@ export function TwoOnOnePresale({
 
           <Reveal delay={0.05}>
             <p className="mt-12 text-center text-[12.5px] leading-relaxed text-[#a1a1aa]">
-              <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong> when you
-              join. Then $100/mo · cancel anytime.
+              <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong>{" "}
+              when you join. Then $100/mo · cancel anytime.
             </p>
           </Reveal>
         </section>
@@ -1014,8 +1005,9 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Complete your signup
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Your card is charged <strong className="text-[#e7e5e4]">$100 today</strong>.
-                Coaching starts as soon as payment clears.
+                Your card is charged{" "}
+                <strong className="text-[#e7e5e4]">$100 today</strong>. Coaching starts as soon as
+                payment clears.
               </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
@@ -1045,8 +1037,9 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Start 2:1 Coaching
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                You&apos;ll pay <strong className="text-[#e7e5e4]">$100 today</strong> to start
-                with Jacob &amp; Nuno. Then $100/mo · cancel anytime.
+                You&apos;ll pay{" "}
+                <strong className="text-[#e7e5e4]">$100 today</strong>{" "}
+                to start with Jacob &amp; Nuno. Then $100/mo · cancel anytime.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1283,9 +1276,7 @@ function Confirmation({
         {accessCode ? (
           <>
             You&apos;re all set. Your $100 payment went through. Your access code is{" "}
-            <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">
-              {accessCode}
-            </strong>
+            <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">{accessCode}</strong>
             . We also emailed it to you.
           </>
         ) : (

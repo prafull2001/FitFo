@@ -67,6 +67,9 @@ interface CoachingTabScreenProps {
   onboarding?: UserOnboarding | null;
   pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingCoachingChatHandled?: () => void;
+  /** Set when a "coach is live" push was tapped — auto-opens Public Lives. */
+  pendingPublicLive?: boolean;
+  onPendingPublicLiveHandled?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -96,6 +99,8 @@ export function CoachingTabScreen({
   onboarding = null,
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
+  pendingPublicLive = false,
+  onPendingPublicLiveHandled,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -114,6 +119,13 @@ export function CoachingTabScreen({
     setShowPublicLives(false);
     onCoachingImmersiveChange?.(hubImmersive);
   }, [onCoachingImmersiveChange, hubImmersive]);
+
+  // Tapping a "coach is live" push routes here and opens Public Lives directly.
+  useEffect(() => {
+    if (!pendingPublicLive) return;
+    openPublicLives();
+    onPendingPublicLiveHandled?.();
+  }, [pendingPublicLive, openPublicLives, onPendingPublicLiveHandled]);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;

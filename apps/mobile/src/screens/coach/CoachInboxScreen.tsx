@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -12,7 +12,7 @@ import type { ComponentProps } from "react";
 
 import { Text } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { useTabBarScrollPadding, useCoachTabBarFooterInset } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
@@ -82,6 +82,8 @@ export function CoachInboxScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const coachTabBarPad = useCoachTabBarFooterInset();
+  const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
   const [clients, setClients] = useState<CohortClient[]>([]);
   const [rooms, setRooms] = useState<CoachChatRoom[]>([]);
@@ -89,11 +91,15 @@ export function CoachInboxScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasLoadedOnce = useRef(false);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
-      if (mode === "refresh") setRefreshing(true);
-      else setLoading(true);
+      if (mode === "refresh") {
+        setRefreshing(true);
+      } else if (!hasLoadedOnce.current) {
+        setLoading(true);
+      }
       setError(null);
       try {
         const [cohort, chatConfig, chatRooms] = await Promise.all([
@@ -112,6 +118,7 @@ export function CoachInboxScreen({
       } catch (err) {
         setError(err instanceof CoachApiError ? err.message : "Couldn't load messages.");
       } finally {
+        hasLoadedOnce.current = true;
         setLoading(false);
         setRefreshing(false);
       }
@@ -124,7 +131,13 @@ export function CoachInboxScreen({
   }, [load]);
 
   const privateClients = useMemo(() => {
-    return [...clients].sort((a, b) => {
+    const seen = new Set<string>();
+    const unique = clients.filter((client) => {
+      if (seen.has(client.id)) return false;
+      seen.add(client.id);
+      return true;
+    });
+    return [...unique].sort((a, b) => {
       if ((b.unread_message_count > 0 ? 1 : 0) !== (a.unread_message_count > 0 ? 1 : 0)) {
         return b.unread_message_count - a.unread_message_count;
       }
@@ -150,7 +163,7 @@ export function CoachInboxScreen({
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
         refreshControl={
           <RefreshControl
             onRefresh={() => void load("refresh")}

@@ -363,6 +363,8 @@ import {
   parseCoachingChatNotificationData,
   syncCoachingChatNotifications,
 } from "./src/lib/coachingChatNotifications";
+// Push `data.kind` for "a coach is live now" (server: coaching_notifications.notify_live_started).
+const COACHING_LIVE_NOTIFICATION_KIND = "coaching-live";
 import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
 import {
   PostComposerModal,
@@ -919,6 +921,7 @@ export default function App() {
     coachId: string;
     kind: CoachingChatKind;
   } | null>(null);
+  const [pendingPublicLive, setPendingPublicLive] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -2033,6 +2036,12 @@ export default function App() {
     setPendingCoachingChat(parsed);
   }, []);
 
+  const openLiveFromNotification = useCallback(() => {
+    setActiveTab("coaching");
+    setCoachingSection("hub");
+    setPendingPublicLive(true);
+  }, []);
+
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
       setIsNotificationsVisible(false);
@@ -2237,6 +2246,10 @@ export default function App() {
           handleEngagementFromNotification(screen);
           return;
         }
+        if (data?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
+          openLiveFromNotification();
+          return;
+        }
         if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
           openCoachingChatFromNotification(data as Record<string, unknown>);
         }
@@ -2247,6 +2260,7 @@ export default function App() {
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
+    openLiveFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -6963,6 +6977,8 @@ export default function App() {
             onboarding={currentUser.onboarding ?? null}
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
+            pendingPublicLive={pendingPublicLive}
+            onPendingPublicLiveHandled={() => setPendingPublicLive(false)}
           />
         );
       }

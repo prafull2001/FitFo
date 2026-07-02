@@ -465,6 +465,18 @@ def start_live_session(
         raise RuntimeError("Failed to start live session")
     session = rows[0]
     _record_attendee(session_id, role="host", actor_id=coach_id)
+    # Best-effort "we're live" push — must never block the coach going live.
+    try:
+        from app.services import coaching_notifications
+
+        coaching_notifications.notify_live_started(
+            coach_id=coach_id,
+            session_id=session_id,
+            title=payload["title"],
+            is_public=bool(is_public),
+        )
+    except Exception:
+        pass
     return _join_payload(session, role="host", actor_id=coach_id)
 
 
@@ -683,15 +695,13 @@ def _looks_like_uuid(value: Optional[str]) -> bool:
 
 def _profile_display_name(profile_id: str) -> Optional[str]:
     try:
+        from app.services.coaching_chat_store import profile_public_display_name
         from app.services.supabase_db import get_profile_by_id
 
         profile = get_profile_by_id(profile_id)
         if not profile:
             return None
-        for key in ("full_name", "username"):
-            value = str(profile.get(key) or "").strip()
-            if value and not _looks_like_uuid(value):
-                return value
+        return profile_public_display_name(profile)
     except Exception:
         pass
     return None

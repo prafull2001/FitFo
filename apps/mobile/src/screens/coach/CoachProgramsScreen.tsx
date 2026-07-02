@@ -515,16 +515,6 @@ export function CoachProgramsScreen({
             theme={theme}
           />
         ) : null}
-
-        {step !== "done" && !(step === "start" && !showScratch) ? (
-          <ProgramLibrarySection
-            error={libraryError}
-            library={library}
-            loading={libraryLoading}
-            onRetry={() => void loadLibrary()}
-            theme={theme}
-          />
-        ) : null}
         </ScrollView>
       )}
     </KeyboardAvoidingView>
@@ -1087,8 +1077,9 @@ function BuildStep({
 
   return (
     <View style={styles.sectionBlock}>
-      <View style={styles.infoBanner}>
-        <Text style={styles.infoBannerText}>
+      <View style={styles.reviewBanner}>
+        <Ionicons color="#fbbf24" name="sparkles-outline" size={18} style={styles.reviewBannerIcon} />
+        <Text style={styles.reviewBannerText}>
           FitFo drafted this from your brief. Review and edit anything, then approve it.
         </Text>
       </View>
@@ -1119,17 +1110,31 @@ function BuildStep({
         value={draft.description}
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
-        {draft.weeks.map((w, i) => (
+        {draft.weeks.map((w, i) => {
+          const locked = /unlock/i.test(w.label);
+          const active = i === wi;
+          return (
           <Pressable
             key={i}
             onPress={() => setActiveWeek(i)}
-            style={[styles.weekTab, i === wi ? styles.weekTabActive : null]}
+            style={[
+              styles.weekTab,
+              active ? styles.weekTabActive : null,
+              locked && !active ? styles.weekTabLocked : null,
+            ]}
           >
-            <Text style={[styles.weekTabText, i === wi ? styles.weekTabTextActive : null]}>
+            <Text
+              style={[
+                styles.weekTabText,
+                active ? styles.weekTabTextActive : null,
+                locked && !active ? styles.weekTabTextLocked : null,
+              ]}
+            >
               {stripEmDash(w.label) || `Week ${i + 1}`}
             </Text>
           </Pressable>
-        ))}
+          );
+        })}
       </ScrollView>
       {week ? (
         week.workouts.map((day, di) => (
@@ -1143,31 +1148,43 @@ function BuildStep({
               value={day.name}
             />
             {day.exercises.map((ex, ei) => (
-              <View key={ei} style={styles.exerciseRow}>
+              <View key={ei} style={styles.exerciseBlock}>
                 <TextInput
                   keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
                   onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].name = v))}
                   placeholder="Exercise"
                   placeholderTextColor={theme.colors.textMuted}
-                  style={[styles.input, { flex: 1 }]}
+                  style={styles.exerciseNameInput}
                   value={ex.name}
                 />
-                <TextInput
-                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                  onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].sets = v))}
-                  placeholder="Sets"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.miniInput}
-                  value={ex.sets}
-                />
-                <TextInput
-                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                  onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].reps = v))}
-                  placeholder="Reps"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.miniInput}
-                  value={ex.reps}
-                />
+                <View style={styles.exerciseMetaRow}>
+                  <View style={styles.exerciseMetaField}>
+                    <Text translate={false} style={styles.exerciseMetaLabel}>
+                      SETS
+                    </Text>
+                    <TextInput
+                      keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                      onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].sets = v))}
+                      placeholder="3"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.miniInput}
+                      value={ex.sets}
+                    />
+                  </View>
+                  <View style={styles.exerciseMetaField}>
+                    <Text translate={false} style={styles.exerciseMetaLabel}>
+                      REPS
+                    </Text>
+                    <TextInput
+                      keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                      onChangeText={(v) => mutate((d) => void (d.weeks[wi].workouts[di].exercises[ei].reps = v))}
+                      placeholder="8-12"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.miniInput}
+                      value={ex.reps}
+                    />
+                  </View>
+                </View>
               </View>
             ))}
             <Pressable
@@ -1778,6 +1795,24 @@ function createStyles(theme: Theme) {
       padding: 12,
     },
     infoBannerText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    reviewBanner: {
+      alignItems: "flex-start",
+      backgroundColor: "rgba(245,158,11,0.08)",
+      borderColor: "rgba(245,158,11,0.38)",
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 10,
+      padding: 14,
+    },
+    reviewBannerIcon: { marginTop: 1 },
+    reviewBannerText: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+    },
     warnBanner: {
       backgroundColor: "rgba(245,158,11,0.12)",
       borderColor: "rgba(245,158,11,0.35)",
@@ -1799,17 +1834,53 @@ function createStyles(theme: Theme) {
       backgroundColor: colors.surfaceMuted,
       borderRadius: 11,
       marginRight: 8,
+      maxWidth: 220,
       paddingHorizontal: 14,
       paddingVertical: 8,
     },
     weekTabActive: { backgroundColor: colors.primary },
+    weekTabLocked: {
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderWidth: 1,
+      opacity: 0.85,
+    },
     weekTabText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 13 },
     weekTabTextActive: { color: colors.background },
+    weekTabTextLocked: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 12 },
     dayTitleInput: {
       color: colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 16,
       marginBottom: 4,
+    },
+    exerciseBlock: {
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      gap: 10,
+      padding: 10,
+    },
+    exerciseNameInput: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 10,
+      borderWidth: 1,
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 15,
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    exerciseMetaRow: { flexDirection: "row", gap: 10 },
+    exerciseMetaField: { flex: 1, gap: 4 },
+    exerciseMetaLabel: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.8,
     },
     exerciseRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
     miniInput: {
@@ -1821,8 +1892,8 @@ function createStyles(theme: Theme) {
       fontFamily: F.medium,
       fontSize: 14,
       minHeight: 40,
-      paddingHorizontal: 8,
-      width: 64,
+      paddingHorizontal: 10,
+      width: "100%",
     },
     addLink: { marginTop: 4 },
     addLinkText: { color: colors.primary, fontFamily: F.bold, fontSize: 13 },
