@@ -233,6 +233,17 @@ def _synthetic_whop_email(fitfo_id: str) -> str:
     return f"member-{_fitfo_id_slug(fitfo_id)}@{_WHOP_SYNTHETIC_DOMAIN}"
 
 
+def room_placeholder_email(*, coach_id: str, room_type: str) -> str:
+    """Deterministic Whop-usable inbox for a shared-room placeholder member.
+
+    Each coach room type gets a unique address so Whop treats placeholders as
+    distinct connected accounts (required to keep group DMs from collapsing).
+    """
+    fitfo_id = f"room:{coach_id}:{room_type}"
+    slug = hashlib.sha256(fitfo_id.encode()).hexdigest()[:12]
+    return f"room-{slug}@{_WHOP_SYNTHETIC_DOMAIN}"
+
+
 def _enrollment_email(email: Optional[str], fitfo_id: str) -> Optional[str]:
     """Email to send Whop on connected-account create, or None to omit the field.
 
@@ -249,13 +260,6 @@ def _owner_user_id_from_company(data: Dict[str, Any]) -> Optional[str]:
     owner = data.get("owner_user") or {}
     uid = owner.get("id") or data.get("user_id")
     return str(uid) if uid else None
-
-
-def _is_duplicate_company_name_error(exc: WhopChatError) -> bool:
-    msg = str(exc).lower()
-    return exc.status_code == 400 and (
-        "same name" in msg or "already created a company" in msg
-    )
 
 
 def _find_enrolled_user_id(*, fitfo_id: str, email: Optional[str]) -> Optional[str]:
@@ -348,6 +352,14 @@ def ensure_whop_user(
     }
     if enrollment_email:
         payload["email"] = enrollment_email
+    existing = _find_enrolled_user_id(
+        fitfo_id=stable_id,
+        email=enrollment_email or email,
+    )
+    if existing:
+        sync_user_display_name(user_id=existing, name=display_name)
+        return existing
+
     _LOG.info(
         "whop_user_enroll fitfo_id=%s email_present=%s title=%s",
         stable_id,
@@ -358,7 +370,10 @@ def ensure_whop_user(
     try:
         data = _request("POST", "/companies", json=payload)
     except WhopChatError as exc:
-        if not _is_duplicate_company_name_error(exc):
+        # Any 400 (duplicate title, duplicate/required email, …) may mean the
+        # connected account already exists — recover it by fitfo_id/email
+        # before giving up, so re-provisioning stays idempotent.
+        if exc.status_code != 400:
             _LOG.warning(
                 "whop_user_enroll_failed fitfo_id=%s email_present=%s error=%s",
                 stable_id,
@@ -372,8 +387,10 @@ def ensure_whop_user(
         )
         if not existing:
             _LOG.warning(
-                "whop duplicate company name for fitfo_id=%s but no existing row found",
+                "whop_user_enroll_failed_no_existing fitfo_id=%s email_present=%s error=%s",
                 stable_id,
+                bool(enrollment_email),
+                exc,
             )
             raise
         sync_user_display_name(user_id=existing, name=display_name)
