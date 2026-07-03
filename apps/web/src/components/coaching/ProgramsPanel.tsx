@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  GripVertical,
   Loader2,
   Plus,
   Search,
@@ -36,6 +37,7 @@ import {
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
+import { cueForCatalogExercise } from "@/lib/exerciseCues";
 import { AiProgramEditBox, ClientContextPanel } from "./ProgramEditor";
 
 // ── Draft model ─────────────────────────────────────────────────────────
@@ -1831,6 +1833,8 @@ function BuildStep(props: {
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  // Exercise currently being dragged by its grip handle (reordered live on dragover).
+  const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
   return (
     <div className="space-y-3">
@@ -1981,7 +1985,8 @@ function BuildStep(props: {
                 </div>
 
                 <div className="px-5 py-4">
-                  <div className="mb-2 hidden gap-2.5 px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                  <div className="mb-2 hidden gap-2.5 px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                    <span />
                     <span>Exercise</span>
                     <span>Sets</span>
                     <span>Reps</span>
@@ -1992,8 +1997,38 @@ function BuildStep(props: {
                     {day.exercises.map((ex, ei) => (
                       <div
                         key={ei}
-                        className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
+                        onDragOver={(e) => {
+                          const drag = exerciseDragRef.current;
+                          if (!drag || drag.wi !== wi || drag.di !== di) return;
+                          e.preventDefault();
+                          if (drag.ei === ei) return;
+                          const from = drag.ei;
+                          exerciseDragRef.current = { wi, di, ei };
+                          mutate((d) => {
+                            const list = d.weeks[wi].workouts[di].exercises;
+                            const [moved] = list.splice(from, 1);
+                            list.splice(ei, 0, moved);
+                          });
+                        }}
+                        onDrop={(e) => e.preventDefault()}
+                        className="grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
                       >
+                        <button
+                          type="button"
+                          draggable
+                          onDragStart={(e) => {
+                            exerciseDragRef.current = { wi, di, ei };
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragEnd={() => {
+                            exerciseDragRef.current = null;
+                          }}
+                          className="hidden cursor-grab items-center justify-center text-text-muted transition hover:text-text-primary active:cursor-grabbing sm:flex"
+                          aria-label="Drag to reorder exercise"
+                          title="Drag to reorder"
+                        >
+                          <GripVertical size={15} />
+                        </button>
                         <ExerciseCombobox
                           value={ex.name}
                           posterUrl={ex.posterUrl}
@@ -2009,11 +2044,18 @@ function BuildStep(props: {
                           onSelectExercise={(found) =>
                             mutate((d) => {
                               const target = d.weeks[wi].workouts[di].exercises[ei];
+                              const changed = target.name.trim() !== found.name.trim();
                               target.name = found.name;
                               target.exerciseId = found.id;
                               target.posterUrl = found.poster_url ?? undefined;
                               if (!target.sets.trim()) target.sets = String(found.default_sets);
                               if (!target.reps.trim()) target.reps = String(found.default_reps);
+                              // The old note described the old exercise — refresh
+                              // it with a cue for the one that's now in the slot.
+                              if (changed || !target.notes.trim()) {
+                                const cue = cueForCatalogExercise(found);
+                                if (cue) target.notes = cue;
+                              }
                             })
                           }
                         />

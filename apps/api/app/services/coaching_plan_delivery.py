@@ -1025,6 +1025,13 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
     finished = result.data[0] if result.data else {**job, **update}
 
     try:
+        _mirror_approval_to_2on1_siblings(
+            job, program, coach_id=coach_id, start_date=start.isoformat(), now=current
+        )
+    except Exception:  # noqa: BLE001 - sibling release must not undo the approval
+        _LOG.exception("2:1 sibling plan release failed job=%s", job_id)
+
+    try:
         from app.services import coaching_notifications
 
         coaching_notifications.notify_client_plan_ready(
@@ -1033,6 +1040,64 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
     except Exception:  # noqa: BLE001
         pass
     return finished
+
+
+def _mirror_approval_to_2on1_siblings(
+    job: Mapping[str, Any],
+    program: Mapping[str, Any],
+    *,
+    coach_id: str,
+    start_date: str,
+    now: datetime,
+) -> None:
+    """2:1 coaching (shared Jacob & Nuno roster): the same member has a roster
+    row — and therefore a pending plan job — under each coach. Either coach's
+    approval releases the reviewed program on the sibling row too, so the
+    client hub never stays stuck on "waiting for coach approval"."""
+    from app.services import coaching_cohort
+
+    pair = coaching_cohort._jacob_nuno_coach_ids()
+    if str(job.get("coach_id")) not in pair or not job.get("profile_id"):
+        return
+    supa = get_coaching_supabase()
+    siblings = (
+        supa.table("coaching_plan_jobs")
+        .select("*")
+        .eq("profile_id", job["profile_id"])
+        .eq("status", "pending_review")
+        .execute()
+        .data
+        or []
+    )
+    for sibling in siblings:
+        if str(sibling.get("id")) == str(job.get("id")):
+            continue
+        if str(sibling.get("coach_id")) not in pair:
+            continue
+        if sibling.get("program_id"):
+            # The approving coach's (possibly edited) program is canonical for
+            # the pair; the member calendar was already written by the primary
+            # approval, so only the program content/status needs mirroring.
+            coaching_programs.update_program(
+                str(sibling["program_id"]),
+                {
+                    "name": program.get("name"),
+                    "description": program.get("description"),
+                    "weeks": program.get("weeks"),
+                    "metadata": program.get("metadata") or {},
+                    "status": "active",
+                    "start_date": start_date,
+                },
+            )
+        supa.table("coaching_plan_jobs").update(
+            {
+                "status": "ready",
+                "delivered_at": now.isoformat(),
+                "reviewed_at": now.isoformat(),
+                "approved_by": coach_id,
+                "error_message": None,
+            }
+        ).eq("id", sibling["id"]).execute()
 
 
 def regenerate_plan_draft(

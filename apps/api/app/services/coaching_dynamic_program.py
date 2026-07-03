@@ -1393,6 +1393,66 @@ def week_phase(week: int, *, beginner: bool = False, deload_week: int = DELOAD_W
     return WeekPhase("Push", effort, note="Push weeks: last sets near failure, log everything.")
 
 
+# Per-role effort language so every row doesn't repeat the same sentence.
+# Keyed by phase label; falls back to the phase's own effort text.
+_ROLE_EFFORT: dict[str, dict[str, str]] = {
+    "Technique": {
+        ROLE_MAIN: "Leave 2 clean reps in reserve — find the working weight you'll build on.",
+        ROLE_COMPOUND: "Stay 2 reps shy of failure and groove the pattern.",
+        ROLE_ISOLATION: "Moderate effort, perfect reps — pick a weight that just reaches the top of the range.",
+    },
+    "Build": {
+        ROLE_MAIN: "Work at 1-2 reps in reserve and chase the top of the rep range.",
+        ROLE_COMPOUND: "1-2 reps in reserve — beat last week's reps before touching the load.",
+        ROLE_ISOLATION: "Take each set within 1-2 reps of failure with strict form.",
+    },
+    "Push": {
+        ROLE_MAIN: "Heavy but crisp — take the last set to 1 rep in reserve.",
+        ROLE_COMPOUND: "Push the last set near failure with form intact.",
+        ROLE_ISOLATION: "Last set to failure or just shy — no cheating reps.",
+    },
+    "Rebuild": {
+        ROLE_MAIN: "Restart slightly below your pre-deload weight and build back to rep PRs.",
+        ROLE_COMPOUND: "A touch lighter than pre-deload — 1-2 reps in reserve.",
+        ROLE_ISOLATION: "Back to hard sets — 1-2 reps in reserve, full control.",
+    },
+    "Deload": {
+        ROLE_MAIN: "Recovery week: hold the load, stop every set 2-3 reps shy of failure.",
+        ROLE_COMPOUND: "Easy and crisp — 2-3 reps in reserve on every set.",
+        ROLE_ISOLATION: "Half effort on purpose — smooth reps, 2-3 in reserve.",
+    },
+}
+
+_BEGINNER_MAIN_EFFORT: dict[str, str] = {
+    "Build": "Keep 2 honest reps in reserve; add reps before load and keep form perfect.",
+    "Push": "Push the last set to about 1 rep in reserve — hard, never ugly.",
+}
+
+
+def _effort_for(role: str, phase: WeekPhase, *, beginner: bool) -> str:
+    if beginner and role == ROLE_MAIN and phase.label in _BEGINNER_MAIN_EFFORT:
+        return _BEGINNER_MAIN_EFFORT[phase.label]
+    by_role = _ROLE_EFFORT.get(phase.label)
+    if by_role:
+        return by_role.get(role, phase.effort)
+    return phase.effort
+
+
+def _progression_tip(role: str, reps: str, phase: WeekPhase) -> str:
+    """Concrete double-progression instruction tied to this exercise's rep range."""
+    if phase.label == "Deload":
+        return ""
+    lo, sep, hi = str(reps).partition("-")
+    if not sep or not lo.strip().isdigit() or not hi.strip().isdigit():
+        return ""
+    lo, hi = lo.strip(), hi.strip()
+    if role == ROLE_MAIN:
+        return f"Once every set hits {hi} with solid form, add weight and restart at {lo}."
+    if role == ROLE_COMPOUND:
+        return f"All sets at {hi} = time to add load and drop back to {lo}."
+    return f"Build to {hi} clean reps, then go heavier and reset to {lo}."
+
+
 def build_progression_rules(spec: ProgramSpec) -> dict:
     beginner = spec.experience in {"zero_to_three_months", "returning_after_layoff"}
     advanced = spec.experience == "three_plus_years"
@@ -1480,9 +1540,15 @@ def _generate_week(
                 ga.pattern_for_substitution_group(str(ex.get("substitution_group") or "")),
                 goal_ctx.anchors,
             )
+            role = str(ex.get("role") or ROLE_COMPOUND)
+            # The week-phase banner goes on the day's first exercise only; every
+            # other row gets effort + progression language specific to its role
+            # and rep range so notes don't read as copy-paste.
             progression_hint = phase.note if j == 0 and phase.note else ""
             if j == 0 and notes:
                 progression_hint = f"{notes[0]} {progression_hint}".strip()
+            if not progression_hint and not ex.get("prehab"):
+                progression_hint = _progression_tip(role, reps, phase)
             note = ga.build_detailed_exercise_note(
                 exercise_name=str(ex["name"]),
                 substitution_group=str(ex.get("substitution_group") or ""),
@@ -1496,7 +1562,9 @@ def _generate_week(
                 is_anchor_slot=is_anchor,
                 progression_hint=progression_hint,
                 cue=str(ex.get("cue") or ""),
-                effort_text=phase.effort,
+                effort_text=(
+                    "" if ex.get("prehab") else _effort_for(role, phase, beginner=beginner)
+                ),
                 pain_severity=profile.pain_severity,
             )
             if ex.get("weak_point_focus"):
