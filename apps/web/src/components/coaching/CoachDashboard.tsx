@@ -2507,6 +2507,7 @@ function initialsFrom(name: string): string {
 type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
 type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
+type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
 
 function CoachLiveControl({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
@@ -2632,10 +2633,52 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
     }
     const client = AgoraRTC.createClient({ mode: "live", codec: "h264", role: "host" });
     clientRef.current = client;
+
+    const playCoHostAudio = (user: AgoraRemoteUser) => {
+      if (!user.audioTrack) return;
+      try {
+        user.audioTrack.play();
+      } catch {
+        /* browser autoplay policies — audio still routes once allowed */
+      }
+    };
+
+    const subscribeCoHostAudio = async (user: AgoraRemoteUser) => {
+      if (!user.hasAudio) return;
+      await client.subscribe(user, "audio");
+      playCoHostAudio(user);
+    };
+
+    client.on("user-published", async (user, mediaType) => {
+      if (mediaType !== "audio") return;
+      try {
+        await subscribeCoHostAudio(user);
+      } catch (err) {
+        logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+          coachId,
+          sessionId: payload.session_id,
+          uid: user.uid,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+
     await client.setClientRole("host");
     try {
       await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
       await client.publish(tracks);
+      for (const user of client.remoteUsers) {
+        try {
+          await subscribeCoHostAudio(user);
+        } catch (err) {
+          logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+            coachId,
+            sessionId: payload.session_id,
+            uid: user.uid,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     } catch (err) {
       throw toCoachLiveSetupError(err, "connecting");
     }
