@@ -346,6 +346,9 @@ def create_checkout_session(
         "metadata": dict(metadata),
         "client_reference_id": metadata.get("offer_id"),
         "mode": "subscription" if recurring else "payment",
+        # Full billing address is required on every charge. Custom checkout mounts
+        # BillingAddressElement in the web UI; hosted checkout collects it inline.
+        "billing_address_collection": "required",
     }
     if recurring:
         sub_data: Dict[str, Any] = {"metadata": dict(metadata)}

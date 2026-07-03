@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  BillingAddressElement,
   CheckoutElementsProvider,
   ExpressCheckoutElement,
   PaymentElement,
@@ -392,7 +393,21 @@ function PaymentForm({
         </div>
       ) : null}
 
-      <PaymentElement options={{ layout: "tabs" }} />
+      <div className="grid gap-1.5">
+        <p className="text-[12px] font-medium text-text-muted">Billing address</p>
+        <BillingAddressElement />
+      </div>
+
+      <PaymentElement
+        options={{
+          layout: "tabs",
+          fields: {
+            billingDetails: {
+              address: "never",
+            },
+          },
+        }}
+      />
 
       {error ? (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-300">
