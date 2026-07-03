@@ -207,15 +207,19 @@ def get_or_create_community_room(
 
 
 def get_or_create_direct_room(
-    coach_id: str, client_id: str, *, name: str = "Coach Chat"
+    coach_id: str, client_id: str, *, name: Optional[str] = None
 ) -> Dict[str, Any]:
     existing = _find_room(coach_id, room_type="private", client_id=client_id)
     if existing:
         return existing
     _require_linked_client(coach_id, client_id)
+    clean_name = (name or "").strip()
+    if not clean_name or clean_name == "Coach Chat":
+        client = _get_client_by_id(client_id)
+        clean_name = _client_chat_display_name(client) if client else "Direct message"
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
-        "name": name,
+        "name": clean_name,
         "room_type": "private",
         "whop_channel_type": "dm",
         "whop_experience_id": None,

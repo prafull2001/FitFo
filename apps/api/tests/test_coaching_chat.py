@@ -109,6 +109,40 @@ class CoachChatServiceTests(unittest.TestCase):
             rooms = coaching_chat.list_rooms("coach-1")
         assert {room["room_type"] for room in rooms} == {"announcement", "general", "ask"}
 
+    def test_list_rooms_dedupes_private_rows_and_uses_client_names(self) -> None:
+        from app.services import coaching_chat
+
+        db = _db(
+            rooms=[
+                _announcement_room(),
+                {
+                    "id": "room-dm-old",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "name": "Coach Chat",
+                    "room_type": "private",
+                    "archived_at": None,
+                    "updated_at": "2026-06-01T10:00:00Z",
+                },
+                {
+                    "id": "room-dm-new",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "name": "Coach Chat",
+                    "room_type": "private",
+                    "archived_at": None,
+                    "updated_at": "2026-06-02T10:00:00Z",
+                },
+            ],
+        )
+        with _wired(db):
+            rooms = coaching_chat.list_rooms("coach-1")
+
+        private = [room for room in rooms if room["room_type"] == "private"]
+        assert len(private) == 1
+        assert private[0]["id"] == "room-dm-new"
+        assert private[0]["name"] == "Rohan"
+
     def test_coach_sends_and_reads_room_messages(self) -> None:
         from app.services import coaching_chat
 

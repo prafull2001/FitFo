@@ -74,6 +74,40 @@ function sortRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
   });
 }
 
+function dedupePrivateRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
+  const shared = rooms.filter((room) => room.room_type !== "private");
+  const byClient = new Map<string, CoachChatRoom>();
+  for (const room of rooms) {
+    if (room.room_type !== "private") continue;
+    const key = room.client_id ?? room.id;
+    const prev = byClient.get(key);
+    if (!prev || room.updated_at >= prev.updated_at) {
+      byClient.set(key, room);
+    }
+  }
+  return sortRooms([...shared, ...byClient.values()]);
+}
+
+function clientDisplayName(client: CohortClient): string {
+  return client.preferred_name || client.name || "Client";
+}
+
+function sortDirectClients(clients: CohortClient[]): CohortClient[] {
+  const seen = new Set<string>();
+  const unique = clients.filter((client) => {
+    if (seen.has(client.id)) return false;
+    seen.add(client.id);
+    return true;
+  });
+  return [...unique].sort((a, b) => {
+    const unreadDiff = (b.unread_message_count > 0 ? 1 : 0) - (a.unread_message_count > 0 ? 1 : 0);
+    if (unreadDiff !== 0) return unreadDiff;
+    const ta = new Date(a.last_activity_at || 0).getTime();
+    const tb = new Date(b.last_activity_at || 0).getTime();
+    return tb - ta;
+  });
+}
+
 function roomIcon(roomType: CoachChatRoom["room_type"]) {
   if (roomType === "announcement") return Megaphone;
   if (roomType === "ask") return HelpCircle;
@@ -101,6 +135,7 @@ export function CoachMessagesPanel({
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
+  const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
   const chatHostRef = useRef<HTMLDivElement | null>(null);
@@ -118,8 +153,12 @@ export function CoachMessagesPanel({
       setConfig(cfg);
       if (cfg.enabled) {
         const { rooms: list } = await listChatRooms();
-        setRooms(sortRooms(list));
-        setActiveRoomId((prev) => prev ?? sortRooms(list)[0]?.id ?? null);
+        const normalized = dedupePrivateRooms(list);
+        setRooms(normalized);
+        setActiveRoomId((prev) => {
+          if (prev && normalized.some((room) => room.id === prev)) return prev;
+          return normalized.find((room) => room.room_type !== "private")?.id ?? null;
+        });
       }
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Could not load chat.");
@@ -156,7 +195,7 @@ export function CoachMessagesPanel({
       client_id: initialClientId,
     })
       .then(({ room }) => {
-        setRooms((prev) => sortRooms([room, ...prev]));
+        setRooms((prev) => dedupePrivateRooms([room, ...prev]));
         setActiveRoomId(room.id);
       })
       .catch(() => undefined)
@@ -172,6 +211,42 @@ export function CoachMessagesPanel({
     onInitialClientHandled,
     rooms,
   ]);
+
+  const sharedRooms = useMemo(
+    () => rooms.filter((room) => room.room_type !== "private"),
+    [rooms],
+  );
+  const directClients = useMemo(() => sortDirectClients(clients), [clients]);
+
+  const openDirectClient = useCallback(
+    async (clientId: string) => {
+      const existing = rooms.find(
+        (room) => room.room_type === "private" && room.client_id === clientId,
+      );
+      if (existing) {
+        setActiveRoomId(existing.id);
+        return;
+      }
+      if (openingDirectClientId === clientId) return;
+      setOpeningDirectClientId(clientId);
+      const client = clients.find((item) => item.id === clientId);
+      const clientName = client ? clientDisplayName(client) : "Client";
+      try {
+        const { room } = await createChatRoom({
+          name: clientName,
+          room_type: "private",
+          client_id: clientId,
+        });
+        setRooms((prev) => dedupePrivateRooms([room, ...prev]));
+        setActiveRoomId(room.id);
+      } catch {
+        /* non-fatal */
+      } finally {
+        setOpeningDirectClientId(null);
+      }
+    },
+    [clients, openingDirectClientId, rooms],
+  );
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
   const activeRoomIsNative = Boolean(activeRoom && activeRoom.room_type !== "private");
@@ -209,7 +284,7 @@ export function CoachMessagesPanel({
           room_type: roomType,
           client_id: clientIds[0] ?? undefined,
         });
-        setRooms((prev) => sortRooms([room, ...prev]));
+        setRooms((prev) => dedupePrivateRooms([room, ...prev]));
         setActiveRoomId(room.id);
         setShowCreate(false);
       } catch (e) {
@@ -273,44 +348,90 @@ export function CoachMessagesPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto p-2">
-          {rooms.length === 0 ? (
+          {sharedRooms.length === 0 && directClients.length === 0 ? (
             <p className="px-2 py-6 text-center text-[13px] text-text-muted">
               Setting up your coaching chats…
             </p>
           ) : (
-            rooms.map((room) => {
-              const active = room.id === activeRoomId;
-              const Icon = roomIcon(room.room_type);
-              const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
-              return (
-                <button
-                  key={room.id}
-                  type="button"
-                  onClick={() => setActiveRoomId(room.id)}
-                  className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[14px] transition ${
-                    active
-                      ? "bg-primary-soft text-primary-soft-text"
-                      : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
-                  }`}
-                >
-                  <Icon size={15} className={active ? "text-primary" : "text-text-muted"} />
-                  <span className="flex-1 truncate">{room.name}</span>
-                  {!isStandard ? (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleArchive(room.id);
-                      }}
-                      className="hidden text-[11px] text-text-muted hover:text-red-400 group-hover:inline"
-                    >
-                      Archive
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })
+            <>
+              {sharedRooms.length > 0 ? (
+                <div className="mb-3">
+                  <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Community
+                  </p>
+                  {sharedRooms.map((room) => {
+                    const active = room.id === activeRoomId;
+                    const Icon = roomIcon(room.room_type);
+                    const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={() => setActiveRoomId(room.id)}
+                        className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[14px] transition ${
+                          active
+                            ? "bg-primary-soft text-primary-soft-text"
+                            : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                        }`}
+                      >
+                        <Icon size={15} className={active ? "text-primary" : "text-text-muted"} />
+                        <span className="flex-1 truncate">{room.name}</span>
+                        {!isStandard ? (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleArchive(room.id);
+                            }}
+                            className="hidden text-[11px] text-text-muted hover:text-red-400 group-hover:inline"
+                          >
+                            Archive
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {directClients.length > 0 ? (
+                <div>
+                  <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Direct messages
+                  </p>
+                  {directClients.map((client) => {
+                    const room = rooms.find(
+                      (item) => item.room_type === "private" && item.client_id === client.id,
+                    );
+                    const active = Boolean(room && room.id === activeRoomId);
+                    const opening = openingDirectClientId === client.id;
+                    const name = clientDisplayName(client);
+                    return (
+                      <button
+                        key={client.id}
+                        type="button"
+                        disabled={opening}
+                        onClick={() => void openDirectClient(client.id)}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[14px] transition disabled:opacity-60 ${
+                          active
+                            ? "bg-primary-soft text-primary-soft-text"
+                            : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                        }`}
+                      >
+                        <UserRound size={15} className={active ? "text-primary" : "text-text-muted"} />
+                        <span className="flex-1 truncate">{name}</span>
+                        {client.unread_message_count > 0 ? (
+                          <span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-black">
+                            {client.unread_message_count}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </aside>

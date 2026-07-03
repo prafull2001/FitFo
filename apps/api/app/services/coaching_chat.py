@@ -203,6 +203,29 @@ def send_direct_message_for_coach(
     return formatted
 
 
+def _normalize_listed_rooms(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One private row per client and human-readable DM titles in list responses."""
+    shared: List[Dict[str, Any]] = []
+    private_by_client: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        if row.get("room_type") == "private" and row.get("client_id"):
+            client_id = str(row["client_id"])
+            prev = private_by_client.get(client_id)
+            if not prev or (row.get("updated_at") or "") >= (prev.get("updated_at") or ""):
+                private_by_client[client_id] = row
+        else:
+            shared.append(row)
+
+    if private_by_client:
+        names = coaching_chat_store.client_display_names(private_by_client.keys())
+        for client_id, row in private_by_client.items():
+            display = names.get(client_id)
+            if display:
+                private_by_client[client_id] = {**row, "name": display}
+
+    return shared + list(private_by_client.values())
+
+
 def list_rooms(coach_id: str) -> List[Dict[str, Any]]:
     supa = get_coaching_supabase()
     try:
@@ -219,7 +242,7 @@ def list_rooms(coach_id: str) -> List[Dict[str, Any]]:
         .order("created_at", desc=True)
         .execute()
     )
-    return res.data or []
+    return _normalize_listed_rooms(res.data or [])
 
 
 def create_room(
