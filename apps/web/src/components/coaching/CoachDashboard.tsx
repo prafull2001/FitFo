@@ -181,6 +181,7 @@ export function CoachDashboard() {
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
+  const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
@@ -216,6 +217,16 @@ export function CoachDashboard() {
     },
     [overview?.clients],
   );
+
+  const openPlanReview = useCallback((clientId: string) => {
+    const id = clientId.trim();
+    if (!id) return;
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("intake");
+    setProgramReviewClientId(id);
+    setView("programs");
+  }, []);
 
   const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
     if (mode === "refresh") {
@@ -389,6 +400,16 @@ export function CoachDashboard() {
   useEffect(() => {
     if (!overview || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get("view")?.trim();
+    const reviewClientId = params.get("review_client_id")?.trim();
+    if (viewParam === "programs") {
+      setSelected(null);
+      setSelectedLead(null);
+      setView("programs");
+      if (reviewClientId) {
+        setProgramReviewClientId(reviewClientId);
+      }
+    }
     const clientId = params.get("client_id")?.trim();
     if (!clientId) return;
     const tabParam = params.get("tab");
@@ -751,6 +772,12 @@ export function CoachDashboard() {
               onOpenClient={(clientId, tab = "checkins") => {
                 void openClientProfile(clientId, tab);
               }}
+              onOpenPlanReview={openPlanReview}
+              onViewPrograms={() => {
+                setSelected(null);
+                setSelectedLead(null);
+                setView("programs");
+              }}
             />
             <button
               type="button"
@@ -897,7 +924,12 @@ export function CoachDashboard() {
                 />
               </div>
             ) : view === "programs" ? (
-              <ProgramsPanel clients={rosterForPrograms} initialClientId={programClientId} />
+              <ProgramsPanel
+                clients={rosterForPrograms}
+                initialClientId={programClientId}
+                initialReviewClientId={programReviewClientId}
+                onInitialReviewHandled={() => setProgramReviewClientId(null)}
+              />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={rosterForPrograms}
@@ -969,12 +1001,16 @@ function NotificationsBell({
   onViewClients,
   onOpenMessage,
   onOpenClient,
+  onOpenPlanReview,
+  onViewPrograms,
 }: {
   items: CoachNotification[];
   unread: number;
   onViewClients: () => void;
   onOpenMessage?: (clientId: string) => void;
   onOpenClient?: (clientId: string, tab?: ProfileTab) => void;
+  onOpenPlanReview?: (clientId: string) => void;
+  onViewPrograms?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [localUnread, setLocalUnread] = useState(unread);
@@ -1034,12 +1070,21 @@ function NotificationsBell({
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    if (n.kind === "weekly_checkin" && n.client_id && onOpenClient) {
-                      onOpenClient(n.client_id, "checkins");
-                    } else if (n.kind === "workout_completed" && n.client_id && onOpenClient) {
-                      onOpenClient(n.client_id, "logs");
-                    } else if (n.kind === "new_client" && n.client_id && onOpenMessage) {
-                      onOpenMessage(n.client_id);
+                    const clientId = n.client_id?.trim();
+                    if (n.kind === "plan_needs_review") {
+                      if (clientId && onOpenPlanReview) {
+                        onOpenPlanReview(clientId);
+                      } else {
+                        onViewPrograms?.();
+                      }
+                      return;
+                    }
+                    if (n.kind === "weekly_checkin" && clientId && onOpenClient) {
+                      onOpenClient(clientId, "checkins");
+                    } else if (n.kind === "workout_completed" && clientId && onOpenClient) {
+                      onOpenClient(clientId, "logs");
+                    } else if (n.kind === "new_client" && clientId && onOpenMessage) {
+                      onOpenMessage(clientId);
                     } else if (n.kind === "new_client") {
                       onViewClients();
                     }

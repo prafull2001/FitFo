@@ -308,9 +308,13 @@ function generatedToDraft(result: GeneratedProgram): Draft {
 export function ProgramsPanel({
   clients,
   initialClientId,
+  initialReviewClientId = null,
+  onInitialReviewHandled,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
+  initialReviewClientId?: string | null;
+  onInitialReviewHandled?: () => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -519,6 +523,32 @@ export function ProgramsPanel({
       setError(e instanceof Error ? e.message : "Couldn't open the plan.");
     }
   };
+
+  const openReviewRef = useRef(openReview);
+  openReviewRef.current = openReview;
+  const handledInitialReviewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const clientId = initialReviewClientId?.trim();
+    if (!clientId) {
+      handledInitialReviewRef.current = null;
+      return;
+    }
+    if (handledInitialReviewRef.current === clientId) {
+      return;
+    }
+    if (reviewsLoading) {
+      return;
+    }
+
+    const review = reviews.find((row) => row.client_id === clientId);
+    handledInitialReviewRef.current = clientId;
+    if (review) {
+      void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
+      return;
+    }
+    onInitialReviewHandled?.();
+  }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
 
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
