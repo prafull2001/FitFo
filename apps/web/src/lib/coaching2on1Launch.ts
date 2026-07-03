@@ -47,8 +47,8 @@ export const LAUNCH_PIPELINE_META: Record<string, { label: string; className: st
 };
 
 const COACHES = ["Jacob", "Nuno"] as const;
-const SENDBLUE_NUMBER_DISPLAY = "+1 (845) 866-5930";
 const SUPPORT_EMAIL = "support@fitfo.app";
+const LAUNCH_CALL_LINE = "8PM EST tomorrow (Friday)";
 
 function coachForLead(phone: string | null | undefined, name: string | null | undefined): string {
   const seed = `${phone || ""}${name || ""}`;
@@ -69,11 +69,10 @@ function accessCodeMessage(
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
     `${opener}, stoked to have you in.\n\n` +
-    `the call is 8PM EST on Thursday.\n\n` +
+    `the call is ${LAUNCH_CALL_LINE}.\n\n` +
     `your access code:\n${accessCode}\n\n` +
     `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
-    `questions about pricing, the app, your code, or the Thursday call?\n` +
-    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll answer anything.\n\n` +
+    `questions? reply here.\n\n` +
     `billing or anything bigger:\n${SUPPORT_EMAIL}`
   );
 }
@@ -88,10 +87,9 @@ function launchLinkMessage(
   const opener = first ? `yo ${first} its ${coach}` : `yo its ${coach}`;
   return (
     `${opener}. stoked you're in.\n\n` +
-    `the call is 8PM EST on Thursday.\n\n` +
-    `get you access code here:\n${link.trim()}\n\n` +
-    `questions about pricing, the app, or the Thursday call?\n` +
-    `text FITFO to ${SENDBLUE_NUMBER_DISPLAY} and we'll answer anything.\n\n` +
+    `the call is ${LAUNCH_CALL_LINE}.\n\n` +
+    `get your access code here:\n${link.trim()}\n\n` +
+    `questions about pricing, the app, or the call? reply here.\n\n` +
     `billing or anything bigger:\n${SUPPORT_EMAIL}`
   );
 }

@@ -8,10 +8,9 @@ Sendblue line (+1 845-866-5930). Sendblue POSTs each inbound message here. We:
   2. Log every inbound/outbound message to ``coaching_2on1_messages``.
   3. Run keyword classification synchronously (fast); LLM refinement + Sendblue
      tag sync run in a background task.
-  4. When ``SENDBLUE_AGENT_ENABLED=1`` (default), a conversational agent replies
-     in the background — walks them through onboarding, sends their personal
-     launch link, and answers questions. Falls back to a simple link auto-reply
-     when the agent is off.
+  4. When ``SENDBLUE_AGENT_ENABLED=1``, a conversational agent replies in the
+     background — off by default. With the agent off, first contact / FITFO opt-in
+     gets the simple welcome + launch link auto-reply only.
 
 Set the receive webhook to this URL in your Sendblue dashboard / CLI:
 

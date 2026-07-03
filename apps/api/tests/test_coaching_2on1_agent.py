@@ -22,7 +22,7 @@ class TestAgentFallback(unittest.TestCase):
         )
         self.assertIn("joe", reply.lower())
         self.assertIn("stoked you're in", reply.lower())
-        self.assertIn("8PM EST on Thursday", reply)
+        self.assertIn("8PM EST tomorrow (Friday)", reply)
         self.assertIn("launch?u=TLSlp1DkH7x4ayEo", reply)
         self.assertIn("support@fitfo.app", reply)
 
@@ -60,14 +60,14 @@ class TestAgentFallback(unittest.TestCase):
         )
         self.assertIn("support@fitfo.app", reply)
 
-    def test_call_fallback_mentions_thursday(self) -> None:
+    def test_call_fallback_mentions_launch_time(self) -> None:
         reply = _fallback_reply(
             phone="+15555550100",
             name="Joe",
             content="when is the call?",
             launch={"link": "https://fitfo.app/launch?u=abc123"},
         )
-        self.assertIn("8PM EST on Thursday", reply)
+        self.assertIn("8PM EST tomorrow (Friday)", reply)
 
 
 class TestGenerateAgentReply(unittest.IsolatedAsyncioTestCase):
@@ -150,8 +150,12 @@ class TestGenerateAgentReply(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAgentEnabled(unittest.TestCase):
-    def test_enabled_by_default(self) -> None:
+    def test_disabled_by_default(self) -> None:
         with patch.dict("os.environ", {"SENDBLUE_AGENT_ENABLED": ""}, clear=False):
+            self.assertFalse(agent_enabled())
+
+    def test_enabled_when_one(self) -> None:
+        with patch.dict("os.environ", {"SENDBLUE_AGENT_ENABLED": "1"}, clear=False):
             self.assertTrue(agent_enabled())
 
     def test_disabled_when_zero(self) -> None:
@@ -163,7 +167,7 @@ class TestLaunchFaq(unittest.TestCase):
     def test_faq_includes_call_time(self) -> None:
         from app.services.coaching_2on1_faq import LAUNCH_CALL_SUMMARY, faq_block_for_agent
 
-        self.assertIn("Thursday", LAUNCH_CALL_SUMMARY)
+        self.assertIn("Friday", LAUNCH_CALL_SUMMARY)
         block = faq_block_for_agent()
         self.assertIn("Official Q&A", block)
         self.assertIn("$100/month", block)
@@ -174,7 +178,7 @@ class TestLaunchFaq(unittest.TestCase):
 
         prompt = _agent_system_prompt(coach="Jacob")
         self.assertIn("Official Q&A", prompt)
-        self.assertIn("8PM EST on Thursday", prompt)
+        self.assertIn("8PM EST tomorrow (Friday)", prompt)
         self.assertIn("Navigation playbook", prompt)
         self.assertIn("support@fitfo.app", prompt)
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-LAUNCH_CALL_SUMMARY = "8PM EST on Thursday"
+LAUNCH_CALL_SUMMARY = "8PM EST tomorrow (Friday)"
 SUPPORT_EMAIL = "support@fitfo.app"
 LAUNCH_LINE_DISPLAY = "+1 (845) 866-5930"
 
@@ -68,7 +68,7 @@ LAUNCH_FAQ: tuple[FaqItem, ...] = (
         ),
     },
     {
-        "question": "What happens on the Thursday call?",
+        "question": "What happens on the launch call?",
         "answer": (
             f"Group intro call at {LAUNCH_CALL_SUMMARY} — meet Jacob & Nuno, walk through how "
             "coaching works in the app, and ask questions live. Join details come after you're in."
@@ -100,7 +100,7 @@ LAUNCH_FAQ: tuple[FaqItem, ...] = (
         "question": "What should I text this number vs email support?",
         "answer": (
             f"Text {LAUNCH_LINE_DISPLAY} (or reply here) for pricing, the app, onboarding, "
-            "access codes, and the Thursday call. Email support@fitfo.app for billing, "
+            "access codes, and the launch call. Email support@fitfo.app for billing, "
             "refunds, payment errors, cancellations, or anything account-related."
         ),
     },

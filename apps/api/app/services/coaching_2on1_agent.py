@@ -66,7 +66,7 @@ def _env(name: str, default: str) -> str:
 
 
 def agent_enabled() -> bool:
-    return _env("SENDBLUE_AGENT_ENABLED", "1") not in {"0", "false", "False"}
+    return _env("SENDBLUE_AGENT_ENABLED", "0") not in {"0", "false", "False"}
 
 
 def _coach_for_phone(phone: str) -> str:
@@ -134,7 +134,7 @@ def _fallback_reply(
             f"then download fitfo and enter it under Coaching to join jacob & nuno"
         )
 
-    if any(w in lower for w in ("thursday", "call", "zoom", "meeting", "8pm", "8 pm")):
+    if any(w in lower for w in ("thursday", "friday", "tomorrow", "tmr", "call", "zoom", "meeting", "8pm", "8 pm")):
         return (
             f"{opener}. group intro call is {LAUNCH_CALL_SUMMARY}. "
             f"join details come once you're in. need the setup link? {link}"
@@ -212,12 +212,12 @@ Your job: walk each person through onboarding step by step, answer questions usi
 - **Hasn't paid yet** → send launch_link, explain pay → get code → download app → enter code under Coaching
 - **Paid, asks for code** → give access_code from context; if missing, say check email or text back
 - **Paid, has code, can't get in** → app download link + Coaching tab + where to enter JN- code; ask which step fails
-- **Call / Thursday / time** → {LAUNCH_CALL_SUMMARY}, group intro, details after signup
+- **Call / time / tomorrow / Friday** → {LAUNCH_CALL_SUMMARY}, group intro, details after signup
 - **Pricing / what's included** → {_price_label()}, 2 coaches one community, FitFo Pro included
 - **App questions** → what FitFo does, how to download, Coaching tab for access code
 
 ## Text vs email — never mix these up
-**Handle on this text line:** pricing, app help, onboarding steps, access codes, launch link, Thursday call time, what's included
+**Handle on this text line:** pricing, app help, onboarding steps, access codes, launch link, launch call time, what's included
 **Send to {SUPPORT_EMAIL}:** billing disputes, refunds, double charges, payment failures, subscription cancel, account/email changes, anything legal or sensitive
 **If you don't know or can't verify from context:** say you're not sure, tell them to email {SUPPORT_EMAIL} (responds within ~1 hour). Do NOT guess. Set escalate true for billing/angry/complex cases.
 
