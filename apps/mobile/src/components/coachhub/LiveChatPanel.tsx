@@ -71,12 +71,13 @@ export function LiveChatPanel({
       await load(quiet);
     };
     void tick(false);
-    const id = setInterval(() => void tick(true), 3000);
+    const pollMs = compact ? 5000 : 3000;
+    const id = setInterval(() => void tick(true), pollMs);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [accessToken, sessionId, isPublic]);
+  }, [accessToken, sessionId, isPublic, compact]);
 
   useEffect(() => {
     if (messages.length === 0) return;

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import time
 import uuid
 import zlib
@@ -18,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
+from app.services.http_cache import TtlCache, TtlCacheMap
 from app.services.coaching_entitlements import require_entitlement
 from app.services.coaching_public import community_member_coach_ids
 
@@ -46,6 +48,19 @@ _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE,
 )
+
+# Hot-path caches for live join storms (notification blasts). Short TTL only —
+# correctness recovers within seconds if a session ends mid-cache.
+_SESSION_CACHE: TtlCacheMap[Optional[Dict[str, Any]]] = TtlCacheMap(8.0)
+_PUBLIC_LIVES_LIST_CACHE: TtlCache[List[Dict[str, Any]]] = TtlCache(5.0)
+_PUBLIC_CHAT_CACHE: TtlCacheMap[List[Dict[str, Any]]] = TtlCacheMap(2.5)
+
+
+def _invalidate_live_caches(session_id: Optional[str] = None) -> None:
+    _PUBLIC_LIVES_LIST_CACHE.clear()
+    _PUBLIC_CHAT_CACHE.clear()
+    if session_id:
+        _SESSION_CACHE.clear()
 
 
 def _now() -> datetime:
@@ -186,6 +201,16 @@ def _record_attendee(session_id: str, *, role: str, actor_id: str) -> None:
         pass
 
 
+def _record_attendee_async(session_id: str, *, role: str, actor_id: str) -> None:
+    """Fire-and-forget attendance row — keeps join/token latency low under bursts."""
+    threading.Thread(
+        target=_record_attendee,
+        args=(session_id,),
+        kwargs={"role": role, "actor_id": actor_id},
+        daemon=True,
+    ).start()
+
+
 def audience_count(session_id: str) -> int:
     """Distinct members who have joined this live as audience (excludes hosts)."""
     try:
@@ -299,7 +324,7 @@ def list_for_member(
     return out
 
 
-def _get_session(session_id: str) -> Optional[Dict[str, Any]]:
+def _fetch_session_row(session_id: str) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_live_sessions")
@@ -310,6 +335,12 @@ def _get_session(session_id: str) -> Optional[Dict[str, Any]]:
     )
     rows = res.data or []
     return rows[0] if rows else None
+
+
+def _get_session(session_id: str, *, use_cache: bool = True) -> Optional[Dict[str, Any]]:
+    if not use_cache:
+        return _fetch_session_row(session_id)
+    return _SESSION_CACHE.get_or_load(session_id, lambda: _fetch_session_row(session_id))
 
 
 def _get_current_live(coach_id: str) -> Optional[Dict[str, Any]]:
@@ -476,6 +507,7 @@ def start_live_session(
     if not rows:
         raise RuntimeError("Failed to start live session")
     session = rows[0]
+    _invalidate_live_caches()
     _record_attendee(session_id, role="host", actor_id=coach_id)
     # Best-effort "we're live" push — must never block the coach going live.
     try:
@@ -511,7 +543,7 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise ValueError("session_not_live")
     if not bool(session.get("is_public")):
         _require_live_entitlement(profile_id, str(session["coach_id"]))
-    _record_attendee(session_id, role="audience", actor_id=profile_id)
+    _record_attendee_async(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 
@@ -528,8 +560,7 @@ def _assert_public(session: Dict[str, Any]) -> None:
         raise PermissionError("not_public")
 
 
-def list_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
-    """All public lives currently on air, newest first, with derived status."""
+def _load_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_live_sessions")
@@ -550,6 +581,13 @@ def list_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[st
     return out
 
 
+def list_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """All public lives currently on air, newest first, with derived status."""
+    if now is not None:
+        return _load_public_live_sessions(now=now)
+    return _PUBLIC_LIVES_LIST_CACHE.get_or_load(lambda: _load_public_live_sessions(now=now))
+
+
 def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
     session = _get_session(session_id)
     if not session:
@@ -557,7 +595,7 @@ def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
     _assert_public(session)
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
-    _record_attendee(session_id, role="audience", actor_id=profile_id)
+    _record_attendee_async(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 
@@ -640,7 +678,10 @@ def list_public_chat_messages(session_id: str) -> List[Dict[str, Any]]:
     if not session:
         raise LookupError("session_not_found")
     _assert_public(session)
-    return _list_chat_messages_unchecked(session_id)
+    return _PUBLIC_CHAT_CACHE.get_or_load(
+        session_id,
+        lambda: _list_chat_messages_unchecked(session_id),
+    )
 
 
 def send_public_chat_message(
@@ -668,6 +709,7 @@ def send_public_chat_message(
     rows = res.data or []
     if not rows:
         raise RuntimeError("Failed to send live chat message")
+    _PUBLIC_CHAT_CACHE.clear()
     return rows[0]
 
 
@@ -697,6 +739,7 @@ def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
         )
     except Exception:
         pass
+    _invalidate_live_caches(session_id)
     return rows[0]
 
 

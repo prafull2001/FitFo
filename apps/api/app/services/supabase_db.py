@@ -19,7 +19,10 @@ import httpx
 from dotenv import load_dotenv
 from supabase import Client, create_client
 
+from app.services.http_cache import TtlCacheMap
+
 _LOG = logging.getLogger(__name__)
+_PROFILE_CACHE: TtlCacheMap[Optional[Dict[str, Any]]] = TtlCacheMap(60.0)
 
 # Supabase's edge silently closes idle keep-alive connections. When a request
 # reuses one of those already-dead pooled connections, httpx fails immediately
@@ -1308,7 +1311,7 @@ def get_profile_by_phone(phone: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def get_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
+def _fetch_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
     supa = get_supabase()
     result = (
         supa.table("profiles")
@@ -1320,6 +1323,13 @@ def get_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
     if not result.data:
         return None
     return _attach_profile_onboarding(result.data[0])
+
+
+def get_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
+    clean = (profile_id or "").strip()
+    if not clean:
+        return None
+    return _PROFILE_CACHE.get_or_load(clean, lambda: _fetch_profile_by_id(clean))
 
 
 def mark_profile_free_access_started(profile_id: str) -> Dict[str, Any]:

@@ -1,38 +1,68 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
+import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { getPublicLiveSessions, type CoachingLiveSession } from "../../lib/api";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
+import { PublicLiveSessionCard } from "./PublicLiveSessionCard";
+
+function stubPublicLiveSession(sessionId: string): CoachingLiveSession {
+  return {
+    id: sessionId,
+    coach_id: "",
+    title: null,
+    description: null,
+    status: "live",
+    scheduled_start_at: null,
+    scheduled_end_at: null,
+    join_url: null,
+    replay_url: null,
+    is_public: true,
+  };
+}
 
 interface PublicLivesScreenProps {
   accessToken: string;
   themeMode: ThemeMode;
   onBack: () => void;
+  /** Deep link from push — open viewer immediately without waiting on the list. */
+  initialSessionId?: string | null;
+  onInitialSessionConsumed?: () => void;
 }
 
-/**
- * Free public coaching lives — visible to any logged-in member with no coaching
- * entitlement. Lists whatever public rooms are on air and opens the shared
- * Agora viewer (public variant) on tap.
- */
-export function PublicLivesScreen({ accessToken, themeMode, onBack }: PublicLivesScreenProps) {
+export function PublicLivesScreen({
+  accessToken,
+  themeMode,
+  onBack,
+  initialSessionId,
+  onInitialSessionConsumed,
+}: PublicLivesScreenProps) {
   const theme = getTheme(themeMode);
+  const shared = createCoachingPageStyles(theme);
   const s = createStyles(themeMode);
 
   const [sessions, setSessions] = useState<CoachingLiveSession[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewerSession, setViewerSession] = useState<CoachingLiveSession | null>(null);
 
   const load = useCallback(
     (quiet = false) => {
       if (!quiet) setLoading(true);
-      getPublicLiveSessions(accessToken)
+      return getPublicLiveSessions(accessToken)
         .then((next) => {
           setSessions(next);
           setError(null);
@@ -40,16 +70,39 @@ export function PublicLivesScreen({ accessToken, themeMode, onBack }: PublicLive
         .catch((e: unknown) =>
           setError(e instanceof Error ? e.message : "Couldn't load public lives."),
         )
-        .finally(() => setLoading(false));
+        .finally(() => {
+          setLoading(false);
+          setRefreshing(false);
+        });
     },
     [accessToken],
   );
 
   useEffect(() => {
-    load();
-    const id = setInterval(() => load(true), 15000);
+    void load();
+    const id = setInterval(() => void load(true), 15000);
     return () => clearInterval(id);
   }, [load]);
+
+  useEffect(() => {
+    const sessionId = initialSessionId?.trim();
+    if (!sessionId) return;
+    setViewerSession((current) => current ?? stubPublicLiveSession(sessionId));
+    onInitialSessionConsumed?.();
+  }, [initialSessionId, onInitialSessionConsumed]);
+
+  useEffect(() => {
+    if (!viewerSession) return;
+    const fresh = sessions.find((row) => row.id === viewerSession.id);
+    if (fresh) setViewerSession(fresh);
+  }, [sessions, viewerSession?.id]);
+
+  useEffect(() => {
+    if (!viewerSession) return;
+    if (!sessions.some((row) => row.id === viewerSession.id)) {
+      setViewerSession(null);
+    }
+  }, [sessions, viewerSession]);
 
   if (viewerSession) {
     return (
@@ -66,51 +119,70 @@ export function PublicLivesScreen({ accessToken, themeMode, onBack }: PublicLive
 
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title="Public Lives" onBack={onBack} />
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {loading ? (
+      <HubScreenHeader themeMode={themeMode} title="Live" onBack={onBack} />
+      <ScrollView
+        contentContainerStyle={s.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void load(true);
+            }}
+            tintColor={theme.colors.primary}
+          />
+        }
+      >
+        <View style={shared.header}>
+          <Text style={shared.eyebrow}>Public streams</Text>
+          <Text style={shared.title}>Watch live</Text>
+          <Text style={shared.subtitle}>
+            Free coaching lives — no subscription needed. Jump in while a coach is on air.
+          </Text>
+        </View>
+
+        {loading && sessions.length === 0 ? (
           <View style={s.center}>
             <ActivityIndicator color={theme.colors.primary} />
           </View>
-        ) : error ? (
+        ) : error && sessions.length === 0 ? (
           <View style={s.empty}>
+            <Ionicons color={theme.colors.textMuted} name="cloud-offline-outline" size={32} />
+            <Text style={s.emptyTitle}>Couldn&apos;t load lives</Text>
             <Text style={s.emptyBody}>{error}</Text>
-            <Pressable onPress={() => load()} style={s.ghostBtn}>
-              <Text style={s.ghostText}>Retry</Text>
+            <Pressable onPress={() => void load()} style={s.retryBtn}>
+              <Text style={s.retryText}>Try again</Text>
             </Pressable>
           </View>
         ) : sessions.length === 0 ? (
-          <View style={s.empty}>
-            <Ionicons name="radio-outline" size={34} color={theme.colors.textMuted} />
-            <Text style={s.emptyTitle}>No public lives right now</Text>
+          <View style={[shared.card, shared.cardMuted, s.emptyCard]}>
+            <View style={s.emptyIcon}>
+              <Ionicons color={theme.colors.textMuted} name="radio-outline" size={26} />
+            </View>
+            <Text style={s.emptyTitle}>Nothing live right now</Text>
             <Text style={s.emptyBody}>
-              When a coach goes live publicly, it&apos;ll show up here for anyone to join — free.
+              When a coach starts a public stream, it&apos;ll show up here. Pull down to refresh.
             </Text>
           </View>
         ) : (
-          sessions.map((session) => (
-            <View key={session.id} style={[s.card, s.cardLive]}>
-              <View style={s.cardHead}>
-                <Text style={s.cardTitle} numberOfLines={2}>
-                  {session.title ?? "Public live"}
-                </Text>
-                <View style={s.pillLive}>
-                  <View style={s.liveDot} />
-                  <Text style={s.pillTextLive}>LIVE</Text>
-                </View>
-              </View>
-              {session.description ? (
-                <Text style={s.cardBody} numberOfLines={3}>
-                  {session.description}
-                </Text>
-              ) : null}
-              <View style={s.actions}>
-                <Pressable style={s.joinBtn} onPress={() => setViewerSession(session)}>
-                  <Text style={s.joinText}>Join live</Text>
-                </Pressable>
-              </View>
+          <>
+            <View style={s.countRow}>
+              <View style={s.countDot} />
+              <Text style={s.countText} translate={false}>
+                {sessions.length} on air
+              </Text>
             </View>
-          ))
+            {sessions.map((session, index) => (
+              <PublicLiveSessionCard
+                key={session.id}
+                session={session}
+                themeMode={themeMode}
+                featured={index === 0}
+                onPress={() => setViewerSession(session)}
+              />
+            ))}
+          </>
         )}
       </ScrollView>
     </View>
@@ -122,61 +194,77 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    content: { padding: 20, paddingBottom: 60, gap: 14 },
-    center: { paddingVertical: 60, alignItems: "center" },
-    empty: { alignItems: "center", gap: 10, paddingVertical: 50, paddingHorizontal: 24 },
-    emptyTitle: { fontFamily: F.display, fontSize: 18, color: c.textPrimary },
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: 48,
+      gap: COACHING_PAGE.gap,
+    },
+    center: { paddingVertical: 48, alignItems: "center" },
+    countRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 2,
+    },
+    countDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 999,
+      backgroundColor: c.error,
+    },
+    countText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      letterSpacing: 0.4,
+      color: c.textSecondary,
+    },
+    empty: {
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 40,
+      paddingHorizontal: 20,
+    },
+    emptyCard: {
+      alignItems: "center",
+      paddingVertical: 28,
+      paddingHorizontal: 20,
+      gap: 10,
+    },
+    emptyIcon: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
+    },
+    emptyTitle: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      letterSpacing: -0.35,
+      color: c.textPrimary,
+      textAlign: "center",
+    },
     emptyBody: {
-      fontFamily: F.regular,
+      fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 20,
       color: c.textSecondary,
       textAlign: "center",
     },
-    ghostBtn: {
-      marginTop: 8,
+    retryBtn: {
+      marginTop: 4,
       paddingVertical: 10,
-      paddingHorizontal: 20,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    ghostText: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
-    card: {
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
+      paddingHorizontal: 18,
+      borderRadius: COACHING_PAGE.btnRadius,
       borderWidth: 1,
       borderColor: c.borderSoft,
-      padding: 18,
-      gap: 10,
     },
-    cardLive: { borderColor: c.primary, ...theme.shadows.primary },
-    cardHead: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 10,
+    retryText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: c.textPrimary,
     },
-    cardTitle: { flex: 1, fontFamily: F.display, fontSize: 18, color: c.textPrimary },
-    cardBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
-    pillLive: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingVertical: 5,
-      paddingHorizontal: 10,
-      borderRadius: 999,
-      backgroundColor: c.primary,
-    },
-    liveDot: { width: 7, height: 7, borderRadius: 999, backgroundColor: "#fff" },
-    pillTextLive: { fontFamily: F.bold, fontSize: 11, letterSpacing: 0.4, color: "#fff" },
-    actions: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 2 },
-    joinBtn: {
-      backgroundColor: c.primary,
-      paddingVertical: 11,
-      paddingHorizontal: 18,
-      borderRadius: 999,
-    },
-    joinText: { fontFamily: F.bold, fontSize: 14, color: mode === "dark" ? "#1a1208" : "#fff" },
   });
 }

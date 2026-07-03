@@ -349,6 +349,7 @@ import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
 import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
+import { loadAgoraNative } from "./src/lib/agoraNative";
 import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
@@ -933,6 +934,9 @@ export default function App() {
     kind: CoachingChatKind;
   } | null>(null);
   const [pendingPublicLive, setPendingPublicLive] = useState(false);
+  const [pendingPublicLiveSessionId, setPendingPublicLiveSessionId] = useState<string | null>(
+    null,
+  );
   const [showPublicLives, setShowPublicLives] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
@@ -2068,8 +2072,10 @@ export default function App() {
     setPendingPublicLive(false);
   }, [openPublicLives, pendingPublicLive]);
 
-  const openLiveFromNotification = useCallback(() => {
+  const openLiveFromNotification = useCallback((sessionId?: string | null) => {
+    void loadAgoraNative();
     setActiveTab("saved");
+    setPendingPublicLiveSessionId(sessionId?.trim() || null);
     setPendingPublicLive(true);
   }, []);
 
@@ -2216,6 +2222,13 @@ export default function App() {
       if (raw?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
         handledImportLaunchNotificationRef.current = true;
         openCoachingChatFromNotification(raw);
+        return;
+      }
+      if (raw?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        const sessionId =
+          typeof raw.sessionId === "string" ? raw.sessionId.trim() : null;
+        openLiveFromNotification(sessionId);
       }
     })();
     return () => {
@@ -2228,6 +2241,7 @@ export default function App() {
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
+    openLiveFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -2278,7 +2292,11 @@ export default function App() {
           return;
         }
         if (data?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
-          openLiveFromNotification();
+          const sessionId =
+            typeof (data as { sessionId?: string }).sessionId === "string"
+              ? (data as { sessionId?: string }).sessionId?.trim()
+              : null;
+          openLiveFromNotification(sessionId);
           return;
         }
         if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
@@ -7614,6 +7632,8 @@ export default function App() {
                       accessToken={accessToken}
                       themeMode={themeMode}
                       onBack={closePublicLives}
+                      initialSessionId={pendingPublicLiveSessionId}
+                      onInitialSessionConsumed={() => setPendingPublicLiveSessionId(null)}
                     />
                   </View>
                 ) : null}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 // Types only — erased at compile time, so this never touches the native module.
@@ -8,12 +8,15 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { loadAgoraNative, type AgoraNativeModule } from "../../lib/agoraNative";
 import {
+  getCoachLiveSessions,
   joinCoachLiveSession,
   joinPublicLiveSession,
+  getPublicLiveSessions,
   type CoachingLiveJoinResponse,
   type CoachingLiveSession,
 } from "../../lib/api";
 import { getTheme, type ThemeMode } from "../../theme";
+import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveChatPanel } from "./LiveChatPanel";
 
@@ -25,6 +28,27 @@ interface LiveStreamViewerScreenProps {
   onBack: () => void;
   /** Join via the public (no-entitlement) endpoints for a free public live. */
   isPublic?: boolean;
+}
+
+const LIVE_STATUS_POLL_MS = 10_000;
+const HOST_OFFLINE_EXIT_MS = 6_000;
+
+function isLiveStatus(status: string | null | undefined): boolean {
+  return (status || "").trim().toLowerCase() === "live";
+}
+
+async function fetchSessionStillLive(
+  accessToken: string,
+  session: CoachingLiveSession,
+  usePublicEndpoints: boolean,
+): Promise<boolean> {
+  if (usePublicEndpoints) {
+    const sessions = await getPublicLiveSessions(accessToken);
+    return sessions.some((row) => row.id === session.id && isLiveStatus(row.status));
+  }
+  const sessions = await getCoachLiveSessions(accessToken, session.coach_id);
+  const current = sessions.find((row) => row.id === session.id);
+  return Boolean(current && isLiveStatus(current.status));
 }
 
 export function LiveStreamViewerScreen({
@@ -47,8 +71,93 @@ export function LiveStreamViewerScreen({
   const [joined, setJoined] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [liveEnded, setLiveEnded] = useState(false);
+
+  const onBackRef = useRef(onBack);
+  const hadRemoteVideoRef = useRef(false);
+  const exitedRef = useRef(false);
+  onBackRef.current = onBack;
 
   const usePublicEndpoints = isPublic || Boolean(session.is_public);
+
+  // Warm Agora native module as soon as the viewer opens (parallel with join API).
+  useEffect(() => {
+    let cancelled = false;
+    void loadAgoraNative().then((mod) => {
+      if (!cancelled && mod) setAgora(mod);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const exitViewer = useCallback((reason?: "ended" | "offline") => {
+    if (exitedRef.current) return;
+    exitedRef.current = true;
+    if (reason === "ended") setLiveEnded(true);
+    setTimeout(() => onBackRef.current(), reason ? 1200 : 0);
+  }, []);
+
+  useEffect(() => {
+    if (remoteUids.length > 0) {
+      hadRemoteVideoRef.current = true;
+    }
+  }, [remoteUids.length]);
+
+  // Poll server — when the coach ends the live, leave automatically.
+  useEffect(() => {
+    let cancelled = false;
+
+    const tick = async () => {
+      try {
+        const stillLive = await fetchSessionStillLive(
+          accessToken,
+          session,
+          usePublicEndpoints,
+        );
+        if (!cancelled && !stillLive) {
+          exitViewer("ended");
+        }
+      } catch {
+        // Ignore transient poll failures.
+      }
+    };
+
+    void tick();
+    const id = setInterval(tick, LIVE_STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [accessToken, exitViewer, session, usePublicEndpoints]);
+
+  // If every host drops off Agora, exit once the server also says the live is over.
+  useEffect(() => {
+    if (!joined || remoteUids.length > 0 || !hadRemoteVideoRef.current) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const stillLive = await fetchSessionStillLive(
+            accessToken,
+            session,
+            usePublicEndpoints,
+          );
+          if (!cancelled && !stillLive) {
+            exitViewer("offline");
+          }
+        } catch {
+          if (!cancelled) exitViewer("offline");
+        }
+      })();
+    }, HOST_OFFLINE_EXIT_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [accessToken, exitViewer, joined, remoteUids.length, session, usePublicEndpoints]);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,16 +182,17 @@ export function LiveStreamViewerScreen({
       setLoading(true);
       setError(null);
       try {
-        const payload = usePublicEndpoints
-          ? await joinPublicLiveSession(accessToken, session.id)
-          : await joinCoachLiveSession(accessToken, session.id);
+        const joinPromise = usePublicEndpoints
+          ? joinPublicLiveSession(accessToken, session.id)
+          : joinCoachLiveSession(accessToken, session.id);
+        const [payload, agoraModule] = await Promise.all([
+          joinPromise,
+          agora ? Promise.resolve(agora) : loadAgoraNative(),
+        ]);
         if (cancelled) return;
         if (payload.provider !== "agora") {
           throw new Error("This live provider is not supported in this build yet.");
         }
-
-        const agoraModule = await loadAgoraNative();
-        if (cancelled) return;
         if (!agoraModule) {
           throw new Error(
             "Live streaming requires an updated app build. Please install the latest FitFo build.",
@@ -173,7 +283,7 @@ export function LiveStreamViewerScreen({
 
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title="Live Stream" onBack={onBack} />
+      <HubScreenHeader themeMode={themeMode} title={session.title || "Live"} onBack={onBack} />
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.videoShell}>
           {remoteUids.length > 0 && RtcSurfaceView && agora ? (
@@ -213,33 +323,50 @@ export function LiveStreamViewerScreen({
           )}
 
           <View style={s.liveBadge}>
-            <View style={s.liveDot} />
-            <Text style={s.liveText}>LIVE</Text>
+            <View style={[s.liveDot, liveEnded ? s.liveDotEnded : null]} />
+            <Text style={s.liveText}>{liveEnded ? "ENDED" : "LIVE"}</Text>
           </View>
+          {liveEnded ? (
+            <View style={s.endedOverlay}>
+              <Text style={s.endedTitle}>Live ended</Text>
+              <Text style={s.endedBody}>Thanks for watching.</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={s.meta}>
-          <View style={{ flex: 1 }}>
+          <View style={s.metaCopy}>
+            <View style={s.liveRow}>
+              <View style={[s.liveDotInline, liveEnded ? s.liveDotEnded : null]} />
+              <Text style={s.liveRowText}>{liveEnded ? "Ended" : "Live now"}</Text>
+            </View>
             <Text style={s.title} numberOfLines={2}>
               {session.title || join?.title || `${coachName} Live`}
             </Text>
-            <Text style={s.subtitle} numberOfLines={1}>
-              {coachName}
-            </Text>
+            {session.description ? (
+              <Text style={s.subtitle} numberOfLines={2}>
+                {session.description}
+              </Text>
+            ) : (
+              <Text style={s.subtitle} numberOfLines={1}>
+                {coachName}
+              </Text>
+            )}
           </View>
           <Pressable onPress={onBack} style={s.leaveButton}>
-            <Ionicons name="exit-outline" size={17} color={theme.colors.textPrimary} />
-            <Text style={s.leaveText}>Leave</Text>
+            <Ionicons name="close" size={18} color={theme.colors.textPrimary} />
           </Pressable>
         </View>
 
-        <LiveChatPanel
-          accessToken={accessToken}
-          sessionId={session.id}
-          themeMode={themeMode}
-          compact
-          isPublic={usePublicEndpoints}
-        />
+        {joined && !liveEnded ? (
+          <LiveChatPanel
+            accessToken={accessToken}
+            sessionId={session.id}
+            themeMode={themeMode}
+            compact
+            isPublic={usePublicEndpoints}
+          />
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -250,13 +377,18 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    content: { padding: 16, paddingBottom: 44, gap: 14 },
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: 44,
+      gap: 12,
+    },
     videoShell: {
       position: "relative",
       overflow: "hidden",
-      borderRadius: theme.radii.large,
+      borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: "#050505",
-      aspectRatio: 9 / 14,
+      aspectRatio: 9 / 16,
       borderWidth: 1,
       borderColor: c.borderSoft,
     },
@@ -272,42 +404,104 @@ function createStyles(mode: ThemeMode) {
       gap: 10,
       padding: 24,
     },
-    waitingTitle: { fontFamily: F.display, fontSize: 18, color: "#fff" },
+    waitingTitle: {
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.3,
+      color: "#fff",
+    },
     waitingBody: {
-      fontFamily: F.regular,
+      fontFamily: F.medium,
       fontSize: 13,
       lineHeight: 18,
-      color: "rgba(255,255,255,0.70)",
+      color: "rgba(255,255,255,0.72)",
       textAlign: "center",
     },
     liveBadge: {
       position: "absolute",
-      top: 12,
-      left: 12,
-      minHeight: 30,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 7,
-      borderRadius: 999,
-      backgroundColor: "rgba(0,0,0,0.58)",
-      paddingHorizontal: 11,
-    },
-    liveDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.error },
-    liveText: { fontFamily: F.bold, fontSize: 11, color: "#fff" },
-    meta: { flexDirection: "row", alignItems: "center", gap: 12 },
-    title: { fontFamily: F.display, fontSize: 22, color: c.textPrimary },
-    subtitle: { marginTop: 2, fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
-    leaveButton: {
-      minHeight: 40,
+      top: 10,
+      left: 10,
+      minHeight: 28,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
       borderRadius: 999,
+      backgroundColor: "rgba(0,0,0,0.62)",
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    liveDot: { width: 7, height: 7, borderRadius: 999, backgroundColor: c.error },
+    liveDotEnded: { backgroundColor: c.textMuted },
+    liveText: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+      color: "#fff",
+    },
+    endedOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      backgroundColor: "rgba(0,0,0,0.76)",
+      padding: 24,
+    },
+    endedTitle: {
+      fontFamily: F.bold,
+      fontSize: 20,
+      letterSpacing: -0.4,
+      color: "#fff",
+    },
+    endedBody: {
+      fontFamily: F.medium,
+      fontSize: 14,
+      color: "rgba(255,255,255,0.78)",
+      textAlign: "center",
+    },
+    meta: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+      paddingHorizontal: 2,
+    },
+    metaCopy: { flex: 1, gap: 4 },
+    liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    liveDotInline: {
+      width: 7,
+      height: 7,
+      borderRadius: 999,
+      backgroundColor: c.error,
+    },
+    liveRowText: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+      color: c.primary,
+    },
+    title: {
+      fontFamily: F.bold,
+      fontSize: 20,
+      lineHeight: 24,
+      letterSpacing: -0.45,
+      color: c.textPrimary,
+    },
+    subtitle: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textSecondary,
+    },
+    leaveButton: {
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 999,
       borderWidth: 1,
       borderColor: c.borderSoft,
-      paddingHorizontal: 13,
       backgroundColor: c.surface,
     },
-    leaveText: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
   });
 }
