@@ -83,9 +83,13 @@ import {
 import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
 import {
   acquireCoachLiveTracks,
-  formatCoachLiveMediaError,
+  coachLiveSetupStageLabel,
+  logCoachLiveSetup,
   playCoachLivePreview,
   preloadAgoraRtc,
+  toCoachLiveSetupError,
+  type CoachLiveSetupErrorInfo,
+  type CoachLiveSetupStage,
 } from "@/lib/agoraCoachLive";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
@@ -2028,7 +2032,10 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
   const [phase, setPhase] = useState<"loading" | "idle" | "starting" | "live" | "ending">(
     "loading",
   );
+  const [startingStep, setStartingStep] = useState<CoachLiveSetupStage | null>(null);
+  const [hasPreview, setHasPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<CoachLiveSetupErrorInfo | null>(null);
   const [hdMode, setHdMode] = useState(false);
   const videoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
@@ -2072,9 +2079,19 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       setPhase((prev) => {
         if (prev !== "starting") return prev;
         void cleanupAgora();
-        setError(
-          "Camera setup timed out. Allow camera access when prompted, or tap End without opening to reset the live room.",
+        const timeoutErr = toCoachLiveSetupError(
+          new Error("Camera setup timed out"),
+          startingStep ?? "camera",
         );
+        setErrorInfo(timeoutErr.info);
+        setError(timeoutErr.info.summary);
+        logCoachLiveSetup("error", "setup_timeout", {
+          coachId,
+          stage: startingStep,
+          debugCode: timeoutErr.info.debugCode,
+        });
+        setHasPreview(false);
+        setStartingStep(null);
         return "idle";
       });
     }, 45_000);
@@ -2107,6 +2124,8 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       }
     }
     if (videoRef.current) videoRef.current.innerHTML = "";
+    setHasPreview(false);
+    setStartingStep(null);
   };
 
   const connectAgora = async (
@@ -2114,21 +2133,52 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
     tracks: AgoraLocalTrack[],
   ) => {
     if (payload.provider !== "agora") {
-      throw new Error("This live provider is not supported in the dashboard yet.");
+      throw toCoachLiveSetupError(
+        new Error("This live provider is not supported in the dashboard yet."),
+        "connecting",
+      );
     }
     const AgoraRTC = (await import("agora-rtc-sdk-ng")).default;
     if (!AgoraRTC.checkSystemRequirements()) {
-      throw new Error("This browser does not support Agora livestreaming.");
+      throw toCoachLiveSetupError(
+        new Error("This browser does not support Agora livestreaming."),
+        "connecting",
+      );
     }
     const client = AgoraRTC.createClient({ mode: "live", codec: "h264", role: "host" });
     clientRef.current = client;
     await client.setClientRole("host");
-    await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
-    await client.publish(tracks);
+    try {
+      await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
+      await client.publish(tracks);
+    } catch (err) {
+      throw toCoachLiveSetupError(err, "connecting");
+    }
     if (videoRef.current) {
       playCoachLivePreview(tracks[1] as AgoraCameraTrack, videoRef.current);
     }
+    logCoachLiveSetup("info", "agora_publish_ok", {
+      coachId,
+      sessionId: payload.session_id,
+      channel: payload.channel,
+    });
   };
+
+  const startingButtonLabel = (() => {
+    if (phase !== "starting") return null;
+    switch (startingStep) {
+      case "camera":
+        return "Allow camera…";
+      case "preview":
+        return "Opening studio…";
+      case "room":
+        return "Creating room…";
+      case "connecting":
+        return "Going live…";
+      default:
+        return "Starting…";
+    }
+  })();
 
   const openStudio = async (
     createSession: () => Promise<CoachLiveJoin>,
@@ -2137,34 +2187,78 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
     if (phase === "starting" || phase === "ending") return;
     setPhase("starting");
     setError(null);
+    setErrorInfo(null);
+    setHasPreview(false);
+    let step: CoachLiveSetupStage = "camera";
     let createdSessionId: string | null = null;
+
+    logCoachLiveSetup("info", "setup_started", {
+      coachId,
+      hdMode,
+      rollbackSessionOnFailure,
+      hasServerLive,
+    });
+
     try {
+      setStartingStep("camera");
+      step = "camera";
       const local = await acquireCoachLiveTracks(hdMode ? "hd" : "standard");
       if (local.quality !== (hdMode ? "hd" : "standard")) {
         setHdMode(false);
       }
       const tracks = [local.audioTrack, local.videoTrack];
       tracksRef.current = tracks;
-      playCoachLivePreview(local.videoTrack, videoRef.current);
 
+      step = "preview";
+      setStartingStep("preview");
+      playCoachLivePreview(local.videoTrack, videoRef.current);
+      setHasPreview(true);
+
+      step = "room";
+      setStartingStep("room");
       const payload = await createSession();
       createdSessionId = payload.session_id;
       setJoin(payload);
+
+      step = "connecting";
+      setStartingStep("connecting");
       await connectAgora(payload, tracks);
+
+      setStartingStep(null);
       setPhase("live");
+      logCoachLiveSetup("info", "setup_succeeded", {
+        coachId,
+        sessionId: payload.session_id,
+      });
       void loadLiveState();
     } catch (err) {
+      const setupErr = toCoachLiveSetupError(err, step);
+      logCoachLiveSetup("error", "setup_failed", {
+        coachId,
+        stage: step,
+        kind: setupErr.info.kind,
+        debugCode: setupErr.info.debugCode,
+        rawMessage: setupErr.info.rawMessage,
+        hadServerLive: hasServerLive,
+        rollbackSessionOnFailure,
+        createdSessionId,
+      });
       await cleanupAgora();
       if (rollbackSessionOnFailure && createdSessionId) {
         try {
           await endCoachLive(createdSessionId);
-        } catch {
-          /* ignore rollback failure */
+        } catch (rollbackErr) {
+          logCoachLiveSetup("warn", "rollback_end_failed", {
+            coachId,
+            sessionId: createdSessionId,
+            error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+          });
         }
         setJoin(null);
         setCurrent(null);
       }
-      setError(formatCoachLiveMediaError(err).message);
+      setErrorInfo(setupErr.info);
+      setError(setupErr.info.summary);
       setPhase("idle");
     }
   };
@@ -2187,7 +2281,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
         const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
         setCurrent({
           id: payload.session_id,
-          coach_id: "",
+          coach_id: coachId,
           title: payload.title ?? title.trim() ?? "Live coaching",
           status: "live",
           provider: payload.provider,
@@ -2212,6 +2306,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
     if (!activeSessionId || phase === "ending") return;
     setPhase("ending");
     setError(null);
+    setErrorInfo(null);
     try {
       await cleanupAgora();
       await endCoachLive(activeSessionId);
@@ -2254,13 +2349,6 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
               co-host — each coach uses their own camera.
             </p>
           ) : null}
-          {hasServerLive && !isLive && error ? (
-            <p className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100/90">
-              The live room is open but your camera did not connect. Tap{" "}
-              <span className="font-semibold">End without opening</span> to reset, allow camera
-              access when prompted, then try Open Studio again.
-            </p>
-          ) : null}
 
           <label className="mt-4 block text-xs font-medium text-text-secondary">
             Stream title
@@ -2291,7 +2379,23 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
             />
           </div>
 
-          {error ? (
+          {errorInfo ? (
+            <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-4 text-sm text-red-100">
+              <p className="font-semibold text-red-200">{errorInfo.title}</p>
+              <p className="mt-1 leading-relaxed text-red-100/90">{errorInfo.summary}</p>
+              <p className="mt-3 text-[11px] font-bold uppercase tracking-wide text-red-200/80">
+                What to do
+              </p>
+              <ol className="mt-2 list-decimal space-y-2 pl-5 leading-relaxed text-red-100/90">
+                {errorInfo.steps.map((stepText) => (
+                  <li key={stepText}>{stepText}</li>
+                ))}
+              </ol>
+              <p className="mt-3 text-[11px] text-red-200/70">
+                Support code: {errorInfo.debugCode}
+              </p>
+            </div>
+          ) : error ? (
             <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
               {error}
             </div>
@@ -2306,7 +2410,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
                 className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Video size={16} />
-                {phase === "starting" ? "Starting..." : "Go Live"}
+                {phase === "starting" ? (startingButtonLabel ?? "Starting…") : "Go Live"}
               </button>
             ) : (
               <>
@@ -2321,7 +2425,13 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
                   }`}
                 >
                   <Video size={16} />
-                  {phase === "ending" ? "Ending..." : isLive ? "End Stream" : "Open Studio"}
+                  {phase === "ending"
+                    ? "Ending..."
+                    : phase === "starting"
+                      ? (startingButtonLabel ?? "Starting…")
+                      : isLive
+                        ? "End Stream"
+                        : "Open Studio"}
                 </button>
                 {!isLive ? (
                   <button
@@ -2349,11 +2459,36 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
           <div className="relative aspect-[9/12] overflow-hidden rounded-xl border border-border-soft bg-black">
             <div ref={videoRef} className="absolute inset-0 h-full w-full" />
             {isLive && hdMode ? (
-              <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+              <span className="absolute right-3 top-3 z-10 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
                 HD
               </span>
             ) : null}
-            {!isLive ? (
+            {isLive ? (
+              <span className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-red-500/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                Live
+              </span>
+            ) : null}
+            {phase === "starting" && !hasPreview ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 px-6 text-center">
+                <span className="h-9 w-9 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                <p className="text-sm font-semibold text-white">
+                  {coachLiveSetupStageLabel(startingStep ?? "camera")}
+                </p>
+                <p className="text-xs leading-relaxed text-text-muted">
+                  Your browser should ask to use your camera and microphone. Tap{" "}
+                  <span className="font-semibold text-text-secondary">Allow</span>.
+                </p>
+              </div>
+            ) : null}
+            {phase === "starting" && hasPreview ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 to-transparent px-4 pb-4 pt-10">
+                <p className="text-center text-xs font-semibold text-white">
+                  {coachLiveSetupStageLabel(startingStep ?? "connecting")}
+                </p>
+              </div>
+            ) : null}
+            {!isLive && !hasPreview && phase !== "starting" ? (
               <div className="absolute inset-0 flex h-full w-full items-center justify-center px-6 text-center text-sm text-text-muted">
                 Camera preview appears when studio opens.
               </div>
