@@ -19,12 +19,15 @@ import {
   approvePlanReview,
   assignTemplateBulk,
   createProgram,
+  deleteCoachProgram,
+  dismissPlanReview,
   fetchPlanReview,
   fetchClientDeepDive,
   fetchProgramLibrary,
   generateProgram,
   listPlanReviews,
   regeneratePlanReview,
+  removeCoachClient,
   savePlanReview,
   type BulkAssignResult,
   type ClientDeepDive,
@@ -588,6 +591,55 @@ export function ProgramsPanel({
     }
   };
 
+  const dismissReview = async (jobId: string) => {
+    if (!window.confirm("Delete this plan from the review queue?")) {
+      return;
+    }
+    setError(null);
+    try {
+      await dismissPlanReview(jobId);
+      if (reviewingJobId === jobId) {
+        resetFlow();
+      }
+      void loadReviews();
+      void loadLibrary();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the plan.");
+    }
+  };
+
+  const deleteProgram = async (programId: string, programName: string) => {
+    if (!window.confirm(`Delete "${programName}"? This cannot be undone.`)) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteCoachProgram(programId);
+      void loadLibrary();
+      void loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the program.");
+    }
+  };
+
+  const removeClient = async (clientId: string, clientName: string) => {
+    if (
+      !window.confirm(
+        `Remove ${clientName} from your roster? Their programs will be deleted and they will lose coaching access.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await removeCoachClient(clientId);
+      void loadLibrary();
+      void loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't remove the client.");
+    }
+  };
+
   // Approve the reviewed draft. With a roster, broadcast it to the community;
   // with zero clients (the from-scratch creator), save it to the library so it's
   // ready to launch (presale / invite wiring comes next).
@@ -685,12 +737,15 @@ export function ProgramsPanel({
             loading={reviewsLoading}
             onReview={(jobId) => void openReview(jobId)}
             onRegenerate={(jobId) => void regenerateReview(jobId)}
+            onDismiss={(jobId) => void dismissReview(jobId)}
           />
           <ProgramLibrarySection
             error={libraryError}
             library={library}
             loading={libraryLoading}
             onRetry={() => void loadLibrary()}
+            onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+            onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
           />
           <div className="flex justify-center border-t border-border-soft pt-6">
             <button
@@ -779,6 +834,8 @@ export function ProgramsPanel({
           library={library}
           loading={libraryLoading}
           onRetry={() => void loadLibrary()}
+          onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+          onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
         />
       ) : null}
     </div>
@@ -790,11 +847,13 @@ function PlanReviewQueue({
   loading,
   onReview,
   onRegenerate,
+  onDismiss,
 }: {
   reviews: PlanReviewCard[];
   loading: boolean;
   onReview: (jobId: string) => void;
   onRegenerate: (jobId: string) => void;
+  onDismiss: (jobId: string) => void;
 }) {
   return (
     <section className="space-y-4">
@@ -861,7 +920,15 @@ function PlanReviewQueue({
                   </p>
                 ))}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onDismiss(review.job_id)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+                  aria-label={`Delete ${review.client_name}'s plan`}
+                >
+                  <Trash2 size={15} />
+                </button>
                 <button type="button" onClick={() => onRegenerate(review.job_id)} className={ghostBtn}>
                   Regenerate
                 </button>
@@ -882,11 +949,15 @@ function ProgramLibrarySection({
   loading,
   error,
   onRetry,
+  onDeleteProgram,
+  onRemoveClient,
 }: {
   library: CoachProgramLibrary | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onDeleteProgram: (programId: string, programName: string) => void;
+  onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
   const community = library?.community ?? [];
   const clients = library?.clients ?? [];
@@ -929,8 +1000,13 @@ function ProgramLibrarySection({
             programs={community}
             title="By community"
             variant="community"
+            onDeleteProgram={onDeleteProgram}
           />
-          <ProgramLibraryClientsColumn clients={clients} />
+          <ProgramLibraryClientsColumn
+            clients={clients}
+            onDeleteProgram={onDeleteProgram}
+            onRemoveClient={onRemoveClient}
+          />
         </div>
       )}
     </section>
@@ -942,11 +1018,13 @@ function ProgramLibraryColumn({
   programs,
   emptyLabel,
   variant,
+  onDeleteProgram,
 }: {
   title: string;
   programs: CoachProgram[];
   emptyLabel: string;
   variant: "community" | "client";
+  onDeleteProgram: (programId: string, programName: string) => void;
 }) {
   return (
     <div className={panelCard}>
@@ -973,7 +1051,12 @@ function ProgramLibraryColumn({
       ) : (
         <ul className="space-y-2">
           {programs.map((program) => (
-            <ProgramLibraryRow key={program.id} program={program} variant={variant} />
+            <ProgramLibraryRow
+              key={program.id}
+              program={program}
+              variant={variant}
+              onDelete={() => onDeleteProgram(program.id, program.name)}
+            />
           ))}
         </ul>
       )}
@@ -983,8 +1066,12 @@ function ProgramLibraryColumn({
 
 function ProgramLibraryClientsColumn({
   clients,
+  onDeleteProgram,
+  onRemoveClient,
 }: {
   clients: CoachProgramLibrary["clients"];
+  onDeleteProgram: (programId: string, programName: string) => void;
+  onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
   const programCount = clients.reduce((sum, section) => sum + section.programs.length, 0);
 
@@ -1009,12 +1096,27 @@ function ProgramLibraryClientsColumn({
         <div className="space-y-4">
           {clients.map((section) => (
             <div key={section.client_id}>
-              <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-                {section.client_name}
-              </p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+                  {section.client_name}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onRemoveClient(section.client_id, section.client_name)}
+                  className="inline-flex items-center gap-1 rounded-full border border-border-soft px-2 py-0.5 text-[11px] font-medium text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+                >
+                  <Trash2 size={12} />
+                  Remove client
+                </button>
+              </div>
               <ul className="space-y-2">
                 {section.programs.map((program) => (
-                  <ProgramLibraryRow key={program.id} program={program} variant="client" />
+                  <ProgramLibraryRow
+                    key={program.id}
+                    program={program}
+                    variant="client"
+                    onDelete={() => onDeleteProgram(program.id, program.name)}
+                  />
                 ))}
               </ul>
             </div>
@@ -1028,9 +1130,11 @@ function ProgramLibraryClientsColumn({
 function ProgramLibraryRow({
   program,
   variant,
+  onDelete,
 }: {
   program: CoachProgram & { client_count?: number; is_broadcast?: boolean };
   variant: "community" | "client";
+  onDelete: () => void;
 }) {
   const weekCount = program.weeks?.length ?? 0;
   const createdLabel = formatProgramCreatedAt(program.created_at);
@@ -1051,7 +1155,17 @@ function ProgramLibraryRow({
               : ""}
           </p>
         </div>
-        <ProgramStatusBadge status={status} />
+        <div className="flex shrink-0 items-start gap-2">
+          <ProgramStatusBadge status={status} />
+          <button
+            type="button"
+            onClick={onDelete}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+            aria-label={`Delete ${program.name}`}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
       </div>
     </li>
   );

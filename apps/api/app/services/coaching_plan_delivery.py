@@ -1119,6 +1119,48 @@ def regenerate_plan_draft(
     return generate_plan_draft({**job, "input_snapshot": merged}, now=current)
 
 
+def dismiss_plan_review(
+    coach_id: str,
+    job_id: str,
+    *,
+    skip_program_archive: bool = False,
+    now: Optional[datetime] = None,
+) -> None:
+    """Remove a pending-review plan from the coach queue without sending it."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_plan_jobs")
+        .select("id, coach_id, program_id, status")
+        .eq("id", job_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if str(job.get("coach_id")) != str(coach_id):
+        raise PermissionError("not_your_job")
+    if job.get("status") != "pending_review":
+        raise ValueError(f"job_not_pending_review:{job.get('status')}")
+
+    program_id = job.get("program_id")
+    if program_id and not skip_program_archive:
+        supa.table("coaching_programs").update({"status": "archived"}).eq(
+            "id", program_id
+        ).execute()
+
+    supa.table("coaching_plan_jobs").update(
+        {
+            "status": "failed",
+            "error_message": "dismissed_by_coach",
+            "delivered_at": current.isoformat(),
+        }
+    ).eq("id", job_id).execute()
+
+
 def _client_name_for(client_id: str) -> str:
     rows = (
         get_coaching_supabase().table("coaching_clients")

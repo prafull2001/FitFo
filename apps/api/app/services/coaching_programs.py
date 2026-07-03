@@ -310,6 +310,7 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
         .select(PROGRAM_COLS)
         .eq("coach_id", coach_id)
         .eq("is_template", True)
+        .neq("status", "archived")
         .order("created_at", desc=True)
         .execute()
     )
@@ -320,6 +321,7 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
         .select(PROGRAM_COLS)
         .eq("coach_id", coach_id)
         .eq("is_template", False)
+        .neq("status", "archived")
         .order("created_at", desc=True)
         .execute()
     )
@@ -452,6 +454,68 @@ def record_program_version(
         return res.data[0] if res.data else None
     except Exception:  # noqa: BLE001 — version history is best-effort
         return None
+
+
+def _program_ids_to_archive(coach_id: str, program: Mapping[str, Any]) -> List[str]:
+    """Archive one program, or every row in a community broadcast group."""
+    program_id = str(program["id"])
+    if program.get("is_template"):
+        return [program_id]
+
+    created = str(program.get("created_at") or "")[:16]
+    name = str(program.get("name") or "").strip()
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_programs")
+        .select("id, client_id, created_at, name")
+        .eq("coach_id", coach_id)
+        .eq("is_template", False)
+        .eq("name", name)
+        .execute()
+        .data
+        or []
+    )
+    group = [
+        str(row["id"])
+        for row in rows
+        if str(row.get("created_at") or "")[:16] == created and row.get("id")
+    ]
+    client_ids = {
+        str(row.get("client_id"))
+        for row in rows
+        if str(row.get("created_at") or "")[:16] == created and row.get("client_id")
+    }
+    if len(client_ids) >= 2 and program_id in group:
+        return group
+    return [program_id]
+
+
+def archive_program_for_coach(coach_id: str, program_id: str) -> None:
+    """Soft-delete a saved program (and any linked pending-review job)."""
+    from app.services import coaching_plan_delivery
+
+    program = get_program(program_id)
+    if not program:
+        raise LookupError("program_not_found")
+    if str(program.get("coach_id") or "") != str(coach_id):
+        raise PermissionError("not_your_program")
+
+    supa = get_coaching_supabase()
+    for pid in _program_ids_to_archive(coach_id, program):
+        supa.table("coaching_programs").update({"status": "archived"}).eq("id", pid).execute()
+        jobs = (
+            supa.table("coaching_plan_jobs")
+            .select("id")
+            .eq("program_id", pid)
+            .eq("status", "pending_review")
+            .execute()
+            .data
+            or []
+        )
+        for job in jobs:
+            coaching_plan_delivery.dismiss_plan_review(
+                coach_id, str(job["id"]), skip_program_archive=True
+            )
 
 
 def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:

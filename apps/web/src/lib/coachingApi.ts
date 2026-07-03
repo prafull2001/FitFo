@@ -2481,3 +2481,24 @@ export function regeneratePlanReview(
     auth: "coach", method: "POST", body: { overrides },
   });
 }
+
+export function dismissPlanReview(jobId: string): Promise<void> {
+  return request<void>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
+export function deleteCoachProgram(programId: string): Promise<void> {
+  return request<void>(`/programs/${encodeURIComponent(programId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
+export function removeCoachClient(clientId: string): Promise<void> {
+  return request<void>(`/clients/${encodeURIComponent(clientId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}

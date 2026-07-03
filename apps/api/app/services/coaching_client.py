@@ -101,6 +101,31 @@ def release_client_roster_slot(client_id: str) -> None:
     ).eq("id", client_id).execute()
 
 
+def remove_client_for_coach(coach_id: str, client_id: str) -> None:
+    """Remove a client from the coach roster and archive their programs."""
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_clients")
+        .select("id, coach_id, status")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise LookupError("client_not_found")
+    row = rows[0]
+    if str(row.get("coach_id") or "") != str(coach_id):
+        raise PermissionError("not_your_client")
+
+    coaching_plan_delivery.supersede_pending_plan_jobs(client_id)
+    supa.table("coaching_programs").update({"status": "archived"}).eq(
+        "client_id", client_id
+    ).eq("coach_id", coach_id).neq("status", "archived").execute()
+    release_client_roster_slot(client_id)
+
+
 def release_clients_for_profile(profile_id: str, *, email: Optional[str] = None) -> None:
     """Drop every active roster row tied to a deleted FitFo profile."""
     supa = get_coaching_supabase()
