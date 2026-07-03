@@ -100,7 +100,9 @@ function sortDirectClients(clients: CohortClient[]): CohortClient[] {
     return true;
   });
   return [...unique].sort((a, b) => {
-    const unreadDiff = (b.unread_message_count > 0 ? 1 : 0) - (a.unread_message_count > 0 ? 1 : 0);
+    const unreadDiff =
+      ((b.unread_message_count ?? 0) > 0 ? 1 : 0) -
+      ((a.unread_message_count ?? 0) > 0 ? 1 : 0);
     if (unreadDiff !== 0) return unreadDiff;
     const ta = new Date(a.last_activity_at || 0).getTime();
     const tb = new Date(b.last_activity_at || 0).getTime();
@@ -421,7 +423,7 @@ export function CoachMessagesPanel({
                       >
                         <UserRound size={15} className={active ? "text-primary" : "text-text-muted"} />
                         <span className="flex-1 truncate">{name}</span>
-                        {client.unread_message_count > 0 ? (
+                        {(client.unread_message_count ?? 0) > 0 ? (
                           <span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-black">
                             {client.unread_message_count}
                           </span>
