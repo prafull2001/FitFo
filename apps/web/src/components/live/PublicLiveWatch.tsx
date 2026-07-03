@@ -39,8 +39,9 @@ export function PublicLiveWatch({
   const [error, setError] = useState<string | null>(null);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
+  const [remoteVideoUids, setRemoteVideoUids] = useState<number[]>([]);
 
-  const videoShellRef = useRef<HTMLDivElement | null>(null);
+  const videoCellRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const clientRef = useRef<AgoraClient | null>(null);
   const sessionIdRef = useRef<string | null>(initial.session?.id ?? null);
   const phaseRef = useRef<Phase>("idle");
@@ -65,22 +66,43 @@ export function PublicLiveWatch({
     } catch {
       /* ignore */
     }
-    if (videoShellRef.current) {
-      videoShellRef.current.innerHTML = "";
+    if (videoCellRefs.current.size) {
+      for (const cell of videoCellRefs.current.values()) {
+        cell.innerHTML = "";
+      }
     }
+    videoCellRefs.current.clear();
+    setRemoteVideoUids([]);
     setHasRemoteVideo(false);
   }, []);
 
+  const syncRemoteVideoLayout = useCallback(async (client: AgoraClient) => {
+    const users = client.remoteUsers
+      .filter((user) => user.hasVideo && user.videoTrack)
+      .sort((a, b) => Number(a.uid) - Number(b.uid));
+    const uids = users.map((user) => Number(user.uid));
+    setRemoteVideoUids(uids);
+    setHasRemoteVideo(uids.length > 0);
+
+    const fit = users.length > 1 ? "contain" : "contain";
+    for (const user of users) {
+      const cell = videoCellRefs.current.get(Number(user.uid));
+      if (!cell || !user.videoTrack) continue;
+      try {
+        cell.innerHTML = "";
+        await user.videoTrack.play(cell, { fit });
+      } catch {
+        setNeedsTapToPlay(true);
+      }
+    }
+  }, []);
+
   const playRemote = useCallback(
-    (user: AgoraRemoteUser, mediaType: "audio" | "video") => {
-      if (mediaType === "video" && user.videoTrack && videoShellRef.current) {
-        try {
-          user.videoTrack.play(videoShellRef.current, { fit: "cover" });
-          setHasRemoteVideo(true);
-          setNeedsTapToPlay(false);
-        } catch {
-          setNeedsTapToPlay(true);
-        }
+    async (user: AgoraRemoteUser, mediaType: "audio" | "video") => {
+      const client = clientRef.current;
+      if (mediaType === "video" && client) {
+        await syncRemoteVideoLayout(client);
+        setNeedsTapToPlay(false);
       }
       if (mediaType === "audio" && user.audioTrack) {
         try {
@@ -90,7 +112,7 @@ export function PublicLiveWatch({
         }
       }
     },
-    [],
+    [syncRemoteVideoLayout],
   );
 
   const subscribeRemoteUsers = useCallback(
@@ -98,15 +120,23 @@ export function PublicLiveWatch({
       for (const user of client.remoteUsers) {
         if (user.hasVideo) {
           await client.subscribe(user, "video");
-          playRemote(user, "video");
         }
         if (user.hasAudio) {
           await client.subscribe(user, "audio");
-          playRemote(user, "audio");
+        }
+      }
+      await syncRemoteVideoLayout(client);
+      for (const user of client.remoteUsers) {
+        if (user.hasAudio && user.audioTrack) {
+          try {
+            user.audioTrack.play();
+          } catch {
+            setNeedsTapToPlay(true);
+          }
         }
       }
     },
-    [playRemote],
+    [syncRemoteVideoLayout],
   );
 
   const connectViewer = useCallback(
@@ -136,15 +166,19 @@ export function PublicLiveWatch({
         client.on("user-published", async (user, mediaType) => {
           if (mediaType !== "audio" && mediaType !== "video") return;
           await client.subscribe(user, mediaType);
-          playRemote(user, mediaType);
+          await playRemote(user, mediaType);
         });
 
-        client.on("user-unpublished", () => {
-          setHasRemoteVideo(client.remoteUsers.some((user) => user.hasVideo));
+        client.on("user-unpublished", async () => {
+          if (clientRef.current) {
+            await syncRemoteVideoLayout(clientRef.current);
+          }
         });
 
-        client.on("user-left", () => {
-          setHasRemoteVideo(client.remoteUsers.some((user) => user.hasVideo));
+        client.on("user-left", async () => {
+          if (clientRef.current) {
+            await syncRemoteVideoLayout(clientRef.current);
+          }
         });
 
         await client.setClientRole("audience");
@@ -159,7 +193,7 @@ export function PublicLiveWatch({
         joiningRef.current = false;
       }
     },
-    [cleanupAgora, playRemote, subscribeRemoteUsers],
+    [cleanupAgora, playRemote, subscribeRemoteUsers, syncRemoteVideoLayout],
   );
 
   const connectViewerRef = useRef(connectViewer);
@@ -207,6 +241,12 @@ export function PublicLiveWatch({
     };
   }, [cleanupAgora]);
 
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client || phase !== "watching" || remoteVideoUids.length === 0) return;
+    void syncRemoteVideoLayout(client);
+  }, [phase, remoteVideoUids, syncRemoteVideoLayout]);
+
   const handleTapToPlay = () => {
     const client = clientRef.current;
     if (!client) return;
@@ -250,8 +290,25 @@ export function PublicLiveWatch({
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 md:grid-cols-2 md:gap-8">
         <section className="overflow-hidden rounded-3xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
-          <div className="relative aspect-[9/16] max-h-[72vh] w-full bg-black md:max-h-none">
-            <div ref={videoShellRef} className="absolute inset-0 h-full w-full" />
+          <div className="relative aspect-[9/16] max-h-[72vh] w-full overflow-hidden bg-black md:max-h-none">
+            {remoteVideoUids.length > 0 ? (
+              remoteVideoUids.map((uid, index) => (
+                <div
+                  key={uid}
+                  ref={(el) => {
+                    if (el) videoCellRefs.current.set(uid, el);
+                    else videoCellRefs.current.delete(uid);
+                  }}
+                  className="absolute inset-x-0 overflow-hidden bg-black"
+                  style={{
+                    top: `${(index / remoteVideoUids.length) * 100}%`,
+                    height: `${100 / remoteVideoUids.length}%`,
+                  }}
+                />
+              ))
+            ) : (
+              <div className="absolute inset-0 h-full w-full bg-black" />
+            )}
 
             {showLaunchCountdown ? (
               <PublicLiveLaunchCountdown slug={slug} coachTitle={copy.title} />
