@@ -284,7 +284,6 @@ def count_email_candidates(
 
 def run_email_blast(
     *,
-    message: str,
     only_pending: bool,
     limit: Optional[int],
     source: Optional[str] = None,
@@ -307,9 +306,8 @@ def run_email_blast(
         addr = str(lead.get("email") or "").strip().lower()
         if "@" not in addr:
             continue
-        body = _personalize(message, lead.get("name"))
         if not coaching_emails.send_2on1_presale_launch_blast(
-            buyer_email=addr, body_text=body, name=lead.get("name")
+            buyer_email=addr, body_text="", name=lead.get("name")
         ):
             failed += 1
             continue

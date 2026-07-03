@@ -311,6 +311,33 @@ def issue_2on1_presale_access_code_by_phone(
     return result
 
 
+class TwoOnOneEmailBlastRequest(BaseModel):
+    message: Optional[str] = Field(
+        default=None,
+        max_length=1200,
+        description="Ignored — launch blast uses the fixed Jacob & Nuno template.",
+    )
+    only_pending: bool = Field(
+        default=True,
+        description="When true, skip leads already emailed (email_notified_at set).",
+    )
+    dry_run: bool = Field(
+        default=True,
+        description="When true, counts the audience without emailing anyone.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=50_000,
+        description="Optional cap for a staged send.",
+    )
+    source: Optional[str] = Field(
+        default=None,
+        max_length=100,
+        description="Limit to one offer (e.g. 'jacob-and-nuno'). Omit for all 2:1 leads.",
+    )
+
+
 class TwoOnOneBlastRequest(BaseModel):
     message: str = Field(
         min_length=1,
@@ -467,14 +494,10 @@ def send_test_branded_email(body: TestEmailRequest) -> dict[str, Any]:
     dependencies=[Depends(require_admin_users_access)],
 )
 def send_2on1_presale_email_blast(
-    body: TwoOnOneBlastRequest,
+    body: TwoOnOneEmailBlastRequest,
     background_tasks: BackgroundTasks,
 ) -> dict[str, Any]:
     """Email (or preview) the 2:1 presale list via Resend — leads must have email."""
-    message = body.message.strip()
-    if not message:
-        raise HTTPException(status_code=400, detail="Message is required.")
-
     source = (body.source or "").strip() or None
     candidates = count_email_candidates(
         only_pending=body.only_pending, limit=body.limit, source=source
@@ -499,7 +522,6 @@ def send_2on1_presale_email_blast(
 
     background_tasks.add_task(
         _run_email_blast_task,
-        message=message,
         only_pending=body.only_pending,
         limit=body.limit,
         source=source,
@@ -517,14 +539,12 @@ def send_2on1_presale_email_blast(
 
 def _run_email_blast_task(
     *,
-    message: str,
     only_pending: bool,
     limit: Optional[int],
     source: Optional[str],
 ) -> None:
     try:
         run_email_blast(
-            message=message,
             only_pending=only_pending,
             limit=limit,
             source=source,
