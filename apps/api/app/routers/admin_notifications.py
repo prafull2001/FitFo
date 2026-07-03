@@ -428,6 +428,40 @@ def resend_2on1_presale_confirmation_emails(
     }
 
 
+class TestEmailRequest(BaseModel):
+    to: str = Field(..., min_length=3, max_length=320)
+    name: Optional[str] = Field(default=None, max_length=80)
+    message: Optional[str] = Field(default=None, max_length=1200)
+
+
+@router.post(
+    "/test-email",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def send_test_branded_email(body: TestEmailRequest) -> dict[str, Any]:
+    """Send one branded launch email to a single address (smoke test)."""
+    from app.services import coaching_emails
+
+    to = body.to.strip().lower()
+    if "@" not in to:
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    ok = coaching_emails.send_2on1_presale_launch_blast(
+        buyer_email=to,
+        body_text="",
+        name=body.name,
+    )
+    if not ok:
+        raise HTTPException(status_code=502, detail="Resend rejected the test email.")
+    return {"ok": True, "to": to}
+
+
 @router.post(
     "/2on1-presale/email-blast",
     dependencies=[Depends(require_admin_users_access)],

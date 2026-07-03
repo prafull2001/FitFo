@@ -29,15 +29,54 @@ _BRAND_TEXT_MUTED = "#8a8078"
 _BRAND_CTA_TEXT = "#1a0a02"
 _BRAND_SITE = "https://www.fitfo.app"
 _BRAND_APP_URL = "https://www.fitfo.app/app"
+_JACOB_NUNO_LAUNCH_URL = "https://www.fitfo.app/coaching/jacob-and-nuno"
+_JACOB_NUNO_LAUNCH_SUBJECT = "Jacob and Nuno's 2:1 Coaching is live"
 
 # FitFo wordmark (navy + orange icon) — same asset as apps/mobile/assets/Fitfo-VectorTrace-1024.png,
 # served from the marketing site. Canonical www URL so email clients don't follow redirects.
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _LOGO_IMG = (
-    f'<img src="{_LOGO_URL}" width="88" alt="FitFo"'
+    f'<img src="{_LOGO_URL}" width="72" alt="FitFo"'
     ' style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;'
-    'height:auto;width:88px;" />'
+    'height:auto;width:72px;" />'
 )
+_JACOB_PHOTO_URL = f"{_BRAND_SITE}/assets/team/jacob1.jpeg"
+_NUNO_PHOTO_URL = f"{_BRAND_SITE}/assets/team/nuno1.jpeg"
+_JACOB_NUNO_HERO_URL = f"{_BRAND_SITE}/og/coaching-jacob-and-nuno.png"
+_EMAIL_PAD_X = 40
+_EMAIL_SECTION = 28
+_EMAIL_BLOCK = 18
+
+
+def _email_spacer(px: int) -> str:
+    return (
+        f'<tr><td style="height:{px}px;line-height:{px}px;font-size:0;'
+        f'padding:0;margin:0;">&nbsp;</td></tr>'
+    )
+
+
+def _email_img(
+    src: str,
+    *,
+    alt: str,
+    width: int,
+    href: Optional[str] = None,
+    radius: int = 0,
+) -> str:
+    safe_src = _html.escape(src, quote=True)
+    safe_alt = _html.escape(alt)
+    img = (
+        f'<img src="{safe_src}" width="{width}" alt="{safe_alt}"'
+        f' style="display:block;border:0;outline:none;text-decoration:none;'
+        f'height:auto;width:{width}px;max-width:100%;border-radius:{radius}px;" />'
+    )
+    if href:
+        safe_href = _html.escape(href, quote=True)
+        return (
+            f'<a href="{safe_href}" style="display:block;text-decoration:none;border:0;">'
+            f"{img}</a>"
+        )
+    return img
 
 
 def _fitfo_cta(href: str, label: str) -> str:
@@ -127,6 +166,229 @@ def _extract_first_url(text: str) -> Optional[str]:
 
     match = re.search(r"https?://[^\s<]+", text or "")
     return match.group(0).rstrip(".,)") if match else None
+
+
+def _first_name(name: Optional[str]) -> str:
+    return ((name or "").strip().split(" ") or [""])[0].strip()
+
+
+def jacob_nuno_launch_blast_plain_text(name: Optional[str] = None) -> str:
+    """Canonical Jacob & Nuno launch blast copy (plain text, no em dashes)."""
+    first = _first_name(name).lower()
+    greeting = f"Hey {first},\n\n" if first else "Hey,\n\n"
+    return (
+        f"{greeting}"
+        "Jacob and Nuno's 2:1 Coaching is officially live.\n\n"
+        "Presale is over, and we've already onboarded 100 people.\n\n"
+        "Now it's your turn to get started.\n\n"
+        "This is your chance to train directly with Jacob and Nuno. "
+        "Two coaches building one personalized plan around you, your goals, "
+        "your body, your schedule, and your progress.\n\n"
+        "You'll get the structure, accountability, and coaching you need to "
+        "actually stay consistent and keep improving week after week.\n\n"
+        "Founding spots are limited, and once they're filled, we'll be "
+        "opening this up wider.\n\n"
+        f"Get started here:\n{_JACOB_NUNO_LAUNCH_URL}\n\n"
+        "Let's get to work,\n"
+        "Jacob & Nuno"
+    )
+
+
+def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
+    """Rich FitFo-branded launch email for Jacob & Nuno presale leads."""
+    first = _html.escape(_first_name(name).lower())
+    greeting = f"Hey {first}," if first else "Hey,"
+    checkout = _html.escape(_JACOB_NUNO_LAUNCH_URL, quote=True)
+    pad = _EMAIL_PAD_X
+    hero = _email_img(
+        _JACOB_NUNO_HERO_URL,
+        alt="Jacob and Nuno, 2:1 Coaching on FitFo",
+        width=560,
+        href=_JACOB_NUNO_LAUNCH_URL,
+        radius=0,
+    )
+    jacob_card = _email_img(
+        _JACOB_PHOTO_URL,
+        alt="Jacob, competitive physique coach",
+        width=248,
+        radius=18,
+    )
+    nuno_card = _email_img(
+        _NUNO_PHOTO_URL,
+        alt="Nuno, hypertrophy and physique coach",
+        width=248,
+        radius=18,
+    )
+    jacob_avatar = _email_img(
+        _JACOB_PHOTO_URL,
+        alt="Jacob",
+        width=44,
+        radius=999,
+    )
+    nuno_avatar = _email_img(
+        _NUNO_PHOTO_URL,
+        alt="Nuno",
+        width=44,
+        radius=999,
+    )
+
+    return f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="color-scheme" content="dark"/>
+  <meta name="supported-color-schemes" content="dark"/>
+</head>
+<body style="margin:0;padding:0;background:{_BRAND_BG};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{_BRAND_BG};padding:48px 16px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+             style="max-width:560px;background:{_BRAND_CARD};border-radius:24px;overflow:hidden;border:1px solid {_BRAND_CARD_BORDER};">
+        <tr><td style="height:5px;background:linear-gradient(90deg,{_BRAND_ORANGE} 0%,{_BRAND_ORANGE_BRIGHT} 55%,#ffb347 100%);font-size:0;line-height:0;">&nbsp;</td></tr>
+        <tr><td style="padding:0;line-height:0;font-size:0;">
+          {hero}
+        </td></tr>
+        {_email_spacer(28)}
+        <tr><td align="center" style="padding:0 {pad}px;">
+          {_LOGO_IMG}
+        </td></tr>
+        {_email_spacer(22)}
+        <tr><td style="padding:0 {pad}px;">
+          <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:0.22em;
+                    text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">
+            Jacob &amp; Nuno · 2:1 Coaching
+          </p>
+          <h1 style="margin:14px 0 0 0;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-0.04em;color:{_BRAND_TEXT};">
+            It's officially live.
+          </h1>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:{_EMAIL_BLOCK}px;">
+            <tr><td style="border-radius:999px;background:rgba(255,90,20,0.14);border:1px solid rgba(255,106,44,0.35);
+                           padding:9px 16px;font-size:12px;font-weight:700;letter-spacing:0.04em;color:{_BRAND_ORANGE_BRIGHT};">
+              100+ athletes already onboarded
+            </td></tr>
+          </table>
+        </td></tr>
+        {_email_spacer(_EMAIL_SECTION)}
+        <tr><td style="padding:0 {pad - 8}px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td width="50%" align="center" valign="top" style="padding:0 8px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);
+                              box-shadow:0 18px 40px -24px rgba(0,0,0,0.85);">
+                  <tr><td style="line-height:0;font-size:0;">{jacob_card}</td></tr>
+                </table>
+                <p style="margin:10px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
+                  Jacob
+                </p>
+                <p style="margin:4px 0 0 0;font-size:11px;font-weight:600;color:{_BRAND_ORANGE_BRIGHT};">
+                  @jacoboestreichercoaching
+                </p>
+              </td>
+              <td width="50%" align="center" valign="top" style="padding:0 8px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);
+                              box-shadow:0 18px 40px -24px rgba(0,0,0,0.85);">
+                  <tr><td style="line-height:0;font-size:0;">{nuno_card}</td></tr>
+                </table>
+                <p style="margin:10px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
+                  Nuno
+                </p>
+                <p style="margin:4px 0 0 0;font-size:11px;font-weight:600;color:{_BRAND_ORANGE_BRIGHT};">
+                  @nunoliftz
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td></tr>
+        {_email_spacer(_EMAIL_SECTION)}
+        <tr><td style="padding:0 {pad}px;">
+          <p style="margin:0;font-size:17px;line-height:1.5;color:{_BRAND_TEXT};font-weight:700;">{greeting}</p>
+          <p style="margin:{_EMAIL_BLOCK}px 0 0 0;font-size:16px;line-height:1.75;color:{_BRAND_TEXT_SECONDARY};">
+            <strong style="color:{_BRAND_TEXT};">Jacob and Nuno's 2:1 Coaching is officially live.</strong>
+          </p>
+          <p style="margin:12px 0 0 0;font-size:16px;line-height:1.75;color:{_BRAND_TEXT_SECONDARY};">
+            Presale is over, and we've already onboarded 100 people.
+          </p>
+          <p style="margin:12px 0 0 0;font-size:16px;line-height:1.75;color:{_BRAND_TEXT_SECONDARY};">
+            Now it's your turn to get started.
+          </p>
+        </td></tr>
+        {_email_spacer(_EMAIL_BLOCK)}
+        <tr><td style="padding:0 {pad}px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                 style="border-radius:18px;background:rgba(255,90,20,0.08);
+                        border:1px solid rgba(255,106,44,0.22);">
+            <tr><td style="padding:22px 24px;">
+              <p style="margin:0 0 14px 0;font-size:13px;font-weight:800;letter-spacing:0.14em;
+                        text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">
+                What you get
+              </p>
+              <p style="margin:0 0 12px 0;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+                <span style="color:{_BRAND_ORANGE_BRIGHT};font-weight:800;">✓</span>&nbsp;
+                A custom training plan built by Jacob + Nuno
+              </p>
+              <p style="margin:0 0 12px 0;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+                <span style="color:{_BRAND_ORANGE_BRIGHT};font-weight:800;">✓</span>&nbsp;
+                Form feedback and weekly adjustments
+              </p>
+              <p style="margin:0;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+                <span style="color:{_BRAND_ORANGE_BRIGHT};font-weight:800;">✓</span>&nbsp;
+                Direct coaching support to keep you accountable
+              </p>
+            </td></tr>
+          </table>
+        </td></tr>
+        {_email_spacer(_EMAIL_BLOCK)}
+        <tr><td style="padding:0 {pad}px;">
+          <p style="margin:0;font-size:16px;line-height:1.75;color:{_BRAND_TEXT_SECONDARY};">
+            This is your chance to train directly with Jacob and Nuno. Two coaches building
+            one personalized plan around you, your goals, your body, your schedule, and your progress.
+          </p>
+          <p style="margin:{_EMAIL_BLOCK}px 0 0 0;font-size:16px;line-height:1.75;color:{_BRAND_TEXT_SECONDARY};">
+            You'll get the structure, accountability, and coaching you need to actually stay
+            consistent and keep improving week after week.
+          </p>
+          <p style="margin:{_EMAIL_BLOCK}px 0 0 0;font-size:14px;line-height:1.65;color:{_BRAND_TEXT_MUTED};">
+            Founding spots are limited, and once they're filled, we'll be opening this up wider.
+          </p>
+        </td></tr>
+        {_email_spacer(_EMAIL_SECTION + 4)}
+        <tr><td align="center" style="padding:0 {pad}px;">
+          <a href="{checkout}" style="display:inline-block;min-width:240px;text-align:center;
+             background:linear-gradient(180deg,{_BRAND_ORANGE_BRIGHT} 0%,{_BRAND_ORANGE} 100%);
+             color:{_BRAND_CTA_TEXT};text-decoration:none;font-weight:800;font-size:16px;
+             padding:17px 36px;border-radius:999px;letter-spacing:-0.2px;
+             box-shadow:0 12px 32px rgba(255,90,20,0.32);">Get started</a>
+          <p style="margin:14px 0 0 0;font-size:12px;line-height:1.5;color:{_BRAND_TEXT_MUTED};">
+            Secure checkout on FitFo
+          </p>
+        </td></tr>
+        {_email_spacer(_EMAIL_SECTION)}
+        <tr><td style="padding:0 {pad}px {_EMAIL_SECTION}px {pad}px;border-top:1px solid {_BRAND_CARD_BORDER};">
+          <table role="presentation" cellpadding="0" cellspacing="0">
+            <tr>
+              <td valign="middle" style="padding-right:10px;line-height:0;font-size:0;">{jacob_avatar}</td>
+              <td valign="middle" style="padding-right:10px;line-height:0;font-size:0;">{nuno_avatar}</td>
+              <td valign="middle">
+                <p style="margin:0;font-size:15px;line-height:1.5;color:{_BRAND_TEXT_SECONDARY};">
+                  Let's get to work,
+                </p>
+                <p style="margin:4px 0 0 0;font-size:17px;line-height:1.35;font-weight:800;color:{_BRAND_TEXT};">
+                  Jacob &amp; Nuno
+                </p>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:18px 0 0 0;font-size:12px;line-height:1.5;color:{_BRAND_TEXT_MUTED};">
+            FitFo · 2:1 Coaching
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
 
 
 def _money(cents: int, currency: str) -> str:
@@ -502,36 +764,22 @@ def send_2on1_presale_launch_blast(
     body_text: str,
     name: Optional[str] = None,
 ) -> bool:
-    """Admin launch announcement email — mirrors the SMS blast copy via Resend."""
+    """Admin launch announcement email for Jacob & Nuno presale leads."""
     if not buyer_email or "@" not in buyer_email:
         return False
     if not email_send.email_configured():
         _LOG.info("2on1 email blast skipped: RESEND_API_KEY not configured")
         return False
 
-    first = (name or "").strip().split(" ")[0] if name else ""
-    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
-    safe_body = _html.escape(body_text.strip()).replace("\n", "<br/>")
-    cta_url = _extract_first_url(body_text) or _BRAND_APP_URL
-
-    html = _fitfo_email_shell(
-        eyebrow="2:1 Coaching",
-        title="It's started — join now",
-        body_html=(
-            _fitfo_body_paragraph(greeting)
-            + _fitfo_body_html(safe_body)
-        ),
-        cta_href=cta_url,
-        cta_label="Join now",
-        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
-    )
+    plain = jacob_nuno_launch_blast_plain_text(name)
+    html = _build_jacob_nuno_launch_blast_html(name)
 
     try:
         email_send.send_email(
             to=buyer_email.strip().lower(),
-            subject="It's started — join now on FitFo",
+            subject=_JACOB_NUNO_LAUNCH_SUBJECT,
             html=html,
-            text=body_text.strip(),
+            text=plain,
         )
         _LOG.info("2on1 presale launch email sent to %s", buyer_email)
         return True
@@ -562,7 +810,7 @@ def send_coach_presale_launch_blast(
 
     html = _fitfo_email_shell(
         eyebrow="FitFo Coaching",
-        title="It's started — join now",
+        title="It's officially live",
         body_html=(
             _fitfo_body_paragraph(greeting)
             + _fitfo_body_html(safe_body)

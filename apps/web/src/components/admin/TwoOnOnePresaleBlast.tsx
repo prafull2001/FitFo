@@ -12,14 +12,12 @@ const ADMIN_API = "/api/admin/notifications/2on1-presale";
 const BILLING_API = "/api/admin/notifications/2on1-presale/backfill-billing";
 const CHARGE_API = "/api/admin/notifications/2on1-presale/charge-launch";
 const EMAIL_BLAST_API = "/api/admin/notifications/2on1-presale/email-blast";
+const TEST_EMAIL_API = "/api/admin/notifications/test-email";
 const CONFIRMATION_EMAIL_API =
   "/api/admin/notifications/2on1-presale/resend-confirmation-emails";
 
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
-
-const DEFAULT_EMAIL_MESSAGE =
-  "{name}, it's started — join now: https://www.fitfo.app/app";
 
 const MESSAGE_MAX = 1200;
 
@@ -342,7 +340,6 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [audience, setAudience] = useState<Audience | null>(null);
   const [loadingAudience, setLoadingAudience] = useState(true);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
-  const [emailMessage, setEmailMessage] = useState(DEFAULT_EMAIL_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
   const [emailOnlyPending, setEmailOnlyPending] = useState(true);
   const [sourceFilter, setSourceFilter] = useState("all");
@@ -354,6 +351,10 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailResult, setEmailResult] = useState<BlastResult | null>(null);
+  const [testEmailTo, setTestEmailTo] = useState("arjunpkulkarni@gmail.com");
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
+  const [testEmailError, setTestEmailError] = useState<string | null>(null);
+  const [testEmailOk, setTestEmailOk] = useState<string | null>(null);
   const [confirmationResult, setConfirmationResult] = useState<{
     candidates: number;
     queued?: boolean;
@@ -517,7 +518,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            message: emailMessage.trim(),
+            message: "",
             only_pending: emailOnlyPending,
             dry_run: dryRun,
             source: sendSource,
@@ -535,7 +536,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         setEmailBusy(false);
       }
     },
-    [emailMessage, emailOnlyPending, sendSource, loadAudience],
+    [emailOnlyPending, sendSource, loadAudience],
   );
 
   const submitEmail = useCallback(
@@ -555,6 +556,36 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
     },
     [executeEmailSubmit, emailOnlyPending, emailScoped, offerLabel],
   );
+
+  const sendTestEmail = useCallback(async () => {
+    const to = testEmailTo.trim();
+    if (!to.includes("@")) {
+      setTestEmailError("Enter a valid email address.");
+      return;
+    }
+    setTestEmailBusy(true);
+    setTestEmailError(null);
+    setTestEmailOk(null);
+    try {
+      const res = await fetch(TEST_EMAIL_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to,
+          name: "Arjun",
+        }),
+      });
+      const json = await parseApiResponse<{ ok?: boolean; to?: string; detail?: string }>(res);
+      if (!res.ok) {
+        throw new Error(json.detail || `Request failed (${res.status}).`);
+      }
+      setTestEmailOk(`Sent test email to ${json.to || to}`);
+    } catch (err) {
+      setTestEmailError(err instanceof Error ? err.message : "Test email failed.");
+    } finally {
+      setTestEmailBusy(false);
+    }
+  }, [testEmailTo]);
 
   const runConfirmationEmails = useCallback(async (dryRun: boolean) => {
     setEmailBusy(true);
@@ -796,14 +827,12 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               Resend not configured on API — set RESEND_API_KEY.
             </p>
           ) : null}
-          <textarea
-            value={emailMessage}
-            maxLength={MESSAGE_MAX}
-            onChange={(e) => setEmailMessage(e.target.value)}
-            rows={3}
-            placeholder="It's started — join now…"
-            className="mt-3 w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-          />
+          <p className="mt-3 rounded-xl border border-border-soft bg-surface/60 px-3 py-3 text-xs leading-relaxed text-text-secondary">
+            <span className="font-semibold text-text-primary">Jacob &amp; Nuno launch template.</span>{" "}
+            Branded email with founding-spots copy and a Get started button to{" "}
+            <span className="text-text-primary">fitfo.app/coaching/jacob-and-nuno</span>.
+            No custom body needed.
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
               <input
@@ -814,12 +843,9 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               />
               Unsent only
             </label>
-            <span className="text-xs text-text-muted">
-              {emailMessage.length}/{MESSAGE_MAX}
-            </span>
             <button
               type="button"
-              disabled={emailBusy || !emailMessage.trim()}
+              disabled={emailBusy}
               onClick={() => submitEmail(true)}
               className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
             >
@@ -829,7 +855,6 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               type="button"
               disabled={
                 emailBusy ||
-                !emailMessage.trim() ||
                 (audience ? !audience.email_configured : false) ||
                 emailScoped.total === 0
               }
@@ -878,6 +903,30 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
                 : `Preview: ${confirmationResult.candidates} card confirmations to send`}
             </p>
           ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-soft pt-4">
+            <input
+              type="email"
+              value={testEmailTo}
+              onChange={(e) => setTestEmailTo(e.target.value)}
+              placeholder="you@example.com"
+              className="min-w-[220px] flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
+            />
+            <button
+              type="button"
+              disabled={
+                testEmailBusy ||
+                emailBusy ||
+                (audience ? !audience.email_configured : false) ||
+                !testEmailTo.trim()
+              }
+              onClick={() => void sendTestEmail()}
+              className="rounded-lg border border-indigo-500/40 px-3 py-2 text-xs font-semibold text-indigo-200 disabled:opacity-40"
+            >
+              {testEmailBusy ? "…" : "Send test"}
+            </button>
+          </div>
+          {testEmailError ? <p className="mt-2 text-sm text-red-400">{testEmailError}</p> : null}
+          {testEmailOk ? <p className="mt-2 text-sm text-emerald-300">{testEmailOk}</p> : null}
         </div>
       ) : null}
 
