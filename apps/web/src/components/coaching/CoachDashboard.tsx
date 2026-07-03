@@ -100,6 +100,7 @@ import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
+import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
@@ -140,6 +141,8 @@ export function CoachDashboard() {
   const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [selected, setSelected] = useState<CohortClient | null>(null);
+  const [selectedLead, setSelectedLead] = useState<CohortLead | null>(null);
+  const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
@@ -173,6 +176,7 @@ export function CoachDashboard() {
       }
       if (!match) return false;
       setProfileInitialTab(tab);
+      setSelectedLead(null);
       setSelected(match);
       setView("overview");
       return true;
@@ -190,6 +194,7 @@ export function CoachDashboard() {
     try {
       const data = await fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0 });
       setOverview(data);
+      setFullRosterClients(null);
       setAuthed(true);
       void sendAutoWelcome()
         .then((welcomeResult) => {
@@ -246,14 +251,18 @@ export function CoachDashboard() {
   }, [loadingMoreClients, overview, search]);
 
   const loadAllClients = useCallback(async () => {
-    if (!overview?.clients_pagination?.has_more) return;
+    if (fullRosterClients) return;
+    if (!overview?.clients_pagination?.has_more) {
+      setFullRosterClients(overview?.clients ?? []);
+      return;
+    }
     try {
       const full = await fetchCohort({ q: search.trim() || undefined });
-      setOverview((prev) => (prev ? { ...prev, ...full, clients: full.clients } : full));
+      setFullRosterClients(full.clients);
     } catch {
-      /* keep paginated list */
+      /* programs/messages fall back to the paginated slice */
     }
-  }, [overview?.clients_pagination?.has_more, search]);
+  }, [fullRosterClients, overview?.clients, overview?.clients_pagination?.has_more, search]);
 
   useEffect(() => {
     if (getCoachToken()) void load("initial");
@@ -306,8 +315,23 @@ export function CoachDashboard() {
     clearCoachToken();
     setAuthed(false);
     setOverview(null);
+    setFullRosterClients(null);
     setSelected(null);
+    setSelectedLead(null);
   };
+
+  const rosterForPrograms = fullRosterClients ?? overview?.clients ?? [];
+
+  const openClient = useCallback((client: CohortClient) => {
+    setSelectedLead(null);
+    setSelected(client);
+  }, []);
+
+  const openLead = useCallback((lead: CohortLead) => {
+    setSelected(null);
+    setProfileInitialTab("intake");
+    setSelectedLead(lead);
+  }, []);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -540,11 +564,13 @@ export function CoachDashboard() {
               unread={overview?.notifications_unread ?? 0}
               onViewClients={() => {
                 setSelected(null);
+                setSelectedLead(null);
                 setView("clients");
               }}
               onOpenMessage={(clientId) => {
                 setMessageClientId(clientId);
                 setSelected(null);
+                setSelectedLead(null);
                 setView("messages");
               }}
               onOpenClient={(clientId, tab = "checkins") => {
@@ -646,6 +672,11 @@ export function CoachDashboard() {
                   setView("programs");
                 }}
               />
+            ) : selectedLead ? (
+              <LeadProfileScreen
+                lead={selectedLead}
+                onBack={() => setSelectedLead(null)}
+              />
             ) : loading && !overview ? (
               <p className="text-text-muted">Loading cohort…</p>
             ) : error ? (
@@ -656,7 +687,7 @@ export function CoachDashboard() {
                 <CoachOverviewPanel
                   overview={overview}
                   stats={stats}
-                  onPick={setSelected}
+                  onPick={openClient}
                   onViewAllClients={() => setView("clients")}
                 />
               </div>
@@ -675,10 +706,13 @@ export function CoachDashboard() {
                 <ClientsTable
                   clients={filteredClients}
                   leads={filteredLeads}
-                  onPick={setSelected}
+                  totalClients={clientCount}
+                  onPick={openClient}
+                  onPickLead={openLead}
                   onOpenMessage={(clientId) => {
                     setMessageClientId(clientId);
                     setSelected(null);
+                    setSelectedLead(null);
                     setView("messages");
                   }}
                   hasMoreClients={overview.clients_pagination?.has_more ?? false}
@@ -687,10 +721,10 @@ export function CoachDashboard() {
                 />
               </div>
             ) : view === "programs" ? (
-              <ProgramsPanel clients={overview.clients} initialClientId={programClientId} />
+              <ProgramsPanel clients={rosterForPrograms} initialClientId={programClientId} />
             ) : view === "messages" ? (
               <CoachMessagesPanel
-                clients={overview.clients}
+                clients={rosterForPrograms}
                 onAddClient={() => setShowAddClient(true)}
                 initialClientId={messageClientId}
                 onInitialClientHandled={() => setMessageClientId(null)}
@@ -866,7 +900,9 @@ function NotificationsBell({
 function ClientsTable({
   clients,
   leads,
+  totalClients,
   onPick,
+  onPickLead,
   onOpenMessage,
   hasMoreClients = false,
   loadingMoreClients = false,
@@ -874,16 +910,36 @@ function ClientsTable({
 }: {
   clients: CohortClient[];
   leads: CohortLead[];
+  totalClients: number;
   onPick: (c: CohortClient) => void;
+  onPickLead: (l: CohortLead) => void;
   onOpenMessage: (clientId: string) => void;
   hasMoreClients?: boolean;
   loadingMoreClients?: boolean;
   onLoadMoreClients?: () => void;
 }) {
   const hasRows = clients.length > 0 || leads.length > 0;
+  const clientSummary =
+    totalClients > 0
+      ? hasMoreClients
+        ? `Showing ${clients.length} of ${totalClients} clients`
+        : `${totalClients} client${totalClients === 1 ? "" : "s"}`
+      : null;
 
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+      {clientSummary || leads.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-5 py-3 text-xs text-text-muted">
+          {leads.length > 0 ? (
+            <span>
+              {leads.length} lead{leads.length === 1 ? "" : "s"}
+            </span>
+          ) : (
+            <span />
+          )}
+          {clientSummary ? <span>{clientSummary}</span> : null}
+        </div>
+      ) : null}
       <div className="max-h-[calc(100vh-8rem)] overflow-auto">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 z-10 bg-surface text-text-muted">
@@ -900,16 +956,22 @@ function ClientsTable({
               return (
                 <tr
                   key={`lead-${l.id}`}
-                  className="border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/40"
+                  onClick={() => onPickLead(l)}
+                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
                 >
                   <td className="px-5 py-5">
                     <span className="font-medium text-text-primary">{name}</span>
                     {l.phone ? (
                       <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
+                    ) : l.email ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">{l.email}</span>
                     ) : null}
+                    <span className="mt-1 inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                      Lead
+                    </span>
                   </td>
                   <td className="px-5 py-5 text-text-secondary">
-                    {relativeTime(l.created_at)}
+                    {relativeTime(l.last_inbound_at || l.texted_in_at || l.created_at)}
                   </td>
                   <td className="px-5 py-5 text-text-muted">—</td>
                   <td className="px-5 py-5 text-text-muted">—</td>
@@ -918,6 +980,7 @@ function ClientsTable({
             })}
             {clients.map((c) => {
               const unread = c.unread_message_count ?? 0;
+              const subtitle = c.phone || c.email;
               return (
                 <tr
                   key={c.id}
@@ -926,14 +989,21 @@ function ClientsTable({
                 >
                   <td className="px-5 py-5">
                     <span className="font-medium text-text-primary">{clientLabel(c)}</span>
+                    {subtitle ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">{subtitle}</span>
+                    ) : null}
                     {c.hit_yesterday ? (
-                      <span className="ml-2 text-xs text-primary">● active</span>
+                      <span className="mt-1 block text-xs text-primary">● active yesterday</span>
                     ) : null}
                   </td>
                   <td className="px-5 py-5 text-text-secondary">
                     {relativeTime(c.last_activity_at)}
                   </td>
-                  <td className="px-5 py-5 text-text-secondary">{c.workouts_this_week}</td>
+                  <td className="px-5 py-5 text-text-secondary">
+                    {c.workouts_this_week != null && c.workouts_this_week > 0
+                      ? c.workouts_this_week
+                      : "—"}
+                  </td>
                   <td className="px-5 py-5">
                     {unread > 0 ? (
                       <div className="flex max-w-xs items-center gap-2">
@@ -983,7 +1053,9 @@ function ClientsTable({
             disabled={loadingMoreClients}
             className="w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-surface disabled:opacity-60"
           >
-            {loadingMoreClients ? "Loading…" : "Load more clients"}
+            {loadingMoreClients
+              ? "Loading…"
+              : `Load more clients (${clients.length} of ${totalClients})`}
           </button>
         </div>
       ) : null}
@@ -1032,6 +1104,119 @@ function checkinPhotoUrls(row: unknown): string[] {
   }
   const legacy = gstr(row, "photo_url");
   return legacy ? [legacy] : [];
+}
+
+/** Presale / pipeline lead — not yet a full coaching client. */
+function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => void }) {
+  const name = leadLabel(lead);
+  const pipeline = (lead.pipeline_status || "").trim();
+  const pipelineMeta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
+  const kindLabel =
+    lead.kind === "2on1_presale"
+      ? "Launch presale"
+      : lead.kind === "pipeline"
+        ? "Pipeline lead"
+        : "Presale waitlist";
+
+  return (
+    <div>
+      <button
+        onClick={onBack}
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+      >
+        ← Back to clients
+      </button>
+
+      <div className="flex items-center gap-4">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/15 text-lg font-bold text-sky-300">
+          {initialsFrom(name)}
+        </div>
+        <div>
+          <h1
+            className="text-2xl font-bold text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {name}
+          </h1>
+          <p className="text-sm text-text-secondary">
+            {kindLabel}
+            {pipelineMeta ? ` · ${pipelineMeta.label}` : ""}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <ProfileCard title="Contact">
+          <dl className="space-y-3 text-sm">
+            <DetailRow label="Phone" value={lead.phone} />
+            <DetailRow label="Email" value={lead.email} />
+            <DetailRow label="Source" value={lead.source} />
+            <DetailRow label="Signed up" value={formatWhen(lead.created_at)} />
+          </dl>
+        </ProfileCard>
+
+        <ProfileCard title="Status">
+          <dl className="space-y-3 text-sm">
+            <DetailRow label="Kind" value={kindLabel} />
+            <DetailRow label="Pipeline" value={pipelineMeta?.label ?? lead.pipeline_status} />
+            <DetailRow label="Last active" value={formatWhen(lead.last_inbound_at || lead.texted_in_at || lead.created_at)} />
+            <DetailRow label="Paid" value={lead.launch_paid_at ? formatWhen(lead.launch_paid_at) : null} />
+            <DetailRow label="Code redeemed" value={lead.code_redeemed_at ? formatWhen(lead.code_redeemed_at) : null} />
+          </dl>
+        </ProfileCard>
+
+        {lead.last_inbound_text ? (
+          <ProfileCard title="Latest message">
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
+              {lead.last_inbound_text}
+            </p>
+            {lead.last_inbound_intent ? (
+              <p className="mt-2 text-xs text-text-muted">Intent: {lead.last_inbound_intent}</p>
+            ) : null}
+          </ProfileCard>
+        ) : null}
+
+        {(lead.ios_clicked_at || lead.android_clicked_at || lead.launch_opened_at || lead.card_saved_at) ? (
+          <ProfileCard title="Launch activity">
+            <dl className="space-y-3 text-sm">
+              <DetailRow label="Opened launch" value={formatWhen(lead.launch_opened_at)} />
+              <DetailRow label="Saved card" value={formatWhen(lead.card_saved_at)} />
+              <DetailRow label="iOS link clicked" value={formatWhen(lead.ios_clicked_at)} />
+              <DetailRow label="Android link clicked" value={formatWhen(lead.android_clicked_at)} />
+            </dl>
+          </ProfileCard>
+        ) : null}
+      </div>
+
+      <p className="mt-6 text-sm text-text-muted">
+        This person is on your waitlist or presale list — they are not a full coaching client yet.
+        Once they join and complete intake, their full profile will appear here.
+      </p>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
+  const display = value?.trim();
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="text-right font-medium text-text-primary">{display || "—"}</dd>
+    </div>
+  );
+}
+
+function formatWhen(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 /** Full-screen, all-in-one coach view of a single client. */
