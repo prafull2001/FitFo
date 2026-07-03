@@ -154,6 +154,7 @@ export function CoachDashboard() {
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
+  const [clientsListView, setClientsListView] = useState<"clients" | "leads">("clients");
 
   const openClientProfile = useCallback(
     async (clientId: string, tab: ProfileTab = "intake") => {
@@ -397,11 +398,8 @@ export function CoachDashboard() {
     });
   }, [overview?.leads, search]);
 
-  const launchMode = Boolean(overview?.stats?.launch);
   const clientCount = overview?.clients_pagination?.total ?? overview?.clients.length ?? 0;
-  const rosterCount = launchMode
-    ? clientCount
-    : clientCount + (overview?.leads.length ?? 0);
+  const leadCount = filteredLeads.length;
 
   const linkedProfileIds = useMemo(() => {
     const ids = new Set<string>();
@@ -497,7 +495,7 @@ export function CoachDashboard() {
 
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "clients", label: "Clients", icon: Users, count: rosterCount },
+    { key: "clients", label: "Clients", icon: Users, count: clientCount },
     { key: "programs", label: "Programs", icon: Dumbbell },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
@@ -612,7 +610,9 @@ export function CoachDashboard() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search clients & leads"
+                    placeholder={
+                      clientsListView === "leads" ? "Search leads" : "Search clients"
+                    }
                     className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
                   />
                 </div>
@@ -771,9 +771,12 @@ export function CoachDashboard() {
                   </button>
                 </div>
                 <ClientsTable
+                  listView={clientsListView}
+                  onListViewChange={setClientsListView}
                   clients={filteredClients}
                   leads={filteredLeads}
                   totalClients={clientCount}
+                  totalLeads={leadCount}
                   onPick={openClient}
                   onPickLead={openLead}
                   onOpenMessage={(clientId) => {
@@ -965,9 +968,12 @@ function NotificationsBell({
 }
 
 function ClientsTable({
+  listView,
+  onListViewChange,
   clients,
   leads,
   totalClients,
+  totalLeads,
   onPick,
   onPickLead,
   onOpenMessage,
@@ -975,9 +981,12 @@ function ClientsTable({
   loadingMoreClients = false,
   onLoadMoreClients,
 }: {
+  listView: "clients" | "leads";
+  onListViewChange: (view: "clients" | "leads") => void;
   clients: CohortClient[];
   leads: CohortLead[];
   totalClients: number;
+  totalLeads: number;
   onPick: (c: CohortClient) => void;
   onPickLead: (l: CohortLead) => void;
   onOpenMessage: (clientId: string) => void;
@@ -985,67 +994,75 @@ function ClientsTable({
   loadingMoreClients?: boolean;
   onLoadMoreClients?: () => void;
 }) {
-  const hasRows = clients.length > 0 || leads.length > 0;
+  const showingClients = listView === "clients";
+  const visibleRows = showingClients ? clients.length : leads.length;
   const clientSummary =
-    totalClients > 0
+    showingClients && totalClients > 0
       ? hasMoreClients
-        ? `Showing ${clients.length} of ${totalClients} clients`
-        : `${totalClients} client${totalClients === 1 ? "" : "s"}`
+        ? `Showing ${clients.length} of ${totalClients}`
+        : `${totalClients} total`
       : null;
 
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      {clientSummary || leads.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-5 py-3 text-xs text-text-muted">
-          {leads.length > 0 ? (
-            <span>
-              {leads.length} lead{leads.length === 1 ? "" : "s"}
-            </span>
-          ) : (
-            <span />
-          )}
-          {clientSummary ? <span>{clientSummary}</span> : null}
+      <div className="flex border-b border-border-soft">
+        <button
+          type="button"
+          onClick={() => onListViewChange("clients")}
+          className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
+            showingClients
+              ? "border-b-2 border-primary text-text-primary"
+              : "text-text-muted hover:text-text-secondary"
+          }`}
+        >
+          Clients
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs ${
+              showingClients ? "bg-primary/15 text-primary" : "bg-surface-muted text-text-muted"
+            }`}
+          >
+            {totalClients}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onListViewChange("leads")}
+          className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
+            !showingClients
+              ? "border-b-2 border-primary text-text-primary"
+              : "text-text-muted hover:text-text-secondary"
+          }`}
+        >
+          Leads
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs ${
+              !showingClients ? "bg-primary/15 text-primary" : "bg-surface-muted text-text-muted"
+            }`}
+          >
+            {totalLeads}
+          </span>
+        </button>
+      </div>
+      {clientSummary ? (
+        <div className="border-b border-border-soft px-5 py-2.5 text-xs text-text-muted">
+          {clientSummary}
         </div>
       ) : null}
       <div className="max-h-[calc(100vh-8rem)] overflow-auto">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 z-10 bg-surface text-text-muted">
             <tr className="border-b border-border-soft">
-              <th className="bg-surface px-5 py-4 font-medium">Client</th>
+              <th className="bg-surface px-5 py-4 font-medium">
+                {showingClients ? "Client" : "Lead"}
+              </th>
               <th className="bg-surface px-5 py-4 font-medium">Last active</th>
               <th className="bg-surface px-5 py-4 font-medium">Workouts/wk</th>
               <th className="bg-surface px-5 py-4 font-medium">Messages</th>
             </tr>
           </thead>
           <tbody>
-            {leads.map((l) => {
-              const name = leadLabel(l);
-              return (
-                <tr
-                  key={`lead-${l.id}`}
-                  onClick={() => onPickLead(l)}
-                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
-                >
-                  <td className="px-5 py-5">
-                    <span className="font-medium text-text-primary">{name}</span>
-                    {l.phone ? (
-                      <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
-                    ) : l.email ? (
-                      <span className="mt-0.5 block text-xs text-text-muted">{l.email}</span>
-                    ) : null}
-                    <span className="mt-1 inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
-                      Lead
-                    </span>
-                  </td>
-                  <td className="px-5 py-5 text-text-secondary">
-                    {relativeTime(l.last_inbound_at || l.texted_in_at || l.created_at)}
-                  </td>
-                  <td className="px-5 py-5 text-text-muted">—</td>
-                  <td className="px-5 py-5 text-text-muted">—</td>
-                </tr>
-              );
-            })}
-            {clients.map((c) => {
+            {showingClients
+              ? clients.map((c) => {
               const unread = c.unread_message_count ?? 0;
               const subtitle = c.phone || c.email;
               return (
@@ -1101,18 +1118,45 @@ function ClientsTable({
                   </td>
                 </tr>
               );
+            })
+              : leads.map((l) => {
+              const name = leadLabel(l);
+              return (
+                <tr
+                  key={`lead-${l.id}`}
+                  onClick={() => onPickLead(l)}
+                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
+                >
+                  <td className="px-5 py-5">
+                    <span className="font-medium text-text-primary">{name}</span>
+                    {l.phone ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
+                    ) : l.email ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">{l.email}</span>
+                    ) : null}
+                    <span className="mt-1 inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                      Lead
+                    </span>
+                  </td>
+                  <td className="px-5 py-5 text-text-secondary">
+                    {relativeTime(l.last_inbound_at || l.texted_in_at || l.created_at)}
+                  </td>
+                  <td className="px-5 py-5 text-text-muted">—</td>
+                  <td className="px-5 py-5 text-text-muted">—</td>
+                </tr>
+              );
             })}
-            {!hasRows ? (
+            {visibleRows === 0 ? (
               <tr>
                 <td colSpan={4} className="px-5 py-12 text-center text-text-muted">
-                  No clients or leads found.
+                  {showingClients ? "No clients found." : "No leads found."}
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
-      {hasMoreClients ? (
+      {showingClients && hasMoreClients ? (
         <div className="border-t border-border-soft px-5 py-4">
           <button
             type="button"
