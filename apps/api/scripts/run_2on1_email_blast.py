@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Email all 2:1 presale leads with the Jacob & Nuno launch template."""
+"""Email 2:1 presale leads with the Jacob & Nuno launch template."""
 
 from __future__ import annotations
 
@@ -31,6 +31,11 @@ def main() -> int:
         help="Include leads already emailed (default: unsent only)",
     )
     parser.add_argument(
+        "--include-card",
+        action="store_true",
+        help="Include leads who already put a card down (default: no card only)",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=None,
@@ -53,15 +58,18 @@ def main() -> int:
         return 1
 
     only_pending = not args.all
+    only_no_card = not args.include_card
     source = (args.source or "").strip() or None
     count = count_email_candidates(
         only_pending=only_pending,
+        only_no_card=only_no_card,
         limit=args.limit,
         source=source,
     )
 
-    scope = "unsent leads with email" if only_pending else "all leads with email"
-    print(f"Audience: {count} ({scope}, source={source or 'all'})")
+    card_scope = "no card down" if only_no_card else "any card status"
+    sent_scope = "unsent" if only_pending else "all"
+    print(f"Audience: {count} ({sent_scope}, {card_scope}, source={source or 'all'})")
 
     if count == 0:
         print("Nothing to send.")
@@ -79,6 +87,7 @@ def main() -> int:
 
     sent, failed = run_email_blast(
         only_pending=only_pending,
+        only_no_card=only_no_card,
         limit=args.limit,
         source=source,
     )

@@ -342,6 +342,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
   const [emailOnlyPending, setEmailOnlyPending] = useState(true);
+  const [emailOnlyNoCard, setEmailOnlyNoCard] = useState(true);
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [busy, setBusy] = useState(false);
@@ -435,9 +436,16 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
 
   const emailScoped = useMemo(() => {
     const withEmail = filteredLeads.filter((l) => (l.email || "").includes("@"));
-    const notified = withEmail.filter((l) => l.email_notified_at).length;
-    return { total: withEmail.length, pending: withEmail.length - notified };
-  }, [filteredLeads]);
+    const noCard = withEmail.filter((l) => !leadHasCardOnFile(l));
+    const pool = emailOnlyNoCard ? noCard : withEmail;
+    const notified = pool.filter((l) => l.email_notified_at).length;
+    return {
+      total: withEmail.length,
+      noCard: noCard.length,
+      pool: pool.length,
+      pending: pool.length - notified,
+    };
+  }, [filteredLeads, emailOnlyNoCard]);
 
   const confirmationPending = useMemo(
     () =>
@@ -520,6 +528,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           body: JSON.stringify({
             message: "",
             only_pending: emailOnlyPending,
+            only_no_card: emailOnlyNoCard,
             dry_run: dryRun,
             source: sendSource,
           }),
@@ -536,7 +545,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         setEmailBusy(false);
       }
     },
-    [emailOnlyPending, sendSource, loadAudience],
+    [emailOnlyPending, emailOnlyNoCard, sendSource, loadAudience],
   );
 
   const submitEmail = useCallback(
@@ -545,16 +554,17 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         void executeEmailSubmit(true);
         return;
       }
-      const target = emailOnlyPending ? emailScoped.pending : emailScoped.total;
+      const target = emailOnlyPending ? emailScoped.pending : emailScoped.pool;
+      const segment = emailOnlyNoCard ? "no card down" : "with email";
       setConfirm({
         title: "Send emails",
-        body: `Email ${target} lead${target === 1 ? "" : "s"} with an address for ${offerLabel}? Sends in the background.`,
+        body: `Email ${target} ${segment} lead${target === 1 ? "" : "s"} for ${offerLabel}? Sends in the background.`,
         confirmLabel: "Send",
         variant: "danger",
         action: () => executeEmailSubmit(false),
       });
     },
-    [executeEmailSubmit, emailOnlyPending, emailScoped, offerLabel],
+    [executeEmailSubmit, emailOnlyPending, emailOnlyNoCard, emailScoped, offerLabel],
   );
 
   const sendTestEmail = useCallback(async () => {
@@ -817,8 +827,8 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             <span className="text-sm font-medium text-text-secondary">Email</span>
             {!loadingAudience ? (
               <span className="text-xs text-text-muted">
-                {emailScoped.total} with email · {emailScoped.pending} unsent ·{" "}
-                {confirmationPending} need confirmation
+                {emailScoped.total} with email · {emailScoped.noCard} no card ·{" "}
+                {emailScoped.pending} unsent target · {confirmationPending} need confirmation
               </span>
             ) : null}
           </div>
@@ -834,6 +844,15 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             No custom body needed.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={emailOnlyNoCard}
+                onChange={(e) => setEmailOnlyNoCard(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              No card down only
+            </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
               <input
                 type="checkbox"
@@ -856,7 +875,8 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               disabled={
                 emailBusy ||
                 (audience ? !audience.email_configured : false) ||
-                emailScoped.total === 0
+                emailScoped.pool === 0 ||
+                (emailOnlyPending && emailScoped.pending === 0)
               }
               onClick={() => submitEmail(false)}
               className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"

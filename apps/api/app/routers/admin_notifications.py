@@ -321,6 +321,10 @@ class TwoOnOneEmailBlastRequest(BaseModel):
         default=True,
         description="When true, skip leads already emailed (email_notified_at set).",
     )
+    only_no_card: bool = Field(
+        default=True,
+        description="When true, only email leads without a card on file.",
+    )
     dry_run: bool = Field(
         default=True,
         description="When true, counts the audience without emailing anyone.",
@@ -500,7 +504,10 @@ def send_2on1_presale_email_blast(
     """Email (or preview) the 2:1 presale list via Resend — leads must have email."""
     source = (body.source or "").strip() or None
     candidates = count_email_candidates(
-        only_pending=body.only_pending, limit=body.limit, source=source
+        only_pending=body.only_pending,
+        only_no_card=body.only_no_card,
+        limit=body.limit,
+        source=source,
     )
 
     if body.dry_run:
@@ -523,6 +530,7 @@ def send_2on1_presale_email_blast(
     background_tasks.add_task(
         _run_email_blast_task,
         only_pending=body.only_pending,
+        only_no_card=body.only_no_card,
         limit=body.limit,
         source=source,
     )
@@ -540,12 +548,14 @@ def send_2on1_presale_email_blast(
 def _run_email_blast_task(
     *,
     only_pending: bool,
+    only_no_card: bool,
     limit: Optional[int],
     source: Optional[str],
 ) -> None:
     try:
         run_email_blast(
             only_pending=only_pending,
+            only_no_card=only_no_card,
             limit=limit,
             source=source,
         )
