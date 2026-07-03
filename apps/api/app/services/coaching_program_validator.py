@@ -74,11 +74,15 @@ def validate_program_draft(
     errors: list[str] = []
     fixable = False
 
-    # Days/week
-    if draft.sessions_per_week != profile.days_per_week:
+    # Days/week — compare against the reconciled target (stated days/week capped
+    # by the client's actually-available training days).
+    from app.services import coaching_split_adapter as split
+
+    target_days, _ = split.effective_target_days(profile)
+    if draft.sessions_per_week != target_days:
         warnings.append(
-            f"Workouts/week ({draft.sessions_per_week}) differs from client request "
-            f"({profile.days_per_week})."
+            f"Workouts/week ({draft.sessions_per_week}) differs from client's real "
+            f"training frequency ({target_days})."
         )
 
     if not draft.weeks or not any(w.get("workouts") for w in draft.weeks):
@@ -86,6 +90,16 @@ def validate_program_draft(
         return ValidationResult(ok=False, fixable=False, warnings=warnings, errors=errors)
 
     week1 = draft.weeks[0]
+
+    # No two days in a week should be carbon copies of each other.
+    day_names = [str(wo.get("name") or "").strip().lower() for wo in week1.get("workouts") or []]
+    duplicate_days = {n for n in day_names if n and day_names.count(n) > 1}
+    if duplicate_days:
+        errors.append(
+            f"Duplicate training days in the same week: {', '.join(sorted(duplicate_days))}."
+        )
+        fixable = True
+
     patterns = _patterns_in_week(week1)
     has_push = bool(patterns & _PUSH_PATTERNS)
     has_pull = bool(patterns & _PULL_PATTERNS)
@@ -103,14 +117,17 @@ def validate_program_draft(
                 errors.append(f"Avoided exercise still present: {avoid} ({bid}).")
                 fixable = True
 
-    # Duplicates same day
+    # Duplicates same day — keyed on the exercise NAME, not the catalog id.
+    # Distinct variations legitimately share a catalog id (e.g. Chest-Supported
+    # Row and Seated Cable Row both resolve to seated_cable_row); only the same
+    # named movement twice in one session is a real duplicate.
     for w in draft.weeks[:1]:
         for wo in w.get("workouts") or []:
             seen: set[str] = set()
             for ex in wo.get("exercises") or []:
                 if not isinstance(ex, dict):
                     continue
-                key = str(ex.get("exercise_id") or ex.get("name") or "").lower()
+                key = str(ex.get("name") or "").strip().lower()
                 if not key:
                     continue
                 if key in seen:
