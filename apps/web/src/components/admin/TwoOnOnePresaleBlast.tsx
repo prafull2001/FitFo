@@ -18,6 +18,9 @@ const CONFIRMATION_EMAIL_API =
 const DEFAULT_MESSAGE =
   "fitfo 2:1 coaching is live 🔥 two coaches, one you. lock your founding spot: https://www.fitfo.app/app\n\nreply STOP to opt out.";
 
+const DEFAULT_EMAIL_MESSAGE =
+  "{name}, it's started — join now: https://www.fitfo.app/app";
+
 const MESSAGE_MAX = 1200;
 
 async function parseApiResponse<T>(res: Response): Promise<T & { detail?: string }> {
@@ -339,6 +342,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [audience, setAudience] = useState<Audience | null>(null);
   const [loadingAudience, setLoadingAudience] = useState(true);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
+  const [emailMessage, setEmailMessage] = useState(DEFAULT_EMAIL_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
   const [emailOnlyPending, setEmailOnlyPending] = useState(true);
   const [sourceFilter, setSourceFilter] = useState("all");
@@ -513,7 +517,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            message: message.trim(),
+            message: emailMessage.trim(),
             only_pending: emailOnlyPending,
             dry_run: dryRun,
             source: sendSource,
@@ -531,7 +535,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         setEmailBusy(false);
       }
     },
-    [message, emailOnlyPending, sendSource, loadAudience],
+    [emailMessage, emailOnlyPending, sendSource, loadAudience],
   );
 
   const submitEmail = useCallback(
@@ -793,11 +797,11 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             </p>
           ) : null}
           <textarea
-            value={message}
+            value={emailMessage}
             maxLength={MESSAGE_MAX}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => setEmailMessage(e.target.value)}
             rows={3}
-            placeholder="Launch email body…"
+            placeholder="It's started — join now…"
             className="mt-3 w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
           />
           <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -811,11 +815,11 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               Unsent only
             </label>
             <span className="text-xs text-text-muted">
-              {message.length}/{MESSAGE_MAX}
+              {emailMessage.length}/{MESSAGE_MAX}
             </span>
             <button
               type="button"
-              disabled={emailBusy || !message.trim()}
+              disabled={emailBusy || !emailMessage.trim()}
               onClick={() => submitEmail(true)}
               className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
             >
@@ -825,7 +829,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               type="button"
               disabled={
                 emailBusy ||
-                !message.trim() ||
+                !emailMessage.trim() ||
                 (audience ? !audience.email_configured : false) ||
                 emailScoped.total === 0
               }

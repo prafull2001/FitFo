@@ -78,6 +78,7 @@ import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModa
 import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
 import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
 import { WelcomeBackModal } from "./src/components/WelcomeBackModal";
+import { ServerUnavailableModal } from "./src/components/ServerUnavailableModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
 import {
   SavedWorkoutsCoachmark,
@@ -131,6 +132,7 @@ import {
   appleSignIn,
   googleSignIn,
   checkAccountStatus,
+  isAuthInfrastructureError,
   completeCoachingWorkout,
   createBodyWeightEntry,
   createCompletedWorkout,
@@ -598,6 +600,34 @@ function presentScheduleConflictAlert(
   });
 }
 
+function resolveAuthErrorMessage(
+  error: unknown,
+  fallbackMessage: string,
+): { message: string | null; showInfrastructureAlert: boolean } {
+  if (isAuthInfrastructureError(error)) {
+    return { message: null, showInfrastructureAlert: true };
+  }
+  return {
+    message: error instanceof Error ? error.message : fallbackMessage,
+    showInfrastructureAlert: false,
+  };
+}
+
+function reportAuthError(
+  error: unknown,
+  fallbackMessage: string,
+  setAuthError: (message: string | null) => void,
+  onShowInfrastructureAlert: () => void,
+) {
+  const resolved = resolveAuthErrorMessage(error, fallbackMessage);
+  if (resolved.showInfrastructureAlert) {
+    setAuthError(null);
+    onShowInfrastructureAlert();
+    return;
+  }
+  setAuthError(resolved.message);
+}
+
 const AUTH_LANDING_AUTH_INDEX = 12;
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
@@ -756,6 +786,8 @@ export default function App() {
   const [signupOnboardingFromLogin, setSignupOnboardingFromLogin] =
     useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isServerUnavailableModalVisible, setIsServerUnavailableModalVisible] =
+    useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authSubmittingMode, setAuthSubmittingMode] =
     useState<AuthSubmitMode | null>(null);
@@ -5608,10 +5640,11 @@ export default function App() {
           setCurrentUser(null);
           if (!(error instanceof ApiError && error.status === 401)) {
             setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
-            setAuthError(
-              error instanceof Error
-                ? error.message
-                : "Unable to restore your session right now.",
+            reportAuthError(
+              error,
+              "Unable to restore your session right now.",
+              setAuthError,
+              () => setIsServerUnavailableModalVisible(true),
             );
           }
         }
@@ -5719,10 +5752,11 @@ export default function App() {
       });
       posthog.capture("apple_sign_in_completed", { user_id: profile.id });
     } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : "Unable to sign in with Apple right now.",
+      reportAuthError(
+        error,
+        "Unable to sign in with Apple right now.",
+        setAuthError,
+        () => setIsServerUnavailableModalVisible(true),
       );
     } finally {
       setAuthSubmittingMode(null);
@@ -5758,10 +5792,11 @@ export default function App() {
       });
       posthog.capture("google_sign_in_completed", { user_id: profile.id });
     } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : "Unable to sign in with Google right now.",
+      reportAuthError(
+        error,
+        "Unable to sign in with Google right now.",
+        setAuthError,
+        () => setIsServerUnavailableModalVisible(true),
       );
     } finally {
       setAuthSubmittingMode(null);
@@ -5792,8 +5827,11 @@ export default function App() {
         });
         posthog.capture("login_initiated");
       } catch (error) {
-        setAuthError(
-          error instanceof Error ? error.message : "Unable to send the login code.",
+        reportAuthError(
+          error,
+          "Unable to send the login code.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
         );
       } finally {
         setAuthSubmittingMode(null);
@@ -5830,8 +5868,11 @@ export default function App() {
         });
         posthog.capture("sign_up_initiated");
       } catch (error) {
-        setAuthError(
-          error instanceof Error ? error.message : "Unable to send the signup code.",
+        reportAuthError(
+          error,
+          "Unable to send the signup code.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
         );
       } finally {
         setAuthSubmittingMode(null);
@@ -5898,8 +5939,11 @@ export default function App() {
           posthog.capture("login_completed", { user_id: profile.id });
         }
       } catch (error) {
-        setAuthError(
-          error instanceof Error ? error.message : "Unable to verify that code.",
+        reportAuthError(
+          error,
+          "Unable to verify that code.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
         );
       } finally {
         setAuthSubmittingMode(null);
@@ -5923,8 +5967,11 @@ export default function App() {
         fullName: pendingOtpChallenge.fullName,
       });
     } catch (error) {
-      setAuthError(
-        error instanceof Error ? error.message : "Unable to resend the code.",
+      reportAuthError(
+        error,
+        "Unable to resend the code.",
+        setAuthError,
+        () => setIsServerUnavailableModalVisible(true),
       );
     } finally {
       setIsResendingOtp(false);
@@ -8039,6 +8086,12 @@ export default function App() {
         visible={Boolean(currentUser && hasProAccess && isWelcomeBackVisible)}
         onDismiss={handleDismissWelcomeBack}
         onCreateWorkout={handleOpenAddWorkout}
+      />
+
+      <ServerUnavailableModal
+        themeMode={themeMode}
+        visible={isServerUnavailableModalVisible}
+        onDismiss={() => setIsServerUnavailableModalVisible(false)}
       />
 
       <CoachProUnlockedModal

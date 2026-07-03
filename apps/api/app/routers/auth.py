@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
@@ -190,16 +191,24 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
 
 @router.post("/account-status", response_model=AccountStatusResponse)
 def account_status(body: AccountStatusRequest) -> AccountStatusResponse:
+    t0 = time.perf_counter()
     try:
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        t_decode = time.perf_counter()
+        try:
+            normalized_phone = supabase_db.normalize_phone_number(body.phone)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.info(
+            "account-status decode took %.3fs phone_hint=%s",
+            time.perf_counter() - t_decode,
+            _phone_log_hint(normalized_phone),
+        )
 
-        # Apple App Review demo bypass — report the reviewer phone as an
-        # existing account even if the profile row hasn't been auto-provisioned
-        # yet. Without this, the mobile client's pre-flight account-status
-        # check short-circuits the login flow with "No account found" and the
-        # reviewer never reaches send-otp / verify-otp where the real bypass
-        # lives.
         if _is_reviewer_request(normalized_phone):
+            logger.info(
+                "account-status total took %.3fs (reviewer bypass)",
+                time.perf_counter() - t0,
+            )
             return AccountStatusResponse(
                 ok=True,
                 exists=True,
@@ -207,21 +216,40 @@ def account_status(body: AccountStatusRequest) -> AccountStatusResponse:
                 message="Reviewer demo account ready.",
             )
 
+        t_lookup = time.perf_counter()
+        exists = supabase_db.profile_exists_by_phone(body.phone)
+        logger.info(
+            "account-status user lookup took %.3fs phone_hint=%s exists=%s",
+            time.perf_counter() - t_lookup,
+            _phone_log_hint(normalized_phone),
+            exists,
+        )
+
+        logger.info(
+            "account-status total took %.3fs phone_hint=%s exists=%s",
+            time.perf_counter() - t0,
+            _phone_log_hint(normalized_phone),
+            exists,
+        )
         return AccountStatusResponse(
             ok=True,
-            exists=existing is not None,
+            exists=exists,
             normalized_phone=normalized_phone,
             message=(
                 "You already have an account. Please log in."
-                if existing is not None
+                if exists
                 else "No account found for that phone number. Please sign up first."
             ),
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception(
+            "account-status failed after %.3fs",
+            time.perf_counter() - t0,
+        )
         raise HTTPException(
             status_code=500,
             detail=f"Failed to check account status: {exc}",

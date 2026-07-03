@@ -2170,14 +2170,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
     },
     listRowSub: {
       color: theme.colors.textMuted,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

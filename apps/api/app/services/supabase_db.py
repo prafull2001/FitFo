@@ -23,6 +23,9 @@ from app.services.http_cache import TtlCacheMap
 
 _LOG = logging.getLogger(__name__)
 _PROFILE_CACHE: TtlCacheMap[Optional[Dict[str, Any]]] = TtlCacheMap(60.0)
+# Login preflight only needs a boolean — cache to avoid hammering Supabase on
+# repeated account-status checks during OTP entry.
+_PHONE_EXISTS_CACHE: TtlCacheMap[bool] = TtlCacheMap(120.0)
 
 # Supabase's edge silently closes idle keep-alive connections. When a request
 # reuses one of those already-dead pooled connections, httpx fails immediately
@@ -1297,18 +1300,59 @@ def delete_completed_workout(completed_workout_id: str, *, user_id: str) -> None
 
 def get_profile_by_phone(phone: str) -> Optional[Dict[str, Any]]:
     """Resolve profile from raw user input; canonical E.164 first, then legacy heuristic."""
+    keys = _profile_phone_lookup_keys(phone)
+    if not keys:
+        return None
     supa = get_supabase()
-    for normalized_phone in _profile_phone_lookup_keys(phone):
-        result = (
-            supa.table("profiles")
-            .select(PROFILE_SELECT_FIELDS)
-            .eq("phone", normalized_phone)
-            .limit(1)
-            .execute()
-        )
-        if result.data:
-            return _attach_profile_onboarding(result.data[0])
-    return None
+    result = (
+        supa.table("profiles")
+        .select(PROFILE_SELECT_FIELDS)
+        .in_("phone", keys)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
+def _profile_exists_uncached(phone: str) -> bool:
+    """Single lightweight query — no onboarding hydration."""
+    keys = _profile_phone_lookup_keys(phone)
+    if not keys:
+        return False
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("id")
+        .in_("phone", keys)
+        .limit(1)
+        .execute()
+    )
+    return bool(result.data)
+
+
+def profile_exists_by_phone(phone: str) -> bool:
+    """Fast existence check for login/signup preflight (``/auth/account-status``)."""
+    try:
+        cache_key = normalize_phone_number(phone)
+    except ValueError:
+        cache_key = (phone or "").strip()
+    if not cache_key:
+        return False
+    return _PHONE_EXISTS_CACHE.get_or_load(
+        cache_key, lambda: _profile_exists_uncached(phone)
+    )
+
+
+def clear_profile_exists_cache_for_phone(phone: str) -> None:
+    """Drop cached existence after signup so the next account-status is fresh."""
+    for key in _profile_phone_lookup_keys(phone):
+        _PHONE_EXISTS_CACHE.invalidate(key)
+    try:
+        _PHONE_EXISTS_CACHE.invalidate(normalize_phone_number(phone))
+    except ValueError:
+        pass
 
 
 def _fetch_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
@@ -1557,6 +1601,7 @@ def create_profile(*, full_name: str, phone: str) -> Dict[str, Any]:
     result = supa.table("profiles").insert(payload).execute()
     if not result.data:
         raise RuntimeError("Supabase insert (profiles) returned no data")
+    clear_profile_exists_cache_for_phone(normalized_phone)
     return _attach_profile_onboarding(result.data[0])
 
 
