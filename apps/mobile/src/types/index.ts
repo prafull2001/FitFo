@@ -764,6 +764,27 @@ export interface LiftLatestSetSnapshot {
   personal_record_recorded_at?: string | null;
 }
 
+/** One ranked row on the social strength leaderboard (GET /leaderboard). */
+export interface LeaderboardEntry {
+  rank: number;
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  exercise_name: string;
+  weight_lbs: number;
+  reps?: number | null;
+  estimated_one_rm_lbs: number;
+  recorded_at: string;
+  is_current_user?: boolean;
+}
+
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[];
+  /** The caller's row when they rank outside the returned top list. */
+  current_user_entry?: LeaderboardEntry | null;
+}
+
 export interface ExerciseFormGuideData {
   id: string;
   name: string;

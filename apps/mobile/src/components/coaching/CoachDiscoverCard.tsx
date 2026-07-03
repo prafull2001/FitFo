@@ -284,7 +284,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "600",
     },
     tagline: {
-      color: theme.colors.textMuted,
+      color: theme.mode === "dark" ? theme.colors.textSecondary : theme.colors.textMuted,
       fontSize: 12,
       lineHeight: 16,
       fontFamily: "Satoshi-Medium",
@@ -292,7 +292,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     meta: {
       marginTop: 2,
-      color: theme.colors.textMuted,
+      color:
+        theme.mode === "dark"
+          ? "rgba(196, 184, 178, 0.78)"
+          : theme.colors.textMuted,
       fontSize: 12,
       lineHeight: 16,
       fontFamily: "Satoshi-Medium",

@@ -2154,6 +2154,9 @@ export interface CoachProgram {
   start_date?: string | null;
   created_at?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** Community broadcast rows from /programs/library include member count. */
+  client_count?: number;
+  is_broadcast?: boolean;
 }
 
 export interface ProgramCreate {

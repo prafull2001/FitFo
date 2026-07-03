@@ -17,6 +17,7 @@ import type {
   CreatorPassRedeemResponse,
   CsvImportResponse,
   ExerciseFormGuideData,
+  LeaderboardResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
   IngestResponse,
@@ -1472,6 +1473,27 @@ export async function fetchLiftLatestSnapshot(
     },
   );
   return payload.snapshots ?? [];
+}
+
+export async function fetchLiftLeaderboard(
+  accessToken: string,
+  options?: { exercise?: string | null; limit?: number },
+): Promise<LeaderboardResponse> {
+  const params = new URLSearchParams();
+  if (options?.exercise?.trim()) {
+    params.set("exercise", options.exercise.trim());
+  }
+  if (options?.limit) {
+    params.set("limit", String(options.limit));
+  }
+  const query = params.toString();
+  return request<LeaderboardResponse>(
+    `/leaderboard${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
 }
 
 export async function listBodyWeightEntries(

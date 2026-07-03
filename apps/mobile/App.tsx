@@ -392,6 +392,8 @@ import {
 } from "./src/screens/SavedWorkoutDetailScreen";
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
+import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
+import { LeaderboardFab } from "./src/components/LeaderboardFab";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
 import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
@@ -953,7 +955,9 @@ export default function App() {
   const [viewingWorkoutLogsSessionId, setViewingWorkoutLogsSessionId] = useState<
     string | null
   >(null);
-  const [hubSubpage, setHubSubpage] = useState<"progress" | "recovery" | null>(null);
+  const [hubSubpage, setHubSubpage] = useState<
+    "progress" | "recovery" | "leaderboard" | null
+  >(null);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
     useState(false);
@@ -6880,6 +6884,7 @@ export default function App() {
         );
       }
       return (
+        <View style={{ flex: 1 }}>
         <SavedWorkoutsScreen
           activeWorkout={activeSession}
           completedWorkouts={completedWorkouts}
@@ -6936,6 +6941,11 @@ export default function App() {
           accessToken={accessToken}
           onOpenPublicLives={openPublicLives}
         />
+        <LeaderboardFab
+          onPress={() => setHubSubpage("leaderboard")}
+          themeMode={themeMode}
+        />
+        </View>
       );
     }
 
@@ -8084,6 +8094,18 @@ export default function App() {
           />
         </HubQuickAccessModal>
       ) : null}
+
+      <HubQuickAccessModal
+        onClose={() => setHubSubpage(null)}
+        themeMode={themeMode}
+        visible={hubQuickAccessBaseVisible && hubSubpage === "leaderboard"}
+      >
+        <LeaderboardScreen
+          accessToken={accessToken}
+          onBack={() => setHubSubpage(null)}
+          themeMode={themeMode}
+        />
+      </HubQuickAccessModal>
 
       <RemoveWorkoutConfirmModal
         isRemoving={isRemovingSavedWorkout}

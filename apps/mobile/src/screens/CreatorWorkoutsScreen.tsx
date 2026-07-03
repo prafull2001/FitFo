@@ -715,8 +715,7 @@ export function CreatorWorkoutsScreen({
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
-  const browseBg =
-    theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface;
+  const browseBg = theme.colors.background;
 
   return StyleSheet.create({
     container: {
@@ -739,37 +738,28 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     coachingTabRoot: {
       flex: 1,
       paddingTop: 24,
+      backgroundColor: theme.colors.background,
     },
     coachingBrowseList: {
       flex: 1,
+      backgroundColor: browseBg,
     },
     coachingBrowseListContent: {
       flexGrow: 1,
+      backgroundColor: browseBg,
     },
     coachingListHeaderPad: {
       gap: 18,
       paddingHorizontal: COACHING_PAGE.padH,
     },
     coachingBrowseRow: {
-      backgroundColor: browseBg,
-      borderColor: theme.colors.borderSoft,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
       paddingHorizontal: COACHING_PAGE.padH,
     },
     coachingBrowseSeparator: {
-      backgroundColor: browseBg,
-      borderColor: theme.colors.borderSoft,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
       height: 10,
     },
     coachingBrowseEmpty: {
       alignItems: "center",
-      backgroundColor: browseBg,
-      borderColor: theme.colors.borderSoft,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
       flexGrow: 1,
       gap: 8,
       paddingHorizontal: COACHING_PAGE.padH,
@@ -778,10 +768,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     coachingBrowseFooterFill: {
       flexGrow: 1,
       minHeight: 1,
-      backgroundColor: browseBg,
-      borderColor: theme.colors.borderSoft,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
     },
     emptyDiscoverIcon: {
       width: 48,
