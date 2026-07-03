@@ -14,13 +14,13 @@ After=network.target
 
 [Service]
 Type=simple
-User=fitfo
-Group=fitfo
+User=root
+Group=root
 WorkingDirectory=/opt/FitFo/apps/api
 EnvironmentFile=/opt/FitFo/apps/api/.env
 Environment=INSTANCE_ID=api-%i
 Environment=DISABLE_NOTIFICATION_SCHEDULER=1
-ExecStart=/opt/FitFo/apps/api/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port %i --workers 2
+ExecStart=/opt/FitFo/apps/api/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port %i --workers 1
 Restart=always
 RestartSec=3
 LimitNOFILE=65535

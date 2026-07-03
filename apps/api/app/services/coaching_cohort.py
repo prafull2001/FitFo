@@ -29,6 +29,8 @@ _JACOB_NUNO_2ON1_SOURCE = "jacob-and-nuno"
 _JACOB_NUNO_LAUNCH_PRICE_CENTS = 10_000  # $100/mo launch offer
 
 _jacob_nuno_coach_ids_cache: Optional[frozenset[str]] = None
+_backfill_last_run_at: Optional[datetime] = None
+_BACKFILL_MIN_INTERVAL = timedelta(minutes=30)
 
 _HUB_CHECKIN_COLS = (
     "id, client_id, coach_id, profile_id, weight, notes, photo_urls, "
@@ -259,6 +261,88 @@ def _is_jacob_nuno_coach(coach: Dict[str, Any]) -> bool:
         return True
     coach_id = str(coach.get("id") or "")
     return bool(coach_id and coach_id in _jacob_nuno_coach_ids())
+
+
+def _maybe_backfill_shared_launch_clients() -> None:
+    """Run JN launch backfill at most once per process every 30 minutes.
+
+    The backfill writes to Supabase and must not block every dashboard load.
+    """
+    global _backfill_last_run_at
+    now = datetime.now(timezone.utc)
+    if _backfill_last_run_at and now - _backfill_last_run_at < _BACKFILL_MIN_INTERVAL:
+        return
+    _backfill_last_run_at = now
+    try:
+        from app.services.coaching_2on1_launch import backfill_shared_launch_clients
+
+        backfill_shared_launch_clients()
+    except Exception:
+        _LOG.warning("cohort: launch client backfill failed", exc_info=True)
+
+
+def _checkin_stats_for_clients(
+    supa: Any,
+    client_ids: List[str],
+    *,
+    yesterday: str,
+    today: str,
+) -> tuple[Dict[str, bool], Dict[str, bool], Dict[str, str]]:
+    """Lightweight hit-yesterday / checked-in-today stats without a 60-day scan."""
+    hit_yesterday_by: Dict[str, bool] = {}
+    checked_in_today_by: Dict[str, bool] = {}
+    last_activity_by: Dict[str, str] = {}
+    if not client_ids:
+        return hit_yesterday_by, checked_in_today_by, last_activity_by
+    for row in _safe_rows(
+        lambda: supa.table("coaching_daily_checkins")
+        .select("client_id, date, submitted_at")
+        .in_("client_id", client_ids)
+        .gte("date", yesterday)
+        .execute()
+    ):
+        cid = row.get("client_id")
+        if not cid:
+            continue
+        ts = row.get("submitted_at") or row.get("date")
+        if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
+            last_activity_by[cid] = ts
+        if row.get("date") == yesterday:
+            hit_yesterday_by[cid] = True
+        if row.get("date") == today:
+            checked_in_today_by[cid] = True
+    return hit_yesterday_by, checked_in_today_by, last_activity_by
+
+
+def _unread_messages_for_clients(
+    supa: Any,
+    coach_id: str,
+    client_ids: List[str],
+) -> Dict[str, Dict[str, Any]]:
+    unread_message_by: Dict[str, Dict[str, Any]] = {}
+    if not client_ids:
+        return unread_message_by
+    for msg in _safe_rows(
+        lambda: supa.table("coaching_messages")
+        .select("from_client_id, body, created_at")
+        .eq("to_coach_id", coach_id)
+        .in_("from_client_id", client_ids)
+        .is_("read_at", "null")
+        .order("created_at", desc=True)
+        .execute()
+    ):
+        cid = msg.get("from_client_id")
+        if not cid:
+            continue
+        bucket = unread_message_by.setdefault(
+            cid,
+            {"count": 0, "preview": None, "created_at": None},
+        )
+        bucket["count"] += 1
+        if bucket["preview"] is None:
+            bucket["preview"] = str(msg.get("body") or "")[:140] or None
+            bucket["created_at"] = msg.get("created_at")
+    return unread_message_by
 
 
 def _merge_jacob_nuno_2on1_leads(
@@ -603,12 +687,7 @@ def get_cohort_overview(
     jn_coach_ids = _jacob_nuno_coach_ids() if jn_coach else frozenset()
 
     if jn_coach:
-        try:
-            from app.services.coaching_2on1_launch import backfill_shared_launch_clients
-
-            backfill_shared_launch_clients()
-        except Exception:
-            _LOG.warning("cohort: launch client backfill failed", exc_info=True)
+        _maybe_backfill_shared_launch_clients()
 
     # ── Roster ────────────────────────────────────────────────────────────
     # Jacob & Nuno share one launch community — both coaches see the same
@@ -645,7 +724,7 @@ def get_cohort_overview(
         else all_clients
     )
     ids = [c["id"] for c in clients]
-    metric_ids = [c["id"] for c in all_clients] if paginated else ids
+    all_ids = [c["id"] for c in all_clients]
 
     canonical_by_alias: Dict[str, str] = {}
     if jn_coach:
@@ -667,8 +746,20 @@ def get_cohort_overview(
     private_room_by: Dict[str, str] = {}
     private_rooms: List[Dict[str, Any]] = []
 
-    rollup_ids = metric_ids if metric_ids else ids
     detail_ids = ids
+    # Paginated mobile loads ask for 10 clients but used to hydrate metrics for
+    # the entire roster (300+ Supabase rows). Only enrich the current page;
+    # headline stats still use lightweight all-roster queries.
+    rollup_ids = detail_ids if paginated else (all_ids or ids)
+
+    if paginated and all_ids:
+        page_hit, page_today, page_activity = _checkin_stats_for_clients(
+            supa, all_ids, yesterday=yesterday, today=today
+        )
+        hit_yesterday_by.update(page_hit)
+        checked_in_today_by.update(page_today)
+        last_activity_by.update(page_activity)
+        unread_message_by.update(_unread_messages_for_clients(supa, coach["id"], all_ids))
 
     if rollup_ids:
         for s in _safe_rows(
@@ -689,38 +780,44 @@ def get_cohort_overview(
             lambda: supa.table("coaching_daily_checkins")
             .select("client_id, date, submitted_at")
             .in_("client_id", rollup_ids)
-            .gte("date", _days_ago(60))
+            .gte("date", _days_ago(60 if not paginated else 14))
             .order("submitted_at", desc=True)
             .execute()
         ):
             cid, ts = c["client_id"], c.get("submitted_at") or c.get("date")
             if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
                 last_activity_by[cid] = ts
-            if c.get("date") == yesterday:
-                hit_yesterday_by[cid] = True
-            if c.get("date") == today:
-                checked_in_today_by[cid] = True
+            if not paginated:
+                if c.get("date") == yesterday:
+                    hit_yesterday_by[cid] = True
+                if c.get("date") == today:
+                    checked_in_today_by[cid] = True
 
-        for msg in _safe_rows(
-            lambda: supa.table("coaching_messages")
-            .select("from_client_id, body, created_at")
-            .eq("to_coach_id", coach["id"])
-            .in_("from_client_id", rollup_ids)
-            .is_("read_at", "null")
-            .order("created_at", desc=True)
-            .execute()
-        ):
-            cid = msg.get("from_client_id")
-            if not cid:
-                continue
-            bucket = unread_message_by.setdefault(
-                cid,
-                {"count": 0, "preview": None, "created_at": None},
-            )
-            bucket["count"] += 1
-            if bucket["preview"] is None:
-                bucket["preview"] = str(msg.get("body") or "")[:140] or None
-                bucket["created_at"] = msg.get("created_at")
+        if not paginated:
+            for msg in _safe_rows(
+                lambda: supa.table("coaching_messages")
+                .select("from_client_id, body, created_at")
+                .eq("to_coach_id", coach["id"])
+                .in_("from_client_id", rollup_ids)
+                .is_("read_at", "null")
+                .order("created_at", desc=True)
+                .execute()
+            ):
+                cid = msg.get("from_client_id")
+                if not cid:
+                    continue
+                bucket = unread_message_by.setdefault(
+                    cid,
+                    {"count": 0, "preview": None, "created_at": None},
+                )
+                bucket["count"] += 1
+                if bucket["preview"] is None:
+                    bucket["preview"] = str(msg.get("body") or "")[:140] or None
+                    bucket["created_at"] = msg.get("created_at")
+        elif detail_ids:
+            page_unread = _unread_messages_for_clients(supa, coach["id"], detail_ids)
+            for cid, info in page_unread.items():
+                unread_message_by[cid] = info
 
     if detail_ids:
         for a in _safe_rows(
@@ -814,7 +911,7 @@ def get_cohort_overview(
     ]
 
     inactive_all = _inactive_preview_clients(
-        all_clients,
+        all_clients if not paginated else clients,
         workouts_by=workouts_by,
         last_activity_by=last_activity_by,
         unread_message_by=unread_message_by,
@@ -897,7 +994,14 @@ def get_cohort_overview(
     )
     at_risk_count = len(inactive_all)
 
-    analytics = build_coach_analytics(coach_full, all_clients if paginated else clients, enriched)
+    if paginated:
+        unread_messages = sum(info.get("count") or 0 for info in unread_message_by.values())
+        analytics = {
+            "people": {"questions_needing_attention": [{}] * unread_messages},
+        }
+    else:
+        analytics = build_coach_analytics(coach_full, clients, enriched)
+        unread_messages = len(analytics["people"]["questions_needing_attention"])
 
     onboarding_rows = _safe_rows(
         lambda: supa.table("coaching_coach_onboarding")
@@ -975,7 +1079,7 @@ def get_cohort_overview(
             "at_risk": at_risk_count,
             "hit_yesterday": hit_yesterday_count,
             "checked_in_today": checked_in_today_count,
-            "unread_messages": len(analytics["people"]["questions_needing_attention"]),
+            "unread_messages": unread_messages,
             "leads": {"total": len(leads)},
             "pending_programs": 0,
             "coaching_price_cents": coaching_price_cents,

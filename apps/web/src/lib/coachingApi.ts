@@ -1677,10 +1677,18 @@ export interface LinkedCreatorProfile {
   sort_order?: number;
 }
 
+export interface CohortClientsPagination {
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
 export interface CohortOverview {
   coach: Record<string, unknown> & { id: string; name?: string; brand_name?: string };
   creator?: LinkedCreatorProfile | null;
   clients: CohortClient[];
+  clients_pagination?: CohortClientsPagination;
   pending_reviews: Record<string, unknown>[];
   leads: CohortLead[];
   upcoming_sessions: Record<string, unknown>[];
@@ -1839,10 +1847,15 @@ export function updateCoachPassword(password: string): Promise<void> {
 }
 
 /** Coach dashboard hydrator (passcode-gated). */
-export function fetchCohort(params?: { q?: string; limit?: number }): Promise<CohortOverview> {
+export function fetchCohort(params?: {
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<CohortOverview> {
   const qs = new URLSearchParams();
   if (params?.q) qs.set("q", params.q);
-  if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.limit != null && params.limit > 0) qs.set("limit", String(params.limit));
+  if (params?.offset != null && params.offset > 0) qs.set("offset", String(params.offset));
   const suffix = qs.toString() ? `?${qs}` : "";
   return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
 }

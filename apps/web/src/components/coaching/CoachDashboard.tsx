@@ -103,6 +103,8 @@ import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
 
+const CLIENTS_PAGE_SIZE = 25;
+
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
 }
@@ -132,6 +134,7 @@ export function CoachDashboard() {
   const [authed, setAuthed] = useState(false);
   const [overview, setOverview] = useState<CohortOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingMoreClients, setLoadingMoreClients] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -149,20 +152,21 @@ export function CoachDashboard() {
 
   const openClientProfile = useCallback(
     async (clientId: string, tab: ProfileTab = "intake") => {
-      if (!overview?.clients.length) return false;
-      let match = overview.clients.find((c) => c.id === clientId);
+      let match = overview?.clients.find((c) => c.id === clientId) ?? null;
       if (!match) {
         try {
           const deep = await fetchClientDeepDive(clientId);
           const snapshot = deep.client;
-          match = findRosterClientMatch(overview.clients, {
-            id: snapshot.id,
-            profile_id: typeof snapshot.profile_id === "string" ? snapshot.profile_id : null,
-            email: typeof snapshot.email === "string" ? snapshot.email : null,
-            phone: typeof snapshot.phone === "string" ? snapshot.phone : null,
-            preferred_name: snapshot.preferred_name ?? null,
-            name: snapshot.name ?? null,
-          });
+          match =
+            findRosterClientMatch(overview?.clients ?? [], {
+              id: snapshot.id,
+              profile_id: typeof snapshot.profile_id === "string" ? snapshot.profile_id : null,
+              email: typeof snapshot.email === "string" ? snapshot.email : null,
+              phone: typeof snapshot.phone === "string" ? snapshot.phone : null,
+              preferred_name: snapshot.preferred_name ?? null,
+              name: snapshot.name ?? null,
+            }) ??
+            (snapshot as CohortClient);
         } catch {
           return false;
         }
@@ -176,20 +180,30 @@ export function CoachDashboard() {
     [overview?.clients],
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
+    if (mode === "refresh") {
+      setLoading(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const welcomeResult = await sendAutoWelcome().catch(() => ({
-        sent: 0,
-        client_ids: [] as string[],
-      }));
-      const data = await fetchCohort();
-      if (welcomeResult.sent > 0) {
-        data.clients = applyWelcomeSentToClients(data.clients, welcomeResult.client_ids);
-      }
+      const data = await fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0 });
       setOverview(data);
       setAuthed(true);
+      void sendAutoWelcome()
+        .then((welcomeResult) => {
+          if (welcomeResult.sent <= 0) return;
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  clients: applyWelcomeSentToClients(prev.clients, welcomeResult.client_ids),
+                }
+              : prev,
+          );
+        })
+        .catch(() => undefined);
     } catch (e) {
       if (e instanceof CoachingApiError && e.status === 401) {
         clearCoachToken();
@@ -202,9 +216,53 @@ export function CoachDashboard() {
     }
   }, []);
 
+  const loadMoreClients = useCallback(async () => {
+    if (loadingMoreClients || !overview?.clients_pagination?.has_more) return;
+    setLoadingMoreClients(true);
+    try {
+      const page = await fetchCohort({
+        limit: CLIENTS_PAGE_SIZE,
+        offset: overview.clients.length,
+        q: search.trim() || undefined,
+      });
+      setOverview((prev) => {
+        if (!prev) return page;
+        const seen = new Set(prev.clients.map((c) => c.id));
+        const merged = [...prev.clients];
+        for (const client of page.clients) {
+          if (!seen.has(client.id)) merged.push(client);
+        }
+        return {
+          ...page,
+          clients: merged,
+          clients_pagination: page.clients_pagination ?? prev.clients_pagination,
+        };
+      });
+    } catch {
+      /* keep current list */
+    } finally {
+      setLoadingMoreClients(false);
+    }
+  }, [loadingMoreClients, overview, search]);
+
+  const loadAllClients = useCallback(async () => {
+    if (!overview?.clients_pagination?.has_more) return;
+    try {
+      const full = await fetchCohort({ q: search.trim() || undefined });
+      setOverview((prev) => (prev ? { ...prev, ...full, clients: full.clients } : full));
+    } catch {
+      /* keep paginated list */
+    }
+  }, [overview?.clients_pagination?.has_more, search]);
+
   useEffect(() => {
-    if (getCoachToken()) void load();
+    if (getCoachToken()) void load("initial");
   }, [load]);
+
+  useEffect(() => {
+    if (view !== "programs" && view !== "messages") return;
+    void loadAllClients();
+  }, [view, loadAllClients]);
 
   useEffect(() => {
     if (!overview || typeof window === "undefined") return;
@@ -284,7 +342,7 @@ export function CoachDashboard() {
   }, [overview?.leads, search]);
 
   const launchMode = Boolean(overview?.stats?.launch);
-  const clientCount = overview?.clients.length ?? 0;
+  const clientCount = overview?.clients_pagination?.total ?? overview?.clients.length ?? 0;
   const rosterCount = launchMode
     ? clientCount
     : clientCount + (overview?.leads.length ?? 0);
@@ -623,6 +681,9 @@ export function CoachDashboard() {
                     setSelected(null);
                     setView("messages");
                   }}
+                  hasMoreClients={overview.clients_pagination?.has_more ?? false}
+                  loadingMoreClients={loadingMoreClients}
+                  onLoadMoreClients={() => void loadMoreClients()}
                 />
               </div>
             ) : view === "programs" ? (
@@ -807,11 +868,17 @@ function ClientsTable({
   leads,
   onPick,
   onOpenMessage,
+  hasMoreClients = false,
+  loadingMoreClients = false,
+  onLoadMoreClients,
 }: {
   clients: CohortClient[];
   leads: CohortLead[];
   onPick: (c: CohortClient) => void;
   onOpenMessage: (clientId: string) => void;
+  hasMoreClients?: boolean;
+  loadingMoreClients?: boolean;
+  onLoadMoreClients?: () => void;
 }) {
   const hasRows = clients.length > 0 || leads.length > 0;
 
@@ -908,6 +975,18 @@ function ClientsTable({
           </tbody>
         </table>
       </div>
+      {hasMoreClients ? (
+        <div className="border-t border-border-soft px-5 py-4">
+          <button
+            type="button"
+            onClick={onLoadMoreClients}
+            disabled={loadingMoreClients}
+            className="w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-surface disabled:opacity-60"
+          >
+            {loadingMoreClients ? "Loading…" : "Load more clients"}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

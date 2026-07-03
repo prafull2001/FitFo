@@ -60,7 +60,7 @@ export function CoachSignup() {
       setPhase("claim");
       return;
     }
-    void fetchCohort()
+    void fetchCohort({ limit: 1 })
       .then((overview) => {
         if (cancelled) return;
         const c = overview.coach as Record<string, unknown>;
