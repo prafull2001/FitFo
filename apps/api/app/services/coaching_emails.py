@@ -42,7 +42,6 @@ _LOGO_IMG = (
 )
 _JACOB_PHOTO_URL = f"{_BRAND_SITE}/assets/team/jacob1.jpeg"
 _NUNO_PHOTO_URL = f"{_BRAND_SITE}/assets/team/nuno1.jpeg"
-_JACOB_NUNO_HERO_URL = f"{_BRAND_SITE}/og/coaching-jacob-and-nuno.png"
 _EMAIL_PAD_X = 40
 _EMAIL_SECTION = 28
 _EMAIL_BLOCK = 18
@@ -77,6 +76,76 @@ def _email_img(
             f"{img}</a>"
         )
     return img
+
+
+def _email_avatar(
+    src: str,
+    *,
+    alt: str,
+    size: int = 48,
+    object_position: str = "center center",
+) -> str:
+    """Fixed-size circular avatar for email clients (avoids oval/distorted crops)."""
+    safe_src = _html.escape(src, quote=True)
+    safe_alt = _html.escape(alt)
+    safe_pos = _html.escape(object_position)
+    radius = size // 2
+    return f"""
+      <table role="presentation" cellpadding="0" cellspacing="0"
+             style="display:inline-block;border-collapse:collapse;">
+        <tr>
+          <td width="{size}" height="{size}"
+              style="width:{size}px;height:{size}px;border-radius:{radius}px;overflow:hidden;
+                     background:{_BRAND_CARD_BORDER};padding:0;line-height:0;font-size:0;
+                     border:2px solid {_BRAND_CARD};">
+            <img src="{safe_src}" width="{size}" height="{size}" alt="{safe_alt}"
+                 style="display:block;width:{size}px;height:{size}px;min-width:{size}px;
+                        min-height:{size}px;border:0;outline:none;text-decoration:none;
+                        object-fit:cover;object-position:{safe_pos};" />
+          </td>
+        </tr>
+      </table>"""
+
+
+def _email_avatar_group(
+    left_src: str,
+    left_alt: str,
+    right_src: str,
+    right_alt: str,
+    *,
+    size: int = 48,
+    left_object_position: str = "center 12%",
+    right_object_position: str = "center 20%",
+) -> str:
+    """Overlapping coach avatars for signature rows."""
+    safe_left = _html.escape(left_src, quote=True)
+    safe_right = _html.escape(right_src, quote=True)
+    safe_left_alt = _html.escape(left_alt)
+    safe_right_alt = _html.escape(right_alt)
+    safe_left_pos = _html.escape(left_object_position)
+    safe_right_pos = _html.escape(right_object_position)
+    radius = size // 2
+    overlap = max(14, size // 3)
+    ring = f"2px solid {_BRAND_CARD}"
+    img_style = (
+        f"display:inline-block;width:{size}px;height:{size}px;min-width:{size}px;"
+        f"min-height:{size}px;border-radius:{radius}px;border:{ring};"
+        f"object-fit:cover;vertical-align:middle;"
+    )
+    group_width = size * 2 - overlap
+    return f"""
+      <table role="presentation" cellpadding="0" cellspacing="0"
+             width="{group_width}" style="width:{group_width}px;border-collapse:collapse;">
+        <tr>
+          <td width="{group_width}" valign="middle"
+              style="width:{group_width}px;padding:0;line-height:0;font-size:0;white-space:nowrap;">
+            <img src="{safe_left}" width="{size}" height="{size}" alt="{safe_left_alt}"
+                 style="{img_style}object-position:{safe_left_pos};" />
+            <img src="{safe_right}" width="{size}" height="{size}" alt="{safe_right_alt}"
+                 style="{img_style}object-position:{safe_right_pos};margin-left:-{overlap}px;" />
+          </td>
+        </tr>
+      </table>"""
 
 
 def _fitfo_cta(href: str, label: str) -> str:
@@ -200,13 +269,6 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
     greeting = f"Hey {first}," if first else "Hey,"
     checkout = _html.escape(_JACOB_NUNO_LAUNCH_URL, quote=True)
     pad = _EMAIL_PAD_X
-    hero = _email_img(
-        _JACOB_NUNO_HERO_URL,
-        alt="Jacob and Nuno, 2:1 Coaching on FitFo",
-        width=560,
-        href=_JACOB_NUNO_LAUNCH_URL,
-        radius=0,
-    )
     jacob_card = _email_img(
         _JACOB_PHOTO_URL,
         alt="Jacob, competitive physique coach",
@@ -219,17 +281,12 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
         width=248,
         radius=18,
     )
-    jacob_avatar = _email_img(
+    signature_avatars = _email_avatar_group(
         _JACOB_PHOTO_URL,
-        alt="Jacob",
-        width=44,
-        radius=999,
-    )
-    nuno_avatar = _email_img(
+        "Jacob",
         _NUNO_PHOTO_URL,
-        alt="Nuno",
-        width=44,
-        radius=999,
+        "Nuno",
+        size=48,
     )
 
     return f"""<!doctype html>
@@ -246,11 +303,7 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
              style="max-width:560px;background:{_BRAND_CARD};border-radius:24px;overflow:hidden;border:1px solid {_BRAND_CARD_BORDER};">
         <tr><td style="height:5px;background:linear-gradient(90deg,{_BRAND_ORANGE} 0%,{_BRAND_ORANGE_BRIGHT} 55%,#ffb347 100%);font-size:0;line-height:0;">&nbsp;</td></tr>
-        <tr><td style="padding:0;line-height:0;font-size:0;">
-          {hero}
-        </td></tr>
-        {_email_spacer(28)}
-        <tr><td align="center" style="padding:0 {pad}px;">
+        <tr><td align="center" style="padding:32px {pad}px 0 {pad}px;">
           {_LOGO_IMG}
         </td></tr>
         {_email_spacer(22)}
@@ -366,24 +419,25 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
           </p>
         </td></tr>
         {_email_spacer(_EMAIL_SECTION)}
-        <tr><td style="padding:0 {pad}px {_EMAIL_SECTION}px {pad}px;border-top:1px solid {_BRAND_CARD_BORDER};">
-          <table role="presentation" cellpadding="0" cellspacing="0">
+        <tr><td style="padding:28px {pad}px 32px {pad}px;border-top:1px solid {_BRAND_CARD_BORDER};">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr>
-              <td valign="middle" style="padding-right:10px;line-height:0;font-size:0;">{jacob_avatar}</td>
-              <td valign="middle" style="padding-right:10px;line-height:0;font-size:0;">{nuno_avatar}</td>
-              <td valign="middle">
-                <p style="margin:0;font-size:15px;line-height:1.5;color:{_BRAND_TEXT_SECONDARY};">
+              <td width="84" valign="middle" style="width:84px;padding:0 16px 0 0;line-height:0;font-size:0;">
+                {signature_avatars}
+              </td>
+              <td valign="middle" style="padding:0;">
+                <p style="margin:0;font-size:15px;line-height:1.55;color:{_BRAND_TEXT_SECONDARY};">
                   Let's get to work,
                 </p>
-                <p style="margin:4px 0 0 0;font-size:17px;line-height:1.35;font-weight:800;color:{_BRAND_TEXT};">
+                <p style="margin:6px 0 0 0;font-size:17px;line-height:1.3;font-weight:800;color:{_BRAND_TEXT};">
                   Jacob &amp; Nuno
+                </p>
+                <p style="margin:10px 0 0 0;font-size:12px;line-height:1.5;color:{_BRAND_TEXT_MUTED};">
+                  FitFo · 2:1 Coaching
                 </p>
               </td>
             </tr>
           </table>
-          <p style="margin:18px 0 0 0;font-size:12px;line-height:1.5;color:{_BRAND_TEXT_MUTED};">
-            FitFo · 2:1 Coaching
-          </p>
         </td></tr>
       </table>
     </td></tr>
